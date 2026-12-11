@@ -116,3 +116,36 @@ func TestMCPAuthFailsClosedWithoutConfiguredOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthDirectNavigationExplainsConnection(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
+	a := &server{}
+	for _, accept := range []string{"text/html", "application/json"} {
+		r := httptest.NewRequest(http.MethodGet, "/oauth/authorize", nil)
+		r.Header.Set("Accept", accept)
+		w := httptest.NewRecorder()
+		a.oauthAuthorize(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "missing_client_or_invalid_redirect") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if accept == "text/html" && (!strings.Contains(w.Body.String(), oauthResource()) || strings.Contains(w.Body.String(), "name=\"password\"")) {
+			t.Fatal("invalid navigation must not solicit credentials")
+		}
+	}
+}
+
+func TestOAuthErrorCallbackIncludesIssuerAndState(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
+	callback := "https://chatgpt.com/connector_platform_oauth_redirect"
+	r := httptest.NewRequest(http.MethodGet, "/oauth/authorize", nil)
+	w := httptest.NewRecorder()
+	oauthRedirectError(w, r, callback, "state-sufficient-length", "invalid_scope", "unsupported_scope")
+	target, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || w.Code != http.StatusSeeOther || target.Host != "chatgpt.com" {
+		t.Fatal(w.Code, err)
+	}
+	q := target.Query()
+	if q.Get("iss") != oauthOrigin() || q.Get("state") != "state-sufficient-length" || q.Get("error") != "invalid_scope" || q.Get("code") != "" {
+		t.Fatal("incorrect error callback")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -91,7 +92,7 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 }
 func oauthChallenge(w http.ResponseWriter) {
 	if resource := oauthResource(); resource != "" {
-		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s"`, oauthOrigin(), oauthReadScope))
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s", error="invalid_token"`, oauthOrigin(), oauthReadScope))
 	}
 	oauthError(w, http.StatusUnauthorized, "invalid_token")
 }
@@ -243,6 +244,44 @@ func oauthHTML(w http.ResponseWriter, requestID, errorText string) {
 	_ = oauthPageTemplate.Execute(w, map[string]string{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText})
 }
 
+// OAuth request failures are logged by fixed reason only; never log URLs, state,
+// credentials, authorization codes, PKCE values or tokens.
+func oauthAuthorizeError(w http.ResponseWriter, r *http.Request, status int, code, reason string) {
+	log.Printf("oauth authorize rejected: %s", reason)
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		w.WriteHeader(status)
+		_ = oauthHelpTemplate.Execute(w, map[string]string{"Endpoint": oauthResource(), "Reason": reason})
+		return
+	}
+	oauthJson(w, status, map[string]any{"error": code, "error_description": reason})
+}
+
+var oauthHelpTemplate = template.Must(template.New("oauth-help").Parse(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quản gia · Kết nối ChatGPT</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f4f9f8;color:#193949;min-height:100vh;margin:0;display:grid;place-items:center}main{box-sizing:border-box;width:min(92%,480px);background:white;padding:28px;border-radius:20px;box-shadow:0 12px 45px #1939491a}p{line-height:1.6}code{display:block;overflow-wrap:anywhere;background:#eaf5f1;padding:14px;border-radius:10px;font-size:13px}small{color:#5a7180}a{color:#087765}</style></head><body><main><small>QUẢN GIA TÀI CHÍNH · MCP</small><h1>Khởi tạo lại kết nối</h1><p>Trang cấp quyền phải được mở từ ChatGPT. Vào Cài đặt → Apps, thêm MCP server bằng địa chỉ dưới đây và chọn OAuth.</p><code>{{.Endpoint}}</code><p><a href="https://chatgpt.com/">Mở ChatGPT</a></p><small>Mã chẩn đoán: {{.Reason}}</small></main></body></html>`))
+
+// Only redirect errors to a previously verified registered callback. Include
+// issuer identification on all authorization responses sent to that callback.
+func oauthRedirectError(w http.ResponseWriter, r *http.Request, redirect, state, code, reason string) {
+	log.Printf("oauth authorize rejected: %s", reason)
+	target, err := url.Parse(redirect)
+	if err != nil {
+		oauthAuthorizeError(w, r, 400, code, reason)
+		return
+	}
+	q := target.Query()
+	q.Set("error", code)
+	q.Set("error_description", reason)
+	q.Set("iss", oauthOrigin())
+	if state != "" {
+		q.Set("state", state)
+	}
+	target.RawQuery = q.Encode()
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, target.String(), http.StatusSeeOther)
+}
+
 func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	if oauthOrigin() == "" {
 		oauthError(w, 503, "mcp_oauth_not_configured")
@@ -252,9 +291,34 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		clientID, redirect := q.Get("client_id"), q.Get("redirect_uri")
 		challenge, scope, resource, state := q.Get("code_challenge"), q.Get("scope"), q.Get("resource"), q.Get("state")
-		if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || !pkcePattern.MatchString(challenge) ||
-			!oauthValidScope(scope) || resource != oauthResource() || len(state) < 12 || len(state) > 1024 || !oauthRedirectAllowed(redirect) || !a.oauthClientRedirect(clientID, redirect) {
-			oauthError(w, 400, "invalid_request")
+		if clientID == "" || !oauthRedirectAllowed(redirect) {
+			oauthAuthorizeError(w, r, 400, "invalid_request", "missing_client_or_invalid_redirect")
+			return
+		}
+		if !a.oauthClientRedirect(clientID, redirect) {
+			oauthAuthorizeError(w, r, 400, "invalid_request", "unregistered_client_or_redirect")
+			return
+		}
+		if len(state) < 12 || len(state) > 1024 {
+			oauthAuthorizeError(w, r, 400, "invalid_request", "invalid_state")
+			return
+		}
+		// OAuth permits scope omission; default strictly to read-only access.
+		if scope == "" {
+			scope = oauthReadScope
+		}
+		switch {
+		case q.Get("response_type") != "code":
+			oauthRedirectError(w, r, redirect, state, "unsupported_response_type", "authorization_code_required")
+			return
+		case q.Get("code_challenge_method") != "S256" || !pkcePattern.MatchString(challenge):
+			oauthRedirectError(w, r, redirect, state, "invalid_request", "invalid_pkce")
+			return
+		case !oauthValidScope(scope):
+			oauthRedirectError(w, r, redirect, state, "invalid_scope", "unsupported_scope")
+			return
+		case resource != oauthResource():
+			oauthRedirectError(w, r, redirect, state, "invalid_target", "resource_mismatch")
 			return
 		}
 		raw, err := oauthRandom()

@@ -149,3 +149,20 @@ func TestOAuthErrorCallbackIncludesIssuerAndState(t *testing.T) {
 		t.Fatal("incorrect error callback")
 	}
 }
+
+func TestOAuthConsentRejectsMissingSessionAndConsent(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
+	a := &server{}
+	for _, tc := range []struct{ form, reason string }{
+		{"request_id=invalid&consent=yes", "missing_or_invalid_consent_session"},
+		{"request_id=" + strings.Repeat("a", 43), "consent_required"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(tc.form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		a.oauthAuthorize(w, r)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), tc.reason) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}

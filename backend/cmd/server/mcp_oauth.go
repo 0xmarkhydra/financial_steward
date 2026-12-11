@@ -2,8 +2,10 @@ package main
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -344,16 +346,20 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
-		oauthError(w, 400, "invalid_request")
+		oauthAuthorizeError(w, r, 400, "invalid_request", "invalid_consent_form")
 		return
 	}
-	requestID := r.Form.Get("request_id")
-	if len(requestID) < 32 || len(requestID) > 100 || r.Form.Get("consent") != "yes" {
-		oauthError(w, 400, "access_denied")
+	requestID := r.PostForm.Get("request_id")
+	if len(requestID) < 32 || len(requestID) > 100 {
+		oauthAuthorizeError(w, r, 400, "invalid_request", "missing_or_invalid_consent_session")
+		return
+	}
+	if r.PostForm.Get("consent") != "yes" {
+		oauthAuthorizeError(w, r, 400, "access_denied", "consent_required")
 		return
 	}
 	// The rate limiter covers both account and remote address.
-	email := normalizedEmail(r.Form.Get("email"))
+	email := normalizedEmail(r.PostForm.Get("email"))
 	if !a.throttle(w, r, email) {
 		return
 	}
@@ -367,14 +373,18 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRowContext(r.Context(), `SELECT client_id,redirect_uri,code_challenge,scope,resource,state
    FROM mcp_oauth_pending WHERE id_hash=$1 AND expires_at>now() FOR UPDATE`, oauthHash(requestID)).
 		Scan(&clientID, &redirect, &challenge, &scope, &resource, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		oauthAuthorizeError(w, r, 400, "invalid_request", "consent_session_expired_or_used")
+		return
+	}
 	if err != nil {
-		oauthError(w, 400, "invalid_request")
+		oauthAuthorizeError(w, r, 500, "server_error", "consent_session_lookup_failed")
 		return
 	}
 	var u user
 	var hashed string
 	err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.Form.Get("password"))) != nil {
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
 		oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.")
 		return
 	}
@@ -404,5 +414,7 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	q.Set("state", state)
 	q.Set("iss", oauthOrigin())
 	target.RawQuery = q.Encode()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	http.Redirect(w, r, target.String(), http.StatusSeeOther)
 }

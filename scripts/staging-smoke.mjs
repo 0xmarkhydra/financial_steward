@@ -32,6 +32,10 @@ async function request(path, method = 'GET', body, auth = token, headers = {}) {
   const data = await response.json().catch(() => ({}));
   return { status: response.status, headers: response.headers, data };
 }
+const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const monthStart = today.slice(0,7)+'-01';
+const [year,month] = today.split('-').map(Number);
+const monthDays = new Date(Date.UTC(year,month,0)).getUTCDate();
 let state;
 let oauthFlow;
 try {
@@ -91,7 +95,7 @@ try {
     for(const [name,value] of Object.entries({
       response_type:'code',client_id:good.data.client_id,
       redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',
-      scope:'finance:read',state:randomBytes(16).toString('hex'),
+      scope:'finance:read offline_access',state:randomBytes(16).toString('hex'),
       code_challenge_method:'S256',code_challenge:codeChallenge,resource:api+'/mcp'
     }))authorizationUrl.searchParams.set(name,value);
     const browser=await fetch(authorizationUrl,{headers:{Origin:'https://chatgpt.com','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'},
@@ -125,6 +129,36 @@ try {
     expected(r.status===201 && typeof r.data.token==='string','Signup failed HTTP '+r.status+' '+JSON.stringify(r.data));
     token=r.data.token;
   });
+  await check('OAuth consent, code exchange, MCP access and refresh rotation end to end', async () => {
+    const consent = await fetch(api+'/oauth/authorize', {
+      method:'POST', headers:{Origin:api,'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'},
+      body:new URLSearchParams({request_id:oauthFlow.requestId,consent:'yes',email,password}),
+      redirect:'manual',signal:AbortSignal.timeout(12000)
+    });
+    expected(consent.status===303,'OAuth consent POST failed HTTP '+consent.status);
+    const callback = new URL(consent.headers.get('location'));
+    expected(callback.origin==='https://chatgpt.com' && callback.searchParams.get('iss')===api && callback.searchParams.get('state')===oauthFlow.state,'OAuth callback validation failed');
+    const exchange = async fields => {
+      const r=await fetch(api+'/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),redirect:'manual',signal:AbortSignal.timeout(12000)});
+      const data=await r.json();
+      return {status:r.status,data};
+    };
+    const fields={grant_type:'authorization_code',client_id:oauthFlow.clientId,code:callback.searchParams.get('code'),redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code_verifier:oauthFlow.verifier,resource:api+'/mcp'};
+    const issued=await exchange(fields);
+    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token,'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
+    const replay=await exchange(fields);
+    expected(replay.status===400,'OAuth code replay was accepted');
+    const call=await request('/mcp','POST',{jsonrpc:'2.0',id:31,method:'tools/list',params:{}},issued.data.access_token);
+    expected(call.status===200 && call.data.result?.tools?.length===4,'OAuth token MCP scan failed');
+    const fresh=await exchange({grant_type:'refresh_token',client_id:oauthFlow.clientId,refresh_token:issued.data.refresh_token,resource:api+'/mcp'});
+    expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token,'OAuth refresh rotation failed HTTP '+fresh.status);
+    const stale=await request('/mcp','POST',{jsonrpc:'2.0',id:32,method:'tools/list',params:{}},issued.data.access_token);
+    expected(stale.status===401,'Rotated access token remained valid');
+    const renewed=await request('/mcp','POST',{jsonrpc:'2.0',id:33,method:'tools/list',params:{}},fresh.data.access_token);
+    expected(renewed.status===200,'Refreshed OAuth token MCP access failed');
+    const blocked=await request('/api/v1/state','GET',undefined,fresh.data.access_token);
+    expected(blocked.status===401,'OAuth token must not access REST state');
+  });
   await check('Fetch authenticated account and empty finance state', async () => {
     const me=await request('/api/v1/me');
     expected(me.status===200 && me.data.user.email===email,'Account response invalid');
@@ -146,7 +180,7 @@ try {
     }
   });
   await check('Persist and reload finance transaction', async () => {
-    const item={id:crypto.randomUUID(),type:'expense',amount:12500,category:'Khác',date:'2026-10-10',note:'Disposable staging smoke test',need:'flexible',trigger:'impulse'};
+    const item={id:crypto.randomUUID(),type:'expense',amount:12500,category:'Khác',date:today,note:'Disposable staging smoke test',need:'flexible',trigger:'impulse'};
     const updated={...state.data,transactions:[...state.data.transactions,item]};
     const save=await request('/api/v1/state','PUT',{data:updated,revision:state.revision});
     expected(save.status===200 && save.data.revision===state.revision+1,'State save failed');
@@ -187,8 +221,8 @@ try {
     expected(before.status===200,'Cannot read state before daily phuong test');
     const groupId=crypto.randomUUID(),entryId=crypto.randomUUID();
     const group={id:groupId,name:'Daily phuong smoke',organizer:'',role:'member',contribution:200000,cycle:'daily',
-      startDate:'2026-10-12',rounds:30,payoutRound:12,status:'active',note:'Synthetic test only'};
-    const entry={id:entryId,groupId,date:'2026-10-12',round:1,kind:'contribution',amount:200000,note:''};
+      startDate:monthStart,rounds:30,payoutRound:12,status:'active',note:'Synthetic test only'};
+    const entry={id:entryId,groupId,date:monthStart,round:1,kind:'contribution',amount:200000,note:''};
     const agentChat=[...(before.data.data.agentChat||[]),
       {id:crypto.randomUUID(),role:'user',content:'Tôi chơi phường ngày 200k 30 kỳ',createdAt:'2026-10-12'},
       {id:crypto.randomUUID(),role:'assistant',content:'Đã ghi sau khi xác nhận',createdAt:'2026-10-12'}];
@@ -209,7 +243,7 @@ try {
   await check('MCP budget reserves daily phuong contributions',async()=>{
     const r=await request('/mcp','POST',{jsonrpc:'2.0',id:4,method:'tools/call',params:{name:'suggest_spending_budget',arguments:{}}});
     const output=JSON.parse(r.data.result.content[0].text);
-    expected(output.phuongCommitmentThisMonth===4000000,'MCP failed to reserve 20 daily October contributions: '+output.phuongCommitmentThisMonth);
+    expected(output.phuongCommitmentThisMonth===Math.min(30,monthDays)*200000,'MCP failed to reserve daily contributions: '+output.phuongCommitmentThisMonth);
   });
   await check('Persist calendar receivables/payables and audit without private notes',async()=>{
     const before=await request('/api/v1/state');

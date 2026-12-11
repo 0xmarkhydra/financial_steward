@@ -41,3 +41,34 @@ func TestOAuthBrowserNavigationOriginWithoutWideningAPICORS(t *testing.T) {
 	test("GET", "/api/v1/state", "https://quan-gia.codelocal.cloud", 200, "https://quan-gia.codelocal.cloud")
 	test("POST", "/oauth/authorize", "https://quan-gia.codelocal.cloud", 200, "https://quan-gia.codelocal.cloud")
 }
+
+func TestOAuthConsentPagePreservesFormOrigin(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
+	w := httptest.NewRecorder()
+	oauthHTML(w, "synthetic-request-id", "")
+	if got := w.Header().Get("Referrer-Policy"); got != "strict-origin" {
+		t.Fatalf("consent page must preserve same-origin form POST Origin without exposing query: %q", got)
+	}
+	if got := w.Header().Get("Content-Security-Policy"); got == "" {
+		t.Fatal("missing consent page CSP")
+	}
+	a := &server{origins: map[string]bool{"https://quan-gia.codelocal.cloud": true}}
+	h := a.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	for _, tc := range []struct {
+		origin string
+		want   int
+	}{
+		{"https://api-quan-gia.codelocal.cloud", http.StatusOK},
+		{"null", http.StatusForbidden},
+		{"https://chatgpt.com", http.StatusForbidden},
+		{"https://evil.example", http.StatusForbidden},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/oauth/authorize", nil)
+		r.Header.Set("Origin", tc.origin)
+		got := httptest.NewRecorder()
+		h.ServeHTTP(got, r)
+		if got.Code != tc.want {
+			t.Errorf("origin %q got %d want %d", tc.origin, got.Code, tc.want)
+		}
+	}
+}

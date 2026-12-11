@@ -231,6 +231,22 @@ func (a *server) middleware(next http.Handler) http.Handler {
 				// carry its Origin, not the frontend's CORS_ORIGINS value.
 				// This exception applies ONLY to the OAuth consent form.
 			default:
+				// Log bounded categories only; never log OAuth query strings or credentials.
+				route := "other"
+				switch r.URL.Path {
+				case "/oauth/authorize", "/oauth/token", "/oauth/register", "/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server":
+					route = r.URL.Path
+				}
+				originKind := "untrusted"
+				switch origin {
+				case "null":
+					originKind = "opaque"
+				case "https://chatgpt.com":
+					originKind = "chatgpt"
+				case oauthOrigin():
+					originKind = "api"
+				}
+				log.Printf("CORS rejected: route=%s origin_kind=%s", route, originKind)
 				fail(w, http.StatusForbidden, "Nguồn truy cập không được cho phép.")
 				return
 			}

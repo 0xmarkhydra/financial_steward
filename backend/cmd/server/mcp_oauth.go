@@ -240,7 +240,9 @@ func oauthHTML(w http.ResponseWriter, requestID, errorText string) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// A no-referrer policy serializes Origin as null for browser form POSTs.
+	// Send only the origin, never the authorization URL or its query parameters.
+	w.Header().Set("Referrer-Policy", "strict-origin")
 	_ = oauthPageTemplate.Execute(w, map[string]string{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText})
 }
 

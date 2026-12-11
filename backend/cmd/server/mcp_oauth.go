@@ -239,7 +239,9 @@ var oauthPageTemplate = template.Must(template.New("oauth").Parse(oauthPage))
 
 func oauthHTML(w http.ResponseWriter, requestID, errorText string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	// Chromium checks form-action against the cross-origin 303 destination too.
+	// Only the validated ChatGPT callback host is allowed; POST still goes to self.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://chatgpt.com/connector_platform_oauth_redirect https://chatgpt.com/connector/oauth/; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
 	// A no-referrer policy serializes Origin as null for browser form POSTs.

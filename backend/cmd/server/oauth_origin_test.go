@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -49,8 +50,8 @@ func TestOAuthConsentPagePreservesFormOrigin(t *testing.T) {
 	if got := w.Header().Get("Referrer-Policy"); got != "strict-origin" {
 		t.Fatalf("consent page must preserve same-origin form POST Origin without exposing query: %q", got)
 	}
-	if got := w.Header().Get("Content-Security-Policy"); got == "" {
-		t.Fatal("missing consent page CSP")
+	if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(got, "form-action 'self' https://chatgpt.com/connector_platform_oauth_redirect https://chatgpt.com/connector/oauth/;") || !strings.Contains(got, "frame-ancestors 'none'") {
+		t.Fatalf("consent page must permit verified ChatGPT callbacks while retaining frame protection: %q", got)
 	}
 	a := &server{origins: map[string]bool{"https://quan-gia.codelocal.cloud": true}}
 	h := a.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))

@@ -166,3 +166,54 @@ func TestOAuthConsentRejectsMissingSessionAndConsent(t *testing.T) {
 		}
 	}
 }
+
+func TestConsentScopeRequiresExplicitOptIn(t *testing.T) {
+	for _, tc := range []struct{ requested, choice, want string }{
+		{oauthReadScope, "", oauthReadScope},
+		{oauthReadScope, "no", oauthReadScope},
+		{oauthReadScope, "yes", oauthReadScope + " " + oauthWriteScope},
+		{oauthReadScope + " " + oauthOfflineScope, "yes", oauthReadScope + " " + oauthOfflineScope + " " + oauthWriteScope},
+		{oauthReadScope + " " + oauthWriteScope, "yes", oauthReadScope + " " + oauthWriteScope},
+	} {
+		if got := oauthConsentScope(tc.requested, tc.choice); got != tc.want {
+			t.Fatal(got, tc.want)
+		}
+	}
+	w := httptest.NewRecorder()
+	oauthHTML(w, "synthetic-request-id", "", oauthReadScope)
+	if !strings.Contains(w.Body.String(), `name="grant_write" value="yes"`) || strings.Contains(w.Body.String(), `name="grant_write" value="yes" checked`) {
+		t.Fatal("missing or preselected optional write consent")
+	}
+}
+func TestToolOAuthSecuritySchemes(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	(&server{}).mcp(w, r, session{scope: oauthReadScope})
+	var reply struct {
+		Result struct {
+			Tools []struct {
+				Name            string
+				SecuritySchemes []struct {
+					Type   string
+					Scopes []string
+				}
+				Meta map[string]json.RawMessage `json:"_meta"`
+			}
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Result.Tools) != 22 {
+		t.Fatal(len(reply.Result.Tools))
+	}
+	for _, tool := range reply.Result.Tools {
+		if len(tool.SecuritySchemes) != 1 || tool.SecuritySchemes[0].Type != "oauth2" || len(tool.Meta["securitySchemes"]) == 0 {
+			t.Fatal(tool.Name, "missing auth metadata")
+		}
+		scopes := strings.Join(tool.SecuritySchemes[0].Scopes, " ")
+		if !oauthHasScope(scopes, oauthReadScope) || oauthHasScope(scopes, oauthWriteScope) != isMCPExtra(tool.Name) {
+			t.Fatal(tool.Name, scopes)
+		}
+	}
+}

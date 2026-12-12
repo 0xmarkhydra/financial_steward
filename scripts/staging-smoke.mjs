@@ -95,13 +95,13 @@ try {
     for(const [name,value] of Object.entries({
       response_type:'code',client_id:good.data.client_id,
       redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',
-      scope:'finance:read finance:write offline_access',state:randomBytes(16).toString('hex'),
+      scope:'finance:read offline_access',state:randomBytes(16).toString('hex'),
       code_challenge_method:'S256',code_challenge:codeChallenge,resource:api+'/mcp'
     }))authorizationUrl.searchParams.set(name,value);
     const browser=await fetch(authorizationUrl,{headers:{Origin:'https://chatgpt.com','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'},
       redirect:'manual',signal:AbortSignal.timeout(12000)});
     const consent=await browser.text();
-    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('đọc và ghi'),
+    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('name="grant_write" value="yes"'),
       'ChatGPT cannot navigate to consent page: HTTP '+browser.status+' '+consent.slice(0,180));
     expected(!browser.headers.get('access-control-allow-origin'),'Cross-origin consent GET must not enable CORS');
     oauthFlow={clientId:good.data.client_id,verifier:codeVerifier,state:authorizationUrl.searchParams.get('state'),requestId:consent.match(/name="request_id" value="([^"]+)"/)?.[1]};
@@ -132,7 +132,7 @@ try {
   await check('OAuth consent, code exchange, MCP access and refresh rotation end to end', async () => {
     const consent = await fetch(api+'/oauth/authorize', {
       method:'POST', headers:{Origin:api,'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'},
-      body:new URLSearchParams({request_id:oauthFlow.requestId,consent:'yes',email,password}),
+      body:new URLSearchParams({request_id:oauthFlow.requestId,consent:'yes',grant_write:'yes',email,password}),
       redirect:'manual',signal:AbortSignal.timeout(12000)
     });
     expected(consent.status===303,'OAuth consent POST failed HTTP '+consent.status);
@@ -145,13 +145,13 @@ try {
     };
     const fields={grant_type:'authorization_code',client_id:oauthFlow.clientId,code:callback.searchParams.get('code'),redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code_verifier:oauthFlow.verifier,resource:api+'/mcp'};
     const issued=await exchange(fields);
-    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token,'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
+    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token && issued.data.scope.split(' ').includes('finance:write'),'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
     const replay=await exchange(fields);
     expected(replay.status===400,'OAuth code replay was accepted');
     const call=await request('/mcp','POST',{jsonrpc:'2.0',id:31,method:'tools/list',params:{}},issued.data.access_token);
     expected(call.status===200 && call.data.result?.tools?.some(t=>t.name==='record_loan_given'),'OAuth token MCP scan failed');
     const fresh=await exchange({grant_type:'refresh_token',client_id:oauthFlow.clientId,refresh_token:issued.data.refresh_token,resource:api+'/mcp'});
-    expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token,'OAuth refresh rotation failed HTTP '+fresh.status);
+    expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token && fresh.data.scope.split(' ').includes('finance:write'),'OAuth refresh rotation failed HTTP '+fresh.status);
     const stale=await request('/mcp','POST',{jsonrpc:'2.0',id:32,method:'tools/list',params:{}},issued.data.access_token);
     expected(stale.status===401,'Rotated access token remained valid');
     const renewed=await request('/mcp','POST',{jsonrpc:'2.0',id:33,method:'tools/list',params:{}},fresh.data.access_token);
@@ -166,7 +166,7 @@ try {
     const conflict=await invoke('record_loan_given',{...args,amount:1});
     expected(conflict.data.result?.isError===true,'Idempotency key reuse with changed arguments accepted');
     const denied=await invoke('record_loan_given',{...args,requestKey:crypto.randomUUID()},token);
-    expected(denied.data.result?.isError===true,'Legacy session unexpectedly allowed MCP write');
+    expected(denied.data.result?.isError===true && denied.data.result?._meta?.['mcp/www_authenticate']?.[0]?.includes('insufficient_scope'),'Legacy session must deny writes with OAuth challenge');
     const repay=await invoke('record_loan_repayment',{loanId:receipt.record.id,amount:1000000,requestKey:crypto.randomUUID()});
     expected(repay.data.result?.isError===false,'MCP partial repayment failed');
     const stored=await request('/api/v1/state');
@@ -185,6 +185,7 @@ try {
     const call=async(method,params={})=>request('/mcp','POST',{jsonrpc:'2.0',id:1,method,params});
     const toolList=await call('tools/list');
     const names=toolList.data.result?.tools?.map(t=>t.name);
+    expected(toolList.data.result?.tools?.find(t=>t.name==='record_loan_given')?._meta?.securitySchemes?.[0]?.scopes?.includes('finance:write'),'Missing write tool OAuth scopes');
     expected(toolList.status===200 && Array.isArray(names),'MCP tool listing invalid');
     for (const name of ['get_financial_summary','list_upcoming_payments','suggest_spending_budget','analyze_spending_behavior']) {
       expected(names.includes(name),'Missing MCP tool '+name);

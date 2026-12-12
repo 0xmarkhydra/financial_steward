@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -45,17 +46,33 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 	var result any
 	switch req.Method {
 	case "initialize":
-		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.1.0"}}
+		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.2.1"}}
 	case "ping":
 		result = map[string]any{}
 
 	case "tools/list":
-		result = map[string]any{"tools": append([]any{
+		tools := append([]any{
 			map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "suggest_spending_budget", "description": "Read-only budget guidance using user-provided monthly income, essentials, reserve and debt minimums.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		}, mcpExtraTools()...)}
+		}, mcpExtraTools()...)
+		for _, raw := range tools {
+			tool := raw.(map[string]any)
+			scopes := []string{oauthReadScope}
+			if isMCPExtra(tool["name"].(string)) {
+				scopes = append(scopes, oauthWriteScope)
+			}
+			schemes := []any{map[string]any{"type": "oauth2", "scopes": scopes}}
+			tool["securitySchemes"] = schemes
+			meta, _ := tool["_meta"].(map[string]any)
+			if meta == nil {
+				meta = map[string]any{}
+			}
+			meta["securitySchemes"] = schemes
+			tool["_meta"] = meta
+		}
+		result = map[string]any{"tools": tools}
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -67,7 +84,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		if isMCPExtra(p.Name) {
 			if !oauthHasScope(s.scope, oauthWriteScope) {
-				result = mcpToolResult(map[string]any{"error": "finance:write permission required; reconnect and grant write access"}, true)
+				result = mcpScopeChallenge(w, s.scope)
 			} else {
 				output, err := a.mcpExtra(r.Context(), s.user.ID, p.Name, p.Arguments)
 				if err != nil {
@@ -100,6 +117,20 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: result})
+}
+
+// ChatGPT's tool-level OAuth challenge is intentionally a JSON-RPC tool result.
+// A plain isError does not trigger linking. Also advertise the same challenge
+// in the HTTP header for clients that inspect it. Never change a token's scope here.
+func mcpScopeChallenge(w http.ResponseWriter, current string) any {
+	scopes := oauthReadScope + " " + oauthWriteScope
+	if oauthHasScope(current, oauthOfflineScope) {
+		scopes += " " + oauthOfflineScope
+	}
+	challenge := fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="%s", error_description="finance:write permission required; authorize read and write access"`, oauthOrigin(), scopes)
+	w.Header().Set("WWW-Authenticate", challenge)
+	w.Header().Set("Cache-Control", "no-store")
+	return map[string]any{"content": []any{map[string]any{"type": "text", "text": "finance:write permission required; authorize read and write access."}}, "isError": true, "_meta": map[string]any{"mcp/www_authenticate": []string{challenge}}}
 }
 
 // mcpFinanceOutput uses Vietnam local calendar dates, not the server's UTC date.

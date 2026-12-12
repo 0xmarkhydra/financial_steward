@@ -25,10 +25,11 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 	}
 }
 func TestMCPWriteDeniedForReadOnlySession(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
 	r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record_loan_given","arguments":{}}}`))
 	w := httptest.NewRecorder()
 	(&server{}).mcp(w, r, session{scope: oauthReadScope})
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "finance:write permission required") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "finance:write permission required") || !strings.Contains(w.Body.String(), "mcp/www_authenticate") || !strings.Contains(w.Header().Get("WWW-Authenticate"), "insufficient_scope") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

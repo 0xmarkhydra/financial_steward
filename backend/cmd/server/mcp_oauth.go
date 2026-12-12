@@ -65,6 +65,12 @@ func oauthValidScope(raw string) bool {
 	}
 	return seen[oauthReadScope]
 }
+func oauthConsentScope(requested, optionalWrite string) string {
+	if optionalWrite == "yes" && oauthValidScope(requested) && !oauthHasScope(requested, oauthWriteScope) {
+		return requested + " " + oauthWriteScope
+	}
+	return requested
+}
 func oauthHasScope(have, scope string) bool {
 	for _, item := range strings.Fields(have) {
 		if item == scope {
@@ -226,12 +232,13 @@ input{border:1px solid #d1dfdf;border-radius:9px;padding:13px;font-size:14px}but
 small{color:#9b5a3a}ul{font-size:13px;line-height:1.7;color:#526d7b}</style></head><body><main>
 <p>🔒 <b>Quản gia tài chính</b> · Kết nối MCP</p><h1>Cho phép ChatGPT truy cập thông tin tài chính?</h1>
 <p>Bạn đang cấp quyền cho một kết nối bên ngoài. Hãy xác nhận đây là yêu cầu do bạn chủ động thực hiện.</p>
-<ul><li>Đọc tổng hợp thu chi, lịch thanh toán và hạn mức chi.</li><li>Không đọc mã thẻ, OTP hay mật khẩu.</li>{{if .Write}}<li>Được đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi giao dịch, công nợ, ngân sách, lịch thu chi và phường theo yêu cầu của bạn; không chuyển tiền thật.</li>{{else}}<li>Không được tạo, sửa hoặc xóa giao dịch.</li>{{end}}</ul>
+<ul><li>Đọc tổng hợp thu chi, lịch thanh toán và hạn mức chi.</li><li>Không đọc mã thẻ, OTP hay mật khẩu.</li>{{if .Write}}<li>Được đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi giao dịch, công nợ, ngân sách, lịch thu chi và phường theo yêu cầu của bạn; không chuyển tiền thật.</li>{{else}}<li>Mặc định không được tạo, sửa hoặc xóa giao dịch. Bạn có thể chủ động cấp thêm quyền ghi bên dưới.</li>{{end}}</ul>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}">
 <label>Email tài khoản Quản gia<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
 <label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>
 <label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với phạm vi {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên.</label>
+{{if not .Write}}<label><input style="margin-right:6px" type="checkbox" name="grant_write" value="yes"> Tôi cũng cho phép ChatGPT đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi tài chính (không chuyển tiền thật).</label>{{end}}
 <button type="submit">Đăng nhập và cấp quyền</button></form>
 <p><small>{{.Error}}</small></p><p>Chỉ tiếp tục nếu đường dẫn trình duyệt bắt đầu bằng <b>{{.Issuer}}</b>. Đóng trang để hủy.</p>
 </main></body></html>`
@@ -384,6 +391,8 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		oauthAuthorizeError(w, r, 500, "server_error", "consent_session_lookup_failed")
 		return
 	}
+	// Only explicit, authenticated resource-owner consent may expand the requested scope.
+	// Never elevate an existing access/refresh token or grant silently on reconnect.
 	var u user
 	var hashed string
 	err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
@@ -396,6 +405,7 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 500, "server_error")
 		return
 	}
+	scope = oauthConsentScope(scope, r.PostForm.Get("grant_write"))
 	if _, err = tx.ExecContext(r.Context(), `DELETE FROM mcp_oauth_pending WHERE id_hash=$1`, oauthHash(requestID)); err != nil {
 		oauthError(w, 500, "server_error")
 		return

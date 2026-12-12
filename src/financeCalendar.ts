@@ -1,6 +1,6 @@
 import type {FinanceData} from './types';
 import {localISO,monthKey,total} from './finance';
-import {phuongDate,phuongRoundRemaining,phuongCycleLabel} from './phuong';
+import {phuongDate,phuongProjectRound,phuongCycleLabel} from './phuong';
 import {installmentRemaining} from './debtCommand';
 
 export type CalendarCategory='planned-out'|'planned-in'|'actual-out'|'actual-in'|'rollover'|'completed';
@@ -67,29 +67,21 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
    amount:rollover.amount,kind:'rollover',source:'rollover',target:'rollovers',addToExpected:false,
    detail:'Mốc cần xử lý đáo hạn, không được cộng như tiền chi thực tế hay dòng tiền ra dự kiến. Phí dự kiến cần theo dõi riêng.'});
  }
- const entriesByRound=new Map<string,{contributed:number;paidOut:boolean}>();
- for(const e of data.phuongEntries||[]){
-  const key=e.groupId+':'+e.round;
-  const item=entriesByRound.get(key)||{contributed:0,paidOut:false};
-  if(e.kind==='contribution')item.contributed+=e.amount;
-  if(e.kind==='payout')item.paidOut=true;
-  entriesByRound.set(key,item);
- }
  for(const group of data.phuongGroups||[]){
   if(group.status!=='active')continue;
   for(let round=1;round<=group.rounds;round++){
    const date=phuongDate(group,round),ym=monthKey(date);
    if(ym>month)break;
    if(ym!==month)continue;
-   const paid=entriesByRound.get(group.id+':'+round);
-   const remaining=phuongRoundRemaining(data,group,round);
+   const projection=phuongProjectRound(data,group,round);
+   const remaining=projection.expectedOut;
    if(remaining>0)push({id:'phuong:due:'+group.id+':'+round,date,title:'Góp phường: '+group.name+' · Kỳ '+round,
     amount:remaining,kind:'planned-out',source:'phuong',target:'phuong',addToExpected:true,
     detail:'Góp chưa đủ theo bản ghi kỳ này. Lịch tính theo '+phuongCycleLabel(group)+'.'});
-   if(group.payoutRound===round&&!paid?.paidOut)push({id:'phuong:receive:'+group.id+':'+round,date,
-    title:'Dự kiến lĩnh: '+group.name+' · Kỳ '+round,amount:group.payoutExpected||0,
-    kind:'planned-in',source:'phuong',target:'phuong',addToExpected:group.payoutExpected!==undefined&&group.payoutExpected>0,
-    detail:group.payoutExpected?'Tiền dự kiến lĩnh phường, không phải lợi nhuận; cần đối chiếu thực nhận.':'Chưa khai báo số tiền lĩnh, không cộng vào tổng tiền dự kiến thu.'});
+   for(const p of projection.payouts)push({id:'phuong:receive:'+group.id+':'+round+':'+p.shareIndex,date,
+    title:'Dự kiến lĩnh: '+group.name+' · Kỳ '+round+' · Suất '+p.shareIndex,amount:p.expectedNet||0,
+    kind:'planned-in',source:'phuong',target:'phuong',addToExpected:p.expectedNet!==undefined&&p.expectedNet>0,
+    detail:p.expectedNet?'Tiền thực nhận dự kiến, không phải lợi nhuận.':'Chưa khai báo số tiền lĩnh.'});
   }
  }
  for(const plan of data.cashPlans||[]){

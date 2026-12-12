@@ -87,22 +87,33 @@ type Rollover struct {
 	CompletedAt string  `json:"completedAt"`
 	Note        string  `json:"note"`
 }
+type PhuongPayoutPlan struct {
+	ShareIndex        int      `json:"shareIndex"`
+	Round             int      `json:"round"`
+	ExpectedNet       *float64 `json:"expectedNet,omitempty"`
+	ExpectedIncrement *float64 `json:"expectedIncrement,omitempty"`
+	ExpectedWithheld  *float64 `json:"expectedWithheld,omitempty"`
+	CoversRound       bool     `json:"coversRound,omitempty"`
+}
 type PhuongGroup struct {
-	ID             string  `json:"id"`
-	Name           string  `json:"name"`
-	Organizer      string  `json:"organizer"`
-	Role           string  `json:"role"`
-	Contribution   float64 `json:"contribution"`
-	Cycle          string  `json:"cycle"`
-	IntervalDays   int     `json:"intervalDays,omitempty"`
-	IntervalMonths int     `json:"intervalMonths,omitempty"`
-	ShareCount     int     `json:"shareCount,omitempty"`
-	StartDate      string  `json:"startDate"`
-	Rounds         int     `json:"rounds"`
-	PayoutRound    int     `json:"payoutRound,omitempty"`
-	PayoutExpected float64 `json:"payoutExpected,omitempty"`
-	Status         string  `json:"status"`
-	Note           string  `json:"note"`
+	ID             string             `json:"id"`
+	Name           string             `json:"name"`
+	Organizer      string             `json:"organizer"`
+	Role           string             `json:"role"`
+	Contribution   float64            `json:"contribution"`
+	Cycle          string             `json:"cycle"`
+	IntervalDays   int                `json:"intervalDays,omitempty"`
+	IntervalMonths int                `json:"intervalMonths,omitempty"`
+	ShareCount     int                `json:"shareCount,omitempty"`
+	AnchorRound    int                `json:"anchorRound,omitempty"`
+	MonthlyDays    []int              `json:"monthlyDays,omitempty"`
+	PayoutPlans    []PhuongPayoutPlan `json:"payoutPlans,omitempty"`
+	StartDate      string             `json:"startDate"`
+	Rounds         int                `json:"rounds"`
+	PayoutRound    int                `json:"payoutRound,omitempty"`
+	PayoutExpected float64            `json:"payoutExpected,omitempty"`
+	Status         string             `json:"status"`
+	Note           string             `json:"note"`
 }
 type PhuongEntry struct {
 	ID                   string   `json:"id"`
@@ -110,6 +121,7 @@ type PhuongEntry struct {
 	ShareIndex           int      `json:"shareIndex,omitempty"`
 	PostPayoutIncrement  *float64 `json:"postPayoutIncrement,omitempty"`
 	WithheldContribution float64  `json:"withheldContribution,omitempty"`
+	CoversRound          bool     `json:"coversRound,omitempty"`
 	Date                 string   `json:"date"`
 	Round                int      `json:"round"`
 	Kind                 string   `json:"kind"`
@@ -293,22 +305,62 @@ func (d Data) Validate() error {
 	groupShares := map[string]int{}
 	payoutShares := map[string]map[int]bool{}
 	for _, v := range d.PhuongGroups {
-		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Organizer) > 140 || !amount(v.Contribution) || v.Contribution <= 0 || !validDate(v.StartDate) || v.Rounds < 1 || v.Rounds > 520 || v.PayoutRound < 0 || v.PayoutRound > v.Rounds || !amount(v.PayoutExpected) || len(v.Note) > 2000 {
+		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Organizer) > 140 || !amount(v.Contribution) || v.Contribution <= 0 || (v.StartDate != "" && !validDate(v.StartDate)) || (v.Status != "draft" && (!validDate(v.StartDate) || v.Rounds < 1)) || v.Rounds < 0 || v.Rounds > 520 || v.PayoutRound < 0 || (v.Rounds > 0 && v.PayoutRound > v.Rounds) || !amount(v.PayoutExpected) || len(v.Note) > 2000 {
 			return errors.New("invalid phuong group")
 		}
 		if v.Cycle != "daily" && v.Cycle != "weekly" && v.Cycle != "monthly" {
 			return errors.New("invalid phuong cycle")
 		}
-		if v.IntervalDays < 0 || v.IntervalDays > 3660 || v.IntervalMonths < 0 || v.IntervalMonths > 120 || (v.IntervalDays > 0 && v.IntervalMonths > 0) || v.ShareCount < 0 || v.ShareCount > v.Rounds || !amount(v.Contribution*float64(max(1, v.ShareCount))) {
+		if v.IntervalDays < 0 || v.IntervalDays > 3660 || v.IntervalMonths < 0 || v.IntervalMonths > 120 || (v.IntervalDays > 0 && v.IntervalMonths > 0) || v.ShareCount < 0 || v.ShareCount > 520 || (v.Rounds > 0 && v.ShareCount > v.Rounds) || !amount(v.Contribution*float64(max(1, v.ShareCount))) {
 			return errors.New("invalid phuong interval or shares")
+		}
+		if v.AnchorRound < 0 || v.AnchorRound > 520 || (v.Rounds > 0 && v.AnchorRound > v.Rounds) {
+			return errors.New("invalid phuong anchor")
+		}
+		if len(v.MonthlyDays) > 0 {
+			if v.IntervalDays > 0 || v.IntervalMonths > 0 || len(v.MonthlyDays) > 31 {
+				return errors.New("conflicting phuong schedule")
+			}
+			prev := 0
+			for _, day := range v.MonthlyDays {
+				if day <= prev || day > 28 {
+					return errors.New("monthly days must be increasing, 1–28")
+				}
+				prev = day
+			}
+			if v.StartDate != "" {
+				t, _ := time.Parse("2006-01-02", v.StartDate)
+				found := false
+				for _, day := range v.MonthlyDays {
+					if day == t.Day() {
+						found = true
+					}
+				}
+				if !found {
+					return errors.New("anchor date not in monthly days")
+				}
+			}
+		}
+		planned := map[int]bool{}
+		for _, p := range v.PayoutPlans {
+			if p.ShareIndex < 1 || p.ShareIndex > max(1, v.ShareCount) || planned[p.ShareIndex] || p.Round < 1 || p.Round > 520 || (v.Rounds > 0 && p.Round > v.Rounds) || (p.ExpectedNet != nil && (!amount(*p.ExpectedNet) || *p.ExpectedNet <= 0)) || (p.ExpectedIncrement != nil && !amount(*p.ExpectedIncrement)) || (p.ExpectedWithheld != nil && !amount(*p.ExpectedWithheld)) || (p.CoversRound && p.ExpectedNet == nil) {
+				return errors.New("invalid phuong payout plan")
+			}
+			planned[p.ShareIndex] = true
+		}
+		if len(v.PayoutPlans) > 0 && (v.PayoutRound != 0 || v.PayoutExpected != 0) {
+			return errors.New("legacy and per-share payout plans conflict")
 		}
 		if v.Role != "member" && v.Role != "organizer" {
 			return errors.New("invalid phuong role")
 		}
-		if v.Status != "active" && v.Status != "paused" && v.Status != "completed" {
+		if v.Status != "active" && v.Status != "paused" && v.Status != "completed" && v.Status != "draft" {
 			return errors.New("invalid phuong status")
 		}
 		groups[v.ID] = v.Rounds
+		if v.Status == "draft" {
+			groups[v.ID] = 0
+		}
 		groupShares[v.ID] = max(1, v.ShareCount)
 		payoutShares[v.ID] = map[int]bool{}
 	}
@@ -323,7 +375,7 @@ func (d Data) Validate() error {
 		if v.ShareIndex < 0 || v.ShareIndex > groupShares[v.GroupID] || !amount(v.WithheldContribution) || (v.PostPayoutIncrement != nil && !amount(*v.PostPayoutIncrement)) {
 			return errors.New("invalid phuong share or payout amount")
 		}
-		if v.Kind != "payout" && (v.ShareIndex != 0 || v.PostPayoutIncrement != nil || v.WithheldContribution != 0) {
+		if v.Kind != "payout" && (v.ShareIndex != 0 || v.PostPayoutIncrement != nil || v.WithheldContribution != 0 || v.CoversRound) {
 			return errors.New("payout metadata on non-payout event")
 		}
 		if v.Kind == "payout" {

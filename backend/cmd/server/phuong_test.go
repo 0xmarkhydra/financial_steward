@@ -84,3 +84,99 @@ func TestCustomPhuongIntervalsAndShares(t *testing.T) {
 		t.Fatal("duplicate share payout accepted")
 	}
 }
+
+func TestPhuongV2ForecastAndSettlement(t *testing.T) {
+	d := finance.Empty()
+	loc := time.FixedZone("ICT", 7*3600)
+	net, inc, inc2 := 140000000.0, 3000000.0, 2000000.0
+	g := finance.PhuongGroup{ID: "g", Name: "Synthetic", Role: "member", Contribution: 10000000, ShareCount: 2, Cycle: "monthly", IntervalMonths: 3, AnchorRound: 2, StartDate: "2027-01-20", Rounds: 8, Status: "active", PayoutPlans: []finance.PhuongPayoutPlan{{ShareIndex: 1, Round: 2, ExpectedNet: &net, ExpectedIncrement: &inc, CoversRound: true}}}
+	d.PhuongGroups = []finance.PhuongGroup{g}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for round, want := range map[int]string{1: "2026-10-20", 2: "2027-01-20", 3: "2027-04-20"} {
+		day, err := phuongDate(g, round, loc)
+		if err != nil || day.Format("2006-01-02") != want {
+			t.Fatal(day, err)
+		}
+	}
+	p := phuongProjectRound(g, nil, 2)
+	if p.ExpectedIn != net || p.ExpectedOut != 0 || p.ActualRemaining != 20000000 {
+		t.Fatal(p)
+	}
+	p = phuongProjectRound(g, nil, 3)
+	if p.ExpectedOut != 23000000 || p.ConfirmedGross != 20000000 {
+		t.Fatal(p)
+	}
+	if finance.CashMovement(d, "2027-01-01", "2027-01-31").Net != 0 {
+		t.Fatal("forecast changed cash")
+	}
+	e := finance.PhuongEntry{ID: "p", GroupID: "g", ShareIndex: 1, Round: 2, Kind: "payout", Date: "2027-01-20", Amount: net, CoversRound: true, PostPayoutIncrement: &inc}
+	d.PhuongEntries = append(d.PhuongEntries, e)
+	p = phuongProjectRound(g, d.PhuongEntries, 2)
+	if p.ExpectedOut != 0 || p.ExpectedIn != 0 || p.ActualRemaining != 0 {
+		t.Fatal(p)
+	}
+	if finance.CashMovement(d, "2027-01-01", "2027-01-31").Net != net {
+		t.Fatal("net payout not exactly once")
+	}
+	p = phuongProjectRound(g, d.PhuongEntries, 3)
+	if p.ConfirmedGross != 23000000 || p.ExpectedOut != 23000000 {
+		t.Fatal(p)
+	}
+	d.PhuongEntries = append(d.PhuongEntries, finance.PhuongEntry{ID: "p2", GroupID: "g", ShareIndex: 2, Round: 4, Kind: "payout", Date: "2027-07-20", Amount: 100000000, PostPayoutIncrement: &inc2})
+	if p = phuongProjectRound(g, d.PhuongEntries, 5); p.ExpectedOut != 25000000 {
+		t.Fatal(p)
+	}
+}
+
+func TestPhuongV2FixedDaysAndDraft(t *testing.T) {
+	d := finance.Empty()
+	g := finance.PhuongGroup{ID: "g", Name: "Synthetic", Role: "member", Contribution: 1000000, Cycle: "monthly", MonthlyDays: []int{2, 12, 22}, AnchorRound: 3, StartDate: "2026-12-22", Status: "draft"}
+	d.PhuongGroups = []finance.PhuongGroup{g}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for round, want := range map[int]string{1: "2026-12-02", 2: "2026-12-12", 3: "2026-12-22", 4: "2027-01-02", 5: "2027-01-12", 6: "2027-01-22"} {
+		day, err := phuongDate(g, round, time.UTC)
+		if err != nil || day.Format("2006-01-02") != want {
+			t.Fatal(day, err)
+		}
+	}
+}
+
+func TestPhuongV2MCPActivationAndActualGuards(t *testing.T) {
+	d := finance.Empty()
+	call := func(name, id string, args map[string]any) error {
+		args["requestKey"] = "test-" + id
+		_, err := applyMCPWrite(&d, name, args, id, "2027-01-20")
+		return err
+	}
+	if err := call("create_phuong_group", "group001", map[string]any{"name": "Synthetic", "role": "member", "contribution": float64(10000000), "cycle": "monthly", "intervalMonths": float64(3), "shareCount": float64(2), "status": "draft"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("set_phuong_payout_plan", "plan001", map[string]any{"groupId": "group001", "shareIndex": float64(1), "round": float64(2), "expectedNet": float64(140000000), "expectedIncrement": float64(3000000), "coversRound": true}); err != nil {
+		t.Fatal(err)
+	}
+	d.CashPlans = []finance.CashPlan{{ID: "receipt", Title: "Legacy", Direction: "in", Amount: 140000000, DueDate: "2027-01-20", Status: "planned"}, {ID: "pay", Title: "Legacy", Direction: "out", Amount: 23000000, DueDate: "2027-04-20", Status: "planned"}}
+	if err := call("activate_phuong_group", "act001", map[string]any{"groupId": "group001", "startDate": "2027-01-20", "anchorRound": float64(2), "rounds": float64(8), "legacyPlanLinks": []any{map[string]any{"planId": "receipt", "round": float64(2), "shareIndex": float64(1)}, map[string]any{"planId": "pay", "round": float64(3)}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range d.CashPlans {
+		if p.Status != "cancelled" {
+			t.Fatal(p)
+		}
+	}
+	if err := call("record_phuong_entry", "paid001", map[string]any{"groupId": "group001", "round": float64(2), "kind": "payout", "shareIndex": float64(1), "amount": float64(140000000), "postPayoutIncrement": float64(3000000), "coversRound": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("record_phuong_entry", "paid002", map[string]any{"groupId": "group001", "round": float64(2), "kind": "payout", "shareIndex": float64(1), "amount": float64(140000000), "postPayoutIncrement": float64(3000000), "coversRound": true}); err == nil {
+		t.Fatal("duplicate payout allowed")
+	}
+	if err := call("record_phuong_entry", "paid003", map[string]any{"groupId": "group001", "round": float64(2), "kind": "contribution", "amount": float64(20000000)}); err == nil {
+		t.Fatal("double contribution allowed")
+	}
+	if len(d.PhuongEntries) != 1 {
+		t.Fatal(d.PhuongEntries)
+	}
+}

@@ -205,7 +205,7 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
 		t.Fatal(err)
 	}
-	if len(reply.Result.Tools) != 28 {
+	if len(reply.Result.Tools) != 32 {
 		t.Fatal(len(reply.Result.Tools))
 	}
 	for _, tool := range reply.Result.Tools {

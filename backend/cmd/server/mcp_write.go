@@ -42,8 +42,12 @@ func mcpExtraTools() []any {
 	add("record_debt_payment", "Record actual debt payment; supply separate principal, interest and fees. Resolve debt ID first.", map[string]any{"debtId": str, "principal": money, "interest": money, "fee": money, "date": date, "period": str, "note": str}, []string{"debtId", "principal", "interest", "fee"}, true)
 	add("create_cash_plan", "Schedule expected future receipt or payment; not actual cash.", map[string]any{"title": str, "direction": enum("in", "out"), "amount": money, "dueDate": date, "note": str}, []string{"title", "direction", "amount", "dueDate"}, true)
 	add("set_budget", "Set or update monthly category budget.", map[string]any{"category": str, "amount": money}, []string{"category", "amount"}, true)
-	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money}, []string{"groupId", "round", "kind", "amount"}, true)
-	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle", "startDate", "rounds"}, true)
+	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
+	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "anchorRound": integer, "monthlyDays": map[string]any{"type": "array", "items": integer, "minItems": 1, "maxItems": 28}, "status": enum("draft", "active"), "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle"}, true)
+	add("activate_phuong_group", "Complete a draft with confirmed anchor date, anchor round and total rounds. Optional legacyPlanLinks atomically supersede exact matching manual plans before activation. No cash movement.", map[string]any{"groupId": str, "startDate": date, "anchorRound": integer, "rounds": integer, "legacyPlanLinks": map[string]any{"type": "array", "minItems": 1, "maxItems": 520, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"planId": str, "round": integer, "shareIndex": integer}, "required": []string{"planId", "round"}}}}, []string{"groupId", "startDate", "anchorRound", "rounds"}, true)
+	add("set_phuong_payout_plan", "Set or replace expected net payout for one share. Never records cash. coversRound means all remaining contribution for this round will be covered, not deducted again. Unknown fields omitted.", map[string]any{"groupId": str, "shareIndex": integer, "round": integer, "expectedNet": money, "expectedIncrement": money, "expectedWithheld": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "shareIndex", "round"}, true)
+	add("link_phuong_cash_plan", "Supersede a matching manual planned cashflow with the group projection atomically. Exact direction, amount and date must match; no actual money recorded.", map[string]any{"groupId": str, "planId": str, "round": integer, "shareIndex": integer}, []string{"groupId", "planId", "round"}, true)
+	add("get_phuong_projection", "Read per-round confirmed obligations and conditional forecast, no real cash movement.", map[string]any{"groupId": str, "round": integer}, []string{"groupId", "round"}, false)
 	add("create_rollover", "Schedule a debt maturity/rollover marker, not a payment or refinance action. Resolve debt ID.", map[string]any{"debtId": str, "kind": enum("card", "loan"), "dueDate": date, "amount": money, "fee": money, "funding": enum("own", "bank_transfer", "refinance", "other"), "note": str}, []string{"debtId", "kind", "dueDate", "amount", "funding"}, true)
 	add("update_rollover_status", "Mark an existing rollover completed or cancelled, without recording cash or changing debt principal.", map[string]any{"rolloverId": str, "status": enum("completed", "cancelled"), "date": date}, []string{"rolloverId", "status"}, true)
 	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str}, []string{"planId", "amount", "category"}, true)
@@ -105,6 +109,51 @@ func validateExtra(name string, args map[string]any) error {
 					}
 				}
 			case "array":
+				if k == "legacyPlanLinks" {
+					rows, ok := v.([]any)
+					if !ok || len(rows) < 1 || len(rows) > 520 {
+						return fmt.Errorf("invalid legacyPlanLinks")
+					}
+					for _, row := range rows {
+						m, ok := row.(map[string]any)
+						if !ok || len(m) < 2 || len(m) > 3 {
+							return fmt.Errorf("invalid legacy link")
+						}
+						id, ok := m["planId"].(string)
+						if !ok || strings.TrimSpace(id) == "" || len(id) > 100 {
+							return fmt.Errorf("invalid planId")
+						}
+						for key, val := range m {
+							if key == "planId" {
+								continue
+							}
+							if key != "round" && key != "shareIndex" {
+								return fmt.Errorf("unknown link field")
+							}
+							n, ok := val.(float64)
+							if !ok || n < 1 || n > 520 || n != float64(int(n)) {
+								return fmt.Errorf("invalid link round/share")
+							}
+						}
+						if _, ok := m["round"]; !ok {
+							return fmt.Errorf("missing link round")
+						}
+					}
+					break
+				}
+				if k == "monthlyDays" {
+					rows, ok := v.([]any)
+					if !ok || len(rows) < 1 || len(rows) > 28 {
+						return fmt.Errorf("invalid monthlyDays")
+					}
+					for _, row := range rows {
+						n, ok := row.(float64)
+						if !ok || n < 1 || n > 28 || n != float64(int(n)) {
+							return fmt.Errorf("invalid monthly day")
+						}
+					}
+					break
+				}
 				rows, ok := v.([]any)
 				if !ok || len(rows) == 0 || len(rows) > 600 {
 					return fmt.Errorf("invalid %s", k)
@@ -143,6 +192,41 @@ func validateExtra(name string, args map[string]any) error {
 		return nil
 	}
 	return fmt.Errorf("unknown tool")
+}
+func supersedePhuongPlan(d *finance.Data, g finance.PhuongGroup, planID string, round, share int) (any, error) {
+	if g.Status != "active" || round < 1 || round > g.Rounds {
+		return nil, fmt.Errorf("group round not active")
+	}
+	day, err := phuongDate(g, round, time.FixedZone("ICT", 7*3600))
+	if err != nil {
+		return nil, err
+	}
+	projected := phuongProjectRound(g, d.PhuongEntries, round)
+	for i := range d.CashPlans {
+		p := &d.CashPlans[i]
+		if p.ID != planID {
+			continue
+		}
+		if p.Status != "planned" || p.DueDate != day.Format("2006-01-02") {
+			return nil, fmt.Errorf("plan date or status mismatch")
+		}
+		expected := projected.ExpectedOut
+		if p.Direction == "in" {
+			expected = 0
+			for _, pp := range projected.Payouts {
+				if pp.ShareIndex == share && pp.ExpectedNet != nil {
+					expected = *pp.ExpectedNet
+				}
+			}
+		}
+		if expected <= 0 || p.Amount != expected {
+			return nil, fmt.Errorf("plan amount mismatch")
+		}
+		p.Status = "cancelled"
+		p.Note += " | Superseded by phuong " + g.ID + ":" + fmt.Sprint(round) + ":" + fmt.Sprint(share)
+		return *p, nil
+	}
+	return nil, fmt.Errorf("cash plan not found")
 }
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
 	if err := validateExtra(name, args); err != nil {
@@ -304,17 +388,147 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		}
 		output = v
 	case "record_phuong_entry":
-		v := finance.PhuongEntry{ID: recordID, GroupID: s("groupId"), Round: int(n("round")), Kind: s("kind"), Amount: amount, Date: date, Note: s("note"), ShareIndex: int(n("shareIndex")), WithheldContribution: n("withheldContribution")}
+		v := finance.PhuongEntry{ID: recordID, GroupID: s("groupId"), Round: int(n("round")), Kind: s("kind"), Amount: amount, Date: date, Note: s("note"), ShareIndex: int(n("shareIndex")), WithheldContribution: n("withheldContribution"), CoversRound: args["coversRound"] == true}
 		if _, ok := args["postPayoutIncrement"]; ok {
 			inc := n("postPayoutIncrement")
 			v.PostPayoutIncrement = &inc
 		}
+		found := false
+		for _, g := range d.PhuongGroups {
+			if g.ID != v.GroupID {
+				continue
+			}
+			found = true
+			if g.Status == "draft" || g.Status == "completed" {
+				return nil, fmt.Errorf("group not open for actual entries")
+			}
+			if v.Round < 1 || v.Round > g.Rounds {
+				return nil, fmt.Errorf("round outside group")
+			}
+			for _, e := range d.PhuongEntries {
+				if e.GroupID == g.ID && e.Kind == "payout" && v.Kind == "payout" && max(1, e.ShareIndex) == max(1, v.ShareIndex) {
+					return nil, fmt.Errorf("share already paid out")
+				}
+			}
+			remaining := phuongRoundRemaining(g, d.PhuongEntries, v.Round)
+			if v.Kind == "contribution" && v.Amount > remaining {
+				return nil, fmt.Errorf("contribution exceeds round outstanding")
+			}
+			if v.Kind == "payout" && v.CoversRound && v.WithheldContribution > 0 && v.WithheldContribution != remaining {
+				return nil, fmt.Errorf("full coverage conflicts with withholding amount")
+			}
+			if v.Kind == "payout" && v.WithheldContribution > remaining {
+				return nil, fmt.Errorf("withholding exceeds round outstanding")
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("phuong group not found")
+		}
 		d.PhuongEntries = append(d.PhuongEntries, v)
 		output = v
 	case "create_phuong_group":
-		v := finance.PhuongGroup{ID: recordID, Name: s("name"), Organizer: s("organizer"), Role: s("role"), Contribution: n("contribution"), Cycle: s("cycle"), IntervalDays: int(n("intervalDays")), IntervalMonths: int(n("intervalMonths")), ShareCount: int(n("shareCount")), StartDate: s("startDate"), Rounds: int(n("rounds")), PayoutRound: int(n("payoutRound")), PayoutExpected: n("payoutExpected"), Status: "active", Note: s("note")}
+		v := finance.PhuongGroup{ID: recordID, Name: s("name"), Organizer: s("organizer"), Role: s("role"), Contribution: n("contribution"), Cycle: s("cycle"), IntervalDays: int(n("intervalDays")), IntervalMonths: int(n("intervalMonths")), ShareCount: int(n("shareCount")), AnchorRound: int(n("anchorRound")), StartDate: s("startDate"), Rounds: int(n("rounds")), PayoutRound: int(n("payoutRound")), PayoutExpected: n("payoutExpected"), Status: "active", Note: s("note")}
+		if s("status") == "draft" || v.Rounds == 0 || v.StartDate == "" {
+			v.Status = "draft"
+		}
+		if rows, ok := args["monthlyDays"].([]any); ok {
+			for _, row := range rows {
+				v.MonthlyDays = append(v.MonthlyDays, int(row.(float64)))
+			}
+		}
 		d.PhuongGroups = append(d.PhuongGroups, v)
 		output = v
+	case "activate_phuong_group":
+		for i := range d.PhuongGroups {
+			g := &d.PhuongGroups[i]
+			if g.ID != s("groupId") {
+				continue
+			}
+			if g.Status != "draft" {
+				return nil, fmt.Errorf("only drafts can be activated")
+			}
+			g.StartDate = s("startDate")
+			g.AnchorRound = int(n("anchorRound"))
+			g.Rounds = int(n("rounds"))
+			g.Status = "active"
+			if err := d.Validate(); err != nil {
+				return nil, err
+			}
+			if rows, ok := args["legacyPlanLinks"].([]any); ok {
+				for _, row := range rows {
+					m := row.(map[string]any)
+					share, _ := m["shareIndex"].(float64)
+					if _, err := supersedePhuongPlan(d, *g, m["planId"].(string), int(m["round"].(float64)), int(share)); err != nil {
+						return nil, err
+					}
+				}
+			}
+			output = *g
+			break
+		}
+	case "set_phuong_payout_plan":
+		for i := range d.PhuongGroups {
+			g := &d.PhuongGroups[i]
+			if g.ID != s("groupId") {
+				continue
+			}
+			share := int(n("shareIndex"))
+			if g.Status == "completed" {
+				return nil, fmt.Errorf("group completed")
+			}
+			for _, e := range d.PhuongEntries {
+				if e.GroupID == g.ID && e.Kind == "payout" && max(1, e.ShareIndex) == share {
+					return nil, fmt.Errorf("share already paid out")
+				}
+			}
+			if len(g.PayoutPlans) == 0 && g.PayoutRound > 0 {
+				p := finance.PhuongPayoutPlan{ShareIndex: 1, Round: g.PayoutRound}
+				if g.PayoutExpected > 0 {
+					v := g.PayoutExpected
+					p.ExpectedNet = &v
+				}
+				g.PayoutPlans = append(g.PayoutPlans, p)
+				g.PayoutRound = 0
+				g.PayoutExpected = 0
+			}
+			p := finance.PhuongPayoutPlan{ShareIndex: share, Round: int(n("round")), CoversRound: args["coversRound"] == true}
+			if _, ok := args["expectedNet"]; ok {
+				v := n("expectedNet")
+				p.ExpectedNet = &v
+			}
+			if _, ok := args["expectedIncrement"]; ok {
+				v := n("expectedIncrement")
+				p.ExpectedIncrement = &v
+			}
+			if _, ok := args["expectedWithheld"]; ok {
+				v := n("expectedWithheld")
+				p.ExpectedWithheld = &v
+			}
+			found := false
+			for j := range g.PayoutPlans {
+				if g.PayoutPlans[j].ShareIndex == share {
+					g.PayoutPlans[j] = p
+					found = true
+					break
+				}
+			}
+			if !found {
+				g.PayoutPlans = append(g.PayoutPlans, p)
+			}
+			output = *g
+			break
+		}
+	case "link_phuong_cash_plan":
+		for _, g := range d.PhuongGroups {
+			if g.ID == s("groupId") {
+				p, err := supersedePhuongPlan(d, g, s("planId"), int(n("round")), int(n("shareIndex")))
+				if err != nil {
+					return nil, err
+				}
+				output = p
+				break
+			}
+		}
 	case "create_rollover":
 		v := finance.Rollover{ID: recordID, DebtID: s("debtId"), Kind: s("kind"), DueDate: s("dueDate"), Amount: amount, Fee: n("fee"), Funding: s("funding"), Status: "planned", Note: s("note")}
 		d.Rollovers = append(d.Rollovers, v)
@@ -540,7 +754,7 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 	if err := validateExtra(name, args); err != nil {
 		return nil, err
 	}
-	if name == "list_financial_records" || name == "estimate_debt_payoff" {
+	if name == "list_financial_records" || name == "estimate_debt_payoff" || name == "get_phuong_projection" {
 		var raw []byte
 		if err := a.db.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", userID).Scan(&raw); err != nil {
 			return nil, fmt.Errorf("cannot load records")
@@ -548,6 +762,22 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		d, err := finance.Decode(raw)
 		if err != nil {
 			return nil, err
+		}
+		if name == "get_phuong_projection" {
+			for _, g := range d.PhuongGroups {
+				if g.ID == args["groupId"] {
+					round := int(args["round"].(float64))
+					if round < 1 || round > 520 || (g.Rounds > 0 && round > g.Rounds) || g.StartDate == "" {
+						return nil, fmt.Errorf("unknown round or anchor")
+					}
+					day, err := phuongDate(g, round, time.FixedZone("ICT", 7*3600))
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"groupId": g.ID, "round": round, "date": day.Format("2006-01-02"), "status": g.Status, "projection": phuongProjectRound(g, d.PhuongEntries, round)}, nil
+				}
+			}
+			return nil, fmt.Errorf("phuong group not found")
 		}
 		if name == "estimate_debt_payoff" {
 			for _, debt := range d.Debts {

@@ -15,8 +15,9 @@ export interface Budget { category: string; limit: number; }
 export interface Preferences { monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }
 export interface Rollover { id:string; debtId:string; kind:'card'|'loan'; dueDate:string; amount:number; fee:number; funding:'own'|'bank_transfer'|'refinance'|'other'; status:'planned'|'completed'|'cancelled'; completedAt:string; note:string; }
 export type PhuongCycle = 'daily' | 'weekly' | 'monthly';
-export interface PhuongGroup { id:string; name:string; organizer:string; role:'member'|'organizer'; contribution:number; cycle:PhuongCycle; intervalDays?:number; intervalMonths?:number; shareCount?:number; startDate:string; rounds:number; payoutRound?:number; payoutExpected?:number; status:'active'|'completed'|'paused'; note:string; }
-export interface PhuongEntry { id:string; groupId:string; date:string; round:number; shareIndex?:number; postPayoutIncrement?:number; withheldContribution?:number; kind:'contribution'|'payout'|'fee'; amount:number; note:string; }
+export interface PhuongPayoutPlan {shareIndex:number;round:number;expectedNet?:number;expectedIncrement?:number;expectedWithheld?:number;coversRound?:boolean;}
+export interface PhuongGroup { id:string; name:string; organizer:string; role:'member'|'organizer'; contribution:number; cycle:PhuongCycle; intervalDays?:number; intervalMonths?:number; shareCount?:number; anchorRound?:number; monthlyDays?:number[]; payoutPlans?:PhuongPayoutPlan[]; startDate:string; rounds:number; payoutRound?:number; payoutExpected?:number; status:'active'|'completed'|'paused'|'draft'; note:string; }
+export interface PhuongEntry { id:string; groupId:string; date:string; round:number; shareIndex?:number; postPayoutIncrement?:number; withheldContribution?:number; coversRound?:boolean; kind:'contribution'|'payout'|'fee'; amount:number; note:string; }
 export interface AgentMessage {id:string; role:'user'|'assistant';content:string;createdAt:string;}
 export interface CashPlan {id:string;title:string;direction:'in'|'out';amount:number;dueDate:string;status:'planned'|'completed'|'cancelled';note:string;completedAt?:string;linkedTransactionId?:string;}
 export interface Receivable {id:string;borrower:string;amount:number;date:string;dueDate?:string;note:string;receipts:{id:string;amount:number;date:string}[];}

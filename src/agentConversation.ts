@@ -2,7 +2,7 @@ import type {CashPlan, Debt, FinanceData, PhuongCycle, PhuongEntry, PhuongGroup,
 import {localISO,money,total} from './finance';
 import {financeReminders} from './debtCommand';
 import {analyzeSpending} from './spendingCoach';
-import {phuongAssessment,phuongDues} from './phuong';
+import {phuongAssessment,phuongDues,phuongRoundRemaining} from './phuong';
 import {calendarTodaysEvents,calendarTotals} from './financeCalendar';
 
 export type Draft =
@@ -45,8 +45,9 @@ export function startAgentDraft(text:string,data:FinanceData,today=localISO()):D
    return {kind:'cash_plan',direction:/\b(can thu|phai thu|sap thu|se thu|hen thu)\b/.test(n)?'in':'out'};
  }
  const phuong=/\b(phuong|hui|choi ho|day ho|day hui)\b/i.test(n);
- const entry=/\b(da gop|vua gop|dong phuong|gop ky|nhan phuong|linh phuong|da linh)\b/.test(n);
- if(phuong && entry)return {kind:'phuong_entry',entryKind:/linh|nhan phuong/.test(n)?'payout':'contribution'};
+ const entry=/\b(da gop|vua gop|dong phuong|gop ky|nhan phuong|linh phuong|da linh|da lay|vua lay)\b/.test(n);
+ if(phuong && /\b(sap|se|du kien|chua lay|chua linh|chua nhan|chua dong|can dong|phai dong)\b/.test(n))return null;
+ if(phuong && entry)return {kind:'phuong_entry',entryKind:/linh|nhan phuong|lay phuong/.test(n)?'payout':'contribution'};
  if(phuong)return {kind:'phuong'};
  if(/\b(toi no|vay ngan hang|vay ban|the tin dung|khoan vay)\b/.test(n) && !/\b(tra no|da tra|dong lai)\b/.test(n))return {kind:'debt'};
  if(/\b(chi|tieu|mua|an sang|an trua|an toi|tra tien|thanh toan|thu nhap|nhan luong|nhan tien)\b/.test(n))return {kind:'transaction',type:/\b(thu nhap|nhan luong|nhan tien)\b/.test(n)?'income':'expense'};
@@ -108,7 +109,11 @@ function missing(d:Draft,data:FinanceData):string|null{
   if(!groups.length)return 'Bạn chưa ghi dây phường nào. Hãy kể về dây phường trước nhé.';
   if(!d.groupId)return 'Bạn đang nói về **dây phường nào**?';
   if(!d.round)return 'Khoản này thuộc **kỳ số mấy**?';
-  if(!d.amount && d.entryKind!=='contribution')return 'Bạn đã lĩnh/đóng phí **bao nhiêu tiền**?';
+  if(!d.amount)return 'Bạn đã thực trả hoặc thực nhận **bao nhiêu tiền**?';
+  const group=groups.find(g=>g.id===d.groupId);
+  if(!group||group.status==='draft'||group.status==='completed'||d.round<1||d.round>group.rounds)return 'Dây hoặc kỳ chưa hợp lệ, cần đối soát trước khi ghi.';
+  if(d.entryKind==='contribution'&&d.amount>phuongRoundRemaining(data,group,d.round))return 'Số tiền vượt nghĩa vụ còn lại của kỳ; cần kiểm tra trước khi lưu.';
+  if(d.entryKind==='payout')return 'Để tránh trừ tiền hai lần, hãy dùng MCP @money ghi rõ suất, tiền thực nhận, phần khấu trừ và mức tăng kỳ sau. Chat web chưa hỗ trợ đủ các trường này.';
   if(!d.date)return 'Ngày thực tế bạn đóng hoặc lĩnh tiền là ngày nào? Bạn có thể nói **hôm nay**.';
   return null;
  }
@@ -166,11 +171,13 @@ function describe(p:ProposedRecord,data:FinanceData){
 }
 export function agentTurn(input:string,current:Draft|null,data:FinanceData,today=localISO()):AgentReply{
  const n=normalize(input.trim());
+ if(/\b(phuong|hui)\b/.test(n)&&/\b(sap|se|du kien|chua lay|chua linh|chua nhan|chua dong|can dong|phai dong)\b/.test(n))return {text:'Đây là lịch dự kiến, không phải giao dịch thực tế. Dùng @money để cập nhật kế hoạch từng suất; chưa ghi tiền vào số dư.',draft:null};
  if(/^(huy|bo qua|thoi|cancel)$/.test(n))return {text:'Mình đã hủy bản nháp. Không có khoản tiền nào được ghi. Bạn muốn bổ sung thông tin gì tiếp?',draft:null};
  if(/^(xac nhan|dong y|luu|ok luu|luu lai)$/.test(n)){
   if(!current)return {text:'Hiện chưa có bản nháp nào đang chờ xác nhận. Bạn cứ kể thông tin tài chính, mình sẽ tạo bản nháp cho bạn xem trước.',draft:null};
   const need=missing(current,data);
   if(need)return {text:need,draft:current};
+  if(current.kind==='phuong_entry'&&current.date&&current.date>today)return {text:'Ngày giao dịch thực tế không thể ở tương lai.',draft:current};
   const p=proposal(current,data,today);
   return {text:'Mình đã nhận xác nhận. Mình sẽ lưu bản ghi này vào Quản gia và cập nhật lịch theo dõi.',draft:null,proposal:p};
  }

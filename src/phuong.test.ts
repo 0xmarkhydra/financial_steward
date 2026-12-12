@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {EMPTY_DATA} from './types';
 import type {FinanceData,PhuongGroup} from './types';
-import {phuongDate,phuongDues,phuongTotals,phuongRoundAmount,phuongRoundRemaining} from './phuong';
+import {phuongDate,phuongDues,phuongTotals,phuongRoundAmount,phuongRoundRemaining,phuongProjectRound} from './phuong';
 import {agentTurn,commitProposal,parseAgentAmount} from './agentConversation';
 import {parseData} from './storage';
 const today='2026-10-12';
@@ -101,5 +101,32 @@ describe('custom phuong intervals and shares',()=>{
   expect(()=>parseData(d)).not.toThrow();
   d.phuongEntries.push({...d.phuongEntries[0],id:'duplicate'});
   expect(()=>parseData(d)).toThrow();
+ });
+});
+describe('phuong V2 contract',()=>{
+ const g:PhuongGroup={...group,payoutRound:undefined,contribution:10000000,shareCount:2,intervalMonths:3,anchorRound:2,startDate:'2027-01-20',rounds:8,payoutPlans:[{shareIndex:1,round:2,expectedNet:140000000,expectedIncrement:3000000,coversRound:true}]};
+ it('anchors known round and keeps planned cash separate',()=>{
+  const d=state([g]);
+  expect(phuongDate(g,1)).toBe('2026-10-20');
+  expect(phuongDate(g,3)).toBe('2027-04-20');
+  expect(phuongProjectRound(d,g,2)).toMatchObject({expectedIn:140000000,expectedOut:0,actualRemaining:20000000});
+  expect(phuongProjectRound(d,g,3)).toMatchObject({confirmedGross:20000000,expectedOut:23000000});
+  expect(phuongTotals(d,g).netCash).toBe(0);
+  expect(parseData(d).phuongGroups?.[0].payoutPlans).toHaveLength(1);
+ });
+ it('settles a net payout once and applies both increments independently',()=>{
+  const d=state([g]);d.phuongEntries=[{id:'p',groupId:g.id,round:2,shareIndex:1,date:'2027-01-20',kind:'payout',amount:140000000,postPayoutIncrement:3000000,coversRound:true,note:''}];
+  expect(phuongProjectRound(d,g,2)).toMatchObject({expectedIn:0,expectedOut:0,actualRemaining:0});
+  expect(phuongProjectRound(d,g,3)).toMatchObject({confirmedGross:23000000,expectedOut:23000000});
+  expect(phuongTotals(d,g).netCash).toBe(140000000);
+  d.phuongEntries.push({id:'p2',groupId:g.id,round:4,shareIndex:2,date:'2027-07-20',kind:'payout',amount:100000000,postPayoutIncrement:2000000,note:''});
+  expect(phuongProjectRound(d,g,5).expectedOut).toBe(25000000);
+ });
+ it('preserves fixed monthly dates and unknown end date',()=>{
+  const draft:PhuongGroup={...g,cycle:'monthly',intervalMonths:undefined,monthlyDays:[2,12,22],anchorRound:3,startDate:'2026-12-22',rounds:0,status:'draft',payoutPlans:undefined};
+  const d=state([draft]);expect(()=>parseData(d)).not.toThrow();expect(phuongDate(draft,1)).toBe('2026-12-02');expect(phuongDate(draft,4)).toBe('2027-01-02');expect(phuongTotals(d,draft).endDate).toBeNull();expect(phuongDues(d)).toEqual([]);
+ });
+ it('does not record planned payouts as actual from web chat',()=>{
+  const d=state([g]);const x=agentTurn('Ngày 20/1/2027 sắp lĩnh phường 140 triệu',null,d,'2026-12-12');expect(x.proposal).toBeUndefined();expect(x.draft).toBeNull();
  });
 });

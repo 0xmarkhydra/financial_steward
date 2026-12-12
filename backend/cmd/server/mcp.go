@@ -291,20 +291,13 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			if date < today {
 				continue
 			}
-			left := phuongRoundRemaining(g, d.PhuongEntries, round)
-			if left > 0 {
-				upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: left, Kind: "phuong_contribution"})
+			projection := phuongProjectRound(g, d.PhuongEntries, round)
+			if projection.ExpectedOut > 0 {
+				upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: projection.ExpectedOut, Kind: "phuong_contribution"})
 			}
-			if g.PayoutRound == round && g.PayoutExpected > 0 {
-				paid := false
-				for _, e := range d.PhuongEntries {
-					if e.GroupID == g.ID && e.Round == round && e.Kind == "payout" {
-						paid = true
-						break
-					}
-				}
-				if !paid {
-					upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: g.PayoutExpected, Kind: "phuong_payout_expected"})
+			for _, p := range projection.Payouts {
+				if p.ExpectedNet != nil {
+					upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: *p.ExpectedNet, Kind: "phuong_payout_expected"})
 				}
 			}
 		}

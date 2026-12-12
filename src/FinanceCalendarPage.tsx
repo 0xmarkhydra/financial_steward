@@ -85,8 +85,16 @@ export default function FinanceCalendarPage({data,asOf,onAddPlan,onSettlePlan,on
   <div className="calendar-summary">
     <div className="panel calendar-summary-card expense"><div className="calendar-summary-label"><Clock3 size={18}/> Tổng dự kiến cần chi</div><strong>{money(summary.plannedOut)}</strong><small>Trả nợ tối thiểu còn thiếu, góp phường, lịch chi chủ động; không cộng trùng lãi hoặc đáo thẻ</small></div>
     <div className="panel calendar-summary-card income"><div className="calendar-summary-label"><ArrowDownLeft size={18}/> Dự kiến cần thu</div><strong>{money(summary.plannedIn)}</strong><small>Khoản phải thu và tiền lĩnh phường có khai báo giá trị</small></div>
-    <div className="panel calendar-summary-card actual"><div className="calendar-summary-label"><ReceiptText size={18}/> Đã thu / chi trong tháng</div><strong>{money(summary.actualIn)} <span>/</span> {money(summary.actualOut)}</strong><small>Đã thu / đã chi: từ giao dịch thực tế, nợ và phường</small></div>
+    <div className="panel calendar-summary-card actual"><div className="calendar-summary-label"><ReceiptText size={18}/> Đã thu / chi trong tháng</div><strong>{money(summary.actualIn)} <span>/</span> {money(summary.actualOut)}</strong><small>Đã thu / đã chi: từ giao dịch thực tế, nợ, phường và khoản cho vay</small></div>
   </div>
+  <section className="panel" style={{marginBottom:16}}>
+    <div className="section-heading"><div><div className="eyebrow">CÔNG NỢ PHẢI THU</div><h2>Khoản đã cho vay</h2></div><strong>{money((data.receivables||[]).reduce((sum,l)=>sum+l.amount-l.receipts.reduce((n,p)=>n+p.amount,0),0))}</strong></div>
+    {(data.receivables||[]).filter(l=>l.amount>l.receipts.reduce((sum,p)=>sum+p.amount,0)).map(l=>{
+      const remaining=l.amount-l.receipts.reduce((sum,p)=>sum+p.amount,0);
+      return <article className="calendar-event positive" key={l.id}><div className="calendar-event-type"><Wallet size={16}/><span>Phải thu</span></div><div className="calendar-event-body"><strong>{l.borrower}</strong><p>Cho vay {dateLabel(l.date)} · {l.dueDate?'Hạn '+dateLabel(l.dueDate):'Chưa hẹn ngày trả'}</p><p>Gốc {money(l.amount)} · Đã thu {money(l.amount-remaining)}</p></div><div className="calendar-event-amount">{money(remaining)}</div></article>;
+    })}
+    {!(data.receivables||[]).some(l=>l.amount>l.receipts.reduce((sum,p)=>sum+p.amount,0))&&<p className="muted-note">Không có khoản cho vay còn phải thu.</p>}
+  </section>
   <div className="calendar-workspace">
     <section className="panel calendar-main">
       <div className="calendar-topline"><div><span className="eyebrow">XEM THEO THÁNG</span><h2>{monthTitle}</h2></div><div className="calendar-month-controls"><button type="button" onClick={()=>navigateMonth(-1)} aria-label="Tháng trước"><ChevronLeft size={19}/></button><button className="calendar-today" type="button" onClick={goToday}>Hôm nay</button><button type="button" onClick={()=>navigateMonth(1)} aria-label="Tháng sau"><ChevronRight size={19}/></button></div></div>

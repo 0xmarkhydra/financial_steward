@@ -46,7 +46,7 @@ func TestOAuthBrowserNavigationOriginWithoutWideningAPICORS(t *testing.T) {
 func TestOAuthConsentPagePreservesFormOrigin(t *testing.T) {
 	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")
 	w := httptest.NewRecorder()
-	oauthHTML(w, "synthetic-request-id", "")
+	oauthHTML(w, "synthetic-request-id", "", oauthReadScope)
 	if got := w.Header().Get("Referrer-Policy"); got != "strict-origin" {
 		t.Fatalf("consent page must preserve same-origin form POST Origin without exposing query: %q", got)
 	}

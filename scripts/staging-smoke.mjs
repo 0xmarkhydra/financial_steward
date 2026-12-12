@@ -95,13 +95,13 @@ try {
     for(const [name,value] of Object.entries({
       response_type:'code',client_id:good.data.client_id,
       redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',
-      scope:'finance:read offline_access',state:randomBytes(16).toString('hex'),
+      scope:'finance:read finance:write offline_access',state:randomBytes(16).toString('hex'),
       code_challenge_method:'S256',code_challenge:codeChallenge,resource:api+'/mcp'
     }))authorizationUrl.searchParams.set(name,value);
     const browser=await fetch(authorizationUrl,{headers:{Origin:'https://chatgpt.com','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'},
       redirect:'manual',signal:AbortSignal.timeout(12000)});
     const consent=await browser.text();
-    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền đọc'),
+    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('đọc và ghi'),
       'ChatGPT cannot navigate to consent page: HTTP '+browser.status+' '+consent.slice(0,180));
     expected(!browser.headers.get('access-control-allow-origin'),'Cross-origin consent GET must not enable CORS');
     oauthFlow={clientId:good.data.client_id,verifier:codeVerifier,state:authorizationUrl.searchParams.get('state'),requestId:consent.match(/name="request_id" value="([^"]+)"/)?.[1]};
@@ -149,13 +149,28 @@ try {
     const replay=await exchange(fields);
     expected(replay.status===400,'OAuth code replay was accepted');
     const call=await request('/mcp','POST',{jsonrpc:'2.0',id:31,method:'tools/list',params:{}},issued.data.access_token);
-    expected(call.status===200 && call.data.result?.tools?.length===4,'OAuth token MCP scan failed');
+    expected(call.status===200 && call.data.result?.tools?.some(t=>t.name==='record_loan_given'),'OAuth token MCP scan failed');
     const fresh=await exchange({grant_type:'refresh_token',client_id:oauthFlow.clientId,refresh_token:issued.data.refresh_token,resource:api+'/mcp'});
     expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token,'OAuth refresh rotation failed HTTP '+fresh.status);
     const stale=await request('/mcp','POST',{jsonrpc:'2.0',id:32,method:'tools/list',params:{}},issued.data.access_token);
     expected(stale.status===401,'Rotated access token remained valid');
     const renewed=await request('/mcp','POST',{jsonrpc:'2.0',id:33,method:'tools/list',params:{}},fresh.data.access_token);
     expected(renewed.status===200,'Refreshed OAuth token MCP access failed');
+    const args={borrower:'Synthetic borrower',amount:3000000,requestKey:crypto.randomUUID()};
+    const invoke=async(name,arguments_,auth=fresh.data.access_token)=>request('/mcp','POST',{jsonrpc:'2.0',id:40,method:'tools/call',params:{name,arguments:arguments_}},auth);
+    const first=await invoke('record_loan_given',args);
+    expected(first.status===200 && first.data.result?.isError===false,'MCP loan write failed');
+    const receipt=JSON.parse(first.data.result.content[0].text);
+    const duplicate=await invoke('record_loan_given',args);
+    expected(duplicate.data.result?.isError===false && JSON.parse(duplicate.data.result.content[0].text).record.id===receipt.record.id,'Idempotent receipt mismatch');
+    const conflict=await invoke('record_loan_given',{...args,amount:1});
+    expected(conflict.data.result?.isError===true,'Idempotency key reuse with changed arguments accepted');
+    const denied=await invoke('record_loan_given',{...args,requestKey:crypto.randomUUID()},token);
+    expected(denied.data.result?.isError===true,'Legacy session unexpectedly allowed MCP write');
+    const repay=await invoke('record_loan_repayment',{loanId:receipt.record.id,amount:1000000,requestKey:crypto.randomUUID()});
+    expected(repay.data.result?.isError===false,'MCP partial repayment failed');
+    const stored=await request('/api/v1/state');
+    expected(stored.data.data.receivables.length===1 && stored.data.data.receivables[0].receipts[0].amount===1000000,'MCP loan state mismatch');
     const blocked=await request('/api/v1/state','GET',undefined,fresh.data.access_token);
     expected(blocked.status===401,'OAuth token must not access REST state');
   });

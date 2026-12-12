@@ -50,12 +50,12 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		result = map[string]any{}
 
 	case "tools/list":
-		result = map[string]any{"tools": []any{
+		result = map[string]any{"tools": append([]any{
 			map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "suggest_spending_budget", "description": "Read-only budget guidance using user-provided monthly income, essentials, reserve and debt minimums.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		}}
+		}, mcpExtraTools()...)}
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -64,6 +64,19 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Invalid params"}})
 			return
+		}
+		if isMCPExtra(p.Name) {
+			if !oauthHasScope(s.scope, oauthWriteScope) {
+				result = mcpToolResult(map[string]any{"error": "finance:write permission required; reconnect and grant write access"}, true)
+			} else {
+				output, err := a.mcpExtra(r.Context(), s.user.ID, p.Name, p.Arguments)
+				if err != nil {
+					result = mcpToolResult(map[string]any{"error": err.Error()}, true)
+				} else {
+					result = mcpToolResult(output, false)
+				}
+			}
+			break
 		}
 		if p.Name != "get_financial_summary" && p.Name != "list_upcoming_payments" && p.Name != "suggest_spending_budget" && p.Name != "analyze_spending_behavior" {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Unknown tool"}})
@@ -145,12 +158,26 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				phuongOut += entry.Amount
 			}
 		}
+		loanOut, loanIn, receivable := 0.0, 0.0, 0.0
+		for _, l := range d.Receivables {
+			receivable += l.Amount
+			if len(l.Date) >= 7 && l.Date[:7] == month {
+				loanOut += l.Amount
+			}
+			for _, p := range l.Receipts {
+				receivable -= p.Amount
+				if len(p.Date) >= 7 && p.Date[:7] == month {
+					loanIn += p.Amount
+				}
+			}
+		}
 		return map[string]any{
+			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn,
 			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
-			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut,
+			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut - loanOut + loanIn,
 			"note":             "Recorded transactions only; not a verified bank balance.",
 		}
 	}
@@ -186,6 +213,15 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	debtNames := map[string]string{}
 	for _, v := range d.Debts {
 		debtNames[v.ID] = v.Name
+	}
+	for _, l := range d.Receivables {
+		left := l.Amount
+		for _, p := range l.Receipts {
+			left -= p.Amount
+		}
+		if left > 0 && l.DueDate != "" && l.DueDate <= end {
+			upcoming = append(upcoming, due{Name: l.Borrower, Date: l.DueDate, Amount: left, Kind: "loan_receivable"})
+		}
 	}
 	for _, plan := range d.CashPlans {
 		if plan.Status != "planned" || plan.DueDate < today || plan.DueDate > end {

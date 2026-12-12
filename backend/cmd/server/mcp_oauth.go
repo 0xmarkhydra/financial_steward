@@ -20,6 +20,7 @@ import (
 )
 
 const oauthReadScope = "finance:read"
+const oauthWriteScope = "finance:write"
 const oauthOfflineScope = "offline_access"
 const oauthAccessTTL = 15 * time.Minute
 const oauthRefreshTTL = 30 * 24 * time.Hour
@@ -52,12 +53,12 @@ func oauthHash(raw string) string {
 func oauthRandom() (string, error) { raw, _, err := token(); return raw, err }
 func oauthValidScope(raw string) bool {
 	fields := strings.Fields(raw)
-	if len(fields) < 1 || len(fields) > 2 {
+	if len(fields) < 1 || len(fields) > 3 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, item := range fields {
-		if seen[item] || item != oauthReadScope && item != oauthOfflineScope {
+		if seen[item] || item != oauthReadScope && item != oauthOfflineScope && item != oauthWriteScope {
 			return false
 		}
 		seen[item] = true
@@ -94,7 +95,7 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 }
 func oauthChallenge(w http.ResponseWriter) {
 	if resource := oauthResource(); resource != "" {
-		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s", error="invalid_token"`, oauthOrigin(), oauthReadScope))
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s", error="invalid_token"`, oauthOrigin(), oauthReadScope+" "+oauthWriteScope))
 	}
 	oauthError(w, http.StatusUnauthorized, "invalid_token")
 }
@@ -105,7 +106,7 @@ func (a *server) protectedMetadata(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 503, "mcp_oauth_not_configured")
 		return
 	}
-	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope}})
+	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope, oauthWriteScope}})
 }
 func (a *server) authServerMetadata(w http.ResponseWriter, r *http.Request) {
 	origin := oauthOrigin()
@@ -116,7 +117,7 @@ func (a *server) authServerMetadata(w http.ResponseWriter, r *http.Request) {
 	oauthJson(w, 200, map[string]any{
 		"issuer": origin, "authorization_endpoint": origin + "/oauth/authorize",
 		"token_endpoint": origin + "/oauth/token", "registration_endpoint": origin + "/oauth/register",
-		"scopes_supported":                               []string{oauthReadScope, oauthOfflineScope},
+		"scopes_supported":                               []string{oauthReadScope, oauthWriteScope, oauthOfflineScope},
 		"response_types_supported":                       []string{"code"},
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
@@ -223,21 +224,21 @@ main{max-width:450px;width:calc(100% - 44px);background:white;border-radius:18px
 h1{font-size:22px;margin:10px 0}p{line-height:1.7;color:#5a7180;font-size:13px}label{display:grid;gap:7px;font-size:13px;font-weight:650;margin-top:16px}
 input{border:1px solid #d1dfdf;border-radius:9px;padding:13px;font-size:14px}button{width:100%;border:0;border-radius:9px;padding:14px;margin-top:20px;background:#098a73;color:white;font-weight:800;cursor:pointer}
 small{color:#9b5a3a}ul{font-size:13px;line-height:1.7;color:#526d7b}</style></head><body><main>
-<p>🔒 <b>Quản gia tài chính</b> · Kết nối MCP</p><h1>Cho phép ChatGPT đọc thông tin tài chính?</h1>
+<p>🔒 <b>Quản gia tài chính</b> · Kết nối MCP</p><h1>Cho phép ChatGPT truy cập thông tin tài chính?</h1>
 <p>Bạn đang cấp quyền cho một kết nối bên ngoài. Hãy xác nhận đây là yêu cầu do bạn chủ động thực hiện.</p>
-<ul><li>Đọc tổng hợp thu chi, lịch thanh toán và hạn mức chi.</li><li>Không đọc mã thẻ, OTP hay mật khẩu.</li><li>Không được tạo, sửa hoặc xóa giao dịch.</li></ul>
+<ul><li>Đọc tổng hợp thu chi, lịch thanh toán và hạn mức chi.</li><li>Không đọc mã thẻ, OTP hay mật khẩu.</li>{{if .Write}}<li>Được đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi giao dịch, công nợ, ngân sách, lịch thu chi và phường theo yêu cầu của bạn; không chuyển tiền thật.</li>{{else}}<li>Không được tạo, sửa hoặc xóa giao dịch.</li>{{end}}</ul>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}">
 <label>Email tài khoản Quản gia<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
 <label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>
-<label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi cho phép đọc dữ liệu theo phạm vi này.</label>
-<button type="submit">Đăng nhập và cấp quyền đọc</button></form>
+<label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với phạm vi {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên.</label>
+<button type="submit">Đăng nhập và cấp quyền</button></form>
 <p><small>{{.Error}}</small></p><p>Chỉ tiếp tục nếu đường dẫn trình duyệt bắt đầu bằng <b>{{.Issuer}}</b>. Đóng trang để hủy.</p>
 </main></body></html>`
 
 var oauthPageTemplate = template.Must(template.New("oauth").Parse(oauthPage))
 
-func oauthHTML(w http.ResponseWriter, requestID, errorText string) {
+func oauthHTML(w http.ResponseWriter, requestID, errorText, scope string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Chromium checks form-action against the cross-origin 303 destination too.
 	// Only the validated ChatGPT callback host is allowed; POST still goes to self.
@@ -247,7 +248,7 @@ func oauthHTML(w http.ResponseWriter, requestID, errorText string) {
 	// A no-referrer policy serializes Origin as null for browser form POSTs.
 	// Send only the origin, never the authorization URL or its query parameters.
 	w.Header().Set("Referrer-Policy", "strict-origin")
-	_ = oauthPageTemplate.Execute(w, map[string]string{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText})
+	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope)})
 }
 
 // OAuth request failures are logged by fixed reason only; never log URLs, state,
@@ -339,7 +340,7 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, 500, "server_error")
 			return
 		}
-		oauthHTML(w, raw, "")
+		oauthHTML(w, raw, "", scope)
 		return
 	}
 	if r.Method != "POST" {
@@ -387,7 +388,7 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	var hashed string
 	err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
-		oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.")
+		oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.", scope)
 		return
 	}
 	raw, err := oauthRandom()

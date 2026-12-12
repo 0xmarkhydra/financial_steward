@@ -111,7 +111,22 @@ type CashPlan struct {
 	CompletedAt         string  `json:"completedAt,omitempty"`
 	LinkedTransactionID string  `json:"linkedTransactionId,omitempty"`
 }
+type LoanReceipt struct {
+	ID     string  `json:"id"`
+	Amount float64 `json:"amount"`
+	Date   string  `json:"date"`
+}
+type Receivable struct {
+	ID       string        `json:"id"`
+	Borrower string        `json:"borrower"`
+	Amount   float64       `json:"amount"`
+	Date     string        `json:"date"`
+	DueDate  string        `json:"dueDate,omitempty"`
+	Note     string        `json:"note"`
+	Receipts []LoanReceipt `json:"receipts"`
+}
 type Data struct {
+	Receivables   []Receivable   `json:"receivables,omitempty"`
 	Version       int            `json:"version"`
 	Debts         []Debt         `json:"debts"`
 	Transactions  []Transaction  `json:"transactions"`
@@ -271,6 +286,23 @@ func (d Data) Validate() error {
 		}
 		if v.LinkedTransactionID != "" && v.Status != "completed" {
 			return errors.New("linked transaction without completion")
+		}
+	}
+	ids = map[string]bool{}
+	receiptIDs := map[string]bool{}
+	if len(d.Receivables) > 10000 {
+		return errors.New("too many receivables")
+	}
+	for _, l := range d.Receivables {
+		if !unique(ids, l.ID) || strings.TrimSpace(l.Borrower) == "" || len(l.Borrower) > 140 || !amount(l.Amount) || l.Amount <= 0 || !validDate(l.Date) || len(l.Note) > 2000 || (l.DueDate != "" && (!validDate(l.DueDate) || l.DueDate < l.Date)) || len(l.Receipts) > 10000 {
+			return errors.New("invalid receivable")
+		}
+		left := l.Amount
+		for _, p := range l.Receipts {
+			if !unique(receiptIDs, p.ID) || !amount(p.Amount) || p.Amount <= 0 || !validDate(p.Date) || p.Date < l.Date || p.Amount > left {
+				return errors.New("invalid loan receipt")
+			}
+			left -= p.Amount
 		}
 	}
 	ids = map[string]bool{}

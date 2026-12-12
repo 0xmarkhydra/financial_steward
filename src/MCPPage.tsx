@@ -31,6 +31,24 @@ const TOOLS = [
     detail: 'Phân tích chi thiết yếu, chi linh hoạt, khoản mua bốc đồng và gợi ý mức chi tháng/ngày dựa trên dữ liệu đã gắn nhãn.',
     example: 'Tôi đang có thói quen chi tiêu nào cần điều chỉnh?',
   },
+  {name:'list_financial_records',title:'Tra cứu bản ghi',detail:'Tìm ID khoản nợ, khoản phải thu và giao dịch để thao tác chính xác.',example:'Ai đang nợ tôi?'},
+  {name:'record_transaction',title:'Ghi thu chi',detail:'Ghi giao dịch đã phát sinh.',example:'Hôm nay ăn sáng 50 nghìn.'},
+  {name:'record_loan_given',title:'Cho vay',detail:'Theo dõi khoản phải thu, không tính vào chi sinh hoạt.',example:'Cho bạn vay 3 triệu.'},
+  {name:'record_loan_repayment',title:'Thu hồi khoản vay',detail:'Ghi nhận tiền gốc đã nhận, hỗ trợ trả từng phần.',example:'Bạn vừa trả 1 triệu tiền vay.'},
+  {name:'record_debt',title:'Ghi khoản nợ',detail:'Tạo khoản nợ phải trả.',example:'Tôi nợ ngân hàng 10 triệu, hạn ngày 15.'},
+  {name:'record_debt_payment',title:'Trả nợ',detail:'Ghi gốc, lãi và phí riêng.',example:'Trả gốc 2 triệu, lãi 100 nghìn.'},
+  {name:'create_cash_plan',title:'Lịch thu chi',detail:'Lập lịch dự kiến, không phải tiền thực nhận.',example:'Ngày 20 cần đóng 3 triệu.'},
+  {name:'set_budget',title:'Hạn mức',detail:'Cập nhật ngân sách theo nhóm.',example:'Giới hạn ăn uống 3 triệu mỗi tháng.'},
+  {name:'record_phuong_entry',title:'Góp / lĩnh phường',detail:'Ghi khoản đã phát sinh theo kỳ và dây phường.',example:'Đóng phường kỳ 3, 500 nghìn.'},
+  {name:'create_phuong_group',title:'Tạo dây phường',detail:'Thiết lập kỳ góp và số kỳ.',example:'Chơi phường ngày 200 nghìn, 30 kỳ.'},
+  {name:'create_rollover',title:'Lịch đáo hạn',detail:'Ghi mốc đáo hạn của khoản nợ.',example:'Ngày 20 đáo thẻ 10 triệu.'},
+  {name:'update_rollover_status',title:'Cập nhật đáo hạn',detail:'Đánh dấu hoàn thành hoặc hủy lịch.',example:'Đã xử lý đáo thẻ.'},
+  {name:'settle_cash_plan',title:'Xác nhận thu chi',detail:'Chuyển lịch dự kiến thành giao dịch đã phát sinh.',example:'Đã nhận khoản tiền dự kiến.'},
+  {name:'cancel_cash_plan',title:'Hủy lịch thu chi',detail:'Hủy khoản chưa phát sinh.',example:'Hủy lịch thanh toán ngày 20.'},
+  {name:'set_loan_due_date',title:'Hẹn trả khoản vay',detail:'Ghi hạn trả đã thống nhất.',example:'Bạn hẹn trả nợ ngày 25.'},
+  {name:'update_financial_preferences',title:'Cấu hình tài chính',detail:'Cập nhật thu nhập, thiết yếu, dự phòng.',example:'Thu nhập tháng 30 triệu.'},
+  {name:'correct_transaction',title:'Sửa giao dịch',detail:'Chỉ sửa khi người dùng xác nhận.',example:'Sửa khoản ăn sáng thành 45 nghìn.'},
+  {name:'void_financial_record',title:'Hủy bản ghi sai',detail:'Yêu cầu xác nhận, ghi nhật ký và hoàn nguyên dư nợ nếu cần.',example:'Hủy giao dịch nhập nhầm.'},
 ];
 const HELP = 'https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt';
 
@@ -83,7 +101,7 @@ export default function MCPPage() {
       <div>
         <div className="eyebrow">TÍCH HỢP TRỢ LÝ · MODEL CONTEXT PROTOCOL</div>
         <h1>Kết nối ChatGPT qua MCP</h1>
-        <p>Giúp trợ lý AI đọc số liệu tài chính bạn cho phép từ Quản gia, không cần nhập lại từng khoản.</p>
+        <p>Giúp trợ lý AI đọc và ghi số liệu tài chính theo quyền bạn cấp, không cần nhập tay.</p>
       </div>
     </div>
 
@@ -91,7 +109,7 @@ export default function MCPPage() {
       <div className="mcp-status-icon"><LockKeyhole size={22}/></div>
       <div>
         <strong>{oauthStatus?.configured?'OAuth MCP đã được cấu hình — thử kết nối ChatGPT':'Chưa xác nhận máy chủ OAuth đã sẵn sàng'}</strong>
-        <p>{oauthStatus?.configured?'Máy chủ công bố OAuth metadata, đăng nhập + cấp quyền đọc riêng và hỗ trợ PKCE/refresh token. Bạn vẫn cần thử đăng nhập và quét công cụ trên ChatGPT; kiểm tra cấu hình DNS của tên miền và đúng URL MCP.':'Cần thiết lập MCP_PUBLIC_ORIGIN trên Go API và xác nhận DNS hoạt động. Không nhập Client ID / Client Secret tự chế vào ChatGPT khi OAuth discovery chưa hoạt động.'}</p>
+        <p>{oauthStatus?.configured?'Máy chủ công bố OAuth metadata, đăng nhập + cấp quyền đọc và ghi riêng và hỗ trợ PKCE/refresh token. Bạn vẫn cần thử đăng nhập và quét công cụ trên ChatGPT; kiểm tra cấu hình DNS của tên miền và đúng URL MCP.':'Cần thiết lập MCP_PUBLIC_ORIGIN trên Go API và xác nhận DNS hoạt động. Không nhập Client ID / Client Secret tự chế vào ChatGPT khi OAuth discovery chưa hoạt động.'}</p>
         {oauthStatus&&<p><strong>Phiên kết nối còn hiệu lực: {oauthStatus.authorizedConnections}</strong></p>}
         {oauthStatus?.authorizedConnections ? <button type="button" className="btn outline" disabled={revoking} onClick={()=>void revokeAccess()}><LockKeyhole size={15}/>{revoking?'Đang thu hồi...':'Ngắt tất cả kết nối MCP'}</button>:null}
         {oauthMessage&&<small role="status">{oauthMessage}</small>}
@@ -102,7 +120,7 @@ export default function MCPPage() {
 
     <section className="panel mcp-panel">
       <div className="mcp-panel-heading">
-        <div><div className="eyebrow">CÔNG CỤ ĐÃ TRIỂN KHAI</div><h2>4 chức năng MCP hiện có</h2></div>
+        <div><div className="eyebrow">CÔNG CỤ ĐÃ TRIỂN KHAI</div><h2>{TOOLS.length} chức năng MCP</h2></div>
         <button className="btn outline" type="button" disabled={loading} onClick={() => void testTools()}><RefreshCw size={16}/>{loading ? 'Đang kiểm tra...' : 'Kiểm tra MCP'}</button>
       </div>
       <div className="mcp-tool-grid">
@@ -124,7 +142,7 @@ export default function MCPPage() {
     <section className="panel mcp-panel">
       <div className="mcp-panel-heading"><div><div className="eyebrow">HƯỚNG DẪN</div><h2>Kiểm tra và kết nối OAuth với ChatGPT</h2></div><BookOpen size={22}/></div>
       <ol className="mcp-steps">
-        <li><strong>Đăng nhập Quản gia</strong><p>Dùng tài khoản của chính bạn khi trang Quản gia mở màn hình cấp quyền. Chỉ cấp quyền đọc tài chính và có thể thu hồi ngay tại trang này.</p></li>
+        <li><strong>Đăng nhập Quản gia</strong><p>Dùng tài khoản của chính bạn khi trang Quản gia mở màn hình cấp quyền. Cấp quyền đọc hoặc đọc và ghi theo màn hình đồng ý; có thể thu hồi ngay tại trang này.</p></li>
         <li><strong>Mở ChatGPT trên trình duyệt web</strong><p>Trong tài khoản hoặc workspace được hỗ trợ, vào Settings → Apps, bật Developer mode nếu có quyền. Vị trí tùy chọn có thể khác nhau theo gói.</p></li>
         <li><strong>Tạo ứng dụng MCP tùy chỉnh</strong><p>Chọn Create, nhập đúng URL MCP bên dưới, chọn OAuth → Scan Tools. ChatGPT phải đọc được metadata trên chính tên miền này. Nếu báo không tự phát hiện OAuth, hãy kiểm tra DNS/CNAME và trạng thái máy chủ trước, không tự đoán Client ID.</p></li>
         <li><strong>Kiểm tra và sử dụng</strong><p>Chọn ứng dụng Quản gia trong cuộc trò chuyện và hỏi về thu chi, lịch trả nợ hoặc ngân sách. Chỉ sử dụng sau khi kết nối đã vượt qua kiểm thử bảo mật.</p></li>
@@ -136,7 +154,7 @@ export default function MCPPage() {
       <div className="mcp-panel-heading"><div><div className="eyebrow">DÀNH CHO LẬP TRÌNH VIÊN</div><h2>Endpoint thử nghiệm</h2></div><Code2 size={22}/></div>
       <p className="mcp-endpoint-note">Địa chỉ OAuth MCP hiện tại. <strong>Chỉ kết nối khi đã xác nhận DNS, HTTPS và trạng thái OAuth công bố được metadata.</strong> Đừng nhập dữ liệu tài chính thật lên staging.</p>
       <div className="mcp-endpoint"><Link2 size={17}/><code>{endpoint}</code><button type="button" onClick={() => void copyEndpoint()} aria-label="Sao chép địa chỉ MCP"><Clipboard size={17}/> {copied ? 'Đã sao chép' : 'Sao chép'}</button></div>
-      <p className="mcp-endpoint-note">Cơ chế hiện tại chỉ đọc dữ liệu: không có công cụ tự chuyển tiền, thanh toán, sửa hay xóa dữ liệu. Các số liệu dựa vào thông tin người dùng nhập, không phải số dư ngân hàng đã được xác minh.</p>
+      <p className="mcp-endpoint-note">Quyền ghi cho phép ghi nhận dữ liệu tài chính; không có công cụ tự chuyển tiền hoặc thanh toán thật. Kết nối cũ cần cấp lại quyền ghi. Các số liệu dựa vào thông tin người dùng nhập, không phải số dư ngân hàng đã được xác minh.</p>
     </section>
   </>;
 }

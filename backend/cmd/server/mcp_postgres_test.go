@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Opt-in isolated database. Never use the application's DATABASE_URL.
+func TestMCPPostgresIntegration(t *testing.T) {
+	if os.Getenv("MCP_TEST_LOCAL_POSTGRES") != "1" {
+		t.Skip("set MCP_TEST_LOCAL_POSTGRES=1 to run isolated PostgreSQL test")
+	}
+	postgres, err := exec.LookPath("postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres, err = filepath.EvalSymlinks(postgres)
+	if err != nil {
+		t.Fatal(err)
+	}
+	init := filepath.Join(filepath.Dir(postgres), "initdb")
+	ctl := filepath.Join(filepath.Dir(postgres), "pg_ctl")
+	dir, err := os.MkdirTemp("/tmp", "fs-mcp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	data := filepath.Join(dir, "db")
+	run := func(binary string, args ...string) {
+		t.Helper()
+		b, e := exec.Command(binary, args...).CombinedOutput()
+		if e != nil {
+			t.Fatalf("%s: %v: %s", binary, e, b)
+		}
+	}
+	run(init, "-D", data, "-A", "trust", "-U", "test", "--no-locale", "-E", "UTF8")
+	run(ctl, "-D", data, "-l", filepath.Join(dir, "postgres.log"), "-o", "-h '' -k "+dir, "-w", "start")
+	defer func() { _ = exec.Command(ctl, "-D", data, "-m", "fast", "-w", "stop").Run() }()
+	u := url.URL{Scheme: "postgres", User: url.User("test"), Host: "localhost", Path: "/postgres"}
+	q := u.Query()
+	q.Set("host", dir)
+	q.Set("sslmode", "disable")
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err = migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MCP_PUBLIC_ORIGIN", "https://mcp.example.test")
+	a := &server{db: db}
+	seed := func(email, scope string) (string, string) {
+		t.Helper()
+		uid, _ := id()
+		tid, _ := id()
+		raw, _ := oauthRandom()
+		if _, e := db.Exec("INSERT INTO users(id,email,password_hash) VALUES($1,$2,'test')", uid, email); e != nil {
+			t.Fatal(e)
+		}
+		b, _ := json.Marshal(finance.Empty())
+		if _, e := db.Exec("INSERT INTO financial_states(user_id,revision,data) VALUES($1,0,$2)", uid, b); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := db.Exec("INSERT INTO mcp_oauth_tokens(id,user_id,client_id,access_hash,scope,resource,access_expires_at) VALUES($1,$2,'test-client',$3,$4,$5,now()+interval '15 minutes')", tid, uid, oauthHash(raw), scope, oauthResource()); e != nil {
+			t.Fatal(e)
+		}
+		return uid, raw
+	}
+	if _, e := db.Exec("INSERT INTO mcp_oauth_clients(client_id,client_name,redirect_uris) VALUES('test-client','Test','[]')"); e != nil {
+		t.Fatal(e)
+	}
+	uid, write := seed("test1@example.invalid", oauthReadScope+" "+oauthWriteScope)
+	other, read := seed("test2@example.invalid", oauthReadScope)
+	call := func(tok, name string, args map[string]any) (map[string]any, error) {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+		req := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(b)))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		a.mcpWithAuth(a.mcp)(rec, req)
+		var reply struct {
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if e := json.Unmarshal(rec.Body.Bytes(), &reply); e != nil || len(reply.Result.Content) != 1 {
+			return nil, &testMCPError{rec.Body.String()}
+		}
+		var out map[string]any
+		if e := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); e != nil {
+			return nil, e
+		}
+		if reply.Result.IsError {
+			return nil, &testMCPError{reply.Result.Content[0].Text}
+		}
+		return out, nil
+	}
+	args := map[string]any{"borrower": "Test borrower", "amount": 3000000, "requestKey": "same-key"}
+	if _, e := call(read, "record_loan_given", args); e == nil {
+		t.Fatal("read-only token write allowed")
+	}
+	var wg sync.WaitGroup
+	results := make(chan string, 2)
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out, e := call(write, "record_loan_given", args)
+			if e != nil {
+				errs <- e
+				return
+			}
+			record, ok := out["record"].(map[string]any)
+			if !ok {
+				errs <- &testMCPError{"missing record"}
+				return
+			}
+			results <- record["id"].(string)
+		}()
+	}
+	wg.Wait()
+	close(results)
+	close(errs)
+	for e := range errs {
+		t.Fatal(e)
+	}
+	first := ""
+	for v := range results {
+		if first != "" && first != v {
+			t.Fatal("duplicate record")
+		}
+		first = v
+	}
+	if first == "" {
+		t.Fatal("no result")
+	}
+	if _, e := call(write, "record_loan_given", map[string]any{"borrower": "Other", "amount": 1, "requestKey": "same-key"}); e == nil {
+		t.Fatal("changed key accepted")
+	}
+	if _, e := call(write, "record_loan_repayment", map[string]any{"loanId": first, "amount": 1000000, "requestKey": "repay-key"}); e != nil {
+		t.Fatal(e)
+	}
+	var rev int64
+	var raw []byte
+	if e := db.QueryRow("SELECT revision,data FROM financial_states WHERE user_id=$1", uid).Scan(&rev, &raw); e != nil {
+		t.Fatal(e)
+	}
+	d, e := finance.Decode(raw)
+	if e != nil || rev != 2 || len(d.Receivables) != 1 || len(d.Receivables[0].Receipts) != 1 {
+		t.Fatal(rev, e, d)
+	}
+	var count int
+	if e = db.QueryRow("SELECT count(*) FROM financial_journal WHERE user_id=$1", uid).Scan(&count); e != nil || count != 3 {
+		t.Fatal(count, e)
+	}
+	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
+		t.Fatal("cross-user write", rev, e)
+	}
+}
+
+type testMCPError struct{ message string }
+
+func (e *testMCPError) Error() string { return e.message }

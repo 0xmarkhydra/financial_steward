@@ -71,6 +71,14 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 		}
 		add("phuong_entry", e.ID, "Góp/lĩnh phường: "+name, e.Amount, e)
 	}
+	for _, l := range d.Receivables {
+		left := l.Amount
+		for _, p := range l.Receipts {
+			left -= p.Amount
+			add("loan_receipt", p.ID, "Thu hồi khoản vay", p.Amount, p)
+		}
+		add("receivable", l.ID, "Khoản phải thu: "+l.Borrower, left, l)
+	}
 	// Chat text is not replicated in the audit journal to minimize financial privacy exposure.
 	add("preferences", "main", "Cấu hình tài chính", 0, d.Preferences)
 	return out

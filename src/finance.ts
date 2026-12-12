@@ -16,8 +16,12 @@ export function monthStats(data: FinanceData, month: string) {
   const phuong=(data.phuongEntries||[]).filter(e=>monthKey(e.date)===month);
   const phuongReceived=total(phuong.filter(e=>e.kind==='payout').map(e=>e.amount));
   const phuongPaid=total(phuong.filter(e=>e.kind==='contribution'||e.kind==='fee').map(e=>e.amount));
-  return {income,expense,debtPaid,phuongReceived,phuongPaid,
-    remaining:income+phuongReceived-expense-debtPaid-phuongPaid,
+  const loans=data.receivables||[];
+  const loanDisbursed=total(loans.filter(l=>monthKey(l.date)===month).map(l=>l.amount));
+  const loanRepaid=total(loans.flatMap(l=>l.receipts).filter(p=>monthKey(p.date)===month).map(p=>p.amount));
+  const receivableBalance=total(loans.map(l=>l.amount-total(l.receipts.map(p=>p.amount))));
+  return {income,expense,debtPaid,phuongReceived,phuongPaid,loanDisbursed,loanRepaid,receivableBalance,
+    remaining:income+phuongReceived-expense-debtPaid-phuongPaid-loanDisbursed+loanRepaid,
     principalPaid:total(pay.map(p=>p.principal)),interestPaid:total(pay.map(p=>p.interest+p.fee))};
 }
 export function dueDate(debt:Debt,today=localISO()) {

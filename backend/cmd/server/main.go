@@ -133,7 +133,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -398,8 +398,9 @@ func (a *server) login(w http.ResponseWriter, r *http.Request) {
 
 type authContextKey struct{}
 type session struct {
-	user user
-	hash string
+	user  user
+	hash  string
+	scope string
 }
 
 func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
@@ -507,6 +508,16 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	if err != nil {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
+	}
+	// Older web/mobile clients do not know receivables. Preserve omitted records
+	// rather than silently deleting AI-recorded loans in a whole-state update.
+	if data.Receivables == nil {
+		data.Receivables = previous.Receivables
+		raw, err = json.Marshal(data)
+		if err != nil {
+			fail(w, 500, "Không thể lưu dữ liệu.")
+			return
+		}
 	}
 	revision := currentRevision + 1
 	if _, err = tx.ExecContext(r.Context(), "UPDATE financial_states SET data=$1,revision=$2,updated_at=now() WHERE user_id=$3", raw, revision, s.user.ID); err != nil {

@@ -77,7 +77,7 @@ func TestMCPAuthRejectsInvalidPKCEAndOpenRedirects(t *testing.T) {
 	if !oauthRedirectAllowed("https://chatgpt.com/connector/oauth/abC123-_9") {
 		t.Fatal("scoped callback denied")
 	}
-	if oauthValidScope("finance:write") || oauthValidScope("finance:read finance:write") || oauthValidScope("finance:read finance:read") {
+	if oauthValidScope("finance:write") || !oauthValidScope("finance:read finance:write") || oauthValidScope("finance:read finance:read") {
 		t.Fatal("unexpected scope granted")
 	}
 	if !oauthValidScope("finance:read offline_access") {

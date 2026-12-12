@@ -3,7 +3,7 @@ import {localISO,monthKey,total} from './finance';
 import {phuongDate} from './phuong';
 
 export type CalendarCategory='planned-out'|'planned-in'|'actual-out'|'actual-in'|'rollover'|'completed';
-export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry';
+export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry'|'receivable';
 export interface CalendarEvent{
  id:string;
  date:string;
@@ -89,6 +89,12 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
    kind:plan.status==='completed'?'completed':plan.direction==='in'?'planned-in':'planned-out',
    source:'cash-plan',target:'calendar',addToExpected:plan.status==='planned',
    detail:plan.status==='completed'?(plan.linkedTransactionId&&!data.transactions.some(t=>t.id===plan.linkedTransactionId)?'Giao dịch liên kết đã bị xóa, cần đối soát lại.':'Đã đánh dấu hoàn thành. Kiểm tra dòng tiền thực tế liên kết.'):plan.note||'Khoản dự kiến, chưa phải giao dịch thực.'});
+ }
+ for(const l of data.receivables||[]){
+  const remaining=l.amount-total(l.receipts.map(p=>p.amount));
+  if(l.dueDate&&monthKey(l.dueDate)===month&&remaining>0)push({id:'loan:due:'+l.id,date:l.dueDate,title:'Thu hồi: '+l.borrower,amount:remaining,kind:'planned-in',source:'receivable',target:'calendar',addToExpected:true,detail:'Khoản phải thu còn lại.'});
+  if(monthKey(l.date)===month)push({id:'loan:given:'+l.id,date:l.date,title:'Cho vay: '+l.borrower,amount:l.amount,kind:'actual-out',source:'receivable',target:'calendar',addToExpected:false,detail:l.note||'Tiền gốc cho vay, không phải chi sinh hoạt.'});
+  for(const p of l.receipts)if(monthKey(p.date)===month)push({id:'loan:receipt:'+p.id,date:p.date,title:'Thu hồi: '+l.borrower,amount:p.amount,kind:'actual-in',source:'receivable',target:'calendar',addToExpected:false,detail:'Thu hồi gốc, không phải thu nhập.'});
  }
  for(const t of data.transactions){
   if(monthKey(t.date)!==month)continue;

@@ -197,7 +197,7 @@ func (a *server) mcpWithAuth(next func(http.ResponseWriter, *http.Request, sessi
 				oauthChallenge(w)
 				return
 			}
-			next(w, r.WithContext(ctx), session{user: u, hash: h})
+			next(w, r.WithContext(ctx), session{user: u, hash: h, scope: scope})
 			return
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -213,6 +213,6 @@ func (a *server) mcpWithAuth(next func(http.ResponseWriter, *http.Request, sessi
 			oauthChallenge(w)
 			return
 		}
-		next(w, r.WithContext(ctx), session{user: existing, hash: h})
+		next(w, r.WithContext(ctx), session{user: existing, hash: h, scope: oauthReadScope})
 	}
 }

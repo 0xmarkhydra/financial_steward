@@ -43,3 +43,44 @@ func TestPhuongJournalRecordsNotChat(t *testing.T) {
 		t.Fatal(changes)
 	}
 }
+func TestCustomPhuongIntervalsAndShares(t *testing.T) {
+	d := finance.Empty()
+	g := finance.PhuongGroup{ID: "g", Name: "Test shares", Role: "member", Contribution: 10000000, Cycle: "monthly", IntervalMonths: 3, ShareCount: 2, StartDate: "2026-10-20", Rounds: 16, Status: "active"}
+	d.PhuongGroups = []finance.PhuongGroup{g}
+	loc := time.FixedZone("ICT", 7*3600)
+	date, err := phuongDate(g, 2, loc)
+	if err != nil || date.Format("2006-01-02") != "2027-01-20" {
+		t.Fatal(date, err)
+	}
+	daily := g
+	daily.IntervalMonths = 0
+	daily.IntervalDays = 10
+	daily.StartDate = "2026-12-02"
+	date, err = phuongDate(daily, 4, loc)
+	if err != nil || date.Format("2006-01-02") != "2027-01-01" {
+		t.Fatal(date, err)
+	}
+	if got := phuongRoundAmount(g, d.PhuongEntries, 3); got != 20000000 {
+		t.Fatal(got)
+	}
+	inc := 3000000.0
+	d.PhuongEntries = []finance.PhuongEntry{{ID: "p", GroupID: "g", Round: 2, Date: "2027-01-20", Kind: "payout", Amount: 140000000, ShareIndex: 1, PostPayoutIncrement: &inc, WithheldContribution: 20000000}}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := phuongRoundRemaining(g, d.PhuongEntries, 2); got != 0 {
+		t.Fatal(got)
+	}
+	if got := phuongRoundAmount(g, d.PhuongEntries, 3); got != 23000000 {
+		t.Fatal(got)
+	}
+	if got := monthlyPhuongCommitment(d, time.Date(2027, 4, 1, 0, 0, 0, 0, loc)); got != 23000000 {
+		t.Fatal(got)
+	}
+	duplicate := d.PhuongEntries[0]
+	duplicate.ID = "other"
+	d.PhuongEntries = append(d.PhuongEntries, duplicate)
+	if err := d.Validate(); err == nil {
+		t.Fatal("duplicate share payout accepted")
+	}
+}

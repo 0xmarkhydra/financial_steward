@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {financeReminders,financialLedger,judgeFinancePatterns} from './debtCommand';
 import {parseData} from './storage';
+import {financeCalendarEvents} from './financeCalendar';
 import {EMPTY_DATA} from './types';
 import type {FinanceData,Debt,Transaction} from './types';
 const today='2026-10-11';
@@ -76,4 +77,12 @@ describe('debt command and scheduled obligations',()=>{
     expect(()=>parseData({...older,debts:[{...older.debts[0],interestDueDay:32}]})).toThrow();
     expect(()=>parseData({...older,debts:[{...older.debts[0],interestExpected:-1}]})).toThrow();
   });
+});
+it('accepts two contractual installments in a month and allocates one payment only once',()=>{
+ const loan=debt({original:3000,balance:1500,createdAt:'2026-10-01',installments:[{date:'2027-11-03',principal:1500,interest:100,fee:0},{date:'2027-11-27',principal:1500,interest:50,fee:0}]});
+ const d:FinanceData={...structuredClone(EMPTY_DATA),debts:[loan],payments:[{id:'p',debtId:loan.id,date:'2027-11-03',period:'2027-11',principal:1500,interest:100,fee:0,note:''}]};
+ expect(parseData(d).debts[0].installments).toHaveLength(2);
+ const r=financeReminders(d,'2027-11-04').filter(x=>x.id.startsWith('installment:'));
+ expect(r.map(x=>[x.date,x.amount])).toEqual([['2027-11-27',1550]]);
+ expect(financeCalendarEvents(d,'2027-11').filter(x=>x.kind==='planned-out').map(x=>[x.date,x.amount])).toEqual([['2027-11-27',1550]]);
 });

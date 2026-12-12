@@ -80,6 +80,9 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 		add("receivable", l.ID, "Khoản phải thu: "+l.Borrower, left, l)
 	}
 	// Chat text is not replicated in the audit journal to minimize financial privacy exposure.
+	if d.CashOpening != nil {
+		add("cash_opening", "main", "Số dư tiền đầu ngày", d.CashOpening.Amount, d.CashOpening)
+	}
 	add("preferences", "main", "Cấu hình tài chính", 0, d.Preferences)
 	return out
 }

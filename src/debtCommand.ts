@@ -1,4 +1,4 @@
-import type { FinanceData, Debt } from './types';
+import type { FinanceData, Debt, Installment } from './types';
 import { addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
@@ -46,6 +46,11 @@ function scoreDue(delta:number):Severity {
 function debtPaymentRecords(data:FinanceData,debtId:string,month:string){
   return data.payments.filter(p=>p.debtId===debtId&&(p.period||monthKey(p.date))===month);
 }
+export function installmentRemaining(data:FinanceData,d:Debt,row:Installment):number {
+  const month=monthKey(row.date),paid=debtPaymentRecords(data,d.id,month);
+  const earlier=(d.installments||[]).filter(r=>r.date<row.date&&monthKey(r.date)===month);
+  return (['principal','interest','fee'] as const).reduce((sum,k)=>sum+Math.max(0,row[k]-Math.max(0,paid.reduce((s,p)=>s+p[k],0)-earlier.reduce((s,r)=>s+r[k],0))),0);
+}
 function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'interest'):FinanceReminder|null {
   const day=kind==='debt'?d.dueDay:d.interestDueDay;
   const required=kind==='debt'?Math.min(d.balance,d.minimum):(d.interestExpected||0);
@@ -75,6 +80,14 @@ function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'inte
 export function financeReminders(data:FinanceData,asOf=localISO()):FinanceReminder[]{
   const out:FinanceReminder[]=[];
   for(const d of data.debts){
+    if(d.installments?.length){
+      if(d.balance>0)for(const row of d.installments){
+        const delta=daysUntil(row.date,asOf); if(delta>30)continue;
+        const remaining=installmentRemaining(data,d,row);
+        if(remaining>0)out.push({id:'installment:'+d.id+':'+row.date,kind:'debt',severity:scoreDue(delta),title:'Trả góp: '+d.name,date:row.date,days:delta,amount:remaining,target:'debts',detail:'Theo lịch hợp đồng; đối chiếu thanh toán thực tế trước khi kết luận quá hạn.'});
+      }
+      continue;
+    }
     const debt=repaymentReminder(data,d,asOf,'debt');
     const interest=repaymentReminder(data,d,asOf,'interest');
     if(debt)out.push(debt);
@@ -83,7 +96,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
   const currentMonth=monthKey(asOf);
   const prevMonth=addMonths(currentMonth,-1);
   for(const d of data.debts){
-    if(d.balance<=0)continue;
+    if(d.balance<=0||d.installments?.length)continue;
     for(const kind of ['debt','interest'] as const){
       const dueDay=kind==='debt'?d.dueDay:d.interestDueDay;
       const amount=kind==='debt'?d.minimum:d.interestExpected;

@@ -6,8 +6,19 @@ const str=(x:unknown,max=300): x is string=>typeof x==='string'&&x.length<=max;
 const num=(x:unknown): x is number=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=1e15;
 const id=(x:unknown)=>str(x,100)&&Boolean(x);
 const date=(x:unknown): x is string=>{if(!str(x,10)||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;const [y,m,d]=x.split('-').map(Number);const parsed=new Date(Date.UTC(y,m-1,d));return parsed.getUTCFullYear()===y&&parsed.getUTCMonth()===m-1&&parsed.getUTCDate()===d;};
+function validInstallments(d:Record<string,unknown>):boolean {
+ const rows=d.installments;
+ if(rows!==undefined){
+   if(!Array.isArray(rows)||rows.length<1||rows.length>600)return false;
+   let prev=String(d.createdAt),sum=0;
+   for(const row of rows){if(!obj(row)||!date(row.date)||row.date<=prev||!num(row.principal)||!num(row.interest)||!num(row.fee)||![row.principal,row.interest,row.fee].every(Number.isInteger)||row.principal+row.interest+row.fee<=0)return false;prev=row.date;sum+=row.principal;}
+   if(sum!==d.original)return false;
+ }
+ const terms=d.payoffTerms;
+ return terms===undefined||(obj(terms)&&num(terms.percent)&&terms.percent<=100&&typeof terms.verified==='boolean'&&str(terms.source,2000)&&!!terms.source.trim());
+}
 function validDebt(d:unknown): d is Debt {
-  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&d.dueDay>=1&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000);
+  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&d.dueDay>=1&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
 }
 function validTransaction(t:unknown):t is Transaction {
   return obj(t)&&id(t.id)&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
@@ -21,10 +32,10 @@ function validBudget(b:unknown):b is Budget {return obj(b)&&str(b.category,100)&
 function validPreferences(p:unknown):p is Preferences {return obj(p)&&num(p.monthlyIncome)&&num(p.essentials)&&num(p.reserve)&&(p.strategy==='avalanche'||p.strategy==='snowball');}
 function validRollover(v:unknown):v is Rollover{return obj(v)&&id(v.id)&&id(v.debtId)&&(v.kind==='card'||v.kind==='loan')&&date(v.dueDate)&&num(v.amount)&&v.amount>0&&num(v.fee)&&['own','bank_transfer','refinance','other'].includes(String(v.funding))&&['planned','completed','cancelled'].includes(String(v.status))&&(v.completedAt===''||date(v.completedAt))&&str(v.note,2000);}
 function validPhuongGroup(v:unknown):v is PhuongGroup {
- return obj(v)&&id(v.id)&&str(v.name,140)&&Boolean(v.name)&&str(v.organizer,140)&&['member','organizer'].includes(String(v.role))&&num(v.contribution)&&v.contribution>0&&['daily','weekly','monthly'].includes(String(v.cycle))&&date(v.startDate)&&typeof v.rounds==='number'&&Number.isInteger(v.rounds)&&v.rounds>=1&&v.rounds<=520&&(v.payoutRound===undefined||(typeof v.payoutRound==='number'&&Number.isInteger(v.payoutRound)&&v.payoutRound>=1&&v.payoutRound<=v.rounds))&&(v.payoutExpected===undefined||num(v.payoutExpected))&&['active','paused','completed'].includes(String(v.status))&&str(v.note,2000);
+ return obj(v)&&id(v.id)&&str(v.name,140)&&Boolean(v.name)&&str(v.organizer,140)&&['member','organizer'].includes(String(v.role))&&num(v.contribution)&&v.contribution>0&&['daily','weekly','monthly'].includes(String(v.cycle))&&(v.intervalDays===undefined||(typeof v.intervalDays==='number'&&Number.isInteger(v.intervalDays)&&v.intervalDays>=1&&v.intervalDays<=3660))&&(v.intervalMonths===undefined||(typeof v.intervalMonths==='number'&&Number.isInteger(v.intervalMonths)&&v.intervalMonths>=1&&v.intervalMonths<=120))&&!(v.intervalDays&&v.intervalMonths)&&(v.shareCount===undefined||(typeof v.shareCount==='number'&&Number.isInteger(v.shareCount)&&v.shareCount>=1&&v.shareCount<=Number(v.rounds)))&&date(v.startDate)&&typeof v.rounds==='number'&&Number.isInteger(v.rounds)&&v.rounds>=1&&v.rounds<=520&&(v.payoutRound===undefined||(typeof v.payoutRound==='number'&&Number.isInteger(v.payoutRound)&&v.payoutRound>=1&&v.payoutRound<=v.rounds))&&(v.payoutExpected===undefined||num(v.payoutExpected))&&['active','paused','completed'].includes(String(v.status))&&str(v.note,2000);
 }
 function validPhuongEntry(v:unknown):v is PhuongEntry{
- return obj(v)&&id(v.id)&&id(v.groupId)&&date(v.date)&&typeof v.round==='number'&&Number.isInteger(v.round)&&v.round>=1&&v.round<=520&&['contribution','payout','fee'].includes(String(v.kind))&&num(v.amount)&&v.amount>0&&str(v.note,2000);
+ return obj(v)&&id(v.id)&&id(v.groupId)&&date(v.date)&&typeof v.round==='number'&&Number.isInteger(v.round)&&v.round>=1&&v.round<=520&&['contribution','payout','fee'].includes(String(v.kind))&&(v.shareIndex===undefined||(typeof v.shareIndex==='number'&&Number.isInteger(v.shareIndex)&&v.shareIndex>=1))&&(v.postPayoutIncrement===undefined||num(v.postPayoutIncrement))&&(v.withheldContribution===undefined||num(v.withheldContribution))&&(v.kind==='payout'||(v.shareIndex===undefined&&v.postPayoutIncrement===undefined&&!v.withheldContribution))&&num(v.amount)&&v.amount>0&&str(v.note,2000);
 }
 function validAgentMessage(v:unknown):v is AgentMessage{
  return obj(v)&&id(v.id)&&['user','assistant'].includes(String(v.role))&&str(v.content,1200)&&Boolean(v.content)&&date(v.createdAt);
@@ -49,13 +60,17 @@ export function parseData(input:unknown):FinanceData {
   const phuongEntries=input.phuongEntries===undefined?[]:input.phuongEntries;
   const agentChat=input.agentChat===undefined?[]:input.agentChat;
   if(!Array.isArray(phuongGroups)||phuongGroups.length>500||!phuongGroups.every(validPhuongGroup)||!uniques(phuongGroups.map(g=>g.id)))throw new Error('Dữ liệu dây phường không hợp lệ.');
-  if(!Array.isArray(phuongEntries)||phuongEntries.length>20000||!phuongEntries.every(validPhuongEntry)||!uniques(phuongEntries.map(e=>e.id))||phuongEntries.some(e=>!phuongGroups.some(g=>g.id===e.groupId&&e.round<=g.rounds)))throw new Error('Dữ liệu góp/lĩnh phường không hợp lệ.');
+  if(!Array.isArray(phuongEntries)||phuongEntries.length>20000||!phuongEntries.every(validPhuongEntry)||!uniques(phuongEntries.map(e=>e.id))||phuongEntries.some(e=>!phuongGroups.some(g=>g.id===e.groupId&&e.round<=g.rounds&&(e.shareIndex||0)<=(g.shareCount||1)&&(!(g.shareCount&&g.shareCount>1&&e.kind==='payout')||!!e.shareIndex&&e.postPayoutIncrement!==undefined))))throw new Error('Dữ liệu góp/lĩnh phường không hợp lệ.');
+  const sharePayouts=phuongEntries.filter(e=>e.kind==='payout'&&(e.shareIndex!==undefined||e.postPayoutIncrement!==undefined)).map(e=>e.groupId+':'+(e.shareIndex||1));
+  if(!uniques(sharePayouts))throw new Error('Một suất phường đã được lĩnh nhiều lần.');
   if(!Array.isArray(agentChat)||agentChat.length>150||!agentChat.every(validAgentMessage)||!uniques(agentChat.map(m=>m.id)))throw new Error('Lịch sử hội thoại không hợp lệ.');
   const cashPlans=input.cashPlans===undefined?[]:input.cashPlans;
   if(!Array.isArray(cashPlans)||cashPlans.length>10000||!cashPlans.every(validCashPlan)||!uniques(cashPlans.map(v=>v.id)))throw new Error('Lịch dự kiến thu/chi không hợp lệ.');
   const receivables=input.receivables===undefined?[]:input.receivables;
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
-  return {version:1,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans};
+  const opening=input.cashOpening;
+  if(opening!==undefined&&(!obj(opening)||!date(opening.date)||!num(opening.amount)||!Number.isInteger(opening.amount)))throw new Error('Số dư đầu ngày không hợp lệ.');
+  return {version:1,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
 }
 export function loadData():FinanceData {
   try {const raw=localStorage.getItem(STORAGE_KEY);return raw?parseData(JSON.parse(raw)):structuredClone(EMPTY_DATA);}

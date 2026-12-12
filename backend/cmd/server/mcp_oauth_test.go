@@ -26,6 +26,7 @@ func TestMCPAuthMetadataAndChallenge(t *testing.T) {
 	if resource["resource"] != "https://api-quan-gia.codelocal.cloud/mcp" {
 		t.Fatal(resource)
 	}
+	if !strings.Contains(protected.Body.String(), `"offline_access"`) { t.Fatal("offline_access missing from resource metadata") }
 	authServers := resource["authorization_servers"].([]any)
 	if len(authServers) != 1 || authServers[0] != "https://api-quan-gia.codelocal.cloud" {
 		t.Fatal(authServers)
@@ -53,7 +54,7 @@ func TestMCPAuthMetadataAndChallenge(t *testing.T) {
 	}
 	response := httptest.NewRecorder()
 	oauthChallenge(response)
-	if response.Code != 401 || !strings.Contains(response.Header().Get("WWW-Authenticate"), "oauth-protected-resource/mcp") {
+	if response.Code != 401 || !strings.Contains(response.Header().Get("WWW-Authenticate"), "oauth-protected-resource/mcp") || !strings.Contains(response.Header().Get("WWW-Authenticate"), oauthOfflineScope) {
 		t.Fatal(response.Code, response.Header())
 	}
 }
@@ -204,7 +205,7 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
 		t.Fatal(err)
 	}
-	if len(reply.Result.Tools) != 22 {
+	if len(reply.Result.Tools) != 28 {
 		t.Fatal(len(reply.Result.Tools))
 	}
 	for _, tool := range reply.Result.Tools {
@@ -215,5 +216,17 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 		if !oauthHasScope(scopes, oauthReadScope) || oauthHasScope(scopes, oauthWriteScope) != isMCPExtra(tool.Name) {
 			t.Fatal(tool.Name, scopes)
 		}
+	}
+}
+func TestExplicitOfflineConsent(t *testing.T) {
+	for _, tc := range []struct{ scope, choice, want string }{{"finance:read", "", "finance:read"}, {"finance:read", "yes", "finance:read offline_access"}, {"finance:read finance:write", "yes", "finance:read finance:write offline_access"}, {"finance:read offline_access", "yes", "finance:read offline_access"}} {
+		if got := oauthConsentOffline(tc.scope, tc.choice); got != tc.want {
+			t.Fatal(got, tc.want)
+		}
+	}
+	w := httptest.NewRecorder()
+	oauthHTML(w, "synthetic-request-id", "", "finance:read finance:write")
+	if !strings.Contains(w.Body.String(), `name="grant_offline" value="yes"`) || strings.Contains(w.Body.String(), `name="grant_offline" value="yes" checked`) {
+		t.Fatal("missing or preselected offline consent")
 	}
 }

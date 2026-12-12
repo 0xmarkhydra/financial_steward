@@ -152,7 +152,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		}
 		debtTotal += v.Balance
 		minimum := v.Minimum
-		if minimum > v.Balance {
+		if v.RepaymentType != "interest_only" && minimum > v.Balance {
 			minimum = v.Balance
 		}
 		minTotal += minimum
@@ -202,14 +202,16 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				}
 			}
 		}
+		borrowed := finance.CashMovement(d, month+"-01", month+"-31").Borrowed
 		return map[string]any{
+			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": borrowed,
 			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn,
 			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
-			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut - loanOut + loanIn,
-			"note":             "Recorded transactions only; not a verified bank balance.",
+			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut - loanOut + loanIn + borrowed,
+			"note":             "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",
 		}
 	}
 	if tool == "suggest_spending_budget" {
@@ -273,9 +275,55 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			upcoming = append(upcoming, due{Name: "Đáo hạn: " + name, Date: v.DueDate, Amount: v.Amount, Kind: "rollover"})
 		}
 	}
+	for _, g := range d.PhuongGroups {
+		if g.Status != "active" {
+			continue
+		}
+		for round := 1; round <= g.Rounds; round++ {
+			day, err := phuongDate(g, round, now.Location())
+			if err != nil {
+				break
+			}
+			date := day.Format("2006-01-02")
+			if date > end {
+				break
+			}
+			if date < today {
+				continue
+			}
+			left := phuongRoundRemaining(g, d.PhuongEntries, round)
+			if left > 0 {
+				upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: left, Kind: "phuong_contribution"})
+			}
+			if g.PayoutRound == round && g.PayoutExpected > 0 {
+				paid := false
+				for _, e := range d.PhuongEntries {
+					if e.GroupID == g.ID && e.Round == round && e.Kind == "payout" {
+						paid = true
+						break
+					}
+				}
+				if !paid {
+					upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: g.PayoutExpected, Kind: "phuong_payout_expected"})
+				}
+			}
+		}
+	}
 	// Anchoring on day 1 prevents Go AddDate from skipping February/short months.
 	for _, v := range d.Debts {
 		if v.Balance <= 0 {
+			continue
+		}
+		if len(v.Installments) > 0 {
+			for _, row := range v.Installments {
+				if row.Date > end {
+					continue
+				}
+				left := finance.InstallmentRemaining(v, row, d.Payments)
+				if left > 0 {
+					upcoming = append(upcoming, due{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
+				}
+			}
 			continue
 		}
 		year, month, _ := now.Date()
@@ -290,7 +338,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			date := time.Date(y, m, day, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
 			if date >= today && date <= end {
 				minimum := v.Minimum
-				if minimum > v.Balance {
+				if v.RepaymentType != "interest_only" && minimum > v.Balance {
 					minimum = v.Balance
 				}
 				upcoming = append(upcoming, due{Name: v.Name, Date: date, Amount: minimum, Kind: "recurring_estimate"})

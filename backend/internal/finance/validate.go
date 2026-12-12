@@ -14,20 +14,36 @@ import (
 const maxRecords = 100000
 const maxAmount = float64(9_000_000_000_000_000)
 
+type Installment struct {
+	Date      string  `json:"date"`
+	Principal float64 `json:"principal"`
+	Interest  float64 `json:"interest"`
+	Fee       float64 `json:"fee"`
+}
+type PayoffTerms struct {
+	Percent  float64 `json:"percent"`
+	Verified bool    `json:"verified"`
+	Source   string  `json:"source"`
+}
 type Debt struct {
-	ID               string  `json:"id"`
-	Name             string  `json:"name"`
-	Lender           string  `json:"lender"`
-	Kind             string  `json:"kind"`
-	Original         float64 `json:"original"`
-	Balance          float64 `json:"balance"`
-	APR              float64 `json:"apr"`
-	Minimum          float64 `json:"minimum"`
-	DueDay           int     `json:"dueDay"`
-	InterestDueDay   int     `json:"interestDueDay,omitempty"`
-	InterestExpected float64 `json:"interestExpected,omitempty"`
-	CreatedAt        string  `json:"createdAt"`
-	Note             string  `json:"note"`
+	Origin           string        `json:"origin,omitempty"`
+	CashReceived     float64       `json:"cashReceived,omitempty"`
+	RepaymentType    string        `json:"repaymentType,omitempty"`
+	Installments     []Installment `json:"installments,omitempty"`
+	PayoffTerms      *PayoffTerms  `json:"payoffTerms,omitempty"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Lender           string        `json:"lender"`
+	Kind             string        `json:"kind"`
+	Original         float64       `json:"original"`
+	Balance          float64       `json:"balance"`
+	APR              float64       `json:"apr"`
+	Minimum          float64       `json:"minimum"`
+	DueDay           int           `json:"dueDay"`
+	InterestDueDay   int           `json:"interestDueDay,omitempty"`
+	InterestExpected float64       `json:"interestExpected,omitempty"`
+	CreatedAt        string        `json:"createdAt"`
+	Note             string        `json:"note"`
 }
 type Transaction struct {
 	ID       string  `json:"id"`
@@ -78,6 +94,9 @@ type PhuongGroup struct {
 	Role           string  `json:"role"`
 	Contribution   float64 `json:"contribution"`
 	Cycle          string  `json:"cycle"`
+	IntervalDays   int     `json:"intervalDays,omitempty"`
+	IntervalMonths int     `json:"intervalMonths,omitempty"`
+	ShareCount     int     `json:"shareCount,omitempty"`
 	StartDate      string  `json:"startDate"`
 	Rounds         int     `json:"rounds"`
 	PayoutRound    int     `json:"payoutRound,omitempty"`
@@ -86,13 +105,16 @@ type PhuongGroup struct {
 	Note           string  `json:"note"`
 }
 type PhuongEntry struct {
-	ID      string  `json:"id"`
-	GroupID string  `json:"groupId"`
-	Date    string  `json:"date"`
-	Round   int     `json:"round"`
-	Kind    string  `json:"kind"`
-	Amount  float64 `json:"amount"`
-	Note    string  `json:"note"`
+	ID                   string   `json:"id"`
+	GroupID              string   `json:"groupId"`
+	ShareIndex           int      `json:"shareIndex,omitempty"`
+	PostPayoutIncrement  *float64 `json:"postPayoutIncrement,omitempty"`
+	WithheldContribution float64  `json:"withheldContribution,omitempty"`
+	Date                 string   `json:"date"`
+	Round                int      `json:"round"`
+	Kind                 string   `json:"kind"`
+	Amount               float64  `json:"amount"`
+	Note                 string   `json:"note"`
 }
 type AgentMessage struct {
 	ID        string `json:"id"`
@@ -125,7 +147,12 @@ type Receivable struct {
 	Note     string        `json:"note"`
 	Receipts []LoanReceipt `json:"receipts"`
 }
+type CashOpening struct {
+	Date   string  `json:"date"`
+	Amount float64 `json:"amount"`
+}
 type Data struct {
+	CashOpening   *CashOpening   `json:"cashOpening,omitempty"`
 	Receivables   []Receivable   `json:"receivables,omitempty"`
 	Version       int            `json:"version"`
 	Debts         []Debt         `json:"debts"`
@@ -177,6 +204,9 @@ func (d Data) Validate() error {
 	if len(d.Debts) > 10000 || len(d.Transactions) > maxRecords || len(d.Payments) > maxRecords || len(d.Budgets) > 1000 {
 		return errors.New("too many records")
 	}
+	if d.CashOpening != nil && (!validDate(d.CashOpening.Date) || !amount(d.CashOpening.Amount)) {
+		return errors.New("invalid opening cash")
+	}
 	p := d.Preferences
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
@@ -187,6 +217,26 @@ func (d Data) Validate() error {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||
 			!amount(v.Original) || !amount(v.Balance) || v.Balance > v.Original || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 1 || v.DueDay > 31 || (v.InterestDueDay != 0 && (v.InterestDueDay < 1 || v.InterestDueDay > 31)) || !amount(v.InterestExpected) {
 			return fmt.Errorf("invalid debt record")
+		}
+		switch v.Origin {
+		case "", "opening_spent", "opening_remaining", "non_cash":
+			if v.CashReceived != 0 {
+				return errors.New("historical or noncash debt must not create cash")
+			}
+		case "new_cash":
+			if !amount(v.CashReceived) || v.CashReceived <= 0 || v.CashReceived > v.Original {
+				return errors.New("invalid debt disbursement")
+			}
+		default:
+			return errors.New("invalid debt origin")
+		}
+		switch v.RepaymentType {
+		case "", "interest_only", "installment", "flexible":
+		default:
+			return errors.New("invalid repayment type")
+		}
+		if err := ValidateInstallmentTerms(v); err != nil {
+			return err
 		}
 		switch v.Kind {
 		case "bank", "card", "personal", "installment", "other":
@@ -240,12 +290,17 @@ func (d Data) Validate() error {
 	}
 	ids = map[string]bool{}
 	groups := map[string]int{}
+	groupShares := map[string]int{}
+	payoutShares := map[string]map[int]bool{}
 	for _, v := range d.PhuongGroups {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Organizer) > 140 || !amount(v.Contribution) || v.Contribution <= 0 || !validDate(v.StartDate) || v.Rounds < 1 || v.Rounds > 520 || v.PayoutRound < 0 || v.PayoutRound > v.Rounds || !amount(v.PayoutExpected) || len(v.Note) > 2000 {
 			return errors.New("invalid phuong group")
 		}
 		if v.Cycle != "daily" && v.Cycle != "weekly" && v.Cycle != "monthly" {
 			return errors.New("invalid phuong cycle")
+		}
+		if v.IntervalDays < 0 || v.IntervalDays > 3660 || v.IntervalMonths < 0 || v.IntervalMonths > 120 || (v.IntervalDays > 0 && v.IntervalMonths > 0) || v.ShareCount < 0 || v.ShareCount > v.Rounds || !amount(v.Contribution*float64(max(1, v.ShareCount))) {
+			return errors.New("invalid phuong interval or shares")
 		}
 		if v.Role != "member" && v.Role != "organizer" {
 			return errors.New("invalid phuong role")
@@ -254,6 +309,8 @@ func (d Data) Validate() error {
 			return errors.New("invalid phuong status")
 		}
 		groups[v.ID] = v.Rounds
+		groupShares[v.ID] = max(1, v.ShareCount)
+		payoutShares[v.ID] = map[int]bool{}
 	}
 	ids = map[string]bool{}
 	for _, v := range d.PhuongEntries {
@@ -262,6 +319,24 @@ func (d Data) Validate() error {
 		}
 		if v.Kind != "contribution" && v.Kind != "payout" && v.Kind != "fee" {
 			return errors.New("invalid phuong event kind")
+		}
+		if v.ShareIndex < 0 || v.ShareIndex > groupShares[v.GroupID] || !amount(v.WithheldContribution) || (v.PostPayoutIncrement != nil && !amount(*v.PostPayoutIncrement)) {
+			return errors.New("invalid phuong share or payout amount")
+		}
+		if v.Kind != "payout" && (v.ShareIndex != 0 || v.PostPayoutIncrement != nil || v.WithheldContribution != 0) {
+			return errors.New("payout metadata on non-payout event")
+		}
+		if v.Kind == "payout" {
+			if groupShares[v.GroupID] > 1 && (v.ShareIndex == 0 || v.PostPayoutIncrement == nil) {
+				return errors.New("multi-share payout requires share and confirmed increment")
+			}
+			if v.ShareIndex > 0 || v.PostPayoutIncrement != nil {
+				idx := max(1, v.ShareIndex)
+				if payoutShares[v.GroupID][idx] {
+					return errors.New("duplicate share payout")
+				}
+				payoutShares[v.GroupID][idx] = true
+			}
 		}
 	}
 	ids = map[string]bool{}

@@ -95,13 +95,13 @@ try {
     for(const [name,value] of Object.entries({
       response_type:'code',client_id:good.data.client_id,
       redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',
-      scope:'finance:read offline_access',state:randomBytes(16).toString('hex'),
+      scope:'finance:read',state:randomBytes(16).toString('hex'),
       code_challenge_method:'S256',code_challenge:codeChallenge,resource:api+'/mcp'
     }))authorizationUrl.searchParams.set(name,value);
     const browser=await fetch(authorizationUrl,{headers:{Origin:'https://chatgpt.com','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'},
       redirect:'manual',signal:AbortSignal.timeout(12000)});
     const consent=await browser.text();
-    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('name="grant_write" value="yes"'),
+    expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('name="grant_write" value="yes"') && consent.includes('name="grant_offline" value="yes"'),
       'ChatGPT cannot navigate to consent page: HTTP '+browser.status+' '+consent.slice(0,180));
     expected(!browser.headers.get('access-control-allow-origin'),'Cross-origin consent GET must not enable CORS');
     oauthFlow={clientId:good.data.client_id,verifier:codeVerifier,state:authorizationUrl.searchParams.get('state'),requestId:consent.match(/name="request_id" value="([^"]+)"/)?.[1]};
@@ -132,7 +132,7 @@ try {
   await check('OAuth consent, code exchange, MCP access and refresh rotation end to end', async () => {
     const consent = await fetch(api+'/oauth/authorize', {
       method:'POST', headers:{Origin:api,'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'},
-      body:new URLSearchParams({request_id:oauthFlow.requestId,consent:'yes',grant_write:'yes',email,password}),
+      body:new URLSearchParams({request_id:oauthFlow.requestId,consent:'yes',grant_write:'yes',grant_offline:'yes',email,password}),
       redirect:'manual',signal:AbortSignal.timeout(12000)
     });
     expected(consent.status===303,'OAuth consent POST failed HTTP '+consent.status);
@@ -145,13 +145,13 @@ try {
     };
     const fields={grant_type:'authorization_code',client_id:oauthFlow.clientId,code:callback.searchParams.get('code'),redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code_verifier:oauthFlow.verifier,resource:api+'/mcp'};
     const issued=await exchange(fields);
-    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token && issued.data.scope.split(' ').includes('finance:write'),'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
+    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token && issued.data.scope.split(' ').includes('finance:write') && issued.data.scope.split(' ').includes('offline_access'),'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
     const replay=await exchange(fields);
     expected(replay.status===400,'OAuth code replay was accepted');
     const call=await request('/mcp','POST',{jsonrpc:'2.0',id:31,method:'tools/list',params:{}},issued.data.access_token);
     expected(call.status===200 && call.data.result?.tools?.some(t=>t.name==='record_loan_given'),'OAuth token MCP scan failed');
     const fresh=await exchange({grant_type:'refresh_token',client_id:oauthFlow.clientId,refresh_token:issued.data.refresh_token,resource:api+'/mcp'});
-    expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token && fresh.data.scope.split(' ').includes('finance:write'),'OAuth refresh rotation failed HTTP '+fresh.status);
+    expected(fresh.status===200 && fresh.data.refresh_token!==issued.data.refresh_token && fresh.data.scope.split(' ').includes('finance:write') && fresh.data.scope.split(' ').includes('offline_access'),'OAuth refresh rotation failed HTTP '+fresh.status);
     const stale=await request('/mcp','POST',{jsonrpc:'2.0',id:32,method:'tools/list',params:{}},issued.data.access_token);
     expected(stale.status===401,'Rotated access token remained valid');
     const renewed=await request('/mcp','POST',{jsonrpc:'2.0',id:33,method:'tools/list',params:{}},fresh.data.access_token);
@@ -171,6 +171,31 @@ try {
     expected(repay.data.result?.isError===false,'MCP partial repayment failed');
     const stored=await request('/api/v1/state');
     expected(stored.data.data.receivables.length===1 && stored.data.data.receivables[0].receipts[0].amount===1000000,'MCP loan state mismatch');
+    expected(renewed.data.result?.tools?.some(t=>t.name==='update_debt'),'New update_debt tool missing');
+    const old=await invoke('record_debt',{name:'Synthetic historical debt',kind:'personal',amount:50000000,minimum:1500000,apr:36,dueDay:10,requestKey:crypto.randomUUID()});
+    expected(old.data.result?.isError===false,'Seed legacy debt failed');
+    const debtId=JSON.parse(old.data.result.content[0].text).record.id;
+    const updateArgs={debtId,origin:'opening_spent',repaymentType:'interest_only',reason:'Synthetic confirmed classification',confirmed:true,requestKey:crypto.randomUUID()};
+    const update=await invoke('update_debt',updateArgs);
+    expected(update.data.result?.isError===false,'Debt classification update failed');
+    const retry=await invoke('update_debt',updateArgs);
+    const originalReceipt=JSON.parse(update.data.result.content[0].text);
+    const retryReceipt=JSON.parse(retry.data.result.content[0].text);
+    expected(retry.data.result?.isError===false && retryReceipt.saved===true && retryReceipt.revision===originalReceipt.revision && retryReceipt.record.affectedRecord.id===originalReceipt.record.affectedRecord.id && retryReceipt.record.affectedRecord.origin==='opening_spent','Debt update retry mismatch');
+    const checked=await request('/api/v1/state');
+    const revised=checked.data.data.debts.find(d=>d.id===debtId);
+    expected(checked.data.data.debts.length===1 && revised?.origin==='opening_spent' && revised.repaymentType==='interest_only' && revised.balance===50000000 && !revised.cashReceived && checked.data.data.payments.length===0 && checked.data.data.transactions.length===0,'Metadata update changed cash, principal, or record count');
+    const dup=await invoke('record_debt',{name:'Synthetic duplicate',kind:'personal',amount:50000000,minimum:1500000,apr:36,dueDay:10,origin:'opening_spent',repaymentType:'interest_only',requestKey:crypto.randomUUID()});
+    expected(dup.data.result?.isError===false,'Duplicate seed failed');
+    const duplicateDebtId=JSON.parse(dup.data.result.content[0].text).record.id;
+    const removeArgs={duplicateDebtId,keepDebtId:debtId,reason:'Synthetic duplicate correction',confirmed:true,requestKey:crypto.randomUUID()};
+    const removed=await invoke('remove_duplicate_debt',removeArgs);
+    expected(removed.data.result?.isError===false,'Duplicate debt correction failed');
+    const removalReceipt=JSON.parse(removed.data.result.content[0].text);
+    const removeRetry=await invoke('remove_duplicate_debt',removeArgs);
+    expected(removeRetry.data.result?.isError===false && JSON.parse(removeRetry.data.result.content[0].text).revision===removalReceipt.revision,'Duplicate removal retry mismatch');
+    const corrected=await request('/api/v1/state');
+    expected(corrected.data.data.debts.length===1 && corrected.data.data.debts[0].id===debtId && corrected.data.data.debts[0].balance===50000000 && corrected.data.data.payments.length===0 && corrected.data.data.transactions.length===0,'Duplicate correction altered cash or retained debt');
     const blocked=await request('/api/v1/state','GET',undefined,fresh.data.access_token);
     expected(blocked.status===401,'OAuth token must not access REST state');
   });

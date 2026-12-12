@@ -1,6 +1,7 @@
 import type {FinanceData} from './types';
 import {localISO,monthKey,total} from './finance';
-import {phuongDate} from './phuong';
+import {phuongDate,phuongRoundRemaining,phuongCycleLabel} from './phuong';
+import {installmentRemaining} from './debtCommand';
 
 export type CalendarCategory='planned-out'|'planned-in'|'actual-out'|'actual-in'|'rollover'|'completed';
 export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry'|'receivable';
@@ -36,7 +37,15 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
  const push=(e:CalendarEvent)=>events.push(e);
  for(const debt of data.debts){
   if(debt.balance<=0)continue;
-  const min=Math.min(debt.minimum,debt.balance);
+  if(debt.installments?.length){
+   for(const row of debt.installments){
+    if(monthKey(row.date)!==month)continue;
+    const remaining=installmentRemaining(data,debt,row);
+    if(remaining>0)push({id:'installment:'+debt.id+':'+row.date,date:row.date,title:'Trả góp: '+debt.name,amount:remaining,kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Theo lịch hợp đồng; thanh toán cùng tháng được phân bổ kỳ sớm trước.'});
+   }
+   continue;
+  }
+  const min=debt.repaymentType==='interest_only'?debt.minimum:Math.min(debt.minimum,debt.balance);
   const payments=paymentForPeriod(data,debt.id,month);
   const minPaid=total(payments.map(p=>p.principal+p.interest+p.fee));
   const interestPaid=total(payments.map(p=>p.interest));
@@ -73,10 +82,10 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
    if(ym>month)break;
    if(ym!==month)continue;
    const paid=entriesByRound.get(group.id+':'+round);
-   const remaining=Math.max(0,group.contribution-(paid?.contributed||0));
+   const remaining=phuongRoundRemaining(data,group,round);
    if(remaining>0)push({id:'phuong:due:'+group.id+':'+round,date,title:'Góp phường: '+group.name+' · Kỳ '+round,
     amount:remaining,kind:'planned-out',source:'phuong',target:'phuong',addToExpected:true,
-    detail:'Góp chưa đủ theo bản ghi kỳ này. Lịch tính theo '+(group.cycle==='daily'?'ngày liên tiếp':group.cycle==='weekly'?'tuần':'tháng')+'.'});
+    detail:'Góp chưa đủ theo bản ghi kỳ này. Lịch tính theo '+phuongCycleLabel(group)+'.'});
    if(group.payoutRound===round&&!paid?.paidOut)push({id:'phuong:receive:'+group.id+':'+round,date,
     title:'Dự kiến lĩnh: '+group.name+' · Kỳ '+round,amount:group.payoutExpected||0,
     kind:'planned-in',source:'phuong',target:'phuong',addToExpected:group.payoutExpected!==undefined&&group.payoutExpected>0,

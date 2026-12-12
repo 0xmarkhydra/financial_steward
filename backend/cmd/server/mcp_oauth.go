@@ -71,6 +71,14 @@ func oauthConsentScope(requested, optionalWrite string) string {
 	}
 	return requested
 }
+
+// Offline access requires explicit resource-owner consent if not requested by the client.
+func oauthConsentOffline(scope, choice string) string {
+	if choice == "yes" && oauthValidScope(scope) && !oauthHasScope(scope, oauthOfflineScope) {
+		return scope + " " + oauthOfflineScope
+	}
+	return scope
+}
 func oauthHasScope(have, scope string) bool {
 	for _, item := range strings.Fields(have) {
 		if item == scope {
@@ -101,7 +109,7 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 }
 func oauthChallenge(w http.ResponseWriter) {
 	if resource := oauthResource(); resource != "" {
-		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s", error="invalid_token"`, oauthOrigin(), oauthReadScope+" "+oauthWriteScope))
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s", error="invalid_token"`, oauthOrigin(), oauthReadScope+" "+oauthWriteScope+" "+oauthOfflineScope))
 	}
 	oauthError(w, http.StatusUnauthorized, "invalid_token")
 }
@@ -112,7 +120,7 @@ func (a *server) protectedMetadata(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 503, "mcp_oauth_not_configured")
 		return
 	}
-	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope, oauthWriteScope}})
+	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope, oauthWriteScope, oauthOfflineScope}})
 }
 func (a *server) authServerMetadata(w http.ResponseWriter, r *http.Request) {
 	origin := oauthOrigin()
@@ -239,6 +247,7 @@ small{color:#9b5a3a}ul{font-size:13px;line-height:1.7;color:#526d7b}</style></he
 <label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>
 <label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với phạm vi {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên.</label>
 {{if not .Write}}<label><input style="margin-right:6px" type="checkbox" name="grant_write" value="yes"> Tôi cũng cho phép ChatGPT đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi tài chính (không chuyển tiền thật).</label>{{end}}
+{{if .Offline}}<p>Kết nối được cấp quyền tự gia hạn tối đa 30 ngày kể từ lần làm mới gần nhất; bạn có thể thu hồi bất cứ lúc nào.</p>{{else}}<label><input style="margin-right:6px" type="checkbox" name="grant_offline" value="yes"> Duy trì kết nối ChatGPT (tự gia hạn, không phải đăng nhập lại mỗi lần; hết hạn sau 30 ngày không làm mới hoặc khi thu hồi).</label>{{end}}
 <button type="submit">Đăng nhập và cấp quyền</button></form>
 <p><small>{{.Error}}</small></p><p>Chỉ tiếp tục nếu đường dẫn trình duyệt bắt đầu bằng <b>{{.Issuer}}</b>. Đóng trang để hủy.</p>
 </main></body></html>`
@@ -255,7 +264,7 @@ func oauthHTML(w http.ResponseWriter, requestID, errorText, scope string) {
 	// A no-referrer policy serializes Origin as null for browser form POSTs.
 	// Send only the origin, never the authorization URL or its query parameters.
 	w.Header().Set("Referrer-Policy", "strict-origin")
-	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope)})
+	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope), "Offline": oauthHasScope(scope, oauthOfflineScope)})
 }
 
 // OAuth request failures are logged by fixed reason only; never log URLs, state,
@@ -406,6 +415,7 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope = oauthConsentScope(scope, r.PostForm.Get("grant_write"))
+	scope = oauthConsentOffline(scope, r.PostForm.Get("grant_offline"))
 	if _, err = tx.ExecContext(r.Context(), `DELETE FROM mcp_oauth_pending WHERE id_hash=$1`, oauthHash(requestID)); err != nil {
 		oauthError(w, 500, "server_error")
 		return

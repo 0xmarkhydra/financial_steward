@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {EMPTY_DATA} from './types';
 import type {FinanceData,PhuongGroup} from './types';
-import {phuongDate,phuongDues,phuongTotals} from './phuong';
+import {phuongDate,phuongDues,phuongTotals,phuongRoundAmount,phuongRoundRemaining} from './phuong';
 import {agentTurn,commitProposal,parseAgentAmount} from './agentConversation';
 import {parseData} from './storage';
 const today='2026-10-12';
@@ -81,5 +81,25 @@ describe('phường ngày and conversational entry',()=>{
   expect(parseData(legacy).phuongGroups).toEqual([]);
   expect(()=>parseData(state([{...group,cycle:'hourly' as 'daily'}]))).toThrow();
   expect(()=>parseData(state([{...group,contribution:-1}]))).toThrow();
+ });
+});
+describe('custom phuong intervals and shares',()=>{
+ it('uses exact day intervals and calendar quarter anchors',()=>{
+  expect(phuongDate({...group,intervalDays:10,startDate:'2026-12-02'},4)).toBe('2027-01-01');
+  expect(phuongDate({...group,intervalMonths:3,startDate:'2026-10-20'},2)).toBe('2027-01-20');
+ });
+ it('increments only after a confirmed payout and avoids counting withheld cash twice',()=>{
+  const g:PhuongGroup={...group,contribution:10000000,shareCount:2,intervalMonths:3,startDate:'2026-10-20',rounds:16,payoutRound:2};
+  const d=state([g]);
+  expect(phuongRoundAmount(d,g,3)).toBe(20000000);
+  d.phuongEntries=[{id:'a',groupId:g.id,round:2,date:'2027-01-20',kind:'payout',amount:140000000,shareIndex:1,postPayoutIncrement:3000000,withheldContribution:20000000,note:''}];
+  expect(phuongRoundAmount(d,g,2)).toBe(20000000);
+  expect(phuongRoundRemaining(d,g,2)).toBe(0);
+  expect(phuongRoundAmount(d,g,3)).toBe(23000000);
+  expect(phuongTotals(d,g).remainingShares).toBe(1);
+  expect(phuongTotals(d,g).netCash).toBe(140000000);
+  expect(()=>parseData(d)).not.toThrow();
+  d.phuongEntries.push({...d.phuongEntries[0],id:'duplicate'});
+  expect(()=>parseData(d)).toThrow();
  });
 });

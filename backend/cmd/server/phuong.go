@@ -5,8 +5,60 @@ import (
 	"time"
 )
 
-// Returns the nominal dues for the given local month. Payouts are not earnings;
-// commitments continue after a participant receives their payout.
+func phuongDate(g finance.PhuongGroup, round int, loc *time.Location) (time.Time, error) {
+	start, err := time.ParseInLocation("2006-01-02", g.StartDate, loc)
+	if err != nil {
+		return time.Time{}, err
+	}
+	days, months := g.IntervalDays, g.IntervalMonths
+	if days == 0 && months == 0 {
+		switch g.Cycle {
+		case "daily":
+			days = 1
+		case "weekly":
+			days = 7
+		default:
+			months = 1
+		}
+	}
+	if days > 0 {
+		return start.AddDate(0, 0, days*(round-1)), nil
+	}
+	sy, sm, sd := start.Date()
+	first := time.Date(sy, sm+time.Month(months*(round-1)), 1, 12, 0, 0, 0, loc)
+	y, m, _ := first.Date()
+	last := time.Date(y, m+1, 0, 12, 0, 0, 0, loc).Day()
+	return time.Date(y, m, min(sd, last), 12, 0, 0, 0, loc), nil
+}
+
+// Only confirmed payout events change future dues; planned payouts never do.
+func phuongRoundAmount(g finance.PhuongGroup, entries []finance.PhuongEntry, round int) float64 {
+	result := g.Contribution * float64(max(1, g.ShareCount))
+	for _, e := range entries {
+		if e.GroupID == g.ID && e.Kind == "payout" && e.Round < round && e.PostPayoutIncrement != nil {
+			result += *e.PostPayoutIncrement
+		}
+	}
+	return result
+}
+
+func phuongRoundRemaining(g finance.PhuongGroup, entries []finance.PhuongEntry, round int) float64 {
+	result := phuongRoundAmount(g, entries, round)
+	for _, e := range entries {
+		if e.GroupID != g.ID || e.Round != round {
+			continue
+		}
+		if e.Kind == "contribution" {
+			result -= e.Amount
+		}
+		if e.Kind == "payout" {
+			result -= e.WithheldContribution
+		}
+	}
+	return max(0, result)
+}
+
+// Gross nominal commitment, including contributions covered at payout.
 func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
 	month := now.Format("2006-01")
 	amount := 0.0
@@ -14,34 +66,17 @@ func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
 		if g.Status != "active" {
 			continue
 		}
-		start, err := time.ParseInLocation("2006-01-02", g.StartDate, now.Location())
-		if err != nil {
-			continue
-		}
-		sy, sm, sd := start.Date()
-		for i := 0; i < g.Rounds; i++ {
-			var day time.Time
-			switch g.Cycle {
-			case "daily":
-				day = start.AddDate(0, 0, i)
-			case "weekly":
-				day = start.AddDate(0, 0, 7*i)
-			default:
-				first := time.Date(sy, sm+time.Month(i), 1, 12, 0, 0, 0, now.Location())
-				y, m, _ := first.Date()
-				last := time.Date(y, m+1, 0, 12, 0, 0, 0, now.Location()).Day()
-				n := sd
-				if n > last {
-					n = last
-				}
-				day = time.Date(y, m, n, 12, 0, 0, 0, now.Location())
+		for round := 1; round <= g.Rounds; round++ {
+			day, err := phuongDate(g, round, now.Location())
+			if err != nil {
+				break
 			}
 			dateMonth := day.Format("2006-01")
 			if dateMonth > month {
 				break
 			}
 			if dateMonth == month {
-				amount += g.Contribution
+				amount += phuongRoundAmount(g, d.PhuongEntries, round)
 			}
 		}
 	}

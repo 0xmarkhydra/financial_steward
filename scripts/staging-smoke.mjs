@@ -196,6 +196,27 @@ try {
     expected(removeRetry.data.result?.isError===false && JSON.parse(removeRetry.data.result.content[0].text).revision===removalReceipt.revision,'Duplicate removal retry mismatch');
     const corrected=await request('/api/v1/state');
     expected(corrected.data.data.debts.length===1 && corrected.data.data.debts[0].id===debtId && corrected.data.data.debts[0].balance===50000000 && corrected.data.data.payments.length===0 && corrected.data.data.transactions.length===0,'Duplicate correction altered cash or retained debt');
+    // V2: a net receipt is planned and later confirmed without subtracting its covered contribution twice.
+    const write=async(name,args)=>{const result=await invoke(name,{...args,requestKey:crypto.randomUUID()});expected(result.data.result?.isError===false,'V2 '+name+' failed: '+JSON.stringify(result.data.result));return JSON.parse(result.data.result.content[0].text).record};
+    const ph=await write('create_phuong_group',{name:'Synthetic quarterly',role:'member',contribution:10000000,cycle:'monthly',intervalMonths:3,shareCount:2,status:'draft'});
+    await write('set_phuong_payout_plan',{groupId:ph.id,shareIndex:1,round:2,expectedNet:140000000,expectedIncrement:3000000,coversRound:true});
+    const legacyIn=await write('create_cash_plan',{title:'Synthetic receipt',direction:'in',amount:140000000,dueDate:'2026-01-20'});
+    const legacyOut=await write('create_cash_plan',{title:'Synthetic payment',direction:'out',amount:23000000,dueDate:'2026-04-20'});
+    await write('activate_phuong_group',{groupId:ph.id,startDate:'2026-01-20',anchorRound:2,rounds:3,legacyPlanLinks:[{planId:legacyIn.id,round:2,shareIndex:1},{planId:legacyOut.id,round:3}]});
+    const project=async(round)=>{const result=await invoke('get_phuong_projection',{groupId:ph.id,round});expected(result.data.result?.isError===false,'V2 projection failed');return JSON.parse(result.data.result.content[0].text)};
+    const p2=await project(2),p3=await project(3);
+    expected(p2.date==='2026-01-20'&&p2.projection.expectedIn===140000000&&p2.projection.expectedOut===0&&p3.date==='2026-04-20'&&p3.projection.expectedOut===23000000,'V2 projection does not reconcile');
+    const actualArgs={groupId:ph.id,round:2,kind:'payout',shareIndex:1,amount:140000000,postPayoutIncrement:3000000,coversRound:true,date:'2026-01-20',requestKey:crypto.randomUUID()};
+    const actual=await invoke('record_phuong_entry',actualArgs);
+    expected(actual.data.result?.isError===false,'V2 payout write failed');
+    const again=await invoke('record_phuong_entry',actualArgs);
+    expected(again.data.result?.isError===false&&JSON.parse(again.data.result.content[0].text).record.id===JSON.parse(actual.data.result.content[0].text).record.id,'V2 idempotency failed');
+    const second=await invoke('record_phuong_entry',{...actualArgs,requestKey:crypto.randomUUID()});
+    expected(second.data.result?.isError===true,'V2 duplicate payout accepted');
+    const extra=await invoke('record_phuong_entry',{groupId:ph.id,round:2,kind:'contribution',amount:20000000,date:'2026-01-20',requestKey:crypto.randomUUID()});
+    expected(extra.data.result?.isError===true,'V2 double contribution accepted');
+    const settled=await project(2),stateV2=await request('/api/v1/state');
+    expected(settled.projection.expectedIn===0&&settled.projection.expectedOut===0&&stateV2.data.data.phuongEntries.filter(e=>e.groupId===ph.id).length===1&&stateV2.data.data.cashPlans.filter(p=>[legacyIn.id,legacyOut.id].includes(p.id)).every(p=>p.status==='cancelled'),'V2 settlement or legacy plan reconciliation failed');
     const blocked=await request('/api/v1/state','GET',undefined,fresh.data.access_token);
     expected(blocked.status===401,'OAuth token must not access REST state');
   });

@@ -98,6 +98,7 @@ extension Panels on Home {
     chat.clear();
     b.sample();
     active = false;
+    restoreFailed = false;
     register = false;
     week = false;
     day = b.today;

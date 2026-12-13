@@ -174,6 +174,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
 		t.Fatal("cross-user write", rev, e)
 	}
+	t.Run("persistent web session", func(t *testing.T) { testWebSessionDatabase(t, a) })
 }
 
 type testMCPError struct{ message string }

@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:http/http.dart' as http;
+import 'session_client.dart'
+    if (dart.library.js_interop) 'session_client_web.dart'
+    as transport;
 
 typedef J = Map<String, dynamic>;
 String iso(DateTime t) => t.toIso8601String().substring(0, 10);
@@ -40,12 +43,30 @@ class Event {
   Event(this.day, this.name, this.value, this.done, this.kind, this.raw);
 }
 
+class SessionApiError implements Exception {
+  final int status;
+  final String message;
+  const SessionApiError(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
 class Book {
+  Book({http.Client? client, bool? web, String? apiUrl})
+    : _client = client ?? transport.createSessionClient(),
+      web = web ?? transport.cookieSession,
+      apiUrl = apiUrl ?? url;
+  final http.Client _client;
+  final bool web;
+  final String apiUrl;
+  bool _webSignedIn = false;
+  bool get canRestore => web && apiUrl.startsWith('https://');
+  void dispose() => _client.close();
   J data = {};
   int revision = 0;
   String token = '', email = '';
   static const url = String.fromEnvironment('API_URL');
-  bool get demo => token.isEmpty;
+  bool get demo => token.isEmpty && !_webSignedIn;
   DateTime get today =>
       demo
           ? DateTime(2026, 12, 12)
@@ -55,6 +76,8 @@ class Book {
   List<J> items(String k) => list(data, k);
   void sample() {
     token = '';
+    _webSignedIn = false;
+    revision = 0;
     email = 'Bản trải nghiệm';
     data = {
       'version': 1,
@@ -99,23 +122,32 @@ class Book {
   }
 
   Future<J> api(String path, {String method = 'GET', J? body}) async {
-    if (!url.startsWith('https://')) {
+    if (!apiUrl.startsWith('https://')) {
       throw 'Chưa cấu hình API HTTPS. Bạn có thể dùng bản trải nghiệm.';
     }
-    final req = http.Request(method, Uri.parse('$url/api/v1/$path'))
+    final req = http.Request(method, Uri.parse('$apiUrl/api/v1/$path'))
       ..followRedirects = false;
     req.headers['Content-Type'] = 'application/json';
-    if (token.isNotEmpty) req.headers['Authorization'] = 'Bearer $token';
+    if (web) {
+      req.headers['X-Steward-Web'] = '1';
+    } else if (token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
-    final response = await req
-        .send()
+    final response = await _client
+        .send(req)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 15));
     if (response.statusCode == 409) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }
     if (response.statusCode >= 300) {
-      throw 'Không thể thực hiện yêu cầu (${response.statusCode}). Kiểm tra thông tin và thử lại.';
+      throw SessionApiError(
+        response.statusCode,
+        response.statusCode == 401
+            ? 'Phiên đăng nhập hết hạn hoặc thông tin đăng nhập không đúng.'
+            : 'Không thể thực hiện yêu cầu (${response.statusCode}). Kiểm tra thông tin và thử lại.',
+      );
     }
     return response.bodyBytes.isEmpty
         ? {}
@@ -128,12 +160,32 @@ class Book {
       method: 'POST',
       body: {'email': mail, 'password': password},
     );
-    token = response['token'];
+    token = web ? '' : response['token'] as String;
     try {
       await reload();
-      email = mail;
+      email = (response['user'] as J)['email'] as String;
+      _webSignedIn = web;
     } catch (_) {
       token = '';
+      _webSignedIn = false;
+      rethrow;
+    }
+  }
+
+  // The browser owns the HttpOnly cookie. No session secret is stored in Dart or JS.
+  Future<bool> restoreSession() async {
+    if (!canRestore) return false;
+    try {
+      final me = await api('me');
+      await reload();
+      email = (me['user'] as J)['email'] as String;
+      _webSignedIn = true;
+      return true;
+    } on SessionApiError catch (e) {
+      if (e.status == 401) {
+        sample();
+        return false;
+      }
       rethrow;
     }
   }

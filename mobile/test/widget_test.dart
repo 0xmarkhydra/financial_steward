@@ -22,6 +22,16 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.text('Điện nước'), findsNothing);
       expect(find.text('+3tr'), findsOneWidget);
+      BoxDecoration decoration(String date) =>
+          t.widget<Container>(find.byKey(ValueKey('day-$date'))).decoration!
+              as BoxDecoration;
+      expect(decoration('2026-12-11').color, isNotNull);
+      expect(decoration('2026-12-12').border, isNotNull);
+      expect(decoration('2026-12-13').color, isNull);
+      await t.tap(find.byKey(const ValueKey('day-2026-12-11')));
+      await t.pumpAndSettle();
+      expect(decoration('2026-12-12').border, isNotNull);
+      expect(decoration('2026-12-11').color, const Color(0xff076d64));
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);

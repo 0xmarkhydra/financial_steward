@@ -17,7 +17,7 @@ class Home extends State<Steward> {
   final b = Book();
   int tab = 0, filter = 0;
   bool dark = false, week = false, hide = false, busy = false;
-  bool register = false;
+  bool register = false, restoring = false, restoreFailed = false;
   bool active = const bool.fromEnvironment('DEMO');
   String query = '', error = '';
   final mail = TextEditingController(),
@@ -32,10 +32,38 @@ class Home extends State<Steward> {
     super.initState();
     b.sample();
     day = b.today;
+    if (!active && b.canRestore) {
+      restoring = true;
+      restoreSession();
+    }
+  }
+
+  Future<void> restoreSession() async {
+    update(() {
+      restoring = true;
+      restoreFailed = false;
+      error = '';
+    });
+    try {
+      final restored = await b.restoreSession();
+      update(() {
+        active = restored;
+        day = b.today;
+      });
+    } catch (_) {
+      update(() {
+        restoreFailed = true;
+        error =
+            'Không thể kiểm tra phiên. Kết nối lại rồi thử lại; phiên chưa bị xóa.';
+      });
+    } finally {
+      update(() => restoring = false);
+    }
   }
 
   @override
   void dispose() {
+    b.dispose();
     mail.dispose();
     password.dispose();
     message.dispose();
@@ -149,8 +177,13 @@ class Home extends State<Steward> {
     try {
       await fn();
     } catch (e) {
+      if (e is SessionApiError && e.status == 401 && active && !b.demo) {
+        exitAccount();
+      }
       error =
-          e is String
+          e is SessionApiError
+              ? e.message
+              : e is String
               ? e
               : 'Không thể kết nối. Kiểm tra mạng và đồng bộ trước khi thử lại.';
     } finally {
@@ -230,7 +263,28 @@ class Home extends State<Steward> {
                           ),
                         Expanded(
                           child:
-                              !active
+                              restoring
+                                  ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                  : restoreFailed
+                                  ? Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          txt(
+                                            'Chưa thể khôi phục phiên đăng nhập',
+                                            16,
+                                          ),
+                                          gap(),
+                                          button('Thử lại', restoreSession),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                  : !active
                                   ? login()
                                   : [calendar, ledger, assistant][tab](),
                         ),
@@ -542,6 +596,63 @@ class Home extends State<Steward> {
                     ],
                   ),
                 ),
+                if (!week)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: muted.withAlpha(25),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            txt('Đã qua', 11, muted),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: green, width: 1.5),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            txt('Hôm nay', 11, green),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: const Color(0xff076d64),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            txt('Đang chọn', 11, muted),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 SizedBox(
                   height: 34,
                   child: row(
@@ -558,7 +669,7 @@ class Home extends State<Steward> {
                     ),
                     TextButton(
                       onPressed: () => update(() => day = b.today),
-                      child: const Text('Hôm nay'),
+                      child: Text('Về hôm nay · ${dm(b.today)}'),
                     ),
                   ),
                 ),
@@ -628,44 +739,101 @@ class Home extends State<Steward> {
     },
   );
   Widget tile(DateTime d) {
-    final selected = day == d;
+    final selected = DateUtils.isSameDay(day, d);
+    final today = DateUtils.isSameDay(b.today, d);
+    final past = DateUtils.dateOnly(d).isBefore(DateUtils.dateOnly(b.today));
     final ghost = !week && d.month != day.month;
     final a = on(d);
+    final dateColor =
+        selected
+            ? Colors.white
+            : ghost
+            ? muted.withAlpha(135)
+            : today
+            ? green
+            : past
+            ? muted
+            : ink;
+    final status =
+        today
+            ? 'Hôm nay'
+            : past
+            ? 'Đã qua'
+            : 'Sắp tới';
     Widget amount(int n, Color color) => SizedBox(
       height: 16,
       child: n == 0 ? null : fit(hide ? '•••' : short(n), 12, color),
     );
-    return tap(
-      Container(
-        key: ValueKey('day-${iso(d)}'),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: selected ? const Color(0xff076d64) : null,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            txt(
-              '${d.day}',
-              14,
-              selected
-                  ? Colors.white
-                  : ghost
-                  ? muted.withAlpha(100)
-                  : d == b.today
-                  ? green
-                  : ink,
-              FontWeight.w600,
-            ),
-            if (!ghost) ...[
-              amount(sum(a, 1), selected ? const Color(0xffb2ffdf) : green),
-              amount(sum(a, -1), selected ? const Color(0xffffd3b2) : red),
+    return Semantics(
+      label: '${dm(d)}, $status',
+      selected: selected,
+      child: tap(
+        Container(
+          key: ValueKey('day-${iso(d)}'),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color:
+                selected
+                    ? const Color(0xff076d64)
+                    : !ghost && past
+                    ? muted.withAlpha(dark ? 19 : 13)
+                    : !ghost && today
+                    ? green.withAlpha(22)
+                    : null,
+            border:
+                !ghost && today
+                    ? Border.all(
+                      color: selected ? const Color(0xffb2ffdf) : green,
+                      width: 1.5,
+                    )
+                    : null,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(
+                height: 20,
+                child: Center(
+                  child:
+                      today && !ghost
+                          ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                txt('${d.day}', 14, dateColor, FontWeight.w700),
+                                const SizedBox(width: 3),
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        selected
+                                            ? const Color(0xffb2ffdf)
+                                            : green,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                          : txt('${d.day}', 14, dateColor, FontWeight.w600),
+                ),
+              ),
+              amount(
+                ghost ? 0 : sum(a, 1),
+                selected ? const Color(0xffb2ffdf) : green,
+              ),
+              amount(
+                ghost ? 0 : sum(a, -1),
+                selected ? const Color(0xffffd3b2) : red,
+              ),
             ],
-          ],
+          ),
         ),
+        () => select(d),
       ),
-      () => select(d),
     );
   }
 

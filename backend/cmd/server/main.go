@@ -219,7 +219,10 @@ func (a *server) middleware(next http.Handler) http.Handler {
 				// Only configured first-party web origins receive CORS access.
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Steward-Web")
+				if strings.HasPrefix(r.URL.Path, "/api/v1/") && strings.HasPrefix(origin, "https://") {
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+				}
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.Header().Set("Vary", "Origin")
 			case r.URL.Path == "/oauth/authorize" && r.Method == http.MethodGet:
@@ -308,14 +311,24 @@ func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) 
 	return true
 }
 func (a *server) issueSession(ctx context.Context, user user) (authResponse, error) {
+	return a.issueSessionForMode(ctx, user, false)
+}
+func (a *server) issueSessionForMode(ctx context.Context, user user, web bool) (authResponse, error) {
 	raw, hash, err := token()
 	if err != nil {
 		return authResponse{}, err
+	}
+	if web {
+		hash = webTokenHash(raw)
 	}
 	_, err = a.db.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '30 days')", hash, user.ID)
 	return authResponse{Token: raw, User: user}, err
 }
 func (a *server) register(w http.ResponseWriter, r *http.Request) {
+	web, ok := a.webAuthMode(w, r)
+	if !ok {
+		return
+	}
 	var in authInput
 	if !decode(w, r, &in) {
 		return
@@ -360,6 +373,9 @@ func (a *server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
 	}
+	if web {
+		hashToken = webTokenHash(raw)
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')", hashToken, userID); err != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
@@ -368,9 +384,13 @@ func (a *server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Không thể lưu tài khoản.")
 		return
 	}
-	response(w, 201, authResponse{Token: raw, User: user{ID: userID, Email: in.Email}})
+	a.authReply(w, 201, authResponse{Token: raw, User: user{ID: userID, Email: in.Email}}, web)
 }
 func (a *server) login(w http.ResponseWriter, r *http.Request) {
+	web, ok := a.webAuthMode(w, r)
+	if !ok {
+		return
+	}
 	var in authInput
 	if !decode(w, r, &in) {
 		return
@@ -388,12 +408,12 @@ func (a *server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Email hoặc mật khẩu không chính xác.")
 		return
 	}
-	auth, err := a.issueSession(ctx, u)
+	auth, err := a.issueSessionForMode(ctx, u, web)
 	if err != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
 	}
-	response(w, 200, auth)
+	a.authReply(w, 200, auth, web)
 }
 
 type authContextKey struct{}
@@ -401,27 +421,51 @@ type session struct {
 	user  user
 	hash  string
 	scope string
+	web   bool
 }
 
 func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		if !strings.HasPrefix(auth, "Bearer ") || len(auth) > 150 {
+		web, ok := a.webAuthMode(w, r)
+		if !ok {
+			return
+		}
+		hash, raw, ok := sessionCredential(r, web)
+		if !ok {
 			fail(w, 401, "Cần đăng nhập.")
 			return
 		}
-		raw := strings.TrimPrefix(auth, "Bearer ")
-		h := sha256.Sum256([]byte(raw))
-		hash := hex.EncodeToString(h[:])
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 		var u user
-		err := a.db.QueryRowContext(ctx, "SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hash).Scan(&u.ID, &u.Email)
-		if err != nil {
+		var err error
+		if web {
+			// Rolling inactivity window, bounded to 90 days from original sign-in.
+			// UPDATE cannot revive a deleted or expired session.
+			var expiry time.Time
+			err = a.db.QueryRowContext(ctx, `UPDATE sessions s
+			SET expires_at=LEAST(now()+interval '30 days',s.created_at+interval '90 days')
+			FROM users u WHERE u.id=s.user_id AND s.token_hash=$1
+			AND s.expires_at>now() AND s.created_at+interval '90 days'>now()
+			RETURNING u.id,u.email,s.expires_at`, hash).Scan(&u.ID, &u.Email, &expiry)
+			if err == nil && r.URL.Path != "/api/v1/auth/logout" && r.URL.Path != "/api/v1/account" {
+				setWebCookie(w, raw, expiry)
+			}
+		} else {
+			err = a.db.QueryRowContext(ctx, "SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hash).Scan(&u.ID, &u.Email)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			if web {
+				clearWebCookie(w)
+			}
 			fail(w, 401, "Phiên đăng nhập hết hạn hoặc không hợp lệ.")
 			return
 		}
-		next(w, r.WithContext(ctx), session{user: u, hash: hash})
+		if err != nil {
+			fail(w, 503, "Tạm thời không thể kiểm tra phiên đăng nhập.")
+			return
+		}
+		next(w, r.WithContext(ctx), session{user: u, hash: hash, web: web})
 	}
 }
 func (a *server) me(w http.ResponseWriter, r *http.Request, s session) {
@@ -431,6 +475,9 @@ func (a *server) logout(w http.ResponseWriter, r *http.Request, s session) {
 	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", s.hash); err != nil {
 		fail(w, 500, "Không thể đăng xuất.")
 		return
+	}
+	if s.web {
+		clearWebCookie(w)
 	}
 	response(w, 200, map[string]bool{"ok": true})
 }
@@ -450,6 +497,9 @@ func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session
 	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM users WHERE id=$1", s.user.ID); err != nil {
 		fail(w, 500, "Không thể xóa tài khoản.")
 		return
+	}
+	if s.web {
+		clearWebCookie(w)
 	}
 	response(w, 200, map[string]bool{"deleted": true})
 }

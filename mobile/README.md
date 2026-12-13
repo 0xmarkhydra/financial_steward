@@ -1,0 +1,26 @@
+# Quản gia · Flutter
+
+Mã Flutter cho Web, Android và iOS trong kho financial_steward. Kiểm tra với Flutter 3.29.3 và Dart 3.7.2. Thư mục này chạy độc lập với ứng dụng React.
+
+## Chạy thử
+
+```sh
+flutter pub get
+flutter test
+flutter run -d chrome
+flutter build web --no-web-resources-cdn
+```
+
+Chọn **Khám phá bằng dữ liệu mẫu**. Ngày mẫu là 12/12/2026. Dữ liệu mẫu nằm trong bộ nhớ và mất khi tải lại. Chạm tên Quản gia để đổi giao diện. Chọn ngày để xem chi tiết. Vào Thu chi để mở các phân hệ.
+
+## Kết nối máy chủ thử nghiệm
+
+Truyền --dart-define=API_URL=https://your-staging-host khi chạy hoặc build. Thay địa chỉ bằng máy chủ Go của môi trường thử nghiệm, bỏ dấu / cuối và không thêm /api/v1. Mặc định không có địa chỉ máy chủ. Khi đăng nhập, thao tác lưu sẽ ghi vào tài khoản trên máy chủ đã cấu hình. Phiên chỉ nằm trong RAM. Khi gặp xung đột phiên bản, tải lại dữ liệu từ menu Quản gia trước khi thử lại.
+
+## Phạm vi nghiệm thu
+
+- Kiểm tra tự động trên dữ liệu mẫu. Cần chạy kiểm thử API Go và PostgreSQL với tài khoản thử trước khi mở cho khách.
+- Lịch hiển thị tổng có dấu. Số dự kiến phụ thuộc vào bản ghi đã nhập, lịch nợ và phường tháng đang xem. Cần kiểm thử đối soát nhiều kỳ, trả góp và các trường hợp phường nhiều suất.
+- Trợ lý dùng quy tắc cục bộ, chưa kết nối mô hình AI. Nhắc hạn hiển thị trong ứng dụng. Chưa có push nền hoặc đồng bộ ngoại tuyến.
+- Chưa thay thế hết tính năng cũ như kế hoạch trả nợ nâng cao, MCP, huấn luyện chi tiêu, nhập xuất, hoàn tác và quản trị phường nâng cao. Giữ nguyên ứng dụng cũ khi thử.
+- Cần rà soát phân quyền, bảo mật phiên, ký Android và iOS, thử thiết bị thật, xác minh quyền riêng tư và luồng xóa tài khoản trước khi phát hành. Không có khóa ký trong mã nguồn.

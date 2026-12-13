@@ -38,3 +38,20 @@ jobs:
         run: npm run test
       - name: Typecheck and build web assets
         run: npm run build
+  flutter-web:
+    name: Flutter Web and shared UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.2'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build web --release --no-web-resources-cdn --dart-define=API_URL=https://api-quan-gia.codelocal.cloud

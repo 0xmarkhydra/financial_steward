@@ -6,3 +6,10 @@ android
 .env
 .env.*
 backend
+mobile/build
+mobile/.dart_tool
+mobile/.pub-cache
+mobile/.flutter-plugins-dependencies
+mobile/ios/Pods
+mobile/android/.gradle
+**/*.log

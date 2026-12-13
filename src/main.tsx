@@ -7,6 +7,6 @@ import './styles.css';
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <SessionRoot />
-    <PWAExperience />
+    {import.meta.env.VITE_LEGACY_WEB !== 'true' && <PWAExperience />}
   </React.StrictMode>
 );

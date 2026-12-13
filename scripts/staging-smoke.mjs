@@ -43,23 +43,32 @@ try {
     const r=await request('/healthz');
     expected(r.status === 200 && r.data.status === 'ok', 'API health failed: '+r.status);
   });
-  await check('Web page and build-time API URL', async () => {
-    const r=await fetch(origin, { signal: AbortSignal.timeout(12000) });
+  await check('Flutter primary web and build-time API URL', async () => {
+    const r=await fetch(origin, { signal: AbortSignal.timeout(12000), cache:'no-store' });
     expected(r.ok, 'Frontend HTTP '+r.status);
     const html=await r.text();
-    expected(html.includes('rel="manifest"'), 'Manifest link missing');
-    const scripts=[...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map(m=>m[1]);
-    expected(scripts.length > 0, 'Built JS missing');
-    const code=await Promise.all(scripts.map(async (url)=>(await (await fetch(origin+url)).text())));
-    expected(code.some(s=>s.includes(api)), 'VITE_API_URL missing from built JS; web may hit wrong server');
-  });
-  await check('PWA resources', async () => {
-    for(const path of ['/manifest.webmanifest','/sw.js','/offline.html','/icons/icon-192.png','/icons/icon-512.png','/apple-touch-icon.png']){
-      const r=await fetch(origin+path);
-      expected(r.ok, 'Missing PWA resource: '+path+' HTTP '+r.status);
+    expected(html.includes('flutter_bootstrap.js') && html.includes('rel="manifest"'), 'Flutter web entry missing');
+    expected(!html.includes('id="root"'), 'React still served at root');
+    for (const path of ['/flutter_bootstrap.js','/main.dart.js']) {
+      const res=await fetch(origin+path, {signal:AbortSignal.timeout(12000),cache:'no-store'});
+      expected(res.ok && !res.headers.get('content-type')?.includes('text/html'), 'Missing Flutter JS '+path);
+      if(path==='/main.dart.js') expected((await res.text()).includes(api), 'Flutter API_URL missing or incorrect');
     }
-    const m=await(await fetch(origin+'/manifest.webmanifest')).json();
-    expected(m.display==='standalone' && m.icons.length>=2, 'PWA manifest invalid');
+    const missing=await fetch(origin+'/missing-build-asset.js');
+    expected(missing.status===404, 'Missing JS must not return HTML');
+    const legacy=await fetch(origin+'/legacy/');
+    const oldHtml=await legacy.text();
+    expected(legacy.ok && oldHtml.includes('id="root"') && oldHtml.includes('/legacy/assets/'), 'Compatibility UI missing');
+  });
+  await check('Flutter manifest and legacy worker retirement', async () => {
+    for(const path of ['/manifest.json','/manifest.webmanifest','/sw.js','/retire-legacy-worker.js','/icons/Icon-192.png','/icons/Icon-512.png','/apple-touch-icon.png']){
+      const r=await fetch(origin+path);
+      expected(r.ok && !r.headers.get('content-type')?.includes('text/html'), 'Missing web resource: '+path+' HTTP '+r.status);
+    }
+    const m=await(await fetch(origin+'/manifest.json')).json();
+    expected(m.display==='standalone' && m.id==='/' && m.icons.length>=2, 'Flutter manifest invalid');
+    const worker=await(await fetch(origin+'/sw.js')).text();
+    expected(worker.includes('registration.unregister') && !worker.includes('cache.put'), 'Retired React worker still caching');
   });
   await check('CORS preflight', async () => {
     const r=await fetch(api+'/api/v1/auth/register',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'},signal:AbortSignal.timeout(12000)});

@@ -7,7 +7,7 @@ Environment: `staging` (id: `baa6c081-a7fb-4639-9ad1-d80d54855ccb`).
 Services:
 - `Postgres`: dedicated Railway PostgreSQL template, private connection.
 - `api`: Go API, Dockerfile: `backend/Dockerfile`, root: `backend/`, health endpoint `/healthz`.
-- `frontend`: React/Vite static PWA, Dockerfile: `Dockerfile`, root: `/`, healthcheck `/`.
+- `frontend`: Flutter Web at `/`; React compatibility UI at `/legacy/`, Dockerfile: `Dockerfile`, root: `/`, healthcheck `/`.
 
 Endpoints:
 - Web: https://quan-gia.codelocal.cloud
@@ -28,6 +28,10 @@ railway up --service frontend --environment staging --detach
 railway deployment list --service api --environment staging --json
 railway deployment list --service frontend --environment staging --json
 ```
+
+## Flutter cutover
+
+The root Dockerfile compiles Flutter 3.41.2 as the primary web entry. The existing VITE_API_URL build variable is forwarded to Flutter API_URL (optional explicit API_URL override); both must target the same HTTPS API. React remains available at /legacy/ until Flutter has full parity. No backend or database migration is required. Users may need to sign in again; Flutter currently holds its token in memory. The retired React root service worker is unregistered and its own static caches are removed. Do not remove the legacy path until advanced finance and MCP UI parity is verified.
 
 ## Staging acceptance checks
 

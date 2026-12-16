@@ -36,7 +36,7 @@ void main() {
       expect(find.text('Điện nước'), findsNothing);
       expect(find.text('+3tr'), findsOneWidget);
       BoxDecoration decoration(String date) =>
-          t.widget<Container>(find.byKey(ValueKey('day-$date'))).decoration!
+          t.widget<AnimatedContainer>(find.byKey(ValueKey('day-$date'))).decoration!
               as BoxDecoration;
       expect(decoration('2026-12-11').color, isNotNull);
       expect(decoration('2026-12-12').border, isNotNull);

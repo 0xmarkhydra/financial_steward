@@ -372,6 +372,17 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('kiểm tra bản nháp trước khi gửi và đọc tiền không kèm Markdown', (t) async {
+    await openAssistant(t);
+    expect(find.byTooltip('Nhập bằng giọng nói'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Còn 8 triệu');
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Gửi tin nhắn'), findsOneWidget);
+    expect(find.byTooltip('Nhập bằng giọng nói'), findsNothing);
+    expect(t.state<Home>(find.byType(Steward)).chat, isEmpty);
+    expect(spokenReply('Còn **8.500.000₫**'), 'Còn 8500000 đồng');
+  });
+
   testWidgets('lời chào không lộ khoản nợ, giữ bản nháp khi đổi bàn phím', (t) async {
     await openAssistant(t);
     final home = t.state<Home>(find.byType(Steward));

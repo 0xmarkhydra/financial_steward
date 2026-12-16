@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -7,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
+part 'voice.dart';
 
 void main() => runApp(const Steward());
 
@@ -18,6 +21,11 @@ class Steward extends StatefulWidget {
 
 class Home extends State<Steward> with WidgetsBindingObserver {
   final b = Book();
+  late final speech = SpeechToText();
+  late final reader = FlutterTts();
+  bool dictating = false;
+  int? reading;
+  int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
   bool dark = false, week = false, hide = false, busy = false;
   bool register = false, restoring = false, restoreFailed = false;
@@ -67,6 +75,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final aiMessages = <J>[];
 
   void resetAiConversation() {
+    stopVoice();
     aiEpoch++;
     conversationId = '';
     streaming = null;
@@ -130,6 +139,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
+    stopVoice();
     b.dispose();
     mail.dispose();
     password.dispose();
@@ -141,6 +151,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     lifecycle = state;
+    if ((state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) &&
+        (dictating || reading != null)) {
+      update(stopVoice);
+    }
     if (state == AppLifecycleState.resumed && chatDay != null) checkChatDay();
     if (!b.nativeSession || !active || b.demo) return;
     update(() {
@@ -300,10 +316,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   );
   Widget tap(Widget x, VoidCallback action) => Semantics(
     button: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: action,
-      child: x,
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: action,
+        child: x,
+      ),
     ),
   );
   Widget gap([double n = 12]) => SizedBox(height: n);
@@ -338,6 +357,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void go(int i, [int f = 0]) => update(() {
+    if (i != 2) stopVoice();
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == 2 && tab != 2) {
       beforeChat = tab;
@@ -525,9 +545,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                           MediaQuery.disableAnimationsOf(ctx)
                                               ? Duration.zero
                                               : const Duration(
-                                                milliseconds: 160,
+                                                milliseconds: 240,
                                               ),
-                                      switchInCurve: Curves.easeOut,
+                                      reverseDuration:
+                                          MediaQuery.disableAnimationsOf(ctx)
+                                              ? Duration.zero
+                                              : const Duration(
+                                                milliseconds: 140,
+                                              ),
+                                      transitionBuilder:
+                                          StewardDesign.transition,
+                                      switchInCurve: Curves.easeOutCubic,
                                       switchOutCurve: Curves.easeIn,
                                       child: KeyedSubtree(
                                         key: ValueKey(tab),
@@ -548,6 +576,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(34),
                                 child: NavigationBar(
+                                  animationDuration:
+                                      MediaQuery.disableAnimationsOf(ctx)
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 240),
                                   height: 62,
                                   backgroundColor: card,
                                   indicatorColor: green.withAlpha(32),
@@ -733,18 +765,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 'Thiết lập số dư',
                 style: TextStyle(color: Colors.white),
               ),
-            ),
-          FractionallySizedBox(
-            widthFactor: 1,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: fit(
-                'Dự kiến cuối tháng  ${cash(b.cash(end, events, forecast: true))}',
-                12,
-                Colors.white,
+            )
+          else
+            FractionallySizedBox(
+              widthFactor: 1,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: fit(
+                  'Dự kiến cuối tháng  ${cash(b.cash(end, events, forecast: true))}',
+                  12,
+                  Colors.white,
+                ),
               ),
             ),
-          ),
           gap(14),
           box(
             Row(
@@ -1047,7 +1080,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       label: '${dm(d)}, $status',
       selected: selected,
       child: tap(
-        Container(
+        AnimatedContainer(
+          duration:
+              MediaQuery.disableAnimationsOf(page)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
           key: ValueKey('day-${iso(d)}'),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
@@ -1310,6 +1348,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             hintText: 'Tìm giao dịch',
           ),
         ),
+        gap(8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1428,7 +1467,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 ])
                   OutlinedButton.icon(
-                    onPressed: () => ask(prompt),
+                    onPressed: dictating ? null : () => ask(prompt),
                     icon: Icon(
                       icon,
                       size: 18,
@@ -1520,7 +1559,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  Widget assistantBubble(String value, {bool markdown = false}) {
+  Widget assistantBubble(String value, {bool markdown = false, int? index}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
     final style = TextStyle(fontSize: 16, height: 1.48, color: chatInk);
@@ -1543,7 +1582,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               style: style,
             );
     return Padding(
-      padding: EdgeInsets.only(bottom: mine ? 18 : 30),
+      padding: EdgeInsets.only(bottom: mine || index != null ? 14 : 30),
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child:
@@ -1567,7 +1606,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                   ),
                 )
-                : text,
+                : index == null
+                ? text
+                : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    text,
+                    IconButton(
+                      tooltip:
+                          reading == index ? 'Dừng đọc' : 'Đọc câu trả lời',
+                      icon: Icon(
+                        reading == index
+                            ? Icons.stop_circle_outlined
+                            : Icons.volume_up_outlined,
+                        size: 19,
+                        color: chatMuted,
+                      ),
+                      onPressed: dictating ? null : () => readReply(index),
+                    ),
+                  ],
+                ),
       ),
     );
   }
@@ -1752,7 +1810,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 if (!b.demo)
                   IconButton(
                     tooltip: 'Lịch sử trò chuyện',
-                    onPressed: aiBusy ? null : history,
+                    onPressed:
+                        aiBusy
+                            ? null
+                            : () {
+                              update(stopVoice);
+                              history();
+                            },
                     icon: const Icon(Icons.history_rounded),
                     color: chatInk,
                   ),
@@ -1765,7 +1829,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 IconButton(
                   tooltip: 'Cài đặt',
-                  onPressed: settings,
+                  onPressed: () {
+                    update(stopVoice);
+                    settings();
+                  },
                   icon: Icon(Icons.more_horiz_rounded, color: chatInk),
                 ),
               ],
@@ -1800,6 +1867,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           final answer = assistantBubble(
                             chat[i],
                             markdown: markdownReplies.contains(i),
+                            index: i,
                           );
                           final tool = usedTools[i];
                           final bubble =
@@ -1829,7 +1897,37 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                     ),
           ),
-          if (!b.demo && chat.isEmpty && !aiBusy && constraints.maxHeight > 240)
+          if (dictating)
+            Semantics(
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.graphic_eq_rounded, color: red, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: txt('Đang nghe · Dừng để xem lại', 13, chatMuted),
+                    ),
+                    if (!MediaQuery.disableAnimationsOf(context))
+                      SizedBox(
+                        width: 44,
+                        child: LinearProgressIndicator(
+                          color: red,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else if (!b.demo &&
+              chat.isEmpty &&
+              !aiBusy &&
+              constraints.maxHeight > 240)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
@@ -1870,19 +1968,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: 'Thêm giao dịch',
+                    tooltip:
+                        dictating ? 'Hủy nhập giọng nói' : 'Thêm giao dịch',
                     onPressed:
-                        aiBusy
+                        dictating
+                            ? () {
+                              update(stopVoice);
+                              message.clear();
+                            }
+                            : aiBusy
                             ? null
                             : () {
+                              update(stopVoice);
                               composerFocus.unfocus();
                               entry(date: b.today);
                             },
-                    icon: Icon(Icons.add_rounded, color: chatInk),
+                    icon: Icon(
+                      dictating ? Icons.close_rounded : Icons.add_rounded,
+                      color: chatInk,
+                    ),
                   ),
                   Expanded(
                     child: TextField(
                       key: const ValueKey('assistant-input'),
+                      readOnly: dictating,
                       focusNode: composerFocus,
                       controller: message,
                       style: TextStyle(
@@ -1903,7 +2012,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       onSubmitted: ask,
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
-                        hintText: 'Nhắn cho Quản gia…',
+                        hintText:
+                            dictating ? 'Đang nghe…' : 'Nhắn cho Quản gia…',
                         hintStyle: TextStyle(
                           color: chatMuted,
                           fontSize: 16,
@@ -1922,24 +2032,45 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   TextFieldTapRegion(
                     child: ValueListenableBuilder<TextEditingValue>(
                       valueListenable: message,
-                      builder:
-                          (context, value, child) => IconButton.filled(
-                            tooltip: 'Gửi tin nhắn',
-                            onPressed:
-                                aiBusy || value.text.trim().isEmpty
-                                    ? null
-                                    : () => ask(value.text),
-                            style: IconButton.styleFrom(
-                              backgroundColor: chatInk,
-                              foregroundColor: chatPaper,
-                              disabledBackgroundColor:
-                                  dark
-                                      ? Colors.white24
-                                      : const Color(0xffe6e6e6),
-                              disabledForegroundColor: chatMuted,
-                            ),
-                            icon: const Icon(Icons.arrow_upward_rounded),
+                      builder: (context, value, child) {
+                        final mic =
+                            !aiBusy && (dictating || value.text.trim().isEmpty);
+                        return IconButton.filled(
+                          tooltip:
+                              dictating
+                                  ? 'Dừng nghe'
+                                  : mic
+                                  ? 'Nhập bằng giọng nói'
+                                  : 'Gửi tin nhắn',
+                          onPressed:
+                              aiBusy
+                                  ? null
+                                  : mic
+                                  ? dictate
+                                  : () => ask(value.text),
+                          style: IconButton.styleFrom(
+                            backgroundColor: dictating ? red : chatInk,
+                            foregroundColor:
+                                dictating ? Colors.white : chatPaper,
+                            disabledBackgroundColor: chatLine,
+                            disabledForegroundColor: chatMuted,
                           ),
+                          icon: AnimatedSwitcher(
+                            duration:
+                                MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 160),
+                            child: Icon(
+                              dictating
+                                  ? Icons.stop_rounded
+                                  : mic
+                                  ? Icons.mic_none_rounded
+                                  : Icons.arrow_upward_rounded,
+                              key: ValueKey((mic, dictating)),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -2025,6 +2156,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void ask(String input) async {
+    if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final s = input.trim().toLowerCase();

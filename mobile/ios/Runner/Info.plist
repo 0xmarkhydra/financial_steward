@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Quản gia dùng mic khi bạn bấm nút nói để soạn tin nhắn.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Chuyển lời nói tiếng Việt thành văn bản để bạn xem lại trước khi gửi.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Xác thực để bảo vệ dữ liệu tài chính cá nhân.</string>
 	<key>UIApplicationSceneManifest</key>

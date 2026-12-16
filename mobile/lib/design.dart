@@ -17,6 +17,36 @@ class StewardDesign {
   Color get danger => dark ? const Color(0xffffa58f) : const Color(0xffb84632);
   Color get outline => muted.withAlpha(dark ? 48 : 29);
   Color get field => dark ? const Color(0xff1b3036) : const Color(0xffedf3f0);
+  static Widget press(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child ?? const SizedBox.shrink();
+    }
+    final down = states.contains(WidgetState.pressed);
+    return AnimatedScale(
+      scale: down ? 0.93 : 1,
+      duration: Duration(milliseconds: down ? 75 : 160),
+      curve: Curves.easeOutCubic,
+      child: child,
+    );
+  }
+
+  static Widget transition(Widget child, Animation<double> animation) {
+    return FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(.045, 0),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    );
+  }
+
   ThemeData theme() {
     final scheme = ColorScheme.fromSeed(
       seedColor: brand,
@@ -38,6 +68,15 @@ class StewardDesign {
       colorScheme: scheme,
       scaffoldBackgroundColor: canvas,
       dividerColor: outline,
+      iconButtonTheme: const IconButtonThemeData(
+        style: ButtonStyle(foregroundBuilder: press),
+      ),
+      outlinedButtonTheme: const OutlinedButtonThemeData(
+        style: ButtonStyle(foregroundBuilder: press),
+      ),
+      textButtonTheme: const TextButtonThemeData(
+        style: ButtonStyle(foregroundBuilder: press),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
         indicatorColor: accent.withAlpha(26),
@@ -82,6 +121,7 @@ class StewardDesign {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          foregroundBuilder: press,
           backgroundColor: brand,
           foregroundColor: Colors.white,
           minimumSize: const Size(44, 48),

@@ -1,5 +1,16 @@
 # Checklist phát hành Financial Steward (iOS / Android / Web)
 
+## Rà soát 17/12/2026
+
+Ứng dụng chính là Flutter trong `mobile/`. Chạy `flutter pub get` rồi `flutter test` tại đây. Web dùng Dockerfile ở thư mục gốc.
+
+| Ưu tiên | Phát hiện | Điều kiện hoàn tất |
+| --- | --- | --- |
+| Trước khi mở đăng ký rộng rãi | API tài khoản chưa có luồng quên mật khẩu và xác minh email (`backend/cmd/server/main.go`). | Mã dùng một lần hết hạn, giới hạn yêu cầu, thu hồi phiên cũ sau đổi mật khẩu. |
+| Trước khi phát hành lên kho | Android chưa cấu hình ký release trong `mobile/android/app/build.gradle.kts`. | Kiểm tra chữ ký AAB và cài thử qua kênh nội bộ. |
+| Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Cập nhật chính sách dữ liệu. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Không tự gửi, không tự đọc số dư. |
+| Đợt UX kế tiếp | Có phản hồi nhấn, chuyển tab và tùy chọn giảm chuyển động; chưa đo hiệu năng máy thật. | Đo ở chế độ profile với lịch nhiều giao dịch, đổi tab liên tục và chat dài; kiểm tra VoiceOver/TalkBack, cỡ chữ lớn. |
+
 ## 1. Trước khi cấp quyền truy cập người dùng thật
 
 - [ ] Migrate/backup PostgreSQL; giám sát, logs không chứa email/password/token/tài chính.
@@ -17,8 +28,7 @@
 
 - [ ] macOS, Xcode 26.0+ (máy hiện có Xcode 26.3), Apple Developer Program hợp lệ.
 - [ ] Điền bundle ID thật và bảo đảm đã đăng ký.
-- [ ] `npm install`, `npm run build`, `npx cap add ios`, `npm run mobile:sync`.
-- [ ] Kiểm tra `VITE_API_URL` HTTPS thật nằm trong bundle, cấu hình ATS không cho HTTP.
+- [ ] `flutter build ipa --release --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
 - [ ] Trong Xcode, thiết lập team, signing, iOS deployment target, app icon, launch image.
 - [ ] Test trên iPhone thật: đăng nhập, thao tác thu chi, mất mạng, đăng xuất, xóa tài khoản, cập nhật phiên bản.
 - [ ] App Store Connect: screenshots, chính sách quyền riêng tư, thông tin nhà phát triển, hỗ trợ người dùng, khai báo dữ liệu thu thập, TestFlight review.
@@ -26,10 +36,10 @@
 ## 3. Build Android
 
 - [ ] Android Studio 2025.2.1+ và Android SDK 36; dùng JDK 21 do Android Studio cung cấp (máy hiện đang có Java 17 ngoài terminal).
-- [ ] `npm install`, `npm run build`, `npx cap add android`, `npm run mobile:sync`.
+- [ ] `flutter build appbundle --release --dart-define="API_URL=$API_URL"` với API HTTPS thật.
 - [ ] Cấu hình namespace/package ID không trùng, icon adaptive 512 px, splash.
 - [ ] Release keystore an toàn; Android App Bundle AAB ký phát hành.
-- [ ] Test máy thật: WebView, Internet HTTPS, bàn phím, safe area, nút back, lifecycle.
+- [ ] Test máy thật: Internet HTTPS, bàn phím, safe area, nút back, lifecycle.
 - [ ] Play Console: Data safety, quyền riêng tư, content rating, tài khoản dùng thử cho reviewer nếu cần, thử nghiệm và điều kiện phát hành theo loại tài khoản.
 
 ## 4. Cần tạo thêm để vượt qua store review

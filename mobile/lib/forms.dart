@@ -303,6 +303,13 @@ extension Panels on Home {
   Future<void> sheet(String label, List<Widget> children) =>
       showModalBottomSheet<void>(
         showDragHandle: true,
+        sheetAnimationStyle:
+            MediaQuery.disableAnimationsOf(page)
+                ? AnimationStyle.noAnimation
+                : const AnimationStyle(
+                  duration: Duration(milliseconds: 280),
+                  reverseDuration: Duration(milliseconds: 190),
+                ),
         useSafeArea: true,
         isScrollControlled: true,
         backgroundColor: card,
@@ -329,7 +336,11 @@ extension Panels on Home {
                           IconButton(
                             tooltip: 'Đóng',
                             onPressed: () => Navigator.of(c).pop(),
-                            icon: const Icon(Icons.close_rounded),
+                            style: IconButton.styleFrom(
+                              backgroundColor: bg,
+                              foregroundColor: muted,
+                            ),
+                            icon: const Icon(Icons.close_rounded, size: 19),
                           ),
                         ],
                       ),

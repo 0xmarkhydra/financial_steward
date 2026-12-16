@@ -69,6 +69,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Completer<bool>? decision;
   final financeCards =
       <int?, ({String label, String title, String date, int amount})>{};
+  final chatScroll = ScrollController(keepScrollOffset: false);
+  final followChat = ValueNotifier(true);
   ValueNotifier<String>? streaming;
   final markdownReplies = <int>{};
   final usedTools = <int, String>{};
@@ -104,6 +106,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final aiMessages = <J>[];
 
   void resetAiConversation() {
+    followChat.value = true;
     stopVoice();
     aiEpoch++;
     if (decision?.isCompleted == false) decision!.complete(false);
@@ -181,6 +184,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     stopVoice();
     soundEpoch++;
     player?.dispose();
+    chatScroll.dispose();
+    followChat.dispose();
     voiceLevel.dispose();
     b.dispose();
     mail.dispose();
@@ -426,6 +431,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (i != 2) stopVoice();
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == 2 && tab != 2) {
+      followChat.value = true;
       beforeChat = tab;
       checkChatDay();
     }
@@ -1262,6 +1268,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           margin: const EdgeInsets.symmetric(horizontal: 1),
           key: ValueKey('day-${iso(d)}'),
           decoration: BoxDecoration(
+            boxShadow:
+                selected
+                    ? [
+                      BoxShadow(
+                        color: green.withAlpha(48),
+                        offset: const Offset(0, 4),
+                        blurRadius: 10,
+                      ),
+                    ]
+                    : null,
             borderRadius: BorderRadius.circular(12),
             color:
                 selected
@@ -1329,6 +1345,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void movePeriod(int n) => update(() {
+    HapticFeedback.selectionClick();
+    chime("tap");
     day =
         week
             ? DateTime(day.year, day.month, day.day + 7 * n)
@@ -1340,7 +1358,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final d = await pick(day);
       if (d != null) update(() => day = d);
     },
-    child: fit('Tháng ${day.month}  ${day.year}', 18),
+    child: AnimatedSwitcher(
+      duration:
+          MediaQuery.disableAnimationsOf(page)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+      transitionBuilder: StewardDesign.transition,
+      child: KeyedSubtree(
+        key: ValueKey((day.month, day.year)),
+        child: fit('Tháng ${day.month}  ${day.year}', 18),
+      ),
+    ),
   );
   Widget transaction(Event e) {
     final positive = e.value > 0;
@@ -1554,22 +1582,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
               if (!hide && (income > 0 || expense > 0)) ...[
                 gap(14),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Row(
-                    children: [
-                      if (income > 0)
-                        Expanded(
-                          flex: income,
-                          child: Container(height: 7, color: incomeColor),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: income / (income + expense)),
+                  duration:
+                      MediaQuery.disableAnimationsOf(page)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 480),
+                  curve: Curves.easeOutCubic,
+                  builder:
+                      (_, ratio, _) => ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: ratio,
+                          color: incomeColor,
+                          backgroundColor: red,
+                          minHeight: 9,
+                          semanticsLabel: 'Tỷ trọng thu trong tổng thu và chi',
                         ),
-                      if (expense > 0)
-                        Expanded(
-                          flex: expense,
-                          child: Container(height: 7, color: red),
-                        ),
-                    ],
-                  ),
+                      ),
                 ),
               ],
               gap(14),
@@ -1626,7 +1656,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                     label: Text(['Tất cả', 'Chờ thu', 'Cần trả', 'Đã xong'][i]),
                     selected: filter == i,
-                    onSelected: (_) => update(() => filter = i),
+                    onSelected: (_) {
+                      if (i != filter) {
+                        HapticFeedback.selectionClick();
+                        chime('tap');
+                        update(() => filter = i);
+                      }
+                    },
                   ),
                 ),
             ],
@@ -1961,23 +1997,28 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
       _ => 'Kiểm tra đề xuất',
     };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Icon(
-            running ? Icons.sync_rounded : Icons.check_rounded,
-            size: 16,
-            color: chatMuted,
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              'MCP · $label',
-              style: TextStyle(fontSize: 13, color: chatMuted),
+    final color = running ? green : incomeColor;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withAlpha(19),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              running ? Icons.sync_rounded : Icons.check_circle_outline_rounded,
+              size: 15,
+              color: color,
             ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Flexible(child: txt('MCP · $label', 12, color, FontWeight.w600)),
+          ],
+        ),
       ),
     );
   }
@@ -1996,6 +2037,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child: Row(
               children: [
                 if (!MediaQuery.disableAnimationsOf(page)) ...[
+                  Image.asset(
+                    "assets/cu-fly.png",
+                    width: 38,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(width: 6),
                   SizedBox.square(
                     dimension: 14,
                     child: CircularProgressIndicator(
@@ -2021,17 +2068,38 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
-    final style = TextStyle(fontSize: 16, height: 1.48, color: chatInk);
+    final style = TextStyle(
+      fontSize: 16,
+      height: mine ? 1.4 : 1.55,
+      color: chatInk,
+    );
     final text =
         markdown
             ? MarkdownBody(
               data: value,
-              selectable: true,
+              selectable: index != null,
               imageBuilder: (_, _, alt) => Text(alt ?? ''),
               styleSheet: MarkdownStyleSheet(
                 p: style,
                 listBullet: style,
-                tableBody: style,
+                h1: style.copyWith(fontSize: 22, fontWeight: FontWeight.w700),
+                h2: style.copyWith(fontSize: 20, fontWeight: FontWeight.w700),
+                h3: style.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
+                tableHead: style.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+                tableBody: style.copyWith(fontSize: 14),
+                tableCellsPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 7,
+                ),
+                tableBorder: TableBorder.all(color: chatLine, width: .7),
+                blockquoteDecoration: BoxDecoration(
+                  color: green.withAlpha(14),
+                  border: Border(left: BorderSide(color: green, width: 3)),
+                ),
+
                 strong: style.copyWith(fontWeight: FontWeight.w700),
                 blockSpacing: 12,
               ),
@@ -2050,7 +2118,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               style: style,
             );
     return Padding(
-      padding: EdgeInsets.only(bottom: mine || index != null ? 14 : 30),
+      padding: EdgeInsets.only(bottom: mine ? 20 : 14),
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child:
@@ -2062,7 +2130,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       color:
                           dark
                               ? const Color(0xff263b61)
-                              : const Color(0xffedf3ff),
+                              : const Color(0xffeef1ff),
                       borderRadius: BorderRadius.circular(22),
                     ),
                     child: Padding(
@@ -2074,47 +2142,66 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                   ),
                 )
-                : index == null
-                ? text
                 : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     text,
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip:
-                              reading == index ? 'Dừng đọc' : 'Đọc câu trả lời',
-                          icon: Icon(
-                            reading == index
-                                ? Icons.stop_circle_outlined
-                                : Icons.volume_up_outlined,
-                            size: 19,
-                            color: chatMuted,
-                          ),
-                          onPressed: dictating ? null : () => readReply(index),
+                    if (index == null)
+                      SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            Image.asset(
+                              'assets/cu-fly.png',
+                              width: 30,
+                              excludeFromSemantics: true,
+                            ),
+                            const SizedBox(width: 4),
+                            txt('Đang viết…', 12, chatMuted),
+                          ],
                         ),
-                        IconButton(
-                          tooltip: 'Sao chép',
-                          icon: Icon(
-                            Icons.copy_rounded,
-                            size: 17,
-                            color: chatMuted,
+                      )
+                    else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip:
+                                reading == index
+                                    ? 'Dừng đọc'
+                                    : 'Đọc câu trả lời',
+                            icon: Icon(
+                              reading == index
+                                  ? Icons.stop_circle_outlined
+                                  : Icons.volume_up_outlined,
+                              size: 19,
+                              color: chatMuted,
+                            ),
+                            onPressed:
+                                dictating ? null : () => readReply(index),
                           ),
-                          onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: value));
-                            if (mounted)
-                              ScaffoldMessenger.of(page).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Đã sao chép'),
-                                  duration: Duration(seconds: 1),
-                                ),
+                          IconButton(
+                            tooltip: 'Sao chép',
+                            icon: Icon(
+                              Icons.copy_rounded,
+                              size: 17,
+                              color: chatMuted,
+                            ),
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: value),
                               );
-                          },
-                        ),
-                      ],
-                    ),
+                              if (mounted)
+                                ScaffoldMessenger.of(page).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Đã sao chép'),
+                                    duration: Duration(seconds: 1),
+                                  ),
+                                );
+                            },
+                          ),
+                        ],
+                      ),
                   ],
                 ),
       ),
@@ -2293,6 +2380,113 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (current() && conversationId == choice.id) newChat();
   });
 
+  Widget chatFeed({required bool showPhoto, required bool hasReply}) {
+    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? 1 : 0);
+    final still = MediaQuery.disableAnimationsOf(page);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) {
+              if (n.depth == 0 &&
+                  followChat.value &&
+                  chatScroll.positions.length == 1) {
+                final pos = chatScroll.position;
+                if (!pos.isScrollingNotifier.value && pos.extentAfter > 0) {
+                  pos.jumpTo(pos.maxScrollExtent);
+                }
+              }
+              return false;
+            },
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) {
+                if (n.depth == 0 &&
+                    n.metrics.axis == Axis.vertical &&
+                    (n.dragDetails != null ||
+                        n.metrics.extentAfter < 2 ||
+                        (n.scrollDelta ?? 0) < 0)) {
+                  followChat.value = n.metrics.extentAfter < 12;
+                }
+                return false;
+              },
+              child: ListView.builder(
+                controller: chatScroll,
+                key: const ValueKey('assistant-conversation'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+                itemCount: count,
+                itemBuilder: (context, i) {
+                  if (showPhoto && i == count - 1) return photoQuestion();
+                  if (financeCards.containsKey(i)) return financeCard(i);
+                  if (i == chat.length) {
+                    if (decision != null) return financeCard(null);
+                    return ValueListenableBuilder<String>(
+                      valueListenable: streaming!,
+                      builder: (_, value, _) => pendingReply(value),
+                    );
+                  }
+                  final answer = assistantBubble(
+                    chat[i],
+                    markdown: markdownReplies.contains(i),
+                    index: i,
+                  );
+                  final tool = usedTools[i];
+                  if (tool != null)
+                    return Column(children: [toolLine(tool), answer]);
+                  if (still ||
+                      i != chat.length - 1 ||
+                      markdownReplies.contains(i))
+                    return answer;
+                  return TweenAnimationBuilder<double>(
+                    key: ValueKey(i),
+                    tween: Tween(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 190),
+                    curve: Curves.easeOutCubic,
+                    child: answer,
+                    builder:
+                        (_, v, child) => Transform.translate(
+                          offset: Offset(0, 9 * (1 - v)),
+                          child: Opacity(opacity: v, child: child),
+                        ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 6,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: followChat,
+              builder:
+                  (_, follow, _) =>
+                      follow
+                          ? const SizedBox.shrink()
+                          : IconButton.filled(
+                            tooltip: 'Về tin mới nhất',
+                            onPressed: () {
+                              followChat.value = true;
+                              if (chatScroll.positions.length == 1)
+                                chatScroll.jumpTo(
+                                  chatScroll.position.maxScrollExtent,
+                                );
+                            },
+                            icon: const Icon(
+                              Icons.arrow_downward_rounded,
+                              size: 20,
+                            ),
+                          ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -2371,68 +2565,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child:
                 chat.isEmpty && pendingPhotos.isEmpty
                     ? assistantWelcome()
-                    : Align(
-                      alignment: Alignment.topCenter,
-                      child: ListView.builder(
-                        shrinkWrap: chat.length <= 6,
-                        key: const ValueKey('assistant-conversation'),
-                        reverse: true,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount:
-                            chat.length +
-                            (hasReply ? 1 : 0) +
-                            (showPhoto ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (showPhoto) {
-                            if (index == 0) return photoQuestion();
-                            index--;
-                          }
-                          final i =
-                              chat.length - 1 - index + (hasReply ? 1 : 0);
-                          if (financeCards.containsKey(i)) {
-                            return financeCard(i);
-                          }
-                          if (i == chat.length) {
-                            if (decision != null) return financeCard(null);
-                            return ValueListenableBuilder<String>(
-                              valueListenable: streaming!,
-                              builder: (_, value, _) => pendingReply(value),
-                            );
-                          }
-                          final answer = assistantBubble(
-                            chat[i],
-                            markdown: markdownReplies.contains(i),
-                            index: i,
-                          );
-                          final tool = usedTools[i];
-                          final bubble =
-                              tool == null
-                                  ? answer
-                                  : Column(children: [toolLine(tool), answer]);
-                          if (index != 0 ||
-                              MediaQuery.disableAnimationsOf(context)) {
-                            return bubble;
-                          }
-                          return TweenAnimationBuilder<double>(
-                            key: ValueKey(i),
-                            tween: Tween(begin: 0, end: 1),
-                            duration: const Duration(milliseconds: 180),
-                            curve: Curves.easeOut,
-                            child: bubble,
-                            builder:
-                                (_, t, child) => Opacity(
-                                  opacity: t,
-                                  child: Transform.translate(
-                                    offset: Offset(0, 6 * (1 - t)),
-                                    child: child,
-                                  ),
-                                ),
-                          );
-                        },
-                      ),
-                    ),
+                    : chatFeed(showPhoto: showPhoto, hasReply: hasReply),
           ),
           if (dictating)
             voiceStrip(context)
@@ -2929,6 +3062,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
+    followChat.value = true;
     chime('send');
     final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
     final period =
@@ -3032,6 +3166,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             owner = b.userId,
             epoch = aiEpoch;
         final partial = ValueNotifier('');
+        final buffer = StringBuffer();
+        Timer? flush;
+        void publish() {
+          flush = null;
+          if (mounted &&
+              streaming == partial &&
+              b.isReminderSession(generation, owner))
+            partial.value = buffer.toString();
+        }
+
         consume();
         update(() {
           aiBusy = true;
@@ -3063,7 +3207,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (mounted &&
                   streaming == partial &&
                   b.isReminderSession(generation, owner)) {
-                partial.value += chunk;
+                buffer.write(chunk);
+                if (partial.value.isEmpty) {
+                  publish();
+                }
+                flush ??= Timer(const Duration(milliseconds: 32), publish);
               }
             },
             method: 'POST',
@@ -3130,6 +3278,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
             return;
           }
+          if (tab == 2 && result['balanceSaved'] != true) chime('reply');
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
           if (title.isEmpty) {
@@ -3280,6 +3429,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               streaming = null;
               aiBusy = false;
             });
+          flush?.cancel();
           partial.dispose();
           if (mounted && epoch == aiEpoch) checkChatDay();
         }

@@ -487,6 +487,31 @@ void main() {
     expect(find.byKey(const ValueKey('assistant-input')), findsOneWidget);
   }
 
+  testWidgets('Đọc tin cũ không bị kéo xuống khi câu trả lời dài thêm', (t) async {
+    await openAssistant(t);
+    final home = t.state<Home>(find.byType(Steward));
+    final partial = ValueNotifier('Dòng đầu');
+    home.update(() {
+      home.chat.addAll(List.generate(20, (i) => 'Bạn · Tin nhắn $i'));
+      home.streaming = partial;
+    });
+    await t.pumpAndSettle();
+    final feed = find.byKey(const ValueKey('assistant-conversation'));
+    expect(home.chatScroll.position.extentAfter, lessThan(2));
+    await t.drag(feed, const Offset(0, 270));
+    await t.pumpAndSettle();
+    final offset = home.chatScroll.offset;
+    partial.value += '\n\nNội dung mới ' * 20;
+    await t.pumpAndSettle();
+    expect(home.chatScroll.offset, closeTo(offset, 1));
+    await t.tap(find.byTooltip('Về tin mới nhất'));
+    await t.pumpAndSettle();
+    expect(home.chatScroll.position.extentAfter, lessThan(2));
+    home.update(() => home.streaming = null);
+    await t.pumpAndSettle();
+    partial.dispose();
+  });
+
   testWidgets('kiểm tra bản nháp trước khi gửi và đọc tiền không kèm Markdown', (t) async {
     await openAssistant(t);
     expect(find.byTooltip('Nhập bằng giọng nói'), findsOneWidget);

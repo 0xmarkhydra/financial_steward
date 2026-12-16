@@ -146,13 +146,17 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			diff = -diff
 		}
 		if diff == 0 {
-			text += "\n\nSố tiền bạn vừa nêu vừa đủ cho các khoản này."
+			text = "Số tiền này vừa đủ cho các khoản còn phải trả trong tháng."
 		} else {
-			text += p.Sprintf("\n\nVới **%.0f ₫** bạn vừa nêu, bạn %s khoảng **%.0f ₫** nếu không có thêm thu chi.", *cash, result, diff)
+			text = p.Sprintf("So với %.0f ₫ còn phải trả tháng này, bạn %s khoảng **%.0f ₫** nếu không phát sinh thêm thu chi.", total, result, diff)
 		}
 	}
 	if past > 0 {
-		text += p.Sprintf("\n\n- Đã qua ngày hẹn, chưa ghi nhận thanh toán đủ: **%.0f ₫**\n- Từ hôm nay đến cuối tháng: **%.0f ₫**", past, total-past)
+		if cash != nil {
+			text += p.Sprintf("\n\nMình đề xuất kiểm tra **%.0f ₫** đã qua ngày hẹn trước. Nếu bạn đã trả đủ phần đó, từ nay đến cuối tháng còn **%.0f ₫** theo lịch.", past, total-past)
+		} else {
+			text += p.Sprintf("\n\n- Đã qua ngày hẹn, chưa ghi nhận trả đủ: **%.0f ₫**\n- Từ hôm nay đến cuối tháng: **%.0f ₫**", past, total-past)
+		}
 	}
 	return text
 }

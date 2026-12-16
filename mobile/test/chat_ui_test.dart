@@ -680,7 +680,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Thêm giao dịch'), findsOneWidget);
     expect(find.text('cacao uống'), findsOneWidget);
-    expect(find.text('40000'), findsOneWidget);
+    expect(find.text('40.000'), findsOneWidget);
     expect(find.text('Chi'), findsWidgets);
   });
 

@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:file_selector/file_selector.dart';
+import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';
+import 'office.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;
@@ -7,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart'
     show
         HapticFeedback,
+        TextInputFormatter,
         MethodChannel,
         PlatformException,
         Clipboard,
@@ -16,12 +20,13 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, compute;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
+part 'attachments.dart';
 part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
@@ -76,6 +81,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final usedTools = <int, String>{};
   String? activeTool;
   bool lastWasSpending = false;
+  ChatFile? attachment;
+  bool loadingFile = false;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
   String conversationId = '';
@@ -132,6 +139,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    listenPaste((paste) {
+      if (!mounted ||
+          !composerFocus.hasFocus ||
+          !active ||
+          tab != 2 ||
+          aiBusy ||
+          dictating ||
+          loadingFile ||
+          deviceLocked ||
+          obscured ||
+          ModalRoute.of(page)?.isCurrent != true)
+        return false;
+      unawaited(readFile(paste));
+      return true;
+    });
     loadSounds();
     WidgetsBinding.instance.addObserver(this);
     b.sample();
@@ -191,6 +213,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     b.dispose();
     mail.dispose();
     password.dispose();
+    listenPaste(null);
     composerFocus.dispose();
     message.dispose();
     super.dispose();
@@ -2337,6 +2360,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (tab != 2) go(2);
     update(() {
       if (entryPhoto == null) {
+        attachment = null;
         entryScope = null;
         entryDay = date;
         entryPhoto = photo;
@@ -2348,6 +2372,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void clearEntry() {
+    attachment = null;
     entryScope = null;
     entryDay = null;
     entryPhoto = null;
@@ -2619,6 +2644,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           !scanning &&
           entryDay == null &&
           entryScope == null &&
+          attachment == null &&
           !aiBusy;
       return Column(
         children: [
@@ -2708,6 +2734,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
+          fileStrip(),
           if (entryScope case final scope?)
             InputChip(
               label: Text(
@@ -2784,7 +2811,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 children: [
                   IconButton(
                     tooltip:
-                        dictating ? 'Hủy nhập giọng nói' : 'Thêm giao dịch',
+                        dictating
+                            ? 'Hủy nhập giọng nói'
+                            : 'Thêm giao dịch hoặc đính kèm',
                     onPressed:
                         dictating
                             ? () {
@@ -2796,7 +2825,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             : () {
                               update(stopVoice);
                               composerFocus.unfocus();
-                              startEntry(b.today);
+                              fileMenu();
                             },
                     icon: Icon(
                       dictating ? Icons.close_rounded : Icons.add_rounded,
@@ -2806,6 +2835,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   Expanded(
                     child: TextField(
                       key: const ValueKey('assistant-input'),
+                      contextMenuBuilder:
+                          (ctx, state) =>
+                              AdaptiveTextSelectionToolbar.buttonItems(
+                                anchors: state.contextMenuAnchors,
+                                buttonItems: [
+                                  ...state.contextMenuButtonItems,
+                                  if (!aiBusy && !dictating)
+                                    ContextMenuButtonItem(
+                                      label: 'Dán ảnh',
+                                      onPressed: () {
+                                        state.hideToolbar();
+                                        readFile(clipboardImage);
+                                      },
+                                    ),
+                                ],
+                              ),
                       readOnly: dictating,
                       focusNode: composerFocus,
                       controller: message,
@@ -2857,7 +2902,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       valueListenable: message,
                       builder: (context, value, child) {
                         final mic =
-                            !aiBusy && (dictating || value.text.trim().isEmpty);
+                            !aiBusy &&
+                            (dictating ||
+                                (attachment == null &&
+                                    value.text.trim().isEmpty));
                         return IconButton.filled(
                           tooltip:
                               dictating
@@ -3260,10 +3308,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
+    if (loadingFile) return;
+    final file = attachment;
+    if (file != null && b.demo) {
+      ScaffoldMessenger.of(page).showSnackBar(
+        const SnackBar(content: Text('Đăng nhập để phân tích tệp với Cú.')),
+      );
+      return;
+    }
     final scope = entryScope;
     final typed = raw == message.text;
     final replyToPhoto =
         typed &&
+        file == null &&
         scope == null &&
         entryDay == null &&
         pendingPhotos.isNotEmpty &&
@@ -3288,9 +3345,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : typed
             ? entryDay
             : null;
-    if (raw.trim().isEmpty) return;
+    if (raw.trim().isEmpty && file == null) return;
     final input =
-        scope != null
+        file != null
+            ? '[${file.image ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và các khoản tiền đáng chú ý." : raw.trim()}'
+            : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
             ? raw
@@ -3300,6 +3359,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiGeneration = b.sessionGeneration;
 
     void consume() {
+      if (file != null) attachment = null;
       if (scope != null) entryScope = null;
       if (typed && message.text == raw) {
         message.clear();
@@ -3339,7 +3399,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           r'\d|(^| )(nếu|giả sử|mai|tuần|năm|nhắc|thêm|nên|có thể|ghi giúp|dự kiến|so với|thu|ngân sách|còn lại)( |$)',
         ).hasMatch(query);
     lastWasSpending =
-        scope == null && (followUp || (period != null && spending));
+        file == null &&
+        scope == null &&
+        (followUp || (period != null && spending));
     if (lastWasSpending) {
       final today = b.today;
       final monthly = period!.startsWith('tháng');
@@ -3438,7 +3500,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           aiBusy = true;
           activeTool = null;
           streaming = partial;
-          chat.add('Bạn · ${raw.trim()}');
+          chat.add('Bạn · ${file == null ? raw.trim() : input}');
         });
         try {
           while (aiMessages.length > 10 ||
@@ -3477,6 +3539,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'mode': 'chat',
               'conversationId': conversationId,
               'toolEvents': true,
+              if (file != null) 'document': file.text,
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
@@ -3666,6 +3729,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
             } else {
               if (typed && message.text.isEmpty) {
+                attachment = file;
                 entryScope = scope;
                 entryDay = date;
                 entryPhoto = photo;

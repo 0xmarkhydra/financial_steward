@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import Photos
+import PDFKit
 import CryptoKit
 import Vision
 import FoundationModels
@@ -208,6 +209,38 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     FlutterMethodChannel(name: "cloud.financialsteward.app/receipts",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setMethodCallHandler { call, result in
+      if call.method == "pasteImage" {
+        guard let data = UIPasteboard.general.image?.pngData(), data.count <= 10485760 else {
+          result(nil); return
+        }
+        result(FlutterStandardTypedData(bytes: data)); return
+      }
+      if (call.method == "pdf" || call.method == "ocr"),
+         let bytes = call.arguments as? FlutterStandardTypedData {
+        let data = bytes.data
+        let pdf = call.method == "pdf"
+        DispatchQueue.global(qos: .userInitiated).async {
+          var text = ""
+          if pdf {
+            if let doc = PDFDocument(data: data), !doc.isLocked, doc.pageCount <= 100 {
+              for i in 0..<doc.pageCount {
+                text += (doc.page(at: i)?.string ?? "") + "\n"
+                if text.utf8.count > 96000 { break }
+              }
+            }
+          } else {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            if #available(iOS 16, *), let langs = try? request.supportedRecognitionLanguages(),
+               langs.contains("vi-VN") { request.recognitionLanguages = ["vi-VN", "en-US"] }
+            try? VNImageRequestHandler(data: data).perform([request])
+            text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
+          }
+          let output = text
+          DispatchQueue.main.async { result(output) }
+        }
+        return
+      }
       guard #available(iOS 14, *) else { result(false); return }
       if call.method == "classify", let text = call.arguments as? String {
         guard #available(iOS 26, *), SystemLanguageModel.default.isAvailable else {

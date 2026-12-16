@@ -35,6 +35,7 @@ RUN set -eu; cd build/web; \
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=flutter /app/mobile/build/web/ /usr/share/nginx/html/
+COPY --from=legacy /app/node_modules/pdfjs-dist/legacy/build/pdf.min.mjs /app/node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs /app/node_modules/tesseract.js/dist/tesseract.min.js /app/node_modules/tesseract.js/dist/worker.min.js /app/node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js /app/node_modules/@tesseract.js-data/vie/4.0.0_best_int/vie.traineddata.gz /usr/share/nginx/html/readers/
 COPY --from=legacy /app/dist/ /usr/share/nginx/html/legacy/
 COPY mobile/web/sw.js /usr/share/nginx/html/sw.js
 COPY public/manifest.webmanifest /usr/share/nginx/html/manifest.webmanifest

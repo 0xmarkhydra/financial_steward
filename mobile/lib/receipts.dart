@@ -7,7 +7,7 @@ const _vault = FlutterSecureStorage(
   ),
 );
 
-J? transferDraft(String text, DateTime today) {
+J? transferDraft(String text, DateTime today, {bool useFallbackDate = true}) {
   var s = text.toLowerCase();
   for (final group in [
     'aàáảãạăằắẳẵặâầấẩẫậ',
@@ -49,7 +49,7 @@ J? transferDraft(String text, DateTime today) {
   return {
     'key': [iso(date), amount, ref ?? s.hashCode].join(':'),
     'amount': amount,
-    'date': iso(date),
+    if (d != null || useFallbackDate) 'date': iso(date),
     if (ref != null &&
         d != null &&
         !date.isAfter(today) &&

@@ -126,7 +126,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.text('2099-03-08'), findsOneWidget);
+    expect(find.text('8/3/2099'), findsOneWidget);
     final time = tester.widget<ListTile>(find.ancestor(
       of: find.text('Giờ (Việt Nam)'),
       matching: find.byType(ListTile),

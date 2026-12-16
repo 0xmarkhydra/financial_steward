@@ -1066,7 +1066,7 @@ extension Panels on Home {
                 ),
                 ListTile(
                   title: const Text('Ngày'),
-                  trailing: Text(iso(chosen)),
+                  trailing: Text(localDate(iso(chosen))),
                   onTap: () async {
                     final date = await pick(chosen);
                     if (date != null && c.mounted) {
@@ -1128,7 +1128,7 @@ extension Panels on Home {
                         (dialog) => AlertDialog(
                           title: const Text('Xác nhận lời nhắc'),
                           content: Text(
-                            '$title\n${iso(chosen)} ${time()} (giờ Việt Nam)',
+                            '$title\n${localDate(iso(chosen))} ${time()} (giờ Việt Nam)',
                           ),
                           actions: [
                             TextButton(
@@ -1208,6 +1208,9 @@ extension Panels on Home {
     Future<void> Function(J)? custom,
     String submit = 'Lưu',
   }) {
+    bool amountField(String key) =>
+        numbers.contains(key) &&
+        !const {'round', 'rounds', 'dueDay', 'apr'}.contains(key);
     var chosen = start ?? day;
     final v = <String, dynamic>{
       for (final k in fields.keys) k: initial?[k]?.toString() ?? '',
@@ -1232,39 +1235,100 @@ extension Panels on Home {
                   ),
                 for (final e in fields.entries) ...[
                   gap(),
-                  TextFormField(
-                    initialValue: v[e.key],
-                    obscureText: e.key == 'password',
-                    keyboardType:
-                        e.key == 'apr'
-                            ? const TextInputType.numberWithOptions(
-                              decimal: true,
-                            )
-                            : numbers.contains(e.key)
-                            ? TextInputType.number
-                            : TextInputType.text,
-                    decoration: InputDecoration(
-                      labelText: e.value,
-                      filled: true,
-                      fillColor: bg,
-                      suffixText:
-                          numbers.contains(e.key) &&
-                                  ![
-                                    'round',
-                                    'rounds',
-                                    'dueDay',
-                                    'apr',
-                                  ].contains(e.key)
-                              ? '₫'
+                  if (e.key == 'overdueDate')
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.event_outlined),
+                      title: Text(e.value),
+                      subtitle: Text(
+                        v[e.key] == ''
+                            ? 'Chưa chọn · không bắt buộc'
+                            : localDate(v[e.key]),
+                      ),
+                      onTap: () async {
+                        final d = await pick(
+                          DateTime.tryParse(v[e.key]) ?? chosen,
+                        );
+                        if (d != null && c.mounted)
+                          refresh(() => v[e.key] = iso(d));
+                      },
+                      trailing:
+                          v[e.key] == ''
+                              ? null
+                              : IconButton(
+                                tooltip: 'Bỏ chọn ngày',
+                                icon: const Icon(Icons.close),
+                                onPressed: () => refresh(() => v[e.key] = ''),
+                              ),
+                    )
+                  else
+                    TextFormField(
+                      initialValue:
+                          amountField(e.key) && int.tryParse(v[e.key]) != null
+                              ? digits(int.parse(v[e.key]))
+                              : v[e.key],
+                      inputFormatters:
+                          amountField(e.key)
+                              ? [
+                                TextInputFormatter.withFunction((old, next) {
+                                  if (next.text.isEmpty) return next;
+                                  if (next.text.length < old.text.length &&
+                                      next.text.replaceAll('.', '') ==
+                                          old.text.replaceAll('.', ''))
+                                    return next;
+                                  final raw = next.text.replaceAll('.', '');
+                                  if (!RegExp(r'^\d{1,12}$').hasMatch(raw))
+                                    return old;
+                                  final grouped = digits(int.parse(raw));
+                                  final tail =
+                                      next.text
+                                          .substring(
+                                            next.selection.end.clamp(
+                                              0,
+                                              next.text.length,
+                                            ),
+                                          )
+                                          .replaceAll('.', '')
+                                          .length;
+                                  int pos = grouped.length;
+                                  for (var n = tail; n > 0 && pos > 0;) {
+                                    if (grouped[--pos] != '.') n--;
+                                  }
+                                  return TextEditingValue(
+                                    text: grouped,
+                                    selection: TextSelection.collapsed(
+                                      offset: pos,
+                                    ),
+                                  );
+                                }),
+                              ]
                               : null,
+                      obscureText: e.key == 'password',
+                      keyboardType:
+                          e.key == 'apr'
+                              ? const TextInputType.numberWithOptions(
+                                decimal: true,
+                              )
+                              : numbers.contains(e.key)
+                              ? TextInputType.number
+                              : TextInputType.text,
+                      decoration: InputDecoration(
+                        labelText: e.value,
+                        filled: true,
+                        fillColor: bg,
+                        suffixText: amountField(e.key) ? '₫' : null,
+                      ),
+                      onChanged: (x) => v[e.key] = x,
                     ),
-                    onChanged: (x) => v[e.key] = x,
-                  ),
                 ],
                 if (date)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Ngày'),
+                    title: Text(
+                      fields.containsKey('statementBalance')
+                          ? 'Hạn thanh toán'
+                          : 'Ngày',
+                    ),
                     trailing: Text(localDate(iso(chosen))),
                     leading: const Icon(Icons.calendar_today_outlined),
                     onTap: () async {
@@ -1370,7 +1434,7 @@ extension Panels on Home {
     final k = planned ? 'cashPlans' : 'transactions';
     form(
       old == null ? 'Thêm giao dịch' : 'Sửa giao dịch',
-      {'title': 'Tên giao dịch', 'amount': 'Số tiền (₫)', 'note': 'Ghi chú'},
+      {'title': 'Tên giao dịch', 'amount': 'Số tiền', 'note': 'Ghi chú'},
       (v, d, data) {
         final plus = v['type'] == 'Thu';
         final plan = v['state'] == 'Dự kiến';
@@ -2158,8 +2222,8 @@ extension Panels on Home {
       {
         'statementBalance': 'Dư nợ cuối kỳ theo sao kê',
         'minimumDue': 'Thanh toán tối thiểu theo sao kê',
-        'rolloverFee': 'Phí đáo dự kiến (0 nếu nạp tối thiểu)',
-        'overdueDate': 'Ngày chuyển quá hạn (YYYY-MM-DD, nếu có)',
+        'rolloverFee': 'Phí đáo dự kiến',
+        'overdueDate': 'Ngày chuyển quá hạn',
       },
       (v, t, d) {
         final debt = list(d, 'debts').firstWhere((y) => y['id'] == x['id']);

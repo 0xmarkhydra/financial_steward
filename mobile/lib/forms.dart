@@ -69,39 +69,9 @@ extension Panels on Home {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Positioned.fill(
-                  child: TweenAnimationBuilder<double>(
-                    duration:
-                        still
-                            ? Duration.zero
-                            : const Duration(milliseconds: 900),
-                    tween: Tween(begin: .85, end: 1),
-                    curve: Curves.easeOutBack,
-                    builder:
-                        (_, v, child) =>
-                            Transform.scale(scale: v, child: child),
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback:
-                          (r) => const RadialGradient(
-                            radius: .68,
-                            colors: [
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent,
-                            ],
-                            stops: [0, .58, 1],
-                          ).createShader(r),
-                      child: Image.asset(
-                        'assets/owl.webp',
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                  ),
-                ),
+                Positioned.fill(bottom: 30, child: owlFlight(artHeight - 30)),
                 Positioned(
-                  bottom: 14,
+                  bottom: 6,
                   left: 12,
                   right: 12,
                   child: TweenAnimationBuilder<double>(

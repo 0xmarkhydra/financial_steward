@@ -513,6 +513,18 @@ void main() {
     t.view.resetViewInsets();
   });
 
+  testWidgets('Chạm Cú phát lại chuyển động, vẫn nhập được ngay', (t) async {
+    await openAssistant(t);
+    await t.tap(find.bySemanticsLabel('Chào Cú'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 150));
+    expect(t.hasRunningAnimations, isTrue);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Cà phê 40k');
+    await t.pumpAndSettle();
+    expect(find.text('Cà phê 40k'), findsOneWidget);
+    expect(t.hasRunningAnimations, isFalse);
+  });
+
   testWidgets('Trợ lý ở giữa, quay về đúng tab, giữ nội dung nháp', (t) async {
     await openAssistant(t);
     expect(t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
@@ -589,7 +601,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Trợ lý'));
       await t.pumpAndSettle();
-      expect(find.text('Hôm nay Cú giúp gì bạn?'), findsOneWidget);
+      expect(find.text('Hôm nay có 2 khoản cần trả'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byTooltip('Cài đặt'));
       await t.pumpAndSettle();
@@ -623,7 +635,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Cuộc trò chuyện mới'));
       await t.pumpAndSettle();
-      expect(find.text('Hôm nay Cú giúp gì bạn?'), findsOneWidget);
+      expect(find.text('Hôm nay có 2 khoản cần trả'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

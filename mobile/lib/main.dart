@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/services.dart'
@@ -1619,123 +1620,277 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       dark ? const Color(0xffb5b5b5) : const Color(0xff606d82);
   Color get chatLine => dark ? Colors.white24 : const Color(0xffdfe6f6);
 
+  int flight = 0;
+  Widget owlFlight(double height) {
+    final still = MediaQuery.disableAnimationsOf(page);
+    return SizedBox(
+      height: height,
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: 1.72,
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(flight),
+            duration:
+                still ? Duration.zero : const Duration(milliseconds: 1450),
+            tween: Tween(begin: 0, end: 1),
+            curve: Curves.linear,
+            child: Image.asset(
+              'assets/cu-fly.png',
+              height: height * .85,
+              excludeFromSemantics: true,
+            ),
+            builder: (_, t, owl) {
+              final land = Curves.easeOutBack.transform((t * 1.45).clamp(0, 1));
+              final bob = math.sin(t * math.pi * 2);
+              final shine = Curves.easeOutQuad.transform(t);
+              Widget coin(double x, double y, double scale, double angle) =>
+                  Align(
+                    alignment: Alignment(x * shine, y + .16 * bob),
+                    child: Transform(
+                      alignment: Alignment.center,
+                      transform:
+                          Matrix4.identity()
+                            ..rotateZ(angle - .6 * bob)
+                            ..rotateY((1 - shine) * math.pi * 2 + angle),
+                      child: Image.asset(
+                        'assets/dong.png',
+                        width: height * scale,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                  );
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    bottom: height * .02,
+                    child: Container(
+                      width: height * .56,
+                      height: height * .05,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(100),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xff6350d3).withAlpha(60),
+                            blurRadius: 13,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  coin(-.78, .23, .21, -.45),
+                  coin(.82, -.32, .26, .56),
+                  for (final (x, y, s) in [
+                    (-.61, -.63, .15),
+                    (.62, .58, .12),
+                    (.32, -.87, .08),
+                    (-.9, -.26, .07),
+                  ])
+                    Align(
+                      alignment: Alignment(x, y),
+                      child: Transform.rotate(
+                        angle: math.pi * shine,
+                        child: Icon(
+                          Icons.star_rounded,
+                          color: const Color(0xffffbe32),
+                          size: height * s * (1 + .2 * bob),
+                        ),
+                      ),
+                    ),
+                  Transform.translate(
+                    offset: Offset(0, height * ((land - 1) * .19 - .04 * bob)),
+                    child: Transform.rotate(
+                      angle: .11 * bob,
+                      child: Transform.scale(
+                        scale: .68 + .32 * land,
+                        child: owl,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget assistantWelcome() {
     final today = b.today;
     final daily = (DateUtils.isSameMonth(day, today) ? events : b.events(today))
         .where((e) => e.day == iso(today) && e.value < 0);
     final due = daily.where((e) => !e.done);
     final spent = -sum(daily.where((e) => e.done));
-    final insight =
-        due.isNotEmpty
-            ? 'Hôm nay có ${due.length} khoản cần trả · ${cash(-sum(due))}'
-            : spent > 0
-            ? 'Hôm nay bạn đã chi ${cash(spent)}'
-            : null;
-    return Center(
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            assistantAvatar(size: 78),
-            gap(16),
-            Text(
-              'Hôm nay Cú giúp gì bạn?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -.8,
-                color: chatInk,
-              ),
+    final amount = due.isNotEmpty ? -sum(due) : spent;
+    final still = MediaQuery.disableAnimationsOf(page);
+    return LayoutBuilder(
+      builder: (context, size) {
+        final compact = size.maxHeight < 320;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0, -.38),
+              radius: .69,
+              colors: [
+                dark ? const Color(0xff343575) : const Color(0xffe5e5ff),
+                chatPaper,
+              ],
             ),
-            gap(8),
-            Text(
-              'Thử nói “Ăn sáng 35 nghìn” để Cú ghi chi.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, height: 1.45, color: chatMuted),
-            ),
-            if (insight != null)
-              TextButton.icon(
-                icon: Icon(
-                  due.isNotEmpty
-                      ? Icons.notifications_active_outlined
-                      : Icons.receipt_long_outlined,
-                  size: 18,
-                ),
-                onPressed: () => select(today),
-                label: Text(insight, textAlign: TextAlign.center),
-              )
-            else
-              gap(24),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 350),
+          ),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: size.maxHeight),
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (final (icon, color, prompt) in [
-                    (
-                      Icons.receipt_long_outlined,
-                      const Color(0xff138667),
-                      'Hôm nay tôi tiêu gì rồi?',
-                    ),
-                    (
-                      Icons.event_outlined,
-                      const Color(0xff497ac9),
-                      'Thẻ nào sắp đến hạn?',
-                    ),
-                    (
-                      Icons.south_west_rounded,
-                      const Color(0xff9366c2),
-                      'Mình sắp thu về bao nhiêu?',
-                    ),
-                    (
-                      Icons.show_chart_rounded,
-                      const Color(0xffc77b25),
-                      'Cuối tháng còn bao nhiêu?',
-                    ),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: dark ? Colors.white10 : const Color(0xfff6f8fc),
-                        borderRadius: BorderRadius.circular(17),
-                        child: ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(17),
-                          ),
-                          onTap: dictating ? null : () => ask(prompt),
-                          leading: Icon(
-                            icon,
-                            size: 21,
-                            color:
-                                dark
-                                    ? Color.lerp(color, Colors.white, .35)
-                                    : color,
-                          ),
-                          horizontalTitleGap: 8,
-                          title: Text(
-                            prompt,
-                            style: TextStyle(
-                              color: chatInk,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          trailing: Icon(
-                            Icons.north_east_rounded,
-                            size: 16,
-                            color: chatMuted,
-                          ),
+                  if (!compact)
+                    Semantics(
+                      button: true,
+                      label: 'Chào Cú',
+                      child: GestureDetector(
+                        onTap: still ? null : () => update(() => flight++),
+                        child: owlFlight(
+                          (size.maxHeight * .44).clamp(122, 245),
                         ),
                       ),
                     ),
+                  gap(10),
+                  if (amount > 0) ...[
+                    txt(
+                      due.isNotEmpty
+                          ? 'Hôm nay có ${due.length} khoản cần trả'
+                          : 'Hôm nay bạn đã chi',
+                      16,
+                      chatMuted,
+                    ),
+                    TextButton(
+                      onPressed: () => select(today),
+                      child: TweenAnimationBuilder<double>(
+                        duration:
+                            still
+                                ? Duration.zero
+                                : const Duration(milliseconds: 650),
+                        tween: Tween(begin: 0, end: 1),
+                        curve: Curves.easeOutCubic,
+                        builder:
+                            (_, v, child) => Opacity(
+                              opacity: v,
+                              child: Transform.translate(
+                                offset: Offset(0, 12 * (1 - v)),
+                                child: child,
+                              ),
+                            ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(child: fit(cash(amount), 38, chatInk)),
+                            Icon(Icons.chevron_right_rounded, color: chatMuted),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else
+                    Text(
+                      'Hôm nay Cú giúp gì bạn?',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w700,
+                        color: chatInk,
+                        letterSpacing: -.8,
+                      ),
+                    ),
+                  if (!compact) ...[
+                    gap(6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Text(
+                        'Thử nói “Ăn sáng 35 nghìn” để Cú ghi chi.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: chatMuted, fontSize: 14),
+                      ),
+                    ),
+                    gap(24),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(
+                        children: [
+                          for (final (i, (icon, label, prompt))
+                              in [
+                                (
+                                  Icons.receipt_long_outlined,
+                                  'Chi hôm nay',
+                                  'Hôm nay tôi tiêu gì rồi?',
+                                ),
+                                (
+                                  Icons.credit_card_rounded,
+                                  'Thẻ đến hạn',
+                                  'Thẻ nào sắp đến hạn?',
+                                ),
+                                (
+                                  Icons.savings_outlined,
+                                  'Cuối tháng',
+                                  'Cuối tháng còn bao nhiêu?',
+                                ),
+                                (
+                                  Icons.south_west_rounded,
+                                  'Sắp thu',
+                                  'Mình sắp thu về bao nhiêu?',
+                                ),
+                              ].indexed)
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: 1),
+                              duration:
+                                  still
+                                      ? Duration.zero
+                                      : Duration(milliseconds: 480 + 100 * i),
+                              curve: Interval(
+                                .18 + .1 * i,
+                                1,
+                                curve: Curves.easeOutCubic,
+                              ),
+                              builder:
+                                  (_, v, child) => Opacity(
+                                    opacity: v,
+                                    child: Transform.translate(
+                                      offset: Offset(16 * (1 - v), 0),
+                                      child: child,
+                                    ),
+                                  ),
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ActionChip(
+                                  avatar: Icon(icon, size: 17, color: green),
+                                  side: BorderSide(color: chatLine),
+                                  backgroundColor: chatPaper,
+                                  shape: const StadiumBorder(),
+                                  label: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontFamily: 'Roboto',
+                                      color: chatInk,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  onPressed:
+                                      dictating ? null : () => ask(prompt),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  gap(12),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -2395,8 +2550,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ? dictate
                                   : () => ask(value.text),
                           style: IconButton.styleFrom(
-                            backgroundColor: dictating ? red : chatInk,
-                            foregroundColor: chatPaper,
+                            backgroundColor:
+                                dictating ? red : const Color(0xff4846df),
+                            foregroundColor: Colors.white,
                             disabledBackgroundColor: chatLine,
                             disabledForegroundColor: chatMuted,
                           ),

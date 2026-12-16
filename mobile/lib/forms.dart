@@ -577,18 +577,56 @@ extension Panels on Home {
           personalReminders,
         ),
       if (a.isEmpty) txt('Bạn đã hoàn thành các khoản trong lịch.'),
-      for (final x in a)
-        action(
-          x.name,
-          Icons.event_outlined,
-          () => select(DateTime.parse(x.day)),
-          '${x.day}  ·  ${signed(x.value)}',
+      if (a.isNotEmpty)
+        box(
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt('Chờ thu', 13, muted),
+                    fit(cash(sum(a, 1)), 17, incomeColor),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt('Cần trả', 13, muted),
+                    fit(cash(-sum(a, -1)), 17, red),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          color: bg,
         ),
+      for (final (i, x) in a.indexed) ...[
+        if (i == 0 || a[i - 1].day != x.day)
+          Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 4),
+            child: txt(
+              x.day == iso(b.today) ? 'Hôm nay' : localDate(x.day),
+              14,
+              muted,
+              FontWeight.w600,
+            ),
+          ),
+        transaction(
+          x,
+          onTap: () {
+            close();
+            select(DateTime.parse(x.day));
+          },
+        ),
+      ],
       for (final x in b
           .items('rollovers')
           .where((x) => x['status'] == 'planned'))
         action(
-          x['dueDate'],
+          localDate(x['dueDate']),
           Icons.credit_card,
           () => module('rollovers'),
           cash(x['amount']),
@@ -1194,7 +1232,21 @@ extension Panels on Home {
                         numbers.contains(e.key)
                             ? TextInputType.number
                             : TextInputType.text,
-                    decoration: InputDecoration(labelText: e.value),
+                    decoration: InputDecoration(
+                      labelText: e.value,
+                      filled: true,
+                      fillColor: bg,
+                      suffixText:
+                          numbers.contains(e.key) &&
+                                  ![
+                                    'round',
+                                    'rounds',
+                                    'dueDay',
+                                    'apr',
+                                  ].contains(e.key)
+                              ? '₫'
+                              : null,
+                    ),
                     onChanged: (x) => v[e.key] = x,
                   ),
                 ],
@@ -1202,7 +1254,7 @@ extension Panels on Home {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Ngày'),
-                    trailing: Text(iso(chosen)),
+                    trailing: Text(localDate(iso(chosen))),
                     leading: const Icon(Icons.calendar_today_outlined),
                     onTap: () async {
                       final d = await pick(chosen);
@@ -1345,10 +1397,32 @@ extension Panels on Home {
             .items('cashPlans')
             .any((x) => x['linkedTransactionId'] == e.raw['id']);
     sheet(e.name, [
-      txt(signed(e.value), 26, e.value > 0 ? green : red, FontWeight.bold),
-      gap(),
-      txt('${e.day} · ${e.done ? "Đã ghi nhận" : "Dự kiến"}'),
-      if (e.raw['note'] != '') txt(e.raw['note'] ?? ''),
+      box(
+        Center(
+          child: Column(
+            children: [
+              transactionIcon(e),
+              gap(8),
+              fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
+              gap(6),
+              txt(
+                '${localDate(e.day)} · ${e.done
+                    ? "Đã ghi nhận"
+                    : e.value > 0
+                    ? "Chờ thu"
+                    : "Cần trả"}',
+                14,
+                muted,
+              ),
+            ],
+          ),
+        ),
+        color: bg,
+      ),
+      if ((e.raw['note'] ?? '').toString().trim().isNotEmpty) ...[
+        gap(),
+        txt(e.raw['note']),
+      ],
       gap(),
       if (e.kind == 'cashPlans')
         button(e.value > 0 ? 'Xác nhận đã thu' : 'Xác nhận đã trả', () {
@@ -1415,74 +1489,168 @@ extension Panels on Home {
     'budgets': ('Ngân sách', Icons.savings_outlined),
     'alerts': ('Nhắc hạn', Icons.notifications_none),
   };
+  Color moduleColor(String k) => switch (k) {
+    'debts' => const Color(0xff4563d7),
+    'receivables' => const Color(0xff00846f),
+    'phuongGroups' => const Color(0xffbf601e),
+    'budgets' => const Color(0xffb43a72),
+    'rollovers' => const Color(0xff8054bc),
+    _ => const Color(0xff1479ae),
+  };
+  Widget moduleBadge(String k, {double size = 38}) {
+    final color = moduleColor(k);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withAlpha(dark ? 65 : 28),
+        borderRadius: BorderRadius.circular(size * .35),
+      ),
+      child: Icon(
+        modulesMap[k]!.$2,
+        size: size * .54,
+        color: dark ? Color.lerp(color, Colors.white, .55) : color,
+      ),
+    );
+  }
+
   Widget modules() => LayoutBuilder(
-    builder: (_, constraints) {
-      final compact =
-          constraints.maxWidth < 340 ||
-          MediaQuery.textScalerOf(page).scale(12) > 14;
+    builder: (_, size) {
+      final columns =
+          size.maxWidth >= 610
+              ? 6
+              : size.maxWidth < 330 ||
+                  MediaQuery.textScalerOf(page).scale(12) > 15
+              ? 2
+              : 3;
       return Wrap(
-        runSpacing: 10,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          for (final (i, e) in modulesMap.entries.indexed)
+          for (final e in modulesMap.entries)
             SizedBox(
-              width: constraints.maxWidth / (compact ? 3 : 6),
-              child: tap(
-                Column(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: card,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(
-                        e.value.$2,
-                        size: 22,
-                        color:
-                            dark
-                                ? green
-                                : const [
-                                  Color(0xff2857c4),
-                                  Color(0xff087b66),
-                                  Color(0xff8054bc),
-                                  Color(0xffce622d),
-                                  Color(0xffb74472),
-                                  Color(0xff33639f),
-                                ][i],
-                      ),
+              width: (size.maxWidth + 8) / columns - 8,
+              child: Material(
+                color: card,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    module(e.key);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 9,
                     ),
-                    gap(6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: fit(e.value.$1, 11, ink),
+                    child: Row(
+                      children: [
+                        moduleBadge(e.key, size: 32),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            e.value.$1,
+                            style: TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-                () => module(e.key),
               ),
             ),
         ],
       );
     },
   );
+  String localDate(String raw) {
+    final d = DateTime.tryParse(raw);
+    return d == null ? raw : '${dm(d)}/${d.year}';
+  }
+
   void module(String k) {
     if (k == 'alerts') {
       reminders();
       return;
     }
     final rows = b.items(k);
+    final (label, empty) = switch (k) {
+      'debts' => (
+        'Dư nợ hiện tại',
+        'Thêm khoản vay hoặc thẻ tín dụng để theo dõi dư nợ và ngày thanh toán.',
+      ),
+      'receivables' => (
+        'Còn phải thu',
+        'Thêm người vay để theo dõi số tiền đã thu và còn lại.',
+      ),
+      'rollovers' => (
+        'Chờ đáo hạn',
+        'Chọn khoản nợ để đặt ngày đáo hạn và theo dõi phí.',
+      ),
+      'phuongGroups' => (
+        'Dây phường',
+        'Tạo dây phường để theo dõi từng kỳ góp, lĩnh và phí.',
+      ),
+      _ => (
+        'Hạn mức tháng ${day.month}',
+        'Đặt hạn mức cho từng danh mục để biết tháng này còn được chi bao nhiêu.',
+      ),
+    };
+    final value = switch (k) {
+      'debts' => cash(total(rows.map((e) => numOf(e['balance'])))),
+      'receivables' => cash(total(rows.map(left))),
+      'rollovers' => cash(
+        total(
+          rows
+              .where((e) => e['status'] == 'planned')
+              .map((e) => numOf(e['amount'])),
+        ),
+      ),
+      'phuongGroups' => '${rows.length} dây',
+      _ => cash(total(rows.map((e) => numOf(e['limit'])))),
+    };
     sheet(modulesMap[k]!.$1, [
       if (rows.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          child: txt(
-            'Chưa có dữ liệu. Thêm khoản đầu tiên để theo dõi.',
-            14,
-            muted,
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+            child: Column(
+              children: [
+                moduleBadge(k, size: 68),
+                gap(16),
+                Text(
+                  empty,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted, fontSize: 15, height: 1.5),
+                ),
+              ],
+            ),
           ),
+        )
+      else ...[
+        box(
+          Row(
+            children: [
+              moduleBadge(k, size: 50),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [txt(label, 13, muted), fit(value, 24, ink)],
+                ),
+              ),
+            ],
+          ),
+          color: moduleColor(k).withAlpha(dark ? 40 : 16),
         ),
-      for (final x in rows) record(k, x),
+        gap(12),
+        for (final x in rows) record(k, x),
+      ],
       gap(),
       button('Thêm mới', () {
         close();
@@ -1504,29 +1672,74 @@ extension Panels on Home {
             ),
             -1,
           );
+      final limit = numOf(x['limit']);
+      final remaining = limit - spent;
+      final color = remaining < 0 ? red : incomeColor;
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            row(txt(name), fit('${cash(spent)} / ${cash(x["limit"])}', 13)),
-            gap(6),
-            LinearProgressIndicator(
-              value: (spent / x['limit']).clamp(0, 1).toDouble(),
-              color: spent > x['limit'] ? red : green,
+            row(
+              txt(name, 16, ink, FontWeight.w700),
+              fit(
+                '${remaining < 0 ? "Vượt" : "Còn"} ${cash(remaining.abs())}',
+                14,
+                color,
+              ),
             ),
+            gap(10),
+            if (!hide && limit > 0) ...[
+              LinearProgressIndicator(
+                minHeight: 9,
+                borderRadius: BorderRadius.circular(6),
+                value: (spent / limit).clamp(0, 1).toDouble(),
+                color: color,
+                backgroundColor: color.withAlpha(28),
+              ),
+              gap(8),
+            ],
+            txt('Đã chi ${cash(spent)} / ${cash(limit)}', 13, muted),
           ],
         ),
       );
     }
-    final value =
-        k == 'receivables'
-            ? left(x)
-            : x['amount'] ?? x['balance'] ?? x['contribution'];
-    return action(
-      name,
-      modulesMap[k]!.$2,
-      () => manage(k, x),
-      '${cash(value)} · ${x["lender"] ?? x["organizer"] ?? x["dueDate"] ?? x["date"] ?? ""}',
+    final value = switch (k) {
+      'debts' => numOf(x['balance']),
+      'receivables' => left(x),
+      'phuongGroups' => numOf(x['contribution']),
+      _ => numOf(x['amount']),
+    };
+    final sub = switch (k) {
+      'debts' => '${x["lender"]} · Hạn ngày ${x["dueDay"]}',
+      'receivables' => 'Cho vay ${localDate(x["date"])}',
+      'phuongGroups' => '${x["organizer"]} · ${x["rounds"]} kỳ',
+      _ => x['status'] == 'planned' ? 'Chờ xử lý' : 'Đã xử lý',
+    };
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: moduleBadge(k),
+      title: txt(
+        k == 'rollovers' ? 'Hạn ${localDate(x["dueDate"])}' : name,
+        15,
+        ink,
+        FontWeight.w600,
+      ),
+      subtitle: txt(sub, 12, muted),
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(204, MediaQuery.sizeOf(page).width * .37),
+        ),
+        child: fit(
+          '${cash(value)}${k == "phuongGroups" ? " / kỳ" : ""}',
+          15,
+          ink,
+        ),
+      ),
+      onTap: () {
+        close();
+        manage(k, x);
+      },
     );
   }
 
@@ -1755,33 +1968,58 @@ extension Panels on Home {
         ),
       for (final s in statements) ...[
         gap(),
-        txt(
-          '${s["period"]} · ${s["method"] == "rollover" ? "Đáo hạn" : "Nạp tối thiểu"}',
-          16,
-        ),
-        txt(
-          'Hạn: ${s["dueDate"]} · Dư nợ sao kê: ${cash(s["statementBalance"])}',
-        ),
-        txt(
-          'Tối thiểu còn thiếu: ${cash(cardMinimumRemaining(x, s, b.items("payments")))}',
-        ),
-        if (s['method'] == 'rollover')
-          txt(
-            'Phí đáo còn dự kiến: ${cash(cardRolloverFeeRemaining(x, s, b.items("payments")))}',
+        box(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              txt(
+                '${s["period"]} · ${s["method"] == "rollover" ? "Đáo hạn" : "Nạp tối thiểu"}',
+                14,
+                muted,
+              ),
+              gap(5),
+              fit(cash(s["statementBalance"]), 24, ink),
+              gap(10),
+              row(
+                txt('Hạn thanh toán', 13, muted),
+                fit(localDate(s["dueDate"])),
+              ),
+              gap(6),
+              row(
+                txt('Tối thiểu còn thiếu', 13, muted),
+                fit(
+                  cash(cardMinimumRemaining(x, s, b.items("payments"))),
+                  15,
+                  red,
+                ),
+              ),
+              if (s['method'] == 'rollover') ...[
+                gap(6),
+                row(
+                  txt('Phí đáo dự kiến', 13, muted),
+                  fit(
+                    cash(cardRolloverFeeRemaining(x, s, b.items("payments"))),
+                  ),
+                ),
+              ],
+              if (s['overdueDate'] != null)
+                txt(
+                  'Ngày chuyển quá hạn: ${localDate(s["overdueDate"])}',
+                  13,
+                  red,
+                ),
+            ],
           ),
-        if (s['overdueDate'] != null)
-          txt('Ngày chuyển quá hạn: ${s["overdueDate"]}'),
+          color: bg,
+        ),
         action('Sửa sao kê / đổi phương thức', Icons.edit_outlined, () {
-          close();
           editCardStatement(x, s);
         }),
         action('Ghi nạp thực tế vào ngân hàng', Icons.payment, () {
-          close();
           recordCardPayment(x, s, rollover: false);
         }),
         if (s['method'] == 'rollover')
           action('Ghi phí đáo đã trả', Icons.credit_card, () {
-            close();
             recordCardPayment(x, s, rollover: true);
           }),
       ],
@@ -1856,9 +2094,22 @@ extension Panels on Home {
         );
       case 'rollovers':
         sheet('Đáo hạn', [
-          txt('${x["dueDate"]} · ${cash(x["amount"])}'),
-          gap(),
-          txt('Phí ${cash(x["fee"])}'),
+          box(
+            Column(
+              children: [
+                moduleBadge(k, size: 48),
+                gap(8),
+                fit(cash(x['amount']), 28, ink),
+                gap(8),
+                txt(
+                  'Hạn ${localDate(x["dueDate"])} · Phí ${cash(x["fee"])}',
+                  14,
+                  muted,
+                ),
+              ],
+            ),
+            color: bg,
+          ),
           gap(),
           if (x['status'] == 'planned')
             button('Đánh dấu đã xử lý', () {

@@ -1353,11 +1353,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : DateTime(day.year, day.month + n, 1);
   });
 
+  Future<void> chooseMonth() async {
+    final d = await pick(day);
+    if (d != null) update(() => day = d);
+  }
+
   Widget monthButton() => TextButton(
-    onPressed: () async {
-      final d = await pick(day);
-      if (d != null) update(() => day = d);
-    },
+    onPressed: chooseMonth,
     child: AnimatedSwitcher(
       duration:
           MediaQuery.disableAnimationsOf(page)
@@ -1370,7 +1372,32 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ),
     ),
   );
-  Widget transaction(Event e) {
+  Widget transactionIcon(Event e) {
+    final color = e.value > 0 ? incomeColor : red;
+    final name = e.name.toLowerCase();
+    final icon = switch (name) {
+      _ when name.contains('ăn') || name.contains('chợ') =>
+        Icons.restaurant_rounded,
+      _ when name.contains('cà phê') => Icons.local_cafe_rounded,
+      _ when name.contains('lương') => Icons.work_outline_rounded,
+      _ when name.contains('thẻ') => Icons.credit_card_rounded,
+      _ when name.contains('điện') => Icons.bolt_rounded,
+      _ when name.contains('internet') => Icons.wifi_rounded,
+      _ when name.contains('xe') => Icons.directions_car_outlined,
+      _ => e.value > 0 ? Icons.south_west_rounded : Icons.north_east_rounded,
+    };
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: color.withAlpha(23),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(icon, color: color, size: 21),
+    );
+  }
+
+  Widget transaction(Event e, {VoidCallback? onTap}) {
     final positive = e.value > 0;
     final color = positive ? incomeColor : red;
     return tap(
@@ -1379,19 +1406,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         decoration: BoxDecoration(border: Border(top: BorderSide(color: line))),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 19,
-              backgroundColor: color.withAlpha(20),
-              child: Icon(
-                positive
-                    ? Icons.south_west
-                    : e.name.contains('thẻ')
-                    ? Icons.credit_card
-                    : Icons.north_east,
-                size: 18,
-                color: color,
-              ),
-            ),
+            transactionIcon(e),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
@@ -1425,17 +1440,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ],
         ),
       ),
-      () => showEvent(e),
+      onTap ?? () => showEvent(e),
     );
   }
 
   Widget ledgerMetric(String label, int value, IconData icon, Color color) =>
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: color.withAlpha(13),
-          borderRadius: BorderRadius.circular(16),
-        ),
+      Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1443,14 +1453,154 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               children: [
                 Icon(icon, size: 16, color: color),
                 const SizedBox(width: 5),
-                Expanded(child: txt(label, 12, muted)),
+                Flexible(child: txt(label, 13, Colors.white70)),
               ],
             ),
-            gap(7),
-            fit(cash(value), 17, color),
+            gap(4),
+            fit(cash(value), 18, Colors.white),
           ],
         ),
       );
+
+  Widget ledgerOverview(int income, int expense) {
+    const mint = Color(0xff87f4d3), peach = Color(0xffffab90);
+    final net = income - expense;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff142550), Color(0xff233990), Color(0xff5252ca)],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x24213991),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(19, 9, 19, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: chooseMonth,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: fit(
+                          'Tháng ${day.month} · ${day.year}',
+                          15,
+                          Colors.white,
+                        ),
+                      ),
+                      const Icon(
+                        Icons.expand_more_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Ẩn hoặc hiện số tiền',
+                onPressed: () => update(() => hide = !hide),
+                icon: Icon(
+                  hide
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  color: Colors.white70,
+                  size: 21,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt('Thu − chi đã ghi nhận', 13, Colors.white70),
+                    fit(signed(net), 30, Colors.white),
+                  ],
+                ),
+              ),
+              if (!hide && income + expense > 0)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: income / (income + expense)),
+                      duration:
+                          MediaQuery.disableAnimationsOf(page)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 650),
+                      curve: Curves.easeOutCubic,
+                      builder:
+                          (_, ratio, _) => Center(
+                            child: SizedBox.square(
+                              dimension: 70,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned.fill(
+                                    child: CircularProgressIndicator(
+                                      value: ratio,
+                                      strokeWidth: 7,
+                                      strokeAlign: -1,
+                                      backgroundColor: peach,
+                                      color: mint,
+                                      semanticsLabel:
+                                          'Tỷ trọng thu trong tổng thu và chi',
+                                    ),
+                                  ),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      txt('Thu', 11, Colors.white70),
+                                      fit(
+                                        '${(ratio * 100).round()}%',
+                                        15,
+                                        Colors.white,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          gap(15),
+          const Divider(height: 1, color: Colors.white24),
+          gap(13),
+          Row(
+            children: [
+              ledgerMetric('Đã thu', income, Icons.south_west_rounded, mint),
+              const SizedBox(width: 12),
+              ledgerMetric('Đã chi', expense, Icons.north_east_rounded, peach),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget ledgerDay(String date, List<Event> entries) {
     final d = DateTime.parse(date);
@@ -1474,38 +1624,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         Column(
           children: [
             row(
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: StewardDesign.brand.withAlpha(dark ? 75 : 20),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: txt(
-                      date.substring(8),
-                      18,
-                      dark ? ink : StewardDesign.brand,
-                      FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        txt(weekday, 14, ink, FontWeight.w700),
-                        txt('Tháng ${d.month}', 12, muted),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              txt('$weekday, ${dm(d)}', 14, muted, FontWeight.w600),
               fit(
                 signed(net),
-                15,
+                14,
                 net == 0 || hide
                     ? ink
                     : net > 0
@@ -1513,7 +1635,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     : red,
               ),
             ),
-            gap(12),
+            gap(9),
             ...entries.map(transaction),
           ],
         ),
@@ -1560,86 +1682,33 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ],
         ),
         gap(10),
-        box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              row(
-                monthButton(),
-                IconButton(
-                  tooltip: 'Ẩn hoặc hiện số tiền',
-                  onPressed: () => update(() => hide = !hide),
-                  icon: Icon(hide ? Icons.visibility_off : Icons.visibility),
-                ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Flexible(child: fit(signed(income - expense), 28, ink)),
-                  const SizedBox(width: 10),
-                  txt('Thu − chi', 12, muted),
-                ],
-              ),
-              if (!hide && (income > 0 || expense > 0)) ...[
-                gap(14),
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: income / (income + expense)),
-                  duration:
-                      MediaQuery.disableAnimationsOf(page)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 480),
-                  curve: Curves.easeOutCubic,
-                  builder:
-                      (_, ratio, _) => ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          value: ratio,
-                          color: incomeColor,
-                          backgroundColor: red,
-                          minHeight: 9,
-                          semanticsLabel: 'Tỷ trọng thu trong tổng thu và chi',
-                        ),
-                      ),
-                ),
-              ],
-              gap(14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ledgerMetric(
-                      'Đã thu',
-                      income,
-                      Icons.south_west_rounded,
-                      incomeColor,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ledgerMetric(
-                      'Đã chi',
-                      expense,
-                      Icons.north_east_rounded,
-                      red,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        gap(),
+        ledgerOverview(income, expense),
+        gap(18),
         modules(),
-        gap(22),
-        txt('Giao dịch', 19, ink, FontWeight.w700),
-        gap(8),
-        TextField(
-          onChanged: (v) => update(() => query = v),
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            hintText: 'Tìm giao dịch',
-          ),
+        gap(20),
+        Row(
+          children: [
+            txt('Giao dịch', 20, ink, FontWeight.w700),
+            const SizedBox(width: 14),
+            Expanded(
+              child: TextField(
+                onChanged: (v) => update(() => query = v),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 8,
+                  ),
+                  prefixIconConstraints: BoxConstraints(minWidth: 36),
+                  prefixIcon: Icon(Icons.search_rounded, size: 19),
+                  hintText: 'Tìm giao dịch',
+                  hintStyle: TextStyle(fontSize: 13),
+                ),
+              ),
+            ),
+          ],
         ),
-        gap(8),
+        gap(6),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1649,10 +1718,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   padding: const EdgeInsets.only(right: 5),
                   child: ChoiceChip(
                     showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    selectedColor: const Color(0xff2749bd),
+                    backgroundColor: card,
+                    side: BorderSide.none,
                     labelStyle: TextStyle(
                       fontFamily: 'Roboto',
                       fontSize: 13,
-                      color: ink,
+                      color: filter == i ? Colors.white : ink,
                     ),
                     label: Text(['Tất cả', 'Chờ thu', 'Cần trả', 'Đã xong'][i]),
                     selected: filter == i,
@@ -1685,7 +1758,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         else ...[
           row(
             txt('${a.length} giao dịch · ${groups.length} ngày', 13, muted),
-            fit(signed(sum(a))),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                txt(
+                  filter == 0 && a.any((e) => !e.done)
+                      ? 'Gồm cả dự kiến'
+                      : 'Tổng đã lọc',
+                  11,
+                  muted,
+                ),
+                fit(signed(sum(a))),
+              ],
+            ),
           ),
           for (final group in groups.entries) ledgerDay(group.key, group.value),
         ],

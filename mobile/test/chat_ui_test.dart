@@ -182,6 +182,10 @@ void main() {
   });
   testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(393, 852);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     final sent = <String>[];
     var writes = 0;
     final action = {
@@ -220,6 +224,10 @@ void main() {
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
       expect(find.textContaining('Ăn trưa'), findsOneWidget, reason: '$choice: ${home.chat}, busy=${home.aiBusy}');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('85.000 ₫'), findsOneWidget);
+      expect(find.textContaining('16/12/2026'), findsOneWidget);
+      expect(find.textContaining('Ghi giao dịch ngày'), findsNothing);
       expect(writes, 0);
       await t.tap(find.text(choice));
       await t.pumpAndSettle();

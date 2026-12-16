@@ -47,6 +47,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false;
+  Completer<bool>? decision;
+  final financeCards =
+      <int?, ({String label, String title, String date, int amount})>{};
   ValueNotifier<String>? streaming;
   final markdownReplies = <int>{};
   final usedTools = <int, String>{};
@@ -85,6 +88,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void resetAiConversation() {
     stopVoice();
     aiEpoch++;
+    if (decision?.isCompleted == false) decision!.complete(false);
+    decision = null;
+    financeCards.clear();
     conversationId = '';
     streaming = null;
     activeTool = null;
@@ -150,6 +156,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
+    if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
     b.dispose();
     mail.dispose();
@@ -1611,7 +1618,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
             )
             : SelectableText(
-              mine ? value.substring(prefix.length) : value,
+              mine
+                  ? value
+                      .substring(prefix.length)
+                      .replaceFirst(
+                        RegExp(
+                          r'^Ghi giao dịch ngày \d{4}-\d{2}-\d{2}(?:, \d+ ₫)?: ',
+                        ),
+                        '',
+                      )
+                  : value,
               style: style,
             );
     return Padding(
@@ -1839,6 +1855,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
       final compact = constraints.maxHeight < 420 || keyboard;
+      final hasReply = streaming != null || decision != null;
       final showPhoto =
           pendingPhotos.isNotEmpty && !scanning && entryDay == null && !aiBusy;
       return Column(
@@ -1913,7 +1930,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
                         itemCount:
                             chat.length +
-                            (streaming == null ? 0 : 1) +
+                            (hasReply ? 1 : 0) +
                             (showPhoto ? 1 : 0),
                         itemBuilder: (context, index) {
                           if (showPhoto) {
@@ -1921,11 +1938,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             index--;
                           }
                           final i =
-                              chat.length -
-                              1 -
-                              index +
-                              (streaming == null ? 0 : 1);
+                              chat.length - 1 - index + (hasReply ? 1 : 0);
+                          if (financeCards.containsKey(i)) {
+                            return financeCard(i);
+                          }
                           if (i == chat.length) {
+                            if (decision != null) return financeCard(null);
                             return ValueListenableBuilder<String>(
                               valueListenable: streaming!,
                               builder: (_, value, _) => pendingReply(value),
@@ -2164,6 +2182,136 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
+  Widget financeCard(int? index) {
+    final item = financeCards[index]!;
+    final pending = index == null ? decision : null;
+    final income = item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
+    final accent = income ? const Color(0xff09865f) : const Color(0xff2359ca);
+    void choose(bool save) {
+      if (pending != null && !pending.isCompleted) pending.complete(save);
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 380),
+        margin: const EdgeInsets.fromLTRB(2, 4, 2, 18),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xff242528) : Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x160d234f),
+              blurRadius: 18,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 21,
+                  backgroundColor: dark ? Colors.white12 : accent.withAlpha(22),
+                  child: Icon(
+                    pending == null
+                        ? Icons.check_rounded
+                        : income
+                        ? Icons.south_west_rounded
+                        : Icons.north_east_rounded,
+                    color:
+                        dark
+                            ? Colors.white
+                            : pending == null
+                            ? const Color(0xff09865f)
+                            : accent,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: TextStyle(
+                          color: chatInk,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (pending == null) 'Đã ghi sổ',
+                          item.label,
+                          if (item.date.isNotEmpty) item.date,
+                        ].join(' · '),
+                        style: TextStyle(color: chatMuted, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                cash(item.amount),
+                style: TextStyle(
+                  color: chatInk,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.6,
+                ),
+              ),
+            ),
+            if (pending != null) ...[
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextButton(
+                      onPressed: () => choose(false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: chatMuted,
+                        minimumSize: const Size(0, 48),
+                      ),
+                      child: const Text('Hủy'),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 4,
+                    child: FilledButton(
+                      onPressed: () => choose(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        elevation: 0,
+                        shadowColor: Colors.transparent,
+                        textStyle: const TextStyle(
+                          fontFamily: 'Roboto',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 48),
+                      ),
+                      child: const Text('Xác nhận lưu'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> confirmFinance(
     J action,
     int generation,
@@ -2183,52 +2331,56 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         args['direction'] == 'in' ? 'Dự kiến thu' : 'Dự kiến chi',
       _ => throw 'Đề xuất không hợp lệ.',
     };
+    final when = DateTime.tryParse(args['date'] ?? args['dueDate'] ?? '');
+    final date = when == null ? '' : '${dm(when)}/${when.year}';
+    final title =
+        (args['category'] ?? args['borrower'] ?? args['title']) as String;
+    final amount = args['amount'] as int;
+    final item = (label: label, title: title, date: date, amount: amount);
     final detail = [
-      '$label · ${money(args['amount'] as int)}',
-      args['category'] ?? args['borrower'] ?? args['title'],
-      if (args['date'] != null) 'Ngày: ${args['date']}',
-      if (args['dueDate'] != null) 'Đến hạn: ${args['dueDate']}',
-    ].join('\n');
+      label,
+      money(amount),
+      title,
+      if (date.isNotEmpty) date,
+    ].join(' · ');
     final matchesPhoto =
         photo != null &&
         action['name'] == 'record_transaction' &&
         args['amount'] == photo['amount'] &&
         args['date'] == photo['date'];
-    final confirmed =
+    final automatic =
         matchesPhoto &&
-                photo['asset'] != null &&
-                args['type'] == 'expense' &&
-                photo['outgoing'] == true &&
-                !deviceLocked &&
-                !obscured &&
-                !b
-                    .items('transactions')
-                    .any(
-                      (e) =>
-                          e['amount'] == args['amount'] &&
-                          e['date'] == args['date'] &&
-                          e['type'] == 'expense',
-                    )
-            ? true
-            : await showDialog<bool>(
-              context: page,
-              builder:
-                  (dialog) => AlertDialog(
-                    scrollable: true,
-                    title: const Text('Xác nhận ghi sổ'),
-                    content: Text(detail),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialog, false),
-                        child: const Text('Hủy'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialog, true),
-                        child: const Text('Xác nhận lưu'),
-                      ),
-                    ],
-                  ),
+        photo['asset'] != null &&
+        args['type'] == 'expense' &&
+        photo['outgoing'] == true &&
+        !deviceLocked &&
+        !obscured &&
+        !b
+            .items('transactions')
+            .any(
+              (e) =>
+                  e['amount'] == args['amount'] &&
+                  e['date'] == args['date'] &&
+                  e['type'] == 'expense',
             );
+    var confirmed = automatic;
+    if (!automatic) {
+      composerFocus.unfocus();
+      final response = Completer<bool>();
+      update(() {
+        decision = response;
+        financeCards[null] = item;
+      });
+      confirmed = await response.future.timeout(
+        const Duration(minutes: 5),
+        onTimeout: () => false,
+      );
+      if (!current()) return;
+      update(() {
+        decision = null;
+        financeCards.remove(null);
+      });
+    }
     if (!current()) return;
     if (confirmed != true) {
       update(() => chat.add('Đã hủy. Chưa ghi sổ.'));
@@ -2258,7 +2410,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (!current()) return;
       }
       await b.reload();
-      if (current()) update(() => chat.add('Đã ghi sổ.\n$detail'));
+      if (current())
+        update(() {
+          financeCards[chat.length] = item;
+          chat.add('Đã ghi sổ.\n$detail');
+        });
     } catch (e) {
       if (e is SessionApiError && e.status == 401) rethrow;
       if (current()) {
@@ -2437,7 +2593,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           aiBusy = true;
           activeTool = null;
           streaming = partial;
-          chat.add('Bạn · $input');
+          chat.add('Bạn · ${raw.trim()}');
         });
         try {
           while (aiMessages.length > 10 ||

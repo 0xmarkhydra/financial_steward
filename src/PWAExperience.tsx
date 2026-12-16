@@ -109,8 +109,8 @@ export default function PWAExperience() {
         <button type="button" aria-label="Đóng" onClick={() => setWaitingWorker(null)}><X size={16} /></button>
       </div>}
       {canInstall && !dismissed && !waitingWorker && <div className="pwa-install" role="region" aria-label="Cài ứng dụng">
-        <span className="pwa-install-mark">✓</span>
-        <span className="pwa-install-label">Quản gia trên điện thoại</span>
+        <img className="pwa-install-mark" src="/icons/icon-192.png" alt=""/>
+        <span className="pwa-install-label">Cú Quản Gia Thu Chi trên điện thoại</span>
         <button type="button" className="pwa-install-action" onClick={() => void install()}><ArrowDownToLine size={15} /> Cài đặt</button>
         <button type="button" className="pwa-close" aria-label="Ẩn gợi ý cài đặt" onClick={() => setDismissed(true)}><X size={16} /></button>
       </div>}
@@ -118,7 +118,7 @@ export default function PWAExperience() {
         <section className="pwa-guide" role="dialog" aria-modal="true" aria-labelledby="pwa-guide-title" onClick={(event) => event.stopPropagation()}>
           <button type="button" className="pwa-guide-close" onClick={() => setShowInstructions(false)} aria-label="Đóng"><X size={20}/></button>
           <span className="pwa-guide-icon"><Share2 size={28}/></span>
-          <h2 id="pwa-guide-title">Cài Quản gia lên màn hình chính</h2>
+          <h2 id="pwa-guide-title">Cài Cú Quản Gia Thu Chi lên màn hình chính</h2>
           <p>Trên iPhone, mở trang này bằng Safari, bấm <strong>Chia sẻ</strong> <Share2 size={14} className="pwa-inline-icon"/> rồi chọn <strong>Thêm vào Màn hình chính</strong>.</p>
           <p>Nếu bạn đang dùng Chrome trên iPhone, hãy mở trang trong Safari trước. Không cần tải từ App Store.</p>
           <button type="button" className="pwa-guide-ok" onClick={() => setShowInstructions(false)}>Đã hiểu</button>

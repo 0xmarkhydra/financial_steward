@@ -223,7 +223,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
   const btnAddTransaction=<button className="btn primary" onClick={()=>open('transaction')}><Plus size={17}/> Thêm giao dịch</button>;
   return <div className="app-shell">
     <aside className={'sidebar '+(sideOpen?'sidebar-open':'')}>
-      <div className="brand"><div className="brand-mark"><Activity size={24} strokeWidth={2.7}/></div><div><strong>financial<span>steward</span></strong><small>QUẢN GIA TÀI CHÍNH</small></div><button className="mobile-only nav-close icon-btn" onClick={()=>setSideOpen(false)} aria-label="Đóng menu"><X size={20}/></button></div>
+      <div className="brand"><img className="brand-mark" src="/icons/icon-192.png" alt=""/><div><strong>Cú Quản Gia Thu Chi</strong><small>QUẢN GIA TÀI CHÍNH</small></div><button className="mobile-only nav-close icon-btn" onClick={()=>setSideOpen(false)} aria-label="Đóng menu"><X size={20}/></button></div>
       <div className="nav-label">KHÔNG GIAN CỦA BẠN</div>
       <nav className="sidebar-nav" aria-label="Điều hướng chính">{NAV.map(item=>{const Icon=item.icon;return <button key={item.id} className={'nav-item '+(page===item.id?'active':'')} onClick={()=>goto(item.id)}><Icon size={19}/><span>{item.label}</span>{page===item.id&&<span className="nav-selected-dot"/>}</button>})}</nav>
       <div className="sidebar-bottom"><div className="privacy-mini"><ShieldCheck size={18}/><span><strong>Dữ liệu riêng tư</strong><small>Đồng bộ với tài khoản</small></span></div><div className="sidebar-version">Financial Steward · v0.1</div></div>

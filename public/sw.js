@@ -1,8 +1,7 @@
 /* Financial Steward PWA: cache only public, static application resources. */
-const CACHE_NAME = 'financial-steward-static-v1';
+const CACHE_NAME = 'financial-steward-static-v2';
 const STATIC_ASSETS = [
   '/offline.html',
-  '/icon.svg',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

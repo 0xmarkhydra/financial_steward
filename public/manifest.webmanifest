@@ -1,15 +1,15 @@
 {
   "id": "/",
-  "name": "Quản gia tài chính - Financial Steward",
-  "short_name": "Quản gia",
+  "name": "Cú Quản Gia Thu Chi",
+  "short_name": "Cú Quản Gia Thu Chi",
   "description": "Quản lý dòng tiền, theo dõi khoản nợ, đáo hạn và lập kế hoạch tài chính cá nhân.",
   "lang": "vi",
   "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f8fc",
-  "theme_color": "#172941",
+  "background_color": "#f2f5ff",
+  "theme_color": "#123987",
   "icons": [
     {
       "src": "/icons/icon-192.png",

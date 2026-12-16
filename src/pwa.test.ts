@@ -8,7 +8,8 @@ const path = (relative: string) => resolve(process.cwd(), relative);
 describe('installable web PWA', () => {
   const manifest = JSON.parse(readFileSync(path('public/manifest.webmanifest'), 'utf8'));
   it('has a standalone manifest with same-origin scope', () => {
-    expect(manifest.name).toContain('Quản gia');
+    expect(manifest.name).toBe('Cú Quản Gia Thu Chi');
+    expect(manifest.name).toBe(JSON.parse(readFileSync(path('mobile/web/manifest.json'), 'utf8')).name);
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
     expect(manifest.scope).toBe('/');

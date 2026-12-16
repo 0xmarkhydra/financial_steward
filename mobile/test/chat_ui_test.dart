@@ -57,7 +57,12 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'hi');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(find.text('Đang suy nghĩ…'), findsOneWidget);
+    chunks.add(utf8.encode('{"tool":"list_upcoming_payments"}\n'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
     for (final byte in utf8.encode('{"delta":"**Chào**"}\n')) {
       chunks.add([byte]);
     }
@@ -69,6 +74,7 @@ void main() {
     await t.pump();
     await t.pumpAndSettle();
     expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
+    expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
     expect(home.aiMessages.length, 2);
     expect(find.byType(MarkdownBody), findsOneWidget);
   });
@@ -268,11 +274,11 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 250));
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi việc khác');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 250));
     expect(find.text('Gửi một lần'), findsNothing);
     expect(requests, 1);
     response.complete(http.Response('{}', 503));

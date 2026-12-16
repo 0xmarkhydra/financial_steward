@@ -456,7 +456,13 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 		requestContext := r.Context()
 		if r.URL.Path == "/api/v1/ai/reminder-proposal" {
 			var cancelRequest context.CancelFunc
-			requestContext, cancelRequest = context.WithTimeout(requestContext, 24*time.Second)
+			// Tool-assisted answers may make two 20-second provider calls.
+			if r.Header.Get("Accept") == "application/x-ndjson" {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
+				requestContext, cancelRequest = context.WithTimeout(requestContext, 42*time.Second)
+			} else {
+				requestContext, cancelRequest = context.WithTimeout(requestContext, 24*time.Second)
+			}
 			defer cancelRequest()
 		}
 		ctx, cancel := context.WithTimeout(requestContext, 8*time.Second)

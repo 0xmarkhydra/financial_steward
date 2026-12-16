@@ -53,3 +53,19 @@ func TestUpcomingOutflowsSplitByMonth(t *testing.T) {
 		t.Fatal(totals)
 	}
 }
+
+func TestUpcomingReply(t *testing.T) {
+	if !upcomingQuestion.MatchString("sắp tới tôi mất bao tiền phải chi") || upcomingQuestion.MatchString("sắp tới tôi cần chi bao nhiêu cho tiền nhà") {
+		t.Fatal("wrong expense scope")
+	}
+	got := upcomingReply([]mcpDeadline{
+		{Name: "private", Date: "2026-12-19", Kind: "scheduled_payable", Amount: 2450000},
+		{Date: "2027-01-02", Kind: "recurring_estimate", Amount: 300000},
+		{Date: "2027-01-02", Kind: "scheduled_receivable", Amount: 500000},
+	}, 1)
+	for _, want := range []string{"2.750.000 ₫", "19/12", "02/01", "Đã lên lịch", "Ước tính", "thiếu sao kê"} {
+		if !strings.Contains(got, want) || strings.Contains(got, "private") {
+			t.Fatal(got)
+		}
+	}
+}

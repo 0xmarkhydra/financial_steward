@@ -102,6 +102,7 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, erro
 
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
 	var input struct {
+		ToolEvents   bool        `json:"toolEvents"`
 		Conversation *string     `json:"conversationId"`
 		Consent      bool        `json:"consent"`
 		Messages     []aiMessage `json:"messages"`
@@ -172,23 +173,32 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		return
 	}
 	var emit func(string) error
+	var event func(string, string) error
 	started := false
 	enc := json.NewEncoder(w)
 	if input.Mode == "chat" && r.Header.Get("Accept") == "application/x-ndjson" && strings.HasSuffix(a.aiEndpoint, "/chat/completions") {
-		emit = func(delta string) error {
+		event = func(key, value string) error {
 			if !started {
 				started = true
 				w.Header().Set("Content-Type", "application/x-ndjson")
 				w.Header().Set("Cache-Control", "no-store, no-transform")
 				w.Header().Set("X-Accel-Buffering", "no")
 			}
-			if err := enc.Encode(map[string]string{"delta": delta}); err != nil {
+			if err := enc.Encode(map[string]string{key: value}); err != nil {
 				return err
 			}
 			return http.NewResponseController(w).Flush()
 		}
+		emit = func(delta string) error { return event("delta", delta) }
 	}
-	proposal, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, financeContext...)
+	var proposal aiProposal
+	question := strings.ToLower(strings.Join(strings.Fields(input.Messages[len(input.Messages)-1].Content), " "))
+	direct := input.Mode == "chat" && upcomingQuestion.MatchString(strings.TrimRight(question, "?!. "))
+	if direct {
+		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
+	} else {
+		proposal, err = aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, financeContext...)
+	}
 	if err == nil && proposal.call != nil {
 		if input.Mode == "chat" {
 			if !loadBook() {
@@ -198,7 +208,19 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext[0] = aiFinanceSummary(d, time.Now())
 			}
 		}
-		proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call, emit)
+		tool := proposal.call.Name
+		if event != nil && input.ToolEvents {
+			if event("tool", tool) != nil {
+				return
+			}
+		}
+		if direct {
+			data := mcpFinanceOutputAt(d, tool, time.Now().In(time.FixedZone("ICT", 7*3600))).(map[string]any)
+			missing, _ := data["missingCardStatements"].([]string)
+			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), len(missing))}
+		} else {
+			proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call, emit)
+		}
 	}
 	result := map[string]any{"proposal": proposal}
 	if err == nil && input.Conversation != nil {

@@ -33,6 +33,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool aiBusy = false;
   ValueNotifier<String>? streaming;
   final markdownReplies = <int>{};
+  final usedTools = <int, String>{};
+  String? activeTool;
   bool lastWasSpending = false;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
@@ -45,7 +47,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiEpoch++;
     conversationId = '';
     streaming = null;
-    if (chat.isEmpty) markdownReplies.clear();
+    activeTool = null;
+    if (chat.isEmpty) {
+      markdownReplies.clear();
+      usedTools.clear();
+    }
     lastWasSpending = false;
     aiBusy = false;
     aiGeneration = null;
@@ -1422,6 +1428,71 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
 
+  Widget toolLine(String tool, {bool running = false}) {
+    final label = switch (tool) {
+      'list_upcoming_payments' => 'Lịch thanh toán',
+      'get_financial_summary' => 'Tổng hợp tài chính',
+      'suggest_spending_budget' => 'Ngân sách',
+      'analyze_spending_behavior' => 'Phân tích chi tiêu',
+      _ => 'Kiểm tra đề xuất',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(
+            running ? Icons.sync_rounded : Icons.check_rounded,
+            size: 16,
+            color: chatMuted,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'MCP · $label',
+              style: TextStyle(fontSize: 13, color: chatMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget pendingReply(String value) {
+    final tool = activeTool;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (tool != null) toolLine(tool, running: value.isEmpty),
+        if (value.isNotEmpty)
+          assistantBubble(value, markdown: true)
+        else
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              children: [
+                if (!MediaQuery.disableAnimationsOf(page)) ...[
+                  SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.7,
+                      color: chatMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                txt(
+                  tool == null ? 'Đang suy nghĩ…' : 'Đang tổng hợp…',
+                  14,
+                  chatMuted,
+                  FontWeight.w400,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget assistantBubble(String value, {bool markdown = false}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
@@ -1696,28 +1767,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           if (i == chat.length) {
                             return ValueListenableBuilder<String>(
                               valueListenable: streaming!,
-                              builder:
-                                  (_, value, _) =>
-                                      value.isEmpty
-                                          ? Semantics(
-                                            liveRegion: true,
-                                            child: txt(
-                                              'Đang trả lời…',
-                                              14,
-                                              chatMuted,
-                                              FontWeight.w400,
-                                            ),
-                                          )
-                                          : assistantBubble(
-                                            value,
-                                            markdown: true,
-                                          ),
+                              builder: (_, value, _) => pendingReply(value),
                             );
                           }
-                          final bubble = assistantBubble(
+                          final answer = assistantBubble(
                             chat[i],
                             markdown: markdownReplies.contains(i),
                           );
+                          final tool = usedTools[i];
+                          final bubble =
+                              tool == null
+                                  ? answer
+                                  : Column(children: [toolLine(tool), answer]);
                           if (index != 0 ||
                               MediaQuery.disableAnimationsOf(context)) {
                             return bubble;
@@ -2075,6 +2136,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         consume();
         update(() {
           aiBusy = true;
+          activeTool = null;
           streaming = partial;
           chat.add('Bạn · $input');
         });
@@ -2091,6 +2153,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
           final result = await b.api(
             'ai/reminder-proposal',
+            onTool: (tool) {
+              if (mounted &&
+                  streaming == partial &&
+                  b.isReminderSession(generation, owner)) {
+                update(() => activeTool = tool);
+              }
+            },
             onDelta: (chunk) {
               if (mounted &&
                   streaming == partial &&
@@ -2103,6 +2172,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'consent': true,
               'mode': 'chat',
               'conversationId': conversationId,
+              'toolEvents': true,
               'owner': owner,
               'messages': [
                 ...aiMessages,
@@ -2127,6 +2197,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           } else if (result['conversationId'] is String) {
             conversationId = result['conversationId'] as String;
           }
+          if (activeTool != null) usedTools[chat.length] = activeTool!;
           final action = proposal['action'];
           if (action != null) {
             await confirmFinance(action as J, generation, owner, epoch);
@@ -2265,6 +2336,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   429 => 'Đã hết lượt AI. Hãy thử lại sau.',
                   503 =>
                     'AI chưa sẵn sàng. Bạn vẫn có thể nhập trực tiếp bằng biểu mẫu.',
+                  502 ||
+                  504 => 'AI chưa trả lời được. Bạn có thể gửi lại tin nhắn.',
+                  _ when e is TimeoutException =>
+                    'AI phản hồi quá lâu. Bạn có thể gửi lại tin nhắn.',
+                  _ when e is FormatException =>
+                    'Câu trả lời bị ngắt. Bạn có thể gửi lại tin nhắn.',
                   _ => 'Không thể kết nối AI. Hãy thử lại sau.',
                 }),
               );

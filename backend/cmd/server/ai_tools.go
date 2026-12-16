@@ -6,7 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"financialsteward/backend/internal/finance"
@@ -88,16 +93,60 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 	response(w, 200, result)
 }
 
-// Totals cover only the tool's 30-day window, split by calendar month.
+// Only unqualified upcoming expense questions use the full 30-day window.
+var upcomingQuestion = regexp.MustCompile(`^(sắp tới|thời gian tới|30 ngày tới) (tôi |mình |em |anh )?((mất |cần |phải |sẽ )?(bao nhiêu|bao)( tiền)? (phải |cần )?chi|(cần |phải |sẽ )?chi bao( nhiêu)?( tiền)?|có (những )?khoản (nào (cần |phải )?chi|chi nào)( không| ko| k)?)$`)
+
+var outflowLabels = map[string]string{
+	"scheduled_payable": "Đã lên lịch", "phuong_contribution": "Đóng phường", "card_rollover_fee": "Phí đáo hạn",
+	"card_minimum": "Tối thiểu thẻ", "contractual_installment": "Trả góp", "recurring_estimate": "Ước tính định kỳ",
+}
+
 func upcomingOutflows(rows []mcpDeadline) map[string]float64 {
 	totals := map[string]float64{}
 	for _, row := range rows {
-		switch row.Kind {
-		case "scheduled_payable", "phuong_contribution", "card_rollover_fee", "card_minimum", "contractual_installment", "recurring_estimate":
+		if outflowLabels[row.Kind] != "" {
 			totals[row.Date[:7]] += row.Amount
 		}
 	}
 	return totals
+}
+
+func upcomingReply(rows []mcpDeadline, missing int) string {
+	totals := upcomingOutflows(rows)
+	var total float64
+	for _, amount := range totals {
+		total += amount
+	}
+	p := message.NewPrinter(language.Vietnamese)
+	money := func(amount float64) string { return p.Sprintf("%.0f ₫", amount) }
+	var answer strings.Builder
+	if len(totals) == 0 {
+		answer.WriteString("Chưa thấy khoản chi nào trong lịch 30 ngày tới.")
+	} else {
+		fmt.Fprintf(&answer, "Trong 30 ngày tới, bạn dự kiến cần **%s**.", money(total))
+	}
+	month := ""
+	count := 0
+	for _, row := range rows {
+		label := outflowLabels[row.Kind]
+		if label == "" {
+			continue
+		}
+		if count == 30 {
+			answer.WriteString("\nChỉ hiển thị 30 khoản đầu. Tổng đã tính tất cả các khoản.")
+			break
+		}
+		if month != row.Date[:7] {
+			month = row.Date[:7]
+			fmt.Fprintf(&answer, "\n\n**Tháng %s/%s · %s**\n\n", month[5:], month[:4], money(totals[month]))
+		}
+		fmt.Fprintf(&answer, "- %s/%s · **%s** — %s\n", row.Date[8:], month[5:], money(row.Amount), label)
+		count++
+	}
+	if missing > 0 {
+		fmt.Fprintf(&answer, "\n\nCòn %d thẻ thiếu sao kê, số tiền thực tế có thể cao hơn.", missing)
+	}
+	return strings.TrimSpace(answer.String())
 }
 
 func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, summary string, call aiCall, emit func(string) error) (aiProposal, error) {

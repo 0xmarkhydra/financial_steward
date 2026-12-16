@@ -241,6 +241,12 @@ void main() {
     await t.tap(find.text('Không gửi'));
     await t.pumpAndSettle();
     expect(requests, 0);
+    expect(home.message.text, 'Nhắc tôi trả tiền điện');
+    home.ask('Cần thu');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nhắc tôi trả tiền điện');
   });
   testWidgets('đồng ý gửi nhận câu hỏi bổ sung từ AI', (t) async {
     final requests = <http.Request>[];
@@ -259,7 +265,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Cho phép trong cuộc trò chuyện này'));
     await t.pumpAndSettle();
     expect(requests, hasLength(1));
     expect(requests.single.url.path, '/api/v1/ai/reminder-proposal');
@@ -269,7 +275,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    expect(find.text('Đồng ý gửi'), findsNothing);
     await t.pumpAndSettle();
     expect(requests, hasLength(2));
     expect(jsonDecode(requests.last.body)['messages'], [
@@ -291,6 +297,23 @@ void main() {
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
   }
+
+  testWidgets('lời chào không lộ khoản nợ, giữ bản nháp khi đổi bàn phím', (t) async {
+    await openAssistant(t);
+    final home = t.state<Home>(find.byType(Steward));
+    const field = ValueKey('assistant-input');
+    await t.enterText(find.byKey(field), 'alo');
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await t.pumpAndSettle();
+    expect(home.chat.last, contains('Chào bạn'));
+    await t.enterText(find.byKey(field), 'Tôi vừa uống cà phê');
+    t.view.viewInsets = const FakeViewPadding(bottom: 340);
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Tôi vừa uống cà phê');
+    expect(t.getBottomLeft(find.byKey(field)).dy, lessThanOrEqualTo(512));
+    expect(t.testTextInput.isVisible, isTrue);
+    t.view.resetViewInsets();
+  });
 
   testWidgets('câu nhắc không mở nhầm giao dịch', (t) async {
     await openAssistant(t);

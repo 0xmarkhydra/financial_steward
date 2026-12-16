@@ -29,13 +29,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       password = TextEditingController(),
       message = TextEditingController();
   final chat = <String>[];
-  bool aiBusy = false;
+  bool aiBusy = false, consentForChat = false;
+  final composerFocus = FocusNode();
   int aiEpoch = 0;
   int? aiGeneration;
   final aiMessages = <J>[];
 
   void resetAiConversation() {
     aiEpoch++;
+    consentForChat = false;
     aiBusy = false;
     aiGeneration = null;
     aiMessages.clear();
@@ -91,6 +93,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     b.dispose();
     mail.dispose();
     password.dispose();
+    composerFocus.dispose();
     message.dispose();
     super.dispose();
   }
@@ -1302,87 +1305,139 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
 
-  Widget assistantWelcome() {
+  Widget assistantWelcome(bool small) {
     final pending = on(b.today).where((x) => !x.done).length;
+    final hour = DateTime.now().hour;
+    final greeting =
+        hour < 5
+            ? 'Chào bạn'
+            : hour < 12
+            ? 'Chào buổi sáng'
+            : hour < 18
+            ? 'Chào buổi chiều'
+            : 'Chào buổi tối';
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        gap(28),
-        txt('Hôm nay mình quản lý tiền thế nào?', 26, ink, FontWeight.w700),
-        gap(10),
-        txt(
-          b.demo
-              ? 'Dùng dữ liệu mẫu để xem lịch hoặc ghi nhanh thu chi.'
-              : 'Hỏi về dòng tiền hoặc nhập “40k tiền cacao” để ghi nhanh.',
-          15,
-          muted,
-          FontWeight.w400,
-        ),
-        gap(24),
+        gap(small ? 8 : 16),
         Material(
-          color: StewardDesign.brand,
-          borderRadius: BorderRadius.circular(20),
+          color: const Color(0xff0b3936),
+          borderRadius: BorderRadius.circular(26),
           clipBehavior: Clip.antiAlias,
-          child: ListTile(
+          child: InkWell(
             onTap: () => select(b.today),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 6,
-            ),
-            title: txt(
-              'Lịch hôm nay · ${dm(b.today)}',
-              16,
-              Colors.white,
-              FontWeight.w700,
-            ),
-            subtitle: txt(
-              pending == 0
-                  ? 'Không có khoản chờ xử lý'
-                  : '$pending khoản đang chờ xử lý',
-              13,
-              Colors.white.withAlpha(225),
-            ),
-            trailing: const Icon(
-              Icons.arrow_forward_rounded,
-              color: Colors.white,
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: IgnorePointer(child: CustomPaint(painter: _Harbour())),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 23, 20, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${b.demo ? "BẢN MẪU" : "HÔM NAY"}  ·  ${dm(b.today)}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.6,
+                          color: Color(0xfff1d49f),
+                        ),
+                      ),
+                      gap(10),
+                      txt('$greeting.', 26, Colors.white, FontWeight.w600),
+                      gap(6),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 84),
+                        child: txt(
+                          pending == 0
+                              ? 'Không có khoản chờ.'
+                              : 'Bạn có $pending khoản chờ xử lý.',
+                          15,
+                          const Color(0xffd2e7df),
+                          FontWeight.w400,
+                        ),
+                      ),
+                      gap(small ? 14 : 22),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          txt('Xem lịch', 14, Colors.white, FontWeight.w600),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        gap(24),
-        txt('Bắt đầu nhanh', 14, muted, FontWeight.w600),
-        gap(10),
+        gap(small ? 14 : 26),
+        txt('Hôm nay mình quản lý tiền thế nào?', 18, ink, FontWeight.w600),
+        gap(12),
         Material(
           color: card,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              for (final (label, prompt, icon) in [
-                ('Lịch đáo thẻ', 'Lịch đáo thẻ', Icons.credit_card_rounded),
-                ('Khoản cần thu', 'Cần thu', Icons.south_west_rounded),
-                ('Dự báo cuối tháng', 'Cuối tháng', Icons.insights_rounded),
-                ('Ghi khoản chi', '', Icons.edit_note_rounded),
-              ]) ...[
-                if (label != 'Lịch đáo thẻ')
-                  Divider(height: 1, indent: 54, color: line),
+              for (final (i, item)
+                  in [
+                    (
+                      'Thẻ nào sắp đến hạn?',
+                      'Lịch đáo thẻ',
+                      Icons.credit_card_rounded,
+                    ),
+                    (
+                      'Mình sắp thu về bao nhiêu?',
+                      'Cần thu',
+                      Icons.south_west_rounded,
+                    ),
+                    (
+                      'Cuối tháng còn bao nhiêu?',
+                      'Cuối tháng',
+                      Icons.insights_rounded,
+                    ),
+                  ].indexed) ...[
+                if (i > 0) Divider(height: 1, indent: 62, color: line),
                 ListTile(
-                  leading: Icon(icon, size: 21, color: green),
-                  minLeadingWidth: 22,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: txt(label, 15),
+                  minTileHeight: small ? 52 : 64,
+                  horizontalTitleGap: 12,
+                  leading: CircleAvatar(
+                    radius: 17,
+                    backgroundColor: green.withAlpha(20),
+                    child: Icon(item.$3, size: 18, color: green),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  title: txt(item.$1, 15),
                   trailing: Icon(
                     Icons.north_east_rounded,
-                    size: 17,
+                    size: 16,
                     color: muted,
                   ),
-                  onTap:
-                      () => prompt.isEmpty ? entry(date: b.today) : ask(prompt),
+                  onTap: () => ask(b.demo ? item.$2 : item.$1),
                 ),
               ],
             ],
           ),
         ),
-        gap(18),
+        gap(small ? 8 : 16),
+        Center(
+          child: txt(
+            'Ghi nhanh bằng cách gõ “40k tiền cacao”',
+            13,
+            muted,
+            FontWeight.w400,
+          ),
+        ),
+        gap(12),
       ],
     );
   }
@@ -1401,13 +1456,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         decoration:
             mine
                 ? BoxDecoration(
-                  color: green.withAlpha(25),
+                  color: StewardDesign.brand,
                   borderRadius: BorderRadius.circular(20),
                 )
                 : null,
         child: SelectableText(
           mine ? value.substring(6) : value,
-          style: TextStyle(fontSize: 16, height: 1.5, color: ink),
+          style: TextStyle(
+            fontSize: 16,
+            height: 1.5,
+            color: mine ? Colors.white : ink,
+          ),
         ),
       ),
     );
@@ -1430,9 +1489,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: txt('Quản gia tài chính', 18, ink, FontWeight.w700),
-                ),
+                Expanded(child: txt('Quản gia', 20, ink, FontWeight.w700)),
                 IconButton(
                   tooltip: 'Cài đặt',
                   onPressed: settings,
@@ -1445,9 +1502,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           ? null
                           : () => update(() {
                             chat.clear();
+                            message.clear();
                             resetAiConversation();
                           }),
-                  icon: const Icon(Icons.edit_square),
+                  icon: const Icon(Icons.edit_square, size: 21),
                 ),
               ],
             ),
@@ -1457,47 +1515,59 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child:
                 chat.isEmpty
                     ? ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      children: [assistantWelcome()],
-                    )
-                    : ListView.builder(
-                      key: const ValueKey('assistant-conversation'),
-                      reverse: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                      itemCount: chat.length + 1,
-                      itemBuilder: (context, index) {
-                        final i = chat.length - 1 - index;
-                        if (i < 0) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 20),
-                            child: Center(
-                              child: txt('Hôm nay · ${dm(b.today)}', 12, muted),
-                            ),
-                          );
-                        }
-                        final bubble = assistantBubble(chat[i]);
-                        if (index != 0 ||
-                            MediaQuery.disableAnimationsOf(context)) {
-                          return bubble;
-                        }
-                        return TweenAnimationBuilder<double>(
-                          key: ValueKey(i),
-                          tween: Tween(begin: 0, end: 1),
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOut,
-                          child: bubble,
-                          builder:
-                              (_, t, child) => Opacity(
-                                opacity: t,
-                                child: Transform.translate(
-                                  offset: Offset(0, 6 * (1 - t)),
-                                  child: child,
+                      children: [
+                        assistantWelcome(narrow || constraints.maxHeight < 620),
+                      ],
+                    )
+                    : Align(
+                      alignment: Alignment.topCenter,
+                      child: ListView.builder(
+                        shrinkWrap: chat.length <= 6,
+                        key: const ValueKey('assistant-conversation'),
+                        reverse: true,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
+                        itemCount: chat.length + 1,
+                        itemBuilder: (context, index) {
+                          final i = chat.length - 1 - index;
+                          if (i < 0) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 20),
+                              child: Center(
+                                child: txt(
+                                  'Hôm nay · ${dm(b.today)}',
+                                  12,
+                                  muted,
                                 ),
                               ),
-                        );
-                      },
+                            );
+                          }
+                          final bubble = assistantBubble(chat[i]);
+                          if (index != 0 ||
+                              MediaQuery.disableAnimationsOf(context)) {
+                            return bubble;
+                          }
+                          return TweenAnimationBuilder<double>(
+                            key: ValueKey(i),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            child: bubble,
+                            builder:
+                                (_, t, child) => Opacity(
+                                  opacity: t,
+                                  child: Transform.translate(
+                                    offset: Offset(0, 6 * (1 - t)),
+                                    child: child,
+                                  ),
+                                ),
+                          );
+                        },
+                      ),
                     ),
           ),
           if (aiBusy)
@@ -1508,85 +1578,105 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 child: txt('Đang xử lý…', 13, muted),
               ),
             ),
-          if (chat.isNotEmpty && !compact && !aiBusy)
-            SizedBox(
-              height: 42,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (final q in ['Lịch đáo thẻ', 'Cần thu', 'Cuối tháng'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ActionChip(
-                        backgroundColor: card,
-                        side: BorderSide(color: line),
-                        shape: const StadiumBorder(),
-                        label: Text(
-                          q,
-                          style: TextStyle(fontSize: 12, color: green),
+          Padding(
+            key: const ValueKey('chat-composer'),
+            padding: EdgeInsets.fromLTRB(12, 6, 12, compact ? 6 : 10),
+            child: ListenableBuilder(
+              listenable: composerFocus,
+              builder:
+                  (_, child) => AnimatedContainer(
+                    duration:
+                        MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.fromLTRB(4, 5, 5, 5),
+                    decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: composerFocus.hasFocus ? green : line,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xff0a3833).withAlpha(16),
+                          blurRadius: 20,
+                          offset: const Offset(0, 5),
                         ),
-                        onPressed: () => ask(q),
+                      ],
+                    ),
+                    child: child,
+                  ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: 'Thêm giao dịch',
+                    onPressed:
+                        aiBusy
+                            ? null
+                            : () {
+                              composerFocus.unfocus();
+                              entry(date: b.today);
+                            },
+                    icon: Icon(Icons.add_rounded, color: green),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('assistant-input'),
+                      focusNode: composerFocus,
+                      controller: message,
+                      style: TextStyle(color: ink, fontSize: 16, height: 1.38),
+                      minLines: 1,
+                      maxLines:
+                          constraints.maxHeight < 280
+                              ? 1
+                              : compact
+                              ? 3
+                              : 5,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.send,
+                      onEditingComplete: () {},
+                      onSubmitted: ask,
+                      onTapOutside: (_) => composerFocus.unfocus(),
+                      decoration: InputDecoration(
+                        hintText: 'Nhắn cho Quản gia…',
+                        hintStyle: TextStyle(
+                          color: muted,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 13,
+                        ),
                       ),
                     ),
+                  ),
+                  TextFieldTapRegion(
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: message,
+                      builder:
+                          (context, value, child) => IconButton.filled(
+                            tooltip: 'Gửi tin nhắn',
+                            onPressed:
+                                aiBusy || value.text.trim().isEmpty
+                                    ? null
+                                    : () => ask(value.text),
+                            style: IconButton.styleFrom(
+                              backgroundColor: StewardDesign.brand,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: design.field,
+                              disabledForegroundColor: muted,
+                            ),
+                            icon: const Icon(Icons.arrow_upward_rounded),
+                          ),
+                    ),
+                  ),
                 ],
               ),
-            ),
-          Container(
-            color: bg,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 5, 4),
-                  decoration: BoxDecoration(
-                    color: card,
-                    borderRadius: BorderRadius.circular(27),
-                    border: Border.all(color: line),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('assistant-input'),
-                          controller: message,
-                          minLines: 1,
-                          maxLines: compact ? 2 : 4,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: ask,
-                          decoration: const InputDecoration(
-                            hintText: 'Hỏi hoặc ghi thu chi…',
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: message,
-                        builder:
-                            (context, value, child) => IconButton.filled(
-                              tooltip: 'Gửi tin nhắn',
-                              onPressed:
-                                  aiBusy || value.text.trim().isEmpty
-                                      ? null
-                                      : () => ask(value.text),
-                              style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xff076d64),
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor: line,
-                                disabledForegroundColor: muted,
-                              ),
-                              icon: const Icon(Icons.arrow_upward_rounded),
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ),
           ),
         ],
@@ -1668,8 +1758,51 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void ask(String input) async {
+    if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final s = input.trim().toLowerCase();
-    if (s.isEmpty) return;
+    if (s.isEmpty || aiBusy) return;
+    final typed = input == message.text;
+    void consume() {
+      if (typed && message.text == input) message.clear();
+    }
+
+    void replyLocally(String answer) {
+      consume();
+      update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
+    }
+
+    if (input.trim().runes.length > 2000) {
+      update(
+        () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 2.000 ký tự nhé.'),
+      );
+      return;
+    }
+    if (RegExp(
+      r'^(alo+|alô|chào( bạn)?|xin chào|hi|hello|bạn ơi)[!.? ]*$',
+    ).hasMatch(s)) {
+      replyLocally(
+        'Chào bạn, mình đây! Hôm nay bạn muốn xem lại chi tiêu hay ghi thêm một khoản?',
+      );
+      return;
+    }
+    if (RegExp(r'^(cảm ơn( bạn)?|cám ơn|thanks?)[!. ]*$').hasMatch(s)) {
+      replyLocally('Không có gì, khi nào cần cứ gọi mình nhé.');
+      return;
+    }
+    if (b.demo &&
+        s.contains('hôm nay') &&
+        s.contains('chi') &&
+        (s.contains('bao nhiêu') || s.contains('mấy tiền'))) {
+      final spent = on(
+        b.today,
+      ).where((e) => e.done && e.kind == 'transactions' && e.value < 0);
+      replyLocally(
+        spent.isEmpty
+            ? 'Hôm nay chưa có khoản chi nào trong sổ mẫu.'
+            : 'Hôm nay bạn đã chi ${cash(total(spent.map((e) => -e.value)))} cho ${spent.length} khoản.',
+      );
+      return;
+    }
     final first = RegExp(
       r'^(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)\s+([^?]+)$',
     ).firstMatch(s);
@@ -1678,52 +1811,54 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ).firstMatch(first == null ? s : '${first[3]} ${first[1]}${first[2]}');
     final reminderIntent =
         s.contains('nhắc') || s.contains('nhac') || s.contains('remind');
-    if (aiGeneration != b.sessionGeneration) resetAiConversation();
-    if (aiBusy) return;
     final quickEntry =
         m != null &&
+        !s.contains('?') &&
+        !RegExp(
+          r'(^|\s)(vay|nợ|trả|mai|qua|không|đủ|tháng|tuần|nên)(\s|$)',
+        ).hasMatch(s) &&
         (first != null || s.startsWith('thu ') || s.startsWith('chi '));
     if (reminderIntent || aiMessages.isNotEmpty || (!b.demo && !quickEntry)) {
       if (!b.demo) {
-        if (input.trim().runes.length > 2000) {
-          update(
-            () => chat.add(
-              'Tin nhắn quá dài. Vui lòng rút gọn còn tối đa 2.000 ký tự.',
-            ),
-          );
-          return;
-        }
         final generation = b.sessionGeneration,
             owner = b.userId,
             epoch = aiEpoch;
-        final consent = await showDialog<bool>(
-          context: page,
-          builder:
-              (dialog) => AlertDialog(
-                title: const Text('Gửi tin nhắn tới dịch vụ AI?'),
-                content: const Text(
-                  'Tin nhắn, hội thoại gần đây và số dư, số liệu tổng hợp thu chi, công nợ, ngân sách và kỳ hạn đã ẩn tên của bạn sẽ được gửi đến nhà cung cấp AI do hệ thống cấu hình (OpenAI hoặc CodeLocal/API tương thích). Không gửi ghi chú giao dịch hoặc mã định danh tài khoản. Tránh nhập thông tin nhạy cảm không cần thiết.',
+        if (!consentForChat) {
+          final consent = await showDialog<String>(
+            context: page,
+            builder:
+                (dialog) => AlertDialog(
+                  scrollable: true,
+                  title: const Text('Trò chuyện với AI'),
+                  content: const Text(
+                    'Để trả lời, OpenAI hoặc dịch vụ AI tương thích sẽ nhận tin nhắn, hội thoại gần đây, số dư, tổng thu chi, công nợ, ngân sách và kỳ hạn đã ẩn tên. Không gửi ghi chú trong sổ hay mã tài khoản.\n\nBạn có thể bắt đầu cuộc trò chuyện mới để dừng chia sẻ.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('Không gửi'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, 'once'),
+                      child: const Text('Đồng ý gửi'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, 'chat'),
+                      child: const Text('Cho phép trong cuộc trò chuyện này'),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog, false),
-                    child: const Text('Không gửi'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog, true),
-                    child: const Text('Đồng ý gửi'),
-                  ),
-                ],
-              ),
-        );
-        if (consent != true ||
-            !mounted ||
-            !b.isReminderSession(generation, owner) ||
-            epoch != aiEpoch)
-          return;
-        if (aiBusy) return;
+          );
+          if (consent == null ||
+              !mounted ||
+              !b.isReminderSession(generation, owner) ||
+              epoch != aiEpoch ||
+              aiBusy)
+            return;
+          consentForChat = consent == 'chat';
+        }
         aiGeneration = generation;
-        message.clear();
+        consume();
         update(() {
           aiBusy = true;
           chat.add('Bạn · $input');
@@ -1765,8 +1900,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             throw 'Phản hồi AI không hợp lệ.';
           final action = proposal['action'];
           if (action != null) {
-            aiMessages.clear();
             await confirmFinance(action as J, generation, owner, epoch);
+            if (mounted &&
+                epoch == aiEpoch &&
+                b.isReminderSession(generation, owner)) {
+              aiMessages.addAll([
+                {'role': 'user', 'content': input.trim()},
+                {'role': 'assistant', 'content': chat.last},
+              ]);
+            }
             return;
           }
           final reply = proposal['message'] as String;
@@ -1878,6 +2020,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           cause is SessionApiError ? cause.message : '$cause',
                 );
             } else {
+              if (typed && message.text.isEmpty) {
+                message.value = TextEditingValue(
+                  text: input,
+                  selection: TextSelection.collapsed(offset: input.length),
+                );
+              }
               final status = e is SessionApiError ? e.status : null;
               update(
                 () => chat.add(switch (status) {
@@ -1894,7 +2042,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         return;
       }
-      message.clear();
+      consume();
       update(
         () => chat.addAll([
           'Bạn · $input',
@@ -1903,15 +2051,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
-    message.clear();
+    consume();
     if (m != null) {
+      final amount =
+          double.parse(m[2]!.replaceAll(',', '.')) *
+          ({'k': 1000, 'tr': 1000000, 'triệu': 1000000}[m[3]] ?? 1);
+      if (!amount.isFinite || amount < 1 || amount > 999999999999) {
+        replyLocally('Bạn kiểm tra lại số tiền giúp mình nhé.');
+        return;
+      }
       final label = m[1]!;
       entry(
         name: label.replaceFirst(RegExp(r'^(thu|chi|tiền)\s+'), ''),
-        value:
-            (double.parse(m[2]!.replaceAll(',', '.')) *
-                    ({'k': 1000, 'tr': 1000000, 'triệu': 1000000}[m[3]] ?? 1))
-                .round(),
+        value: amount.round(),
         income: label.startsWith('thu '),
         date: b.today,
       );
@@ -1956,4 +2108,64 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ]),
     );
   }
+}
+
+class _Harbour extends CustomPainter {
+  const _Harbour();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.translate(size.width - 66, size.height - 56);
+    if (size.width < 330) {
+      canvas.translate(10, 5);
+      canvas.scale(.82);
+    }
+    final paint = Paint()..color = const Color(0xffedce96);
+    canvas.drawCircle(const Offset(30, -32), 19, paint);
+    for (var i = 0; i < 3; i++) {
+      paint.color =
+          [
+            const Color(0xff24534d),
+            const Color(0xff19615a),
+            const Color(0xff107367),
+          ][i];
+      final y = i * 13.0;
+      canvas.drawPath(
+        Path()
+          ..moveTo(-145, 65)
+          ..quadraticBezierTo(-16, y + 6, 75, y - 42)
+          ..lineTo(75, 65)
+          ..close(),
+        paint,
+      );
+    }
+    paint.color = const Color(0xfffff1d2);
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, -38)
+        ..lineTo(0, 6)
+        ..lineTo(-24, 6)
+        ..close()
+        ..moveTo(3, -27)
+        ..lineTo(3, 6)
+        ..lineTo(19, 6)
+        ..close()
+        ..moveTo(-29, 10)
+        ..lineTo(23, 10)
+        ..lineTo(14, 17)
+        ..lineTo(-21, 17)
+        ..close(),
+      paint,
+    );
+    paint
+      ..color = const Color(0x66f8deb2)
+      ..strokeWidth = 1.4;
+    for (var i = 0; i < 4; i++) {
+      final y = 23.0 + 6 * i;
+      canvas.drawLine(Offset(-20.0 + 4 * i, y), Offset(16.0 - 4 * i, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Harbour oldDelegate) => false;
 }

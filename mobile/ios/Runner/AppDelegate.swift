@@ -558,7 +558,6 @@ extension AppDelegate {
       Date(timeIntervalSince1970: since) as NSDate, end as NSDate,
       PHAssetMediaSubtype.photoScreenshot.rawValue)
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-    options.fetchLimit = 20
     let assets = PHAsset.fetchAssets(with: .image, options: options)
     let request = PHImageRequestOptions()
     request.isSynchronous = true
@@ -566,9 +565,17 @@ extension AppDelegate {
     request.deliveryMode = .highQualityFormat
     var texts = [[String: Any]]()
     var cursor = since
-    assets.enumerateObjects { asset, _, _ in
+    var more = false
+    assets.enumerateObjects { asset, index, stop in
+      guard let created = asset.creationDate?.timeIntervalSince1970 else { return }
+      // Keep identical timestamps together: the next query is strictly newer.
+      if index >= 20 && created > cursor {
+        more = true
+        stop.pointee = true
+        return
+      }
       autoreleasepool {
-        cursor = asset.creationDate?.timeIntervalSince1970 ?? cursor
+        cursor = created
         PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) {
           data, _, orientation, _ in
           guard let data else { return }
@@ -580,13 +587,13 @@ extension AppDelegate {
             try VNImageRequestHandler(data: data, orientation: orientation).perform([ocr])
             let lines = ocr.results?.compactMap { $0.topCandidates(1).first } ?? []
             let amounts = lines.filter { $0.string.contains(where: { $0.isNumber }) }
-            texts.append(["asset": asset.localIdentifier, "text": lines.map(\.string).joined(separator: "\n"),
+            texts.append(["created": created, "asset": asset.localIdentifier, "text": lines.map(\.string).joined(separator: "\n"),
                           "clear": !amounts.isEmpty && amounts.allSatisfy { $0.confidence >= 0.9 }])
           } catch { return }
         }
       }
     }
-    return ["cursor": assets.count == 20 ? cursor : end.timeIntervalSince1970, "texts": texts]
+    return ["cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts]
   }
 }
 

@@ -94,57 +94,71 @@ extension Receipts on Home {
     try {
       final stored = await _vault.read(key: receiptKey(owner));
       if (!current() || stored == null) return;
-      final state = jsonDecode(stored) as J;
+      var state = jsonDecode(stored) as J;
       update(() => receipts = state);
-      if (state['cursor'] == null) return;
-      final batch = await _photos.invokeMapMethod<String, dynamic>(
-        'scan',
-        state['cursor'],
-      );
-      if (!current() || receipts != state) return;
-      if (batch == null) {
-        await saveQueue({...state, 'cursor': null});
-        update(
-          () => error = 'Đã dừng quét. Hãy cấp lại quyền Ảnh để tiếp tục.',
+      while (current() && state['cursor'] != null) {
+        final batch = await _photos.invokeMapMethod<String, dynamic>(
+          'scan',
+          state['cursor'],
         );
-        return;
-      }
-      final queue = [...pendingPhotos],
-          seen = List<String>.from(state['seen'] ?? []);
-      for (final image in batch['texts']) {
-        final String text = image['text'];
-        final draft = transferDraft(text, b.today);
-        if (draft == null ||
-            seen.contains(draft['key']) ||
-            queue.any((e) => e['key'] == draft['key'])) {
-          continue;
+        if (!current() || receipts != state) return;
+        if (batch == null) {
+          await saveQueue({...state, 'cursor': null});
+          update(
+            () => error = 'Đã dừng quét. Hãy cấp lại quyền Ảnh để tiếp tục.',
+          );
+          return;
         }
-        if (image['clear'] == true && draft['outgoing'] == true) {
-          final label = await _photos.invokeMethod<String>('classify', text);
-          if (!current() || receipts != state) return;
-          final category =
-              const {
-                'food': 'Ăn uống',
-                'transport': 'Đi lại',
-                'shopping': 'Mua sắm',
-                'utility': 'Hóa đơn',
-                'health': 'Y tế',
-                'education': 'Học tập',
-                'entertainment': 'Giải trí',
-                'housing': 'Nhà ở',
-              }[label];
-          if (category != null) draft['category'] = category;
+        final queue = [...pendingPhotos],
+            seen = List<String>.from(state['seen'] ?? []);
+        for (final image in batch['texts']) {
+          final String text = image['text'];
+          final created = DateTime.fromMillisecondsSinceEpoch(
+            (image['created'] * 1000).round(),
+            isUtc: true,
+          ).add(const Duration(hours: 7));
+          final draft = transferDraft(
+            text,
+            DateTime(created.year, created.month, created.day),
+          );
+          if (draft == null ||
+              seen.contains(draft['key']) ||
+              queue.any((e) => e['key'] == draft['key'])) {
+            continue;
+          }
+          if (image['clear'] == true && draft['outgoing'] == true) {
+            final label = await _photos.invokeMethod<String>('classify', text);
+            if (!current() || receipts != state) return;
+            final category =
+                const {
+                  'food': 'Ăn uống',
+                  'transport': 'Đi lại',
+                  'shopping': 'Mua sắm',
+                  'utility': 'Hóa đơn',
+                  'health': 'Y tế',
+                  'education': 'Học tập',
+                  'entertainment': 'Giải trí',
+                  'housing': 'Nhà ở',
+                }[label];
+            if (category != null) draft['category'] = category;
+          }
+          draft['asset'] = image['asset'];
+          seen.add(draft['key']);
+          queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
         }
-        draft['asset'] = image['asset'];
-        seen.add(draft['key']);
-        queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
+        if (batch['cursor'] <= state['cursor'] && batch['more'] == true) {
+          throw StateError('cursor');
+        }
+        state = {
+          'pending': queue,
+          'cursor': batch['cursor'],
+          'seen': seen.reversed.take(500).toList().reversed.toList(),
+        };
+        await saveQueue(state);
+        if (receipts != state) return;
+        if (batch['more'] != true) break;
       }
-      await saveQueue({
-        'pending': queue,
-        'cursor': batch['cursor'],
-        'seen': seen.reversed.take(500).toList().reversed.toList(),
-      });
-      if (current()) await recordPhotos();
+      if (current() && state['cursor'] != null) await recordPhotos();
     } catch (_) {
       if (current()) {
         update(
@@ -235,21 +249,35 @@ extension Receipts on Home {
 
   Future<void> deleteRecorded(List items) async {
     final ids = items.map((e) => e['asset']).whereType<String>().toList();
-    if (ids.isEmpty || deviceLocked || obscured) return;
+    if (ids.isEmpty) return;
     final owner = b.userId, generation = b.sessionGeneration;
-    try {
-      if (await _photos.invokeMethod<bool>('delete', ids) == true) return;
-    } on PlatformException {
-      // The transaction is already saved even when Photos denies deletion.
+    var deleted = false;
+    if (!deviceLocked && !obscured) {
+      try {
+        deleted = await _photos.invokeMethod<bool>('delete', ids) == true;
+      } on PlatformException {
+        // Photos can reject deletion independently of ledger sync.
+      }
     }
-    if (mounted && b.isReminderSession(generation, owner)) {
-      update(() => error = 'Đã ghi sổ. Ảnh vẫn còn trong thư viện.');
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final notice = [
+      'Đã ghi sổ ${items.length} giao dịch.',
+      if (deleted)
+        'Đã chuyển ${ids.length} ảnh vào “Đã xóa gần đây”.'
+      else
+        'Chưa xóa ${ids.length} ảnh. Ảnh vẫn trong thư viện.',
+      if (pendingPhotos.isNotEmpty)
+        'Còn ${pendingPhotos.length} ảnh chờ xử lý, Cú giữ lại.',
+    ].join(' ');
+    update(() => chat.add(notice));
+    if (tab != 2 && !deviceLocked && !obscured) {
+      ScaffoldMessenger.of(page).showSnackBar(SnackBar(content: Text(notice)));
     }
   }
 
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Cú chỉ đọc ảnh chụp màn hình mới khi mở ứng dụng. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, đồng bộ giao dịch rồi yêu cầu xóa ảnh. Khoản chưa rõ sẽ được hỏi trong chat.',
+      'Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. iOS có thể hỏi xác nhận. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),

@@ -28,6 +28,12 @@ class NoDevice extends DeviceSession {
   bool get supported => false;
 }
 
+class PhotoBook extends Book {
+  PhotoBook(): super(web:false, apiUrl:'https://api.example.test',deviceSession:NoDevice());
+  @override
+  bool get supportsNotifications => true;
+}
+
 class ChatDevice extends DeviceSession {
   String? pending;
   @override
@@ -43,6 +49,31 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('một lần mở quét 50 ảnh qua ba đợt và giữ ngày chụp', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":1.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final cursors = <double>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method,'scan');
+      cursors.add(call.arguments);
+      final n = cursors.length;
+      return {'more':n<3,'cursor':n+1.0,'texts':List.generate(n==3?10:20,(i)=>{
+        'asset':'$n-$i','clear':false,'created':DateTime.utc(2026,12,15,19).millisecondsSinceEpoch/1000,
+        'text':'Chuyển khoản thành công 20.000 VND Mã GD ABC123$n-$i',
+      })};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    expect(cursors,[1.0,2.0,3.0]);
+    expect(home.pendingPhotos,hasLength(50));
+    expect(home.pendingPhotos.last['date'],'2026-12-16');
+  });
   test('ảnh chuyển khoản chỉ tạo bản nháp, không giữ số tài khoản', () {
     final day = DateTime(2026,12,17);
     const receipt = 'Chuyển khoản thành công\n250.000 VND\n16/12/2026\nSTK 0987654321\nMã GD ABC123';
@@ -91,6 +122,8 @@ void main() {
     await home.recordPhotos();
     expect(deleted,['private-asset']);
     expect(home.pendingPhotos.single['id'],'b');
+    expect(home.chat.last,contains('Đã chuyển 1 ảnh'));
+    expect(home.chat.last,contains('Còn 1 ảnh chờ xử lý'));
     home.pendingPhotos.add({...row,'id':'c','asset':'duplicate'});
     await home.recordPhotos();
     expect(attempts,2);

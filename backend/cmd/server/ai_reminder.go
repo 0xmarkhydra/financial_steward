@@ -191,12 +191,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		if !today {
 			*input.Conversation = ""
-			// Earlier clients sent unrelated chat turns. Only keep contiguous document exchanges.
-			start := len(input.Messages) - 1
-			for start >= 2 && (strings.HasPrefix(input.Messages[start-2].Content, "[Tài liệu] ") || strings.HasPrefix(input.Messages[start-2].Content, "[Ảnh] ")) {
-				start -= 2
-			}
-			input.Messages = input.Messages[start:]
+			input.Messages = input.Messages[len(input.Messages)-1:]
 		}
 	}
 	last := input.Messages[len(input.Messages)-1].Content

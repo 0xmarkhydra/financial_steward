@@ -4,6 +4,45 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['debts'] = [
+      for (final rate in [19.5, 35, 20])
+        {
+          'name': 'Vay $rate',
+          'id': '$rate',
+          'kind': 'bank',
+          'apr': rate,
+          'balance': rate == 35 ? 0 : 500000,
+          'original': 1000000,
+          'dueDay': 20,
+          'createdAt': '2020-01-01',
+        },
+    ];
+    h.module('debts');
+    await t.pumpAndSettle();
+    final badge = find.text('Lãi cao · 20%/năm');
+    expect(t.widget<Text>(badge).style!.color, h.red);
+    expect(find.textContaining('Lãi cao · '), findsOneWidget);
+    expect(find.text('19,5%/năm'), findsOneWidget);
+    expect(
+      t.getTopLeft(find.text('Vay 20')).dy,
+      lessThan(t.getTopLeft(find.text('Vay 19.5')).dy),
+    );
+    expect(h.b.items('debts').first['apr'], 19.5);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Thu chi nhóm theo ngày và tính lại tổng khi tìm kiếm', (
     t,
   ) async {

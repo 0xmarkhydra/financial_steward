@@ -1236,7 +1236,11 @@ extension Panels on Home {
                     initialValue: v[e.key],
                     obscureText: e.key == 'password',
                     keyboardType:
-                        numbers.contains(e.key)
+                        e.key == 'apr'
+                            ? const TextInputType.numberWithOptions(
+                              decimal: true,
+                            )
+                            : numbers.contains(e.key)
                             ? TextInputType.number
                             : TextInputType.text,
                     decoration: InputDecoration(
@@ -1278,6 +1282,22 @@ extension Panels on Home {
                             ? v[k] as String
                             : v[k].toString().trim();
                     if (numbers.contains(k)) {
+                      if (k == 'apr') {
+                        final rate = double.tryParse(text.replaceAll(',', '.'));
+                        if (rate == null ||
+                            !rate.isFinite ||
+                            rate < 0 ||
+                            rate > 1000) {
+                          refresh(
+                            () =>
+                                warning =
+                                    'Nhập lãi suất năm từ 0 đến 1.000%, ví dụ 19,5.',
+                          );
+                          return;
+                        }
+                        clean[k] = rate;
+                        continue;
+                      }
                       final n = int.tryParse(text.replaceAll('.', ''));
                       if (n == null ||
                           n < 0 ||
@@ -1287,7 +1307,6 @@ extension Panels on Home {
                                 'interest',
                                 'fee',
                                 'principal',
-                                'apr',
                                 'minimum',
                                 'minimumDue',
                                 'statementBalance',
@@ -1580,6 +1599,235 @@ extension Panels on Home {
     return d == null ? raw : '${dm(d)}/${d.year}';
   }
 
+  static const highRate = 20;
+  num apr(J x) => x['apr'] as num? ?? 0;
+  bool expensive(J x) => numOf(x['balance']) > 0 && apr(x) >= highRate;
+
+  Widget rateBadge(J x) {
+    final high = expensive(x);
+    final rate = apr(
+      x,
+    ).toString().replaceFirst(RegExp(r'\.0$'), '').replaceAll('.', ',');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: (high ? red : muted).withAlpha(dark ? 48 : 21),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: txt(
+        x['apr'] == null
+            ? 'Chưa rõ lãi suất'
+            : '${high ? "Lãi cao · " : ""}$rate%/năm',
+        12,
+        high ? red : muted,
+        FontWeight.w700,
+      ),
+    );
+  }
+
+  Widget debtHero(String title, String amount, String left, String right) =>
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff172849), Color(0xff304c9a)],
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: txt(title, 14, Colors.white)),
+                const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: Colors.white70,
+                ),
+              ],
+            ),
+            gap(4),
+            fit(amount, 31, Colors.white),
+            gap(6),
+            const Divider(color: Colors.white24),
+            gap(4),
+            row(txt(left, 13, Colors.white), fit(right, 16, Colors.white)),
+          ],
+        ),
+      );
+
+  List<Widget> debtOverview(List<J> rows, String value) {
+    final due =
+        b
+            .events(b.today)
+            .where(
+              (e) =>
+                  e.kind == 'debts' &&
+                  !e.done &&
+                  e.value < 0 &&
+                  e.day.startsWith(iso(b.today).substring(0, 7)),
+            )
+            .toList();
+    final next = <String, Event>{};
+    for (final e in due) {
+      next.putIfAbsent(e.raw['id'], () => e);
+    }
+    final ordered =
+        rows.toList()..sort((a, z) {
+          final active = numOf(
+            z['balance'],
+          ).sign.compareTo(numOf(a['balance']).sign);
+          return active != 0 ? active : apr(z).compareTo(apr(a));
+        });
+    final count = rows.where(expensive).length;
+    return [
+      debtHero(
+        'Tổng dư nợ',
+        value,
+        'Còn trả tháng ${b.today.month}',
+        cash(-sum(due)),
+      ),
+      gap(14),
+      if (count > 0) ...[
+        txt(
+          '$count khoản lãi cao · từ $highRate%/năm',
+          13,
+          red,
+          FontWeight.w700,
+        ),
+        gap(10),
+      ],
+      for (final x in ordered) ...[
+        tap(debtTile(x, next[x['id']]), () {
+          close();
+          if (b.demo || x['kind'] == 'card') {
+            manage('debts', x);
+            return;
+          }
+          sheet(x['name'], [
+            debtTile(x, next[x['id']], detail: true),
+            action(
+              'Ghi trả nợ với Cú',
+              Icons.auto_awesome,
+              () => startTool('record_debt_payment', x),
+            ),
+            action(
+              'Nhập thủ công',
+              Icons.edit_outlined,
+              () => manage('debts', x),
+            ),
+          ]);
+        }),
+        gap(10),
+      ],
+    ];
+  }
+
+  Widget debtTile(J x, Event? due, {bool detail = false}) {
+    final isCard = x['kind'] == 'card';
+    final balance = numOf(x['balance']), original = numOf(x['original']);
+    final lender = (x['lender'] as String? ?? '').trim();
+    final type =
+        isCard
+            ? 'Thẻ tín dụng'
+            : switch (x['kind']) {
+              'bank' => 'Vay ngân hàng',
+              'personal' => 'Vay cá nhân',
+              'installment' => 'Trả góp',
+              _ => 'Khoản vay',
+            };
+    final late = due != null && due.day.compareTo(iso(b.today)) < 0;
+    return box(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isCard
+                    ? Icons.credit_card_rounded
+                    : Icons.account_balance_outlined,
+                color: green,
+                size: 21,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt(x['name'], 16, ink, FontWeight.w700),
+                    txt(
+                      [
+                        type,
+                        if (lender.isNotEmpty && lender != x['name']) lender,
+                      ].join(' · '),
+                      12,
+                      muted,
+                    ),
+                  ],
+                ),
+              ),
+              if (!detail) Icon(Icons.chevron_right, color: muted),
+            ],
+          ),
+          gap(12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [fit(cash(balance), 21, ink), rateBadge(x)],
+          ),
+          if (!isCard && original > 0 && !hide) ...[
+            gap(10),
+            LinearProgressIndicator(
+              value: (1 - balance / original).clamp(0, 1),
+              backgroundColor: line,
+              color: incomeColor,
+              borderRadius: BorderRadius.circular(5),
+              minHeight: 5,
+            ),
+            gap(5),
+            txt(
+              'Đã trả ${((original - balance) * 100) ~/ original}% gốc',
+              12,
+              muted,
+            ),
+          ],
+          gap(10),
+          if (due != null)
+            row(
+              txt(
+                '${late ? "Đã qua hạn" : "Hạn"} ${localDate(due.day)}${isCard && due.name.startsWith("Phí đáo")
+                    ? " · Phí đáo"
+                    : isCard
+                    ? " · Tối thiểu"
+                    : ""}',
+                13,
+                late ? red : muted,
+              ),
+              fit(cash(-due.value), 15, late ? red : ink),
+            )
+          else if (isCard &&
+              !list(
+                x,
+                'cardStatements',
+              ).any((s) => s['period'] == iso(b.today).substring(0, 7)))
+            txt('Chưa có sao kê tháng ${b.today.month}', 13, muted)
+          else
+            txt(
+              balance == 0
+                  ? 'Không còn dư nợ'
+                  : 'Không có khoản chờ trả tháng ${b.today.month}',
+              13,
+              muted,
+            ),
+        ],
+      ),
+    );
+  }
+
   void module(String k) {
     if (k == 'alerts') {
       reminders();
@@ -1639,6 +1887,8 @@ extension Panels on Home {
             ),
           ),
         )
+      else if (k == 'debts')
+        ...debtOverview(rows, value)
       else ...[
         box(
           Row(
@@ -1742,13 +1992,11 @@ extension Panels on Home {
       );
     }
     final value = switch (k) {
-      'debts' => numOf(x['balance']),
       'receivables' => left(x),
       'phuongGroups' => numOf(x['contribution']),
       _ => numOf(x['amount']),
     };
     final sub = switch (k) {
-      'debts' => '${x["lender"]} · Hạn ngày ${x["dueDay"]}',
       'receivables' => 'Cho vay ${localDate(x["date"])}',
       'phuongGroups' => '${x["organizer"]} · ${x["rounds"]} kỳ',
       _ => x['status'] == 'planned' ? 'Chờ xử lý' : 'Đã xử lý',
@@ -1781,7 +2029,6 @@ extension Panels on Home {
               'Ghi với Cú',
               Icons.auto_awesome,
               () => startTool(switch (k) {
-                'debts' => 'record_debt_payment',
                 'receivables' => 'record_loan_repayment',
                 _ => 'record_phuong_entry',
               }, x),
@@ -2013,57 +2260,99 @@ extension Panels on Home {
         list(x, 'cardStatements').toList()..sort(
           (a, c) => c['period'].toString().compareTo(a['period'].toString()),
         );
-    sheet('Thẻ tín dụng · ${x["name"]}', [
-      if (statements.isEmpty)
-        txt(
-          'Chưa có sao kê. Nhập kỳ thanh toán trước khi ghi nạp tối thiểu hoặc phí đáo.',
-        ),
-      for (final s in statements) ...[
-        gap(),
-        box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    String period(J s) => (s['period'] as String).split('-').reversed.join('/');
+    final payments = b.items('payments');
+    Widget statement(J s) {
+      final minimum = cardMinimumRemaining(x, s, payments);
+      final rollover = s['method'] == 'rollover';
+      final fee = rollover ? cardRolloverFeeRemaining(x, s, payments) : 0;
+      final late =
+          (minimum > 0 || fee > 0) && s['dueDate'].compareTo(iso(b.today)) < 0;
+      return box(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row(
+              txt('Sao kê ${period(s)}', 15, ink, FontWeight.w700),
+              txt(rollover ? 'Đáo hạn' : 'Nạp tối thiểu', 13, muted),
+            ),
+            gap(5),
+            fit(cash(numOf(s['statementBalance'])), 24, ink),
+            gap(10),
+            row(
               txt(
-                '${s["period"]} · ${s["method"] == "rollover" ? "Đáo hạn" : "Nạp tối thiểu"}',
-                14,
-                muted,
+                late ? 'Đã qua hạn' : 'Hạn thanh toán',
+                13,
+                late ? red : muted,
               ),
-              gap(5),
-              fit(cash(s["statementBalance"]), 24, ink),
-              gap(10),
-              row(
-                txt('Hạn thanh toán', 13, muted),
-                fit(localDate(s["dueDate"])),
+              fit(localDate(s['dueDate']), 14, late ? red : ink),
+            ),
+            gap(8),
+            row(
+              txt('Tối thiểu còn thiếu', 13, muted),
+              fit(
+                minimum == 0 ? 'Đã đủ' : cash(minimum),
+                16,
+                minimum == 0
+                    ? incomeColor
+                    : late
+                    ? red
+                    : ink,
               ),
-              gap(6),
+            ),
+            if (rollover) ...[
+              gap(8),
               row(
-                txt('Tối thiểu còn thiếu', 13, muted),
+                txt('Phí đáo còn lại', 13, muted),
                 fit(
-                  cash(cardMinimumRemaining(x, s, b.items("payments"))),
+                  fee == 0 ? 'Đã đủ' : cash(fee),
                   15,
-                  red,
+                  fee == 0 ? incomeColor : ink,
                 ),
               ),
-              if (s['method'] == 'rollover') ...[
-                gap(6),
-                row(
-                  txt('Phí đáo dự kiến', 13, muted),
-                  fit(
-                    cash(cardRolloverFeeRemaining(x, s, b.items("payments"))),
-                  ),
+              if (minimum > 0) ...[
+                gap(8),
+                txt(
+                  'Phí đáo không trừ vào số tiền tối thiểu của ngân hàng.',
+                  12,
+                  muted,
                 ),
               ],
-              if (s['overdueDate'] != null)
-                txt(
-                  'Ngày chuyển quá hạn: ${localDate(s["overdueDate"])}',
-                  13,
-                  red,
-                ),
             ],
-          ),
-          color: bg,
+            if ((s['overdueDate'] ?? '') != '' && minimum > 0) ...[
+              gap(6),
+              txt(
+                'Ngày chuyển quá hạn: ${localDate(s["overdueDate"])}',
+                13,
+                muted,
+              ),
+            ],
+          ],
         ),
+        color: bg,
+      );
+    }
+
+    sheet(x['name'], [
+      debtHero(
+        'Dư nợ thẻ hiện tại',
+        cash(numOf(x['balance'])),
+        'Kỳ sao kê',
+        statements.isEmpty ? 'Chưa có' : period(statements.first),
+      ),
+      gap(10),
+      rateBadge(x),
+      if (statements.isEmpty) ...[
+        gap(),
+        txt(
+          'Chưa có sao kê. Thêm kỳ đầu tiên để theo dõi số tiền tối thiểu và hạn trả.',
+          14,
+          muted,
+        ),
+      ],
+      for (final s in statements) ...[
+        gap(),
+        statement(s),
         action('Sửa sao kê / đổi phương thức', Icons.edit_outlined, () {
           editCardStatement(x, s);
         }),

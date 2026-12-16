@@ -317,6 +317,16 @@ extension Panels on Home {
         () => notificationSettings(),
       ),
     action('Nhật ký', Icons.history, journal),
+    action(
+      'Hỗ trợ và quyền riêng tư',
+      Icons.help_outline_rounded,
+      () => run(() async {
+        final url = Uri.parse('https://quan-gia.codelocal.cloud/help.html');
+        if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+          throw 'Mở $url trên trình duyệt để xem hướng dẫn.';
+        }
+      }),
+    ),
     if (!b.demo) action('Đồng bộ', Icons.sync, () => run(b.reload)),
     action(
       b.demo ? 'Quay lại đăng nhập' : 'Đăng xuất',

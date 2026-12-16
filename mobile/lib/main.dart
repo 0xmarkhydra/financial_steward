@@ -2144,7 +2144,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
-                'Cú có thể tham khảo lịch sử trò chuyện của bạn.',
+                'Khi gửi, bạn đồng ý chia sẻ tin nhắn, lịch sử và dữ liệu tài chính liên quan với dịch vụ AI.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),

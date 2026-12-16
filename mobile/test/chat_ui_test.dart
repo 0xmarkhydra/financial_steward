@@ -341,6 +341,24 @@ void main() {
     t.view.resetViewInsets();
   });
 
+  testWidgets('chat toàn màn hình quay về đúng tab, giữ nội dung nháp', (t) async {
+    await openAssistant(t);
+    expect(find.byType(NavigationBar), findsNothing);
+    await t.tap(find.byTooltip('Quay lại'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thu chi'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nháp');
+    await t.tap(find.byTooltip('Quay lại'));
+    await t.pumpAndSettle();
+    expect(t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    expect(find.text('Nháp'), findsOneWidget);
+  });
+
   testWidgets('câu nhắc không mở nhầm giao dịch', (t) async {
     await openAssistant(t);
     await t.enterText(
@@ -406,7 +424,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Trợ lý'));
       await t.pumpAndSettle();
-      expect(find.text('Hôm nay mình quản lý tiền thế nào?'), findsOneWidget);
+      expect(find.text('Bạn muốn hỏi gì?'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byTooltip('Cài đặt'));
       await t.pumpAndSettle();
@@ -440,7 +458,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Cuộc trò chuyện mới'));
       await t.pumpAndSettle();
-      expect(find.text('Hôm nay mình quản lý tiền thế nào?'), findsOneWidget);
+      expect(find.text('Bạn muốn hỏi gì?'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

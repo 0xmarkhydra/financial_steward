@@ -17,7 +17,7 @@ class Steward extends StatefulWidget {
 
 class Home extends State<Steward> with WidgetsBindingObserver {
   final b = Book();
-  int tab = 0, filter = 0;
+  int tab = 0, filter = 0, beforeChat = 0;
   bool dark = false, week = false, hide = false, busy = false;
   bool register = false, restoring = false, restoreFailed = false;
   int _restoreAttempt = 0;
@@ -299,6 +299,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void go(int i, [int f = 0]) => update(() {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (i == 2 && tab != 2) beforeChat = tab;
     tab = i;
     filter = f;
     query = '';
@@ -408,119 +409,135 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       home: Builder(
         builder: (ctx) {
           page = ctx;
-          return Scaffold(
-            body: SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: active && tab == 0 ? 1120 : 760,
-                  ),
-                  child: AbsorbPointer(
-                    absorbing: busy,
-                    child: Column(
-                      children: [
-                        if (busy) const LinearProgressIndicator(),
-                        if (error.isNotEmpty)
-                          box(
-                            row(
-                              txt(error, 13, red),
-                              IconButton(
-                                onPressed: () => update(() => error = ''),
-                                icon: const Icon(Icons.close),
+          final chatting = active && tab == 2;
+          return PopScope(
+            canPop: !chatting,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && chatting) go(beforeChat);
+            },
+            child: Scaffold(
+              backgroundColor: chatting ? chatPaper : bg,
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: active && tab == 0 ? 1120 : 760,
+                    ),
+                    child: AbsorbPointer(
+                      absorbing: busy,
+                      child: Column(
+                        children: [
+                          if (busy) const LinearProgressIndicator(),
+                          if (error.isNotEmpty)
+                            box(
+                              row(
+                                txt(error, 13, red),
+                                IconButton(
+                                  onPressed: () => update(() => error = ''),
+                                  icon: const Icon(Icons.close),
+                                ),
                               ),
                             ),
-                          ),
-                        Expanded(
-                          child:
-                              restoring
-                                  ? const Center(
-                                    child: CircularProgressIndicator(),
-                                  )
-                                  : restoreFailed
-                                  ? Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(24),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          txt(
-                                            'Chưa thể khôi phục phiên đăng nhập',
-                                            16,
-                                          ),
-                                          gap(),
-                                          button('Thử lại', restoreSession),
-                                          if (b.nativeSession)
-                                            TextButton(
-                                              onPressed:
-                                                  () => run(() async {
-                                                    await clearAndExit();
-                                                  }),
-                                              child: const Text(
-                                                'Quên phiên trên thiết bị và đăng nhập lại',
-                                              ),
+                          Expanded(
+                            child:
+                                restoring
+                                    ? const Center(
+                                      child: CircularProgressIndicator(),
+                                    )
+                                    : restoreFailed
+                                    ? Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(24),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            txt(
+                                              'Chưa thể khôi phục phiên đăng nhập',
+                                              16,
                                             ),
-                                        ],
+                                            gap(),
+                                            button('Thử lại', restoreSession),
+                                            if (b.nativeSession)
+                                              TextButton(
+                                                onPressed:
+                                                    () => run(() async {
+                                                      await clearAndExit();
+                                                    }),
+                                                child: const Text(
+                                                  'Quên phiên trên thiết bị và đăng nhập lại',
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                    : !active
+                                    ? login()
+                                    : AnimatedSwitcher(
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(ctx)
+                                              ? Duration.zero
+                                              : const Duration(
+                                                milliseconds: 160,
+                                              ),
+                                      switchInCurve: Curves.easeOut,
+                                      switchOutCurve: Curves.easeIn,
+                                      child: KeyedSubtree(
+                                        key: ValueKey(tab),
+                                        child:
+                                            [
+                                              calendar,
+                                              ledger,
+                                              assistant,
+                                            ][tab](),
                                       ),
                                     ),
-                                  )
-                                  : !active
-                                  ? login()
-                                  : AnimatedSwitcher(
-                                    duration:
-                                        MediaQuery.disableAnimationsOf(ctx)
-                                            ? Duration.zero
-                                            : const Duration(milliseconds: 160),
-                                    switchInCurve: Curves.easeOut,
-                                    switchOutCurve: Curves.easeIn,
-                                    child: KeyedSubtree(
-                                      key: ValueKey(tab),
-                                      child:
-                                          [calendar, ledger, assistant][tab](),
+                          ),
+                          if (active &&
+                              !chatting &&
+                              MediaQuery.viewInsetsOf(ctx).bottom == 0)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(34),
+                                child: NavigationBar(
+                                  height: 62,
+                                  backgroundColor: card,
+                                  indicatorColor: green.withAlpha(32),
+                                  selectedIndex: tab,
+                                  onDestinationSelected: go,
+                                  destinations: const [
+                                    NavigationDestination(
+                                      icon: Icon(Icons.calendar_month_outlined),
+                                      selectedIcon: Icon(
+                                        Icons.calendar_month_rounded,
+                                      ),
+                                      label: 'Lịch tài chính',
                                     ),
-                                  ),
-                        ),
-                        if (active && MediaQuery.viewInsetsOf(ctx).bottom == 0)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(34),
-                              child: NavigationBar(
-                                height: 62,
-                                backgroundColor: card,
-                                indicatorColor: green.withAlpha(32),
-                                selectedIndex: tab,
-                                onDestinationSelected: go,
-                                destinations: const [
-                                  NavigationDestination(
-                                    icon: Icon(Icons.calendar_month_outlined),
-                                    selectedIcon: Icon(
-                                      Icons.calendar_month_rounded,
+                                    NavigationDestination(
+                                      icon: Icon(
+                                        Icons.account_balance_wallet_outlined,
+                                      ),
+                                      selectedIcon: Icon(
+                                        Icons.account_balance_wallet_rounded,
+                                      ),
+                                      label: 'Thu chi',
                                     ),
-                                    label: 'Lịch tài chính',
-                                  ),
-                                  NavigationDestination(
-                                    icon: Icon(
-                                      Icons.account_balance_wallet_outlined,
+                                    NavigationDestination(
+                                      icon: Icon(
+                                        Icons.chat_bubble_outline_rounded,
+                                      ),
+                                      selectedIcon: Icon(
+                                        Icons.chat_bubble_rounded,
+                                      ),
+                                      label: 'Trợ lý',
                                     ),
-                                    selectedIcon: Icon(
-                                      Icons.account_balance_wallet_rounded,
-                                    ),
-                                    label: 'Thu chi',
-                                  ),
-                                  NavigationDestination(
-                                    icon: Icon(
-                                      Icons.chat_bubble_outline_rounded,
-                                    ),
-                                    selectedIcon: Icon(
-                                      Icons.chat_bubble_rounded,
-                                    ),
-                                    label: 'Trợ lý',
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1306,169 +1323,123 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
 
-  Widget assistantWelcome(bool small) {
-    final pending = on(b.today).where((x) => !x.done).length;
-    final hour = DateTime.now().hour;
-    final greeting =
-        hour < 5
-            ? 'Chào bạn'
-            : hour < 12
-            ? 'Chào buổi sáng'
-            : hour < 18
-            ? 'Chào buổi chiều'
-            : 'Chào buổi tối';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        gap(small ? 8 : 16),
-        Material(
-          color: const Color(0xff0b3936),
-          borderRadius: BorderRadius.circular(26),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => select(b.today),
-            child: Stack(
+  Color get chatPaper => dark ? const Color(0xff171717) : Colors.white;
+  Color get chatInk => dark ? Colors.white : const Color(0xff191919);
+  Color get chatMuted =>
+      dark ? const Color(0xffb5b5b5) : const Color(0xff686868);
+  Color get chatLine => dark ? Colors.white24 : const Color(0xffe3e3e3);
+
+  Widget assistantWelcome() => Center(
+    child: SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Bạn muốn hỏi gì?',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -.8,
+              color: chatInk,
+            ),
+          ),
+          gap(24),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                const Positioned.fill(
-                  child: IgnorePointer(child: CustomPaint(painter: _Harbour())),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 23, 20, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${b.demo ? "BẢN MẪU" : "HÔM NAY"}  ·  ${dm(b.today)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.6,
-                          color: Color(0xfff1d49f),
-                        ),
-                      ),
-                      gap(10),
-                      txt('$greeting.', 26, Colors.white, FontWeight.w600),
-                      gap(6),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 84),
-                        child: txt(
-                          pending == 0
-                              ? 'Không có khoản chờ.'
-                              : 'Bạn có $pending khoản chờ xử lý.',
-                          15,
-                          const Color(0xffd2e7df),
-                          FontWeight.w400,
-                        ),
-                      ),
-                      gap(small ? 14 : 22),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          txt('Xem lịch', 14, Colors.white, FontWeight.w600),
-                          const SizedBox(width: 8),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 17,
-                            color: Colors.white,
-                          ),
-                        ],
-                      ),
-                    ],
+                for (final (title, icon, color, prompt) in [
+                  (
+                    'Chi tiêu',
+                    Icons.receipt_long_outlined,
+                    const Color(0xff138667),
+                    'Hôm nay tôi tiêu gì rồi?',
                   ),
-                ),
+                  (
+                    'Đến hạn',
+                    Icons.event_outlined,
+                    const Color(0xff497ac9),
+                    'Thẻ nào sắp đến hạn?',
+                  ),
+                  (
+                    'Cần thu',
+                    Icons.south_west_rounded,
+                    const Color(0xff9366c2),
+                    'Mình sắp thu về bao nhiêu?',
+                  ),
+                  (
+                    'Cuối tháng',
+                    Icons.show_chart_rounded,
+                    const Color(0xffc77b25),
+                    'Cuối tháng còn bao nhiêu?',
+                  ),
+                ])
+                  OutlinedButton.icon(
+                    onPressed: () => ask(prompt),
+                    icon: Icon(
+                      icon,
+                      size: 18,
+                      color: dark ? Color.lerp(color, Colors.white, .3) : color,
+                    ),
+                    label: Text(title),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(132, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 15),
+                      foregroundColor: chatInk,
+                      textStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      side: BorderSide(color: chatLine),
+                    ),
+                  ),
               ],
             ),
           ),
-        ),
-        gap(small ? 14 : 26),
-        txt('Hôm nay mình quản lý tiền thế nào?', 18, ink, FontWeight.w600),
-        gap(12),
-        Material(
-          color: card,
-          borderRadius: BorderRadius.circular(22),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (i, item)
-                  in [
-                    (
-                      'Thẻ nào sắp đến hạn?',
-                      'Lịch đáo thẻ',
-                      Icons.credit_card_rounded,
-                    ),
-                    (
-                      'Mình sắp thu về bao nhiêu?',
-                      'Cần thu',
-                      Icons.south_west_rounded,
-                    ),
-                    (
-                      'Cuối tháng còn bao nhiêu?',
-                      'Cuối tháng',
-                      Icons.insights_rounded,
-                    ),
-                  ].indexed) ...[
-                if (i > 0) Divider(height: 1, indent: 62, color: line),
-                ListTile(
-                  minTileHeight: small ? 52 : 64,
-                  horizontalTitleGap: 12,
-                  leading: CircleAvatar(
-                    radius: 17,
-                    backgroundColor: green.withAlpha(20),
-                    child: Icon(item.$3, size: 18, color: green),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                  title: txt(item.$1, 15),
-                  trailing: Icon(
-                    Icons.north_east_rounded,
-                    size: 16,
-                    color: muted,
-                  ),
-                  onTap: () => ask(b.demo ? item.$2 : item.$1),
-                ),
-              ],
-            ],
-          ),
-        ),
-        gap(small ? 8 : 16),
-        Center(
-          child: txt(
-            'Ghi nhanh bằng cách gõ “40k tiền cacao”',
-            13,
-            muted,
-            FontWeight.w400,
-          ),
-        ),
-        gap(12),
-      ],
-    );
-  }
+        ],
+      ),
+    ),
+  );
 
   Widget assistantBubble(String value) {
-    final mine = value.startsWith('Bạn · ');
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 560),
-        margin: const EdgeInsets.only(bottom: 20),
-        padding:
+    const prefix = 'Bạn · ';
+    final mine = value.startsWith(prefix);
+    final text = SelectableText(
+      mine ? value.substring(prefix.length) : value,
+      style: TextStyle(fontSize: 16, height: 1.48, color: chatInk),
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: mine ? 18 : 30),
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child:
             mine
-                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11)
-                : null,
-        decoration:
-            mine
-                ? BoxDecoration(
-                  color: StewardDesign.brand,
-                  borderRadius: BorderRadius.circular(20),
+                ? Padding(
+                  padding: const EdgeInsets.only(left: 44),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color:
+                          dark
+                              ? const Color(0xff303030)
+                              : const Color(0xfff2f2f2),
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: text,
+                    ),
+                  ),
                 )
-                : null,
-        child: SelectableText(
-          mine ? value.substring(6) : value,
-          style: TextStyle(
-            fontSize: 16,
-            height: 1.5,
-            color: mine ? Colors.white : ink,
-          ),
-        ),
+                : text,
       ),
     );
   }
@@ -1477,59 +1448,56 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
       final compact = constraints.maxHeight < 420 || keyboard;
-      final narrow = constraints.maxWidth < 360;
       return Column(
         children: [
-          Container(
-            color: card,
-            padding: EdgeInsets.fromLTRB(
-              narrow ? 12 : 16,
-              compact ? 2 : 6,
-              8,
-              compact ? 2 : 6,
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: compact ? 0 : 5,
             ),
             child: Row(
               children: [
+                IconButton(
+                  tooltip: 'Quay lại',
+                  onPressed: () => go(beforeChat),
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 20,
+                    color: chatInk,
+                  ),
+                ),
                 Expanded(
                   child: txt(
                     b.demo ? 'Quản gia' : 'Quản gia AI',
-                    20,
-                    ink,
-                    FontWeight.w700,
+                    18,
+                    chatInk,
+                    FontWeight.w600,
                   ),
                 ),
+                if (chat.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Cuộc trò chuyện mới',
+                    onPressed:
+                        () => update(() {
+                          chat.clear();
+                          message.clear();
+                          resetAiConversation();
+                        }),
+                    icon: const Icon(Icons.edit_square, size: 21),
+                    color: chatInk,
+                  ),
                 IconButton(
                   tooltip: 'Cài đặt',
                   onPressed: settings,
-                  icon: const Icon(Icons.tune_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Cuộc trò chuyện mới',
-                  onPressed:
-                      chat.isEmpty
-                          ? null
-                          : () => update(() {
-                            chat.clear();
-                            message.clear();
-                            resetAiConversation();
-                          }),
-                  icon: const Icon(Icons.edit_square, size: 21),
+                  icon: Icon(Icons.more_horiz_rounded, color: chatInk),
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: line),
           Expanded(
             child:
                 chat.isEmpty
-                    ? ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      children: [
-                        assistantWelcome(narrow || constraints.maxHeight < 620),
-                      ],
-                    )
+                    ? assistantWelcome()
                     : Align(
                       alignment: Alignment.topCenter,
                       child: ListView.builder(
@@ -1539,21 +1507,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount: chat.length + 1,
+                        itemCount: chat.length,
                         itemBuilder: (context, index) {
                           final i = chat.length - 1 - index;
-                          if (i < 0) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 20),
-                              child: Center(
-                                child: txt(
-                                  'Hôm nay · ${dm(b.today)}',
-                                  12,
-                                  muted,
-                                ),
-                              ),
-                            );
-                          }
                           final bubble = assistantBubble(chat[i]);
                           if (index != 0 ||
                               MediaQuery.disableAnimationsOf(context)) {
@@ -1582,26 +1538,25 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Semantics(
               liveRegion: true,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: txt('Đang trả lời…', 13, muted),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: txt('Đang trả lời…', 14, chatMuted, FontWeight.w400),
+                ),
               ),
             ),
-          if (!b.demo &&
-              aiMessages.isEmpty &&
-              !aiBusy &&
-              constraints.maxHeight > 240)
+          if (!b.demo && chat.isEmpty && !aiBusy && constraints.maxHeight > 240)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
-              child: txt(
-                'Khi gửi, AI nhận tin nhắn và ngữ cảnh gần đây. Khi hỏi về sổ, AI có thể nhận số liệu đã ẩn tên.',
-                12,
-                muted,
-                FontWeight.w400,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child: Text(
+                'AI dùng ngữ cảnh chat và số liệu ẩn tên khi cần.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
           Padding(
             key: const ValueKey('chat-composer'),
-            padding: EdgeInsets.fromLTRB(12, 6, 12, compact ? 6 : 10),
+            padding: EdgeInsets.fromLTRB(14, 6, 14, compact ? 8 : 14),
             child: ListenableBuilder(
               listenable: composerFocus,
               builder:
@@ -1610,18 +1565,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         MediaQuery.disableAnimationsOf(context)
                             ? Duration.zero
                             : const Duration(milliseconds: 140),
-                    padding: const EdgeInsets.fromLTRB(4, 5, 5, 5),
+                    padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: card,
+                      color: dark ? const Color(0xff262626) : Colors.white,
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                        color: composerFocus.hasFocus ? green : line,
+                        color: composerFocus.hasFocus ? chatMuted : chatLine,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xff0a3833).withAlpha(16),
-                          blurRadius: 20,
-                          offset: const Offset(0, 5),
+                          color: Colors.black.withAlpha(16),
+                          blurRadius: 14,
+                          offset: const Offset(0, 3),
                         ),
                       ],
                     ),
@@ -1639,14 +1594,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               composerFocus.unfocus();
                               entry(date: b.today);
                             },
-                    icon: Icon(Icons.add_rounded, color: green),
+                    icon: Icon(Icons.add_rounded, color: chatInk),
                   ),
                   Expanded(
                     child: TextField(
                       key: const ValueKey('assistant-input'),
                       focusNode: composerFocus,
                       controller: message,
-                      style: TextStyle(color: ink, fontSize: 16, height: 1.38),
+                      style: TextStyle(
+                        color: chatInk,
+                        fontSize: 16,
+                        height: 1.38,
+                      ),
                       minLines: 1,
                       maxLines:
                           constraints.maxHeight < 280
@@ -1660,12 +1619,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       onSubmitted: ask,
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
-                        hintText:
-                            b.demo
-                                ? 'Nhắn cho Quản gia…'
-                                : 'Nhắn cho Quản gia AI…',
+                        hintText: 'Nhắn cho Quản gia…',
                         hintStyle: TextStyle(
-                          color: muted,
+                          color: chatMuted,
                           fontSize: 16,
                           fontWeight: FontWeight.w400,
                         ),
@@ -1690,10 +1646,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ? null
                                     : () => ask(value.text),
                             style: IconButton.styleFrom(
-                              backgroundColor: StewardDesign.brand,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: design.field,
-                              disabledForegroundColor: muted,
+                              backgroundColor: chatInk,
+                              foregroundColor: chatPaper,
+                              disabledBackgroundColor:
+                                  dark
+                                      ? Colors.white24
+                                      : const Color(0xffe6e6e6),
+                              disabledForegroundColor: chatMuted,
                             ),
                             icon: const Icon(Icons.arrow_upward_rounded),
                           ),
@@ -2166,64 +2125,4 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ]),
     );
   }
-}
-
-class _Harbour extends CustomPainter {
-  const _Harbour();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.translate(size.width - 66, size.height - 56);
-    if (size.width < 330) {
-      canvas.translate(10, 5);
-      canvas.scale(.82);
-    }
-    final paint = Paint()..color = const Color(0xffedce96);
-    canvas.drawCircle(const Offset(30, -32), 19, paint);
-    for (var i = 0; i < 3; i++) {
-      paint.color =
-          [
-            const Color(0xff24534d),
-            const Color(0xff19615a),
-            const Color(0xff107367),
-          ][i];
-      final y = i * 13.0;
-      canvas.drawPath(
-        Path()
-          ..moveTo(-145, 65)
-          ..quadraticBezierTo(-16, y + 6, 75, y - 42)
-          ..lineTo(75, 65)
-          ..close(),
-        paint,
-      );
-    }
-    paint.color = const Color(0xfffff1d2);
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, -38)
-        ..lineTo(0, 6)
-        ..lineTo(-24, 6)
-        ..close()
-        ..moveTo(3, -27)
-        ..lineTo(3, 6)
-        ..lineTo(19, 6)
-        ..close()
-        ..moveTo(-29, 10)
-        ..lineTo(23, 10)
-        ..lineTo(14, 17)
-        ..lineTo(-21, 17)
-        ..close(),
-      paint,
-    );
-    paint
-      ..color = const Color(0x66f8deb2)
-      ..strokeWidth = 1.4;
-    for (var i = 0; i < 4; i++) {
-      final y = 23.0 + 6 * i;
-      canvas.drawLine(Offset(-20.0 + 4 * i, y), Offset(16.0 - 4 * i, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Harbour oldDelegate) => false;
 }

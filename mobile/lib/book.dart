@@ -348,7 +348,11 @@ class Book {
     }
   }
 
-  Future<J> api(String path, {String method = 'GET', J? body}) async {
+  Future<J> api(String path, {
+    String method = 'GET',
+    J? body,
+    void Function(String)? onDelta,
+  }) async {
     if (!apiUrl.startsWith('https://')) {
       throw 'Chưa cấu hình API HTTPS. Bạn có thể dùng bản trải nghiệm.';
     }
@@ -361,10 +365,34 @@ class Book {
       req.headers['Authorization'] = 'Bearer $token';
     }
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
-    final response = await _client
-        .send(req)
-        .then(http.Response.fromStream)
-        .timeout(Duration(seconds: path == 'ai/reminder-proposal' ? 30 : 15));
+    if (onDelta != null) req.headers['Accept'] = 'application/x-ndjson';
+    return _receive(req, onDelta).timeout(
+      Duration(seconds: path == 'ai/reminder-proposal' ? 30 : 15),
+    );
+  }
+
+  Future<J> _receive(http.Request req, void Function(String)? onDelta) async {
+    final res = await _client.send(req);
+    if (onDelta != null && res.statusCode == 200 &&
+        res.headers['content-type']?.split(';').first == 'application/x-ndjson') {
+      J? finalEvent;
+      await for (final line in res.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        final event = jsonDecode(line) as J;
+        if (finalEvent != null) throw const FormatException('Dữ liệu thừa.');
+        if (event['proposal'] is Map) {
+          finalEvent = event;
+        } else if (event['delta'] is String) {
+          onDelta(event['delta'] as String);
+        } else {
+          throw const FormatException('Phản hồi AI bị gián đoạn.');
+        }
+      }
+      if (finalEvent != null) return finalEvent;
+      throw const FormatException('Phản hồi AI chưa hoàn tất.');
+    }
+    final response = await http.Response.fromStream(res);
     if (response.statusCode == 409) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }

@@ -4,6 +4,7 @@ import 'package:app/device_session.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -40,6 +41,38 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
+    final chunks = StreamController<List<int>>();
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient.streaming((req, _) async {
+      expect(req.headers['Accept'], 'application/x-ndjson');
+      return http.StreamedResponse(chunks.stream, 200, headers: {'content-type': 'application/x-ndjson'});
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'hi');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    for (final byte in utf8.encode('{"delta":"**Chào**"}\n')) {
+      chunks.add([byte]);
+    }
+    await t.pumpAndSettle();
+    expect(t.widget<MarkdownBody>(find.byType(MarkdownBody)).data, '**Chào**');
+    expect(home.aiMessages, isEmpty);
+    chunks.add(utf8.encode('{"delta":" bạn"}\n{"proposal":{"message":"**Chào** bạn","title":"","dueAt":"","timeZone":""}}\n'));
+    unawaited(chunks.close());
+    await t.pump();
+    await t.pumpAndSettle();
+    expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
+    expect(home.aiMessages.length, 2);
+    expect(find.byType(MarkdownBody), findsOneWidget);
+  });
+
   testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {
     var calls = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {

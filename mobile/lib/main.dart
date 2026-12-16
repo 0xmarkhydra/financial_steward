@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:url_launcher/url_launcher.dart';
@@ -30,6 +31,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false;
+  ValueNotifier<String>? streaming;
+  final markdownReplies = <int>{};
   bool lastWasSpending = false;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
@@ -38,6 +41,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void resetAiConversation() {
     aiEpoch++;
+    streaming = null;
+    if (chat.isEmpty) markdownReplies.clear();
     lastWasSpending = false;
     aiBusy = false;
     aiGeneration = null;
@@ -1407,13 +1412,28 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
 
-  Widget assistantBubble(String value) {
+  Widget assistantBubble(String value, {bool markdown = false}) {
     const prefix = 'Bạn · ';
-    final mine = value.startsWith(prefix);
-    final text = SelectableText(
-      mine ? value.substring(prefix.length) : value,
-      style: TextStyle(fontSize: 16, height: 1.48, color: chatInk),
-    );
+    final mine = !markdown && value.startsWith(prefix);
+    final style = TextStyle(fontSize: 16, height: 1.48, color: chatInk);
+    final text =
+        markdown
+            ? MarkdownBody(
+              data: value,
+              selectable: true,
+              imageBuilder: (_, _, alt) => Text(alt ?? ''),
+              styleSheet: MarkdownStyleSheet(
+                p: style,
+                listBullet: style,
+                tableBody: style,
+                strong: style.copyWith(fontWeight: FontWeight.w700),
+                blockSpacing: 12,
+              ),
+            )
+            : SelectableText(
+              mine ? value.substring(prefix.length) : value,
+              style: style,
+            );
     return Padding(
       padding: EdgeInsets.only(bottom: mine ? 18 : 30),
       child: Align(
@@ -1507,10 +1527,38 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount: chat.length,
+                        itemCount: chat.length + (streaming == null ? 0 : 1),
                         itemBuilder: (context, index) {
-                          final i = chat.length - 1 - index;
-                          final bubble = assistantBubble(chat[i]);
+                          final i =
+                              chat.length -
+                              1 -
+                              index +
+                              (streaming == null ? 0 : 1);
+                          if (i == chat.length) {
+                            return ValueListenableBuilder<String>(
+                              valueListenable: streaming!,
+                              builder:
+                                  (_, value, _) =>
+                                      value.isEmpty
+                                          ? Semantics(
+                                            liveRegion: true,
+                                            child: txt(
+                                              'Đang trả lời…',
+                                              14,
+                                              chatMuted,
+                                              FontWeight.w400,
+                                            ),
+                                          )
+                                          : assistantBubble(
+                                            value,
+                                            markdown: true,
+                                          ),
+                            );
+                          }
+                          final bubble = assistantBubble(
+                            chat[i],
+                            markdown: markdownReplies.contains(i),
+                          );
                           if (index != 0 ||
                               MediaQuery.disableAnimationsOf(context)) {
                             return bubble;
@@ -1534,17 +1582,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                     ),
           ),
-          if (aiBusy)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: txt('Đang trả lời…', 14, chatMuted, FontWeight.w400),
-                ),
-              ),
-            ),
           if (!b.demo && chat.isEmpty && !aiBusy && constraints.maxHeight > 240)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -1875,9 +1912,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final generation = b.sessionGeneration,
             owner = b.userId,
             epoch = aiEpoch;
+        final partial = ValueNotifier('');
         consume();
         update(() {
           aiBusy = true;
+          streaming = partial;
           chat.add('Bạn · $input');
         });
         try {
@@ -1893,6 +1932,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
           final result = await b.api(
             'ai/reminder-proposal',
+            onDelta: (chunk) {
+              if (mounted &&
+                  streaming == partial &&
+                  b.isReminderSession(generation, owner)) {
+                partial.value += chunk;
+              }
+            },
             method: 'POST',
             body: {
               'consent': true,
@@ -1908,6 +1954,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               !b.isReminderSession(generation, owner) ||
               epoch != aiEpoch)
             return;
+          update(() => streaming = null);
           final proposal = result['proposal'];
           if (proposal is! Map ||
               proposal['message'] is! String ||
@@ -1931,10 +1978,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
           if (title.isEmpty) {
+            markdownReplies.add(chat.length);
             aiGeneration = generation;
             aiMessages.addAll([
               {'role': 'user', 'content': input.trim()},
-              {'role': 'assistant', 'content': reply},
+              {
+                'role': 'assistant',
+                'content': String.fromCharCodes(reply.runes.take(2000)),
+              },
             ]);
           } else {
             aiMessages.clear();
@@ -2055,7 +2106,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
           }
         } finally {
-          if (mounted && epoch == aiEpoch) update(() => aiBusy = false);
+          if (mounted && epoch == aiEpoch)
+            update(() {
+              streaming = null;
+              aiBusy = false;
+            });
+          partial.dispose();
         }
         return;
       }

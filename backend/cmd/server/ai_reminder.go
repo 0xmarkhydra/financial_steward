@@ -166,7 +166,24 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, http.StatusTooManyRequests, "Đã hết lượt sử dụng AI. Hãy thử lại sau.")
 		return
 	}
-	proposal, err := requestAIConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, financeContext...)
+	var emit func(string) error
+	started := false
+	enc := json.NewEncoder(w)
+	if input.Mode == "chat" && r.Header.Get("Accept") == "application/x-ndjson" && strings.HasSuffix(a.aiEndpoint, "/chat/completions") {
+		emit = func(delta string) error {
+			if !started {
+				started = true
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				w.Header().Set("Cache-Control", "no-store, no-transform")
+				w.Header().Set("X-Accel-Buffering", "no")
+			}
+			if err := enc.Encode(map[string]string{"delta": delta}); err != nil {
+				return err
+			}
+			return http.NewResponseController(w).Flush()
+		}
+	}
+	proposal, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, financeContext...)
 	if err == nil && proposal.call != nil {
 		if input.Mode == "chat" {
 			if !loadBook() {
@@ -176,7 +193,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext[0] = aiFinanceSummary(d, time.Now())
 			}
 		}
-		proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call)
+		proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call, emit)
+	}
+	if started {
+		if err != nil {
+			enc.Encode(map[string]string{"error": "incomplete"})
+		} else {
+			enc.Encode(map[string]any{"proposal": proposal})
+		}
+		return
 	}
 	if err != nil {
 		fail(w, http.StatusBadGateway, "Không thể nhận đề xuất AI. Hãy thử lại sau.")
@@ -209,6 +234,10 @@ func validAIConversation(messages []aiMessage) bool {
 }
 
 func requestAIConversation(ctx context.Context, client *http.Client, endpoint, key, model string, messages []aiMessage, financeContext ...string) (aiProposal, error) {
+	return aiConversation(ctx, client, endpoint, key, model, messages, nil, financeContext...)
+}
+
+func aiConversation(ctx context.Context, client *http.Client, endpoint, key, model string, messages []aiMessage, emit func(string) error, financeContext ...string) (aiProposal, error) {
 	var result aiProposal
 	invalid := errors.New("AI proposal unavailable")
 	if key == "" || model == "" || !validAIConversation(messages) {
@@ -220,7 +249,7 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	}
 	input := append([]aiMessage{{Role: "system", Content: "Giúp tạo lời nhắc một lần. Hỏi lại khi thiếu nội dung, ngày hoặc giờ; không đoán thông tin mơ hồ. Trả message tiếng Việt, title, dueAt RFC3339 có offset, timeZone IANA. Nếu thiếu thông tin, để trống cả title, dueAt, timeZone. Không khẳng định đã lưu. Thời điểm hiện tại UTC: " + time.Now().UTC().Format(time.RFC3339)}}, messages...)
 	if len(financeContext) == 1 && financeContext[0] != "" {
-		input[0].Content = "Bạn là Quản gia tài chính cá nhân. Xưng mình, gọi bạn. Trả lời trực tiếp câu hỏi gần nhất bằng tiếng Việt tự nhiên, không Markdown, viết tiền như 40.000 ₫. Phân biệt thực tế và dự kiến. Dựa trên tổng hợp đã ghi nhận (VND), phân biệt thu chi với chuyển tiền, không suy đoán số dư hoặc dữ liệu chưa có. Không tuyên bố đã lưu, chuyển tiền, sửa hay xóa dữ liệu. Nếu user muốn ghi giao dịch, hỏi rõ hoặc hướng dẫn nhập qua biểu mẫu; không giả vờ có công cụ ghi sổ. Chỉ điền title, dueAt, timeZone khi user yêu cầu nhắc việc một lần và đủ nội dung ngày giờ; nếu không để cả ba trường trống. Thời điểm UTC: " + time.Now().UTC().Format(time.RFC3339) + "\nDữ liệu tổng hợp tài khoản: " + financeContext[0]
+		input[0].Content = "Bạn là Quản gia tài chính cá nhân. Xưng mình, gọi bạn. Trả lời trực tiếp câu hỏi gần nhất bằng tiếng Việt tự nhiên, viết tiền như 40.000 ₫. Phân biệt thực tế và dự kiến. Dựa trên tổng hợp đã ghi nhận (VND), phân biệt thu chi với chuyển tiền, không suy đoán số dư hoặc dữ liệu chưa có. Không tuyên bố đã lưu, chuyển tiền, sửa hay xóa dữ liệu. Nếu user muốn ghi giao dịch, hỏi rõ hoặc hướng dẫn nhập qua biểu mẫu; không giả vờ có công cụ ghi sổ. Chỉ điền title, dueAt, timeZone khi user yêu cầu nhắc việc một lần và đủ nội dung ngày giờ; nếu không để cả ba trường trống. Thời điểm UTC: " + time.Now().UTC().Format(time.RFC3339) + "\nDữ liệu tổng hợp tài khoản: " + financeContext[0]
 	}
 	chatMode := strings.HasSuffix(endpoint, "/chat/completions")
 	payload := map[string]any{
@@ -231,7 +260,9 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 		}}},
 	}
 	if chatMode {
-		input[0].Content += " Chỉ trả một JSON object, không Markdown, gồm đúng bốn trường string: message, title, dueAt, timeZone."
+		if emit == nil {
+			input[0].Content += " Chỉ trả một JSON object, không Markdown, gồm đúng bốn trường string: message, title, dueAt, timeZone."
+		}
 		payload = map[string]any{
 			"model": model, "messages": input, "stream": false,
 			"max_tokens": 1500, "response_format": map[string]any{"type": "json_object"},
@@ -239,15 +270,30 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	}
 	useTools := len(financeContext) == 2 && financeContext[1] == "mcp"
 	if useTools {
-		input[0].Content = "Bạn là Quản gia, trợ lý AI đa năng có thể giúp quản lý tài chính. Trò chuyện tự nhiên bằng tiếng Việt, xưng mình, gọi bạn. Trả lời đúng điều người dùng vừa hỏi, hiểu câu nối tiếp, không lặp lại câu trước. Với lời chào, đáp ngắn gọn và thân thiện, không mời ghi chi tiêu. Với phép tính, trả ngay kết quả. Không tự chuyển chủ đề sang tài chính. Không gọi công cụ cho trò chuyện thường, kiến thức hoặc tính toán. Khi hỏi tiền, nói kết quả trước, định dạng như 40.000 ₫. Phân biệt đã ghi và dự kiến. Không Markdown, không nhắc tên công cụ. Giờ Việt Nam. Chỉ dùng công cụ đọc khi người dùng hỏi về sổ cá nhân của họ. Dùng get_financial_summary cho số dư, thu chi, công nợ; dùng công cụ tương ứng cho kỳ hạn, ngân sách, hành vi chi tiêu. Không đoán dữ liệu thiếu. Chỉ đề xuất một thao tác ghi khi người dùng muốn ghi rõ ràng, đủ dữ liệu. Câu hỏi giả định không phải lệnh ghi. Nếu thiếu, hỏi đúng một câu ngắn về phần còn thiếu. Không lặp lại thao tác đã ghi hay đã hủy. Gọi hàm ghi chỉ tạo đề xuất, không bao giờ tuyên bố đã lưu hoặc chuyển tiền. Không ghi tiền vay thành thu chi. Nếu không gọi hàm, trả JSON gồm bốn chuỗi message, title, dueAt, timeZone; ba trường cuối rỗng trừ khi yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh). Giờ UTC: " + time.Now().UTC().Format(time.RFC3339)
+		input[0].Content = "Bạn là Quản gia, trợ lý AI đa năng có thể giúp quản lý tài chính. Trò chuyện tự nhiên bằng tiếng Việt, xưng mình, gọi bạn. Trả lời đúng điều người dùng vừa hỏi, hiểu câu nối tiếp, không lặp lại câu trước. Với lời chào, đáp ngắn gọn và thân thiện, không mời ghi chi tiêu. Với phép tính, trả ngay kết quả. Không tự chuyển chủ đề sang tài chính. Không gọi công cụ cho trò chuyện thường, kiến thức hoặc tính toán. Khi hỏi tiền, nói kết quả trước, định dạng như 40.000 ₫. Phân biệt đã ghi và dự kiến. Không nhắc tên công cụ. Giờ Việt Nam. Chỉ dùng công cụ đọc khi người dùng hỏi về sổ cá nhân của họ. Dùng get_financial_summary cho số dư, thu chi, công nợ; dùng công cụ tương ứng cho kỳ hạn, ngân sách, hành vi chi tiêu. Không đoán dữ liệu thiếu. Chỉ đề xuất một thao tác ghi khi người dùng muốn ghi rõ ràng, đủ dữ liệu. Câu hỏi giả định không phải lệnh ghi. Nếu thiếu, hỏi đúng một câu ngắn về phần còn thiếu. Không lặp lại thao tác đã ghi hay đã hủy. Gọi hàm ghi chỉ tạo đề xuất, không bao giờ tuyên bố đã lưu hoặc chuyển tiền. Không ghi tiền vay thành thu chi. Giờ UTC: " + time.Now().UTC().Format(time.RFC3339)
 		if financeContext[0] != "" {
 			input[0].Content += "\nTổng hợp đến hôm nay: " + financeContext[0]
 		}
 		if len(messages) > 1 {
 			input[0].Content += "\nĐây là cuộc trò chuyện đang tiếp diễn. Không chào lại. Nếu bạn vừa chào và người dùng chào thêm lần nữa, hãy đáp như đang lắng nghe và đặt một câu hỏi mở ngắn, thân mật để họ kể tiếp. Không gợi ý chủ đề tài chính."
 		}
+		if emit == nil {
+			input[0].Content += " Nếu không gọi hàm, trả JSON gồm bốn chuỗi message, title, dueAt, timeZone; ba trường cuối rỗng trừ khi yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh). "
+		}
 		payload["tools"] = aiTools(chatMode)
 		payload["parallel_tool_calls"] = false
+	}
+	if emit != nil {
+		payload["stream"] = true
+		delete(payload, "response_format")
+		if useTools {
+			input[0].Content += " Dùng propose_reminder khi người dùng yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh)."
+			payload["tools"] = append(payload["tools"].([]any), map[string]any{"type": "function", "function": map[string]any{
+				"name": "propose_reminder", "description": "Đề xuất lời nhắc để người dùng xác nhận, message là lời mời xác nhận.",
+				"parameters": map[string]any{"type": "object", "properties": properties, "required": []string{"message", "title", "dueAt", "timeZone"}, "additionalProperties": false},
+			}})
+		}
+		input[0].Content += " Trả lời trực tiếp, không bọc JSON. Dùng Markdown khi hữu ích: in đậm ý chính, danh sách, bảng, khối mã. Câu ngắn dùng văn bản thường."
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -269,11 +315,18 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	if res.StatusCode != http.StatusOK {
 		return result, invalid
 	}
+	if emit != nil {
+		reply, err := readAIStream(res.Body, emit, useTools)
+		if err != nil || reply.call == nil || reply.call.Name != "propose_reminder" {
+			return reply, err
+		}
+		return decodeAIProposal(reply.call.Arguments)
+	}
+	var output string
 	data, err := io.ReadAll(io.LimitReader(res.Body, 65537))
 	if err != nil || len(data) > 65536 {
 		return result, invalid
 	}
-	var output string
 	if chatMode {
 		var envelope struct {
 			Choices []struct {
@@ -344,6 +397,12 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	if result.call != nil {
 		return result, nil
 	}
+	return decodeAIProposal(output)
+}
+
+func decodeAIProposal(output string) (aiProposal, error) {
+	var result aiProposal
+	invalid := errors.New("invalid AI proposal")
 	var fields map[string]json.RawMessage
 	if output == "" || json.Unmarshal([]byte(output), &fields) != nil || len(fields) != 4 {
 		return aiProposal{}, invalid

@@ -125,6 +125,59 @@ func declaredCash(text string) (float64, bool) {
 	return float64(amount), err == nil && amount <= 999999999999
 }
 
+const askCash = "Bạn muốn lưu số dư hiện tại là bao nhiêu?"
+
+var balanceCommand = regexp.MustCompile(`^(?:cập nhật|lưu|đặt|ghi) (?:số dư(?: hiện tại)? (?:là |thành |bằng )?(.+)|(.+) (?:vào|làm) số dư(?: hiện tại)?)$`)
+var saveBalance = regexp.MustCompile(`^(?:lưu|ghi|cập nhật|đặt)(?: lại)?(?: số (?:tiền )?(?:này|đó))?(?: vào| làm| thành)? số dư(?: hiện tại)?(?: đi| nhé| giúp tôi| giúp mình)?$`)
+var confirmBalance = regexp.MustCompile(`^(?:cập nhật|lưu|ghi)(?: lại)?(?: đi| nhé| giúp tôi| giúp mình)?$`)
+var balanceCorrection = regexp.MustCompile(`^(?:là |ý (?:tôi|mình) là )?số dư hiện tại(?: mà| nhé| chứ)?$`)
+
+// Resolve only user statements in the current thread. A change of subject
+// ends the reference, so a later expense cannot reset a previous balance.
+func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
+	last := len(messages) - 1
+	text := messages[last].Content
+	if strings.Contains(text, "?") {
+		return
+	}
+	if cash, ok := declaredCash(text); ok {
+		return cash, true, false
+	}
+	q := normalizedQuestion(text)
+	if m := balanceCommand.FindStringSubmatch(q); m != nil {
+		if cash, ok := declaredCash("số dư " + m[1] + m[2]); ok {
+			return cash, true, false
+		}
+	}
+	explicit := saveBalance.MatchString(q)
+	if !explicit && !confirmBalance.MatchString(q) {
+		if last >= 2 && messages[last-1].Content == askCash {
+			if cash, ok := declaredCash("số dư " + q); ok {
+				return cash, true, false
+			}
+		}
+		return 0, false, balanceCorrection.MatchString(q)
+	}
+	for i := last - 2; i >= 0; i -= 2 {
+		previous := messages[i].Content
+		if cash, ok := declaredCash(previous); ok {
+			if explicit || i == last-2 {
+				return cash, true, false
+			}
+			break
+		}
+		prev := normalizedQuestion(previous)
+		if saveBalance.MatchString(prev) || balanceCorrection.MatchString(prev) {
+			explicit = true
+			continue
+		}
+		if prev != "haizz" && prev != "haiz" && prev != "ừ" && prev != "ok" {
+			break
+		}
+	}
+	return 0, false, explicit
+}
+
 func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Sprintf("%.0f ₫", n) }
 
 func monthlyReply(d finance.Data, now time.Time, cash *float64) string {

@@ -118,3 +118,24 @@ func TestDeclaredCash(t *testing.T) {
 		}
 	}
 }
+
+func TestContextualCash(t *testing.T) {
+	history := []aiMessage{{Role: "user", Content: "số tiền còn lại của tôi còn lại khoảng 8tr5"}}
+	for _, q := range []string{"haizz", "lưu vào số dư hiện tại", "số dư hiện tại mà", "cập nhật đi"} {
+		history = append(history, aiMessage{Role: "assistant", Content: "Bạn thiếu 25.214.358 ₫"}, aiMessage{Role: "user", Content: q})
+		amount, save, _ := contextualCash(history)
+		if q == "haizz" || q == "số dư hiện tại mà" {
+			if save {
+				t.Fatal("unexpected save", q)
+			}
+		} else if !save || amount != 8500000 {
+			t.Fatal(q, amount, save)
+		}
+	}
+	for _, q := range []string{"xong 15k bú bò húc", "nếu tôi còn 8tr5", "tôi còn nợ 8tr5", "bỏ đi"} {
+		_, save, ask := contextualCash([]aiMessage{history[0], history[1], {Role: "user", Content: q}, history[1], {Role: "user", Content: "lưu vào số dư hiện tại"}})
+		if save || !ask {
+			t.Fatal("ambiguous reference", q)
+		}
+	}
+}

@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformException, Clipboard, ClipboardData;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -1245,11 +1246,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   txt(
-                    '${e.day.substring(8)}/${e.day.substring(5, 7)} · ${e.done
-                        ? "Đã xong"
+                    e.done
+                        ? 'Đã xong'
                         : positive
-                        ? "Chờ thu"
-                        : "Cần trả"}',
+                        ? 'Chờ thu'
+                        : 'Cần trả',
                     11,
                     muted,
                   ),
@@ -1293,6 +1294,75 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ),
       );
 
+  Widget ledgerDay(String date, List<Event> entries) {
+    final d = DateTime.parse(date);
+    final weekday =
+        date == iso(b.today)
+            ? 'Hôm nay'
+            : const [
+              'Thứ Hai',
+              'Thứ Ba',
+              'Thứ Tư',
+              'Thứ Năm',
+              'Thứ Sáu',
+              'Thứ Bảy',
+              'Chủ nhật',
+            ][d.weekday - 1];
+    final net = sum(entries);
+    return Padding(
+      key: ValueKey('ledger-$date'),
+      padding: const EdgeInsets.only(top: 12),
+      child: box(
+        Column(
+          children: [
+            row(
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: StewardDesign.brand.withAlpha(dark ? 75 : 20),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: txt(
+                      date.substring(8),
+                      18,
+                      dark ? ink : StewardDesign.brand,
+                      FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        txt(weekday, 14, ink, FontWeight.w700),
+                        txt('Tháng ${d.month}', 12, muted),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              fit(
+                signed(net),
+                15,
+                net == 0 || hide
+                    ? ink
+                    : net > 0
+                    ? green
+                    : red,
+              ),
+            ),
+            gap(12),
+            ...entries.map(transaction),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget ledger() {
     final a =
         month
@@ -1307,6 +1377,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   x.name.toLowerCase().contains(query.toLowerCase()),
             )
             .toList();
+    final groups = <String, List<Event>>{};
+    for (final event in a) {
+      (groups[event.day] ??= []).add(event);
+    }
     final paid = month.where((e) => e.done);
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1401,6 +1475,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   padding: const EdgeInsets.only(right: 5),
                   child: ChoiceChip(
                     showCheckmark: false,
+                    labelStyle: TextStyle(
+                      fontFamily: 'Roboto',
+                      fontSize: 13,
+                      color: ink,
+                    ),
                     label: Text(['Tất cả', 'Chờ thu', 'Cần trả', 'Đã xong'][i]),
                     selected: filter == i,
                     onSelected: (_) => update(() => filter = i),
@@ -1410,26 +1489,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         ),
         gap(),
-        box(
-          Column(
-            children: [
-              row(txt('${a.length} giao dịch'), fit(signed(sum(a)))),
-              gap(),
-              if (a.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 22),
-                  child: Column(
-                    children: [
-                      Icon(Icons.receipt_long_outlined, size: 34, color: muted),
-                      gap(8),
-                      txt('Không có giao dịch phù hợp', 14, muted),
-                    ],
-                  ),
-                ),
-              ...a.map(transaction),
-            ],
+        if (a.isEmpty)
+          box(
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 22),
+              child: Column(
+                children: [
+                  Icon(Icons.receipt_long_outlined, size: 34, color: muted),
+                  gap(8),
+                  txt('Không có giao dịch phù hợp', 14, muted),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          row(
+            txt('${a.length} giao dịch · ${groups.length} ngày', 13, muted),
+            fit(signed(sum(a))),
           ),
-        ),
+          for (final group in groups.entries) ledgerDay(group.key, group.value),
+        ],
       ],
     );
   }
@@ -1448,9 +1527,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   );
 
   Color get chatPaper => dark ? const Color(0xff101c39) : Colors.white;
-  Color get chatInk => dark ? Colors.white : const Color(0xff122756);
+  Color get chatInk => dark ? Colors.white : const Color(0xff172239);
   Color get chatMuted =>
-      dark ? const Color(0xffb5b5b5) : const Color(0xff566482);
+      dark ? const Color(0xffb5b5b5) : const Color(0xff606d82);
   Color get chatLine => dark ? Colors.white24 : const Color(0xffdfe6f6);
 
   Widget assistantWelcome() => Center(
@@ -1460,69 +1539,84 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          assistantAvatar(size: 88),
+          assistantAvatar(size: 74),
           gap(16),
           Text(
             'Bạn muốn hỏi gì?',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 28,
+              fontSize: 25,
               fontWeight: FontWeight.w600,
               letterSpacing: -.8,
               color: chatInk,
             ),
           ),
+          gap(8),
+          Text(
+            'Kể Cú nghe một khoản thu chi hoặc chọn câu hỏi bên dưới.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, height: 1.45, color: chatMuted),
+          ),
           gap(24),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
+            constraints: const BoxConstraints(maxWidth: 350),
+            child: Column(
               children: [
-                for (final (title, icon, color, prompt) in [
+                for (final (icon, color, prompt) in [
                   (
-                    'Chi tiêu',
                     Icons.receipt_long_outlined,
                     const Color(0xff138667),
                     'Hôm nay tôi tiêu gì rồi?',
                   ),
                   (
-                    'Đến hạn',
                     Icons.event_outlined,
                     const Color(0xff497ac9),
                     'Thẻ nào sắp đến hạn?',
                   ),
                   (
-                    'Cần thu',
                     Icons.south_west_rounded,
                     const Color(0xff9366c2),
                     'Mình sắp thu về bao nhiêu?',
                   ),
                   (
-                    'Cuối tháng',
                     Icons.show_chart_rounded,
                     const Color(0xffc77b25),
                     'Cuối tháng còn bao nhiêu?',
                   ),
                 ])
-                  OutlinedButton.icon(
-                    onPressed: dictating ? null : () => ask(prompt),
-                    icon: Icon(
-                      icon,
-                      size: 18,
-                      color: dark ? Color.lerp(color, Colors.white, .3) : color,
-                    ),
-                    label: Text(title),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(132, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
-                      foregroundColor: chatInk,
-                      textStyle: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: dark ? Colors.white10 : const Color(0xfff6f8fc),
+                      borderRadius: BorderRadius.circular(17),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(17),
+                        ),
+                        onTap: dictating ? null : () => ask(prompt),
+                        leading: Icon(
+                          icon,
+                          size: 21,
+                          color:
+                              dark
+                                  ? Color.lerp(color, Colors.white, .35)
+                                  : color,
+                        ),
+                        horizontalTitleGap: 8,
+                        title: Text(
+                          prompt,
+                          style: TextStyle(
+                            color: chatInk,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.north_east_rounded,
+                          size: 16,
+                          color: chatMuted,
+                        ),
                       ),
-                      side: BorderSide(color: chatLine),
                     ),
                   ),
               ],
@@ -1642,8 +1736,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     decoration: BoxDecoration(
                       color:
                           dark
-                              ? const Color(0xff303030)
-                              : const Color(0xfff2f2f2),
+                              ? const Color(0xff263b61)
+                              : const Color(0xffedf3ff),
                       borderRadius: BorderRadius.circular(22),
                     ),
                     child: Padding(
@@ -1661,17 +1755,40 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     text,
-                    IconButton(
-                      tooltip:
-                          reading == index ? 'Dừng đọc' : 'Đọc câu trả lời',
-                      icon: Icon(
-                        reading == index
-                            ? Icons.stop_circle_outlined
-                            : Icons.volume_up_outlined,
-                        size: 19,
-                        color: chatMuted,
-                      ),
-                      onPressed: dictating ? null : () => readReply(index),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip:
+                              reading == index ? 'Dừng đọc' : 'Đọc câu trả lời',
+                          icon: Icon(
+                            reading == index
+                                ? Icons.stop_circle_outlined
+                                : Icons.volume_up_outlined,
+                            size: 19,
+                            color: chatMuted,
+                          ),
+                          onPressed: dictating ? null : () => readReply(index),
+                        ),
+                        IconButton(
+                          tooltip: 'Sao chép',
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            size: 17,
+                            color: chatMuted,
+                          ),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: value));
+                            if (mounted)
+                              ScaffoldMessenger.of(page).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Đã sao chép'),
+                                  duration: Duration(seconds: 1),
+                                ),
+                              );
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1876,12 +1993,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     color: chatInk,
                   ),
                 ),
+                if (constraints.maxWidth >= 370 && chat.isNotEmpty) ...[
+                  assistantAvatar(size: 32),
+                  const SizedBox(width: 9),
+                ],
                 Expanded(
-                  child: txt(
-                    b.demo ? 'Cú Quản Gia' : 'Cú Quản Gia AI',
-                    18,
-                    chatInk,
-                    FontWeight.w600,
+                  child: Text(
+                    'Cú Quản Gia',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      color: chatInk,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -.4,
+                    ),
                   ),
                 ),
                 if (!b.demo)
@@ -1894,14 +2020,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               update(stopVoice);
                               history();
                             },
-                    icon: const Icon(Icons.history_rounded),
+                    icon: const Icon(Icons.history_rounded, size: 22),
                     color: chatInk,
                   ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: 'Cuộc trò chuyện mới',
                     onPressed: newChat,
-                    icon: const Icon(Icons.edit_square, size: 21),
+                    icon: const Icon(Icons.edit_square, size: 20),
                     color: chatInk,
                   ),
                 IconButton(
@@ -1915,6 +2041,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ],
             ),
           ),
+          Divider(height: 1, thickness: .6, color: chatLine),
           Expanded(
             child:
                 chat.isEmpty && pendingPhotos.isEmpty
@@ -2017,7 +2144,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
-                'Mỗi ngày một cuộc trò chuyện mới. Quản gia có thể tham khảo các chat đã lưu của bạn.',
+                'Cú có thể tham khảo lịch sử trò chuyện của bạn.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
@@ -2044,14 +2171,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             : const Duration(milliseconds: 140),
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: dark ? const Color(0xff262626) : Colors.white,
+                      color:
+                          dark
+                              ? const Color(0xff192a4b)
+                              : const Color(0xfff6f8fc),
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                        color: composerFocus.hasFocus ? chatMuted : chatLine,
+                        color:
+                            composerFocus.hasFocus
+                                ? const Color(0xff759deb)
+                                : Colors.transparent,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withAlpha(16),
+                          color: Colors.black.withAlpha(7),
                           blurRadius: 14,
                           offset: const Offset(0, 3),
                         ),
@@ -2150,9 +2283,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ? dictate
                                   : () => ask(value.text),
                           style: IconButton.styleFrom(
-                            backgroundColor:
-                                dictating ? red : StewardDesign.brand,
-                            foregroundColor: Colors.white,
+                            backgroundColor: dictating ? red : chatInk,
+                            foregroundColor: chatPaper,
                             disabledBackgroundColor: chatLine,
                             disabledForegroundColor: chatMuted,
                           ),
@@ -2198,11 +2330,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         margin: const EdgeInsets.fromLTRB(2, 4, 2, 18),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xff242528) : Colors.white,
+          color:
+              dark
+                  ? const Color(0xff192a4b)
+                  : Color.alphaBlend(accent.withAlpha(10), Colors.white),
           borderRadius: BorderRadius.circular(22),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x160d234f),
+              color: Color(0x090d234f),
               blurRadius: 18,
               offset: Offset(0, 5),
             ),
@@ -2215,10 +2350,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               children: [
                 CircleAvatar(
                   radius: 21,
-                  backgroundColor: dark ? Colors.white12 : accent.withAlpha(22),
+                  backgroundColor: dark ? Colors.white12 : Colors.white,
                   child: Icon(
                     pending == null
                         ? Icons.check_rounded
+                        : item.title == 'Ăn uống'
+                        ? Icons.restaurant_rounded
                         : income
                         ? Icons.south_west_rounded
                         : Icons.north_east_rounded,
@@ -2256,7 +2393,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+            Divider(height: 1, color: chatLine),
+            const SizedBox(height: 14),
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
@@ -2278,12 +2417,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     child: TextButton(
                       onPressed: () => choose(false),
                       style: TextButton.styleFrom(
-                        foregroundColor: chatMuted,
+                        foregroundColor: chatInk,
+                        backgroundColor: dark ? Colors.white12 : Colors.white,
                         minimumSize: const Size(0, 48),
                       ),
                       child: const Text('Hủy'),
                     ),
                   ),
+                  const SizedBox(width: 10),
                   Expanded(
                     flex: 4,
                     child: FilledButton(

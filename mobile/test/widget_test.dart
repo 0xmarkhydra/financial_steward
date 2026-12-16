@@ -4,6 +4,43 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Thu chi nhóm theo ngày và tính lại tổng khi tìm kiếm', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(393, 852);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thu chi'));
+    await t.pumpAndSettle();
+    final first = find.byKey(const ValueKey('ledger-2026-12-01'));
+    await t.scrollUntilVisible(
+      find.byType(TextField),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: first, matching: find.text('+11.820.000 ₫')),
+      findsOneWidget,
+    );
+    await t.enterText(find.byType(TextField), 'Lương');
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: first, matching: find.text('+12.000.000 ₫')),
+      findsNWidgets(2),
+    );
+    expect(find.text('2 giao dịch · 2 ngày'), findsOneWidget);
+    await t.ensureVisible(find.text('Đã xong').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đã xong').first);
+    await t.pumpAndSettle();
+    expect(find.text('1 giao dịch · 1 ngày'), findsOneWidget);
+  });
   test('Đổi số dư giữa tháng không xóa khoản còn phải trả', () {
     final b = Book()..sample();
     b.data['cashOpening'] = {'date': '2026-12-16', 'amount': 8540000};
@@ -36,7 +73,9 @@ void main() {
       expect(find.text('Điện nước'), findsNothing);
       expect(find.text('+3tr'), findsOneWidget);
       BoxDecoration decoration(String date) =>
-          t.widget<AnimatedContainer>(find.byKey(ValueKey('day-$date'))).decoration!
+          t
+                  .widget<AnimatedContainer>(find.byKey(ValueKey('day-$date')))
+                  .decoration!
               as BoxDecoration;
       expect(decoration('2026-12-11').color, isNotNull);
       expect(decoration('2026-12-12').border, isNotNull);

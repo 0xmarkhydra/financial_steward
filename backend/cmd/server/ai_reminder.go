@@ -243,6 +243,9 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 		if financeContext[0] != "" {
 			input[0].Content += "\nTổng hợp đến hôm nay: " + financeContext[0]
 		}
+		if len(messages) > 1 {
+			input[0].Content += "\nĐây là cuộc trò chuyện đang tiếp diễn. Không chào lại. Nếu bạn vừa chào và người dùng chào thêm lần nữa, hãy đáp như đang lắng nghe và đặt một câu hỏi mở ngắn, thân mật để họ kể tiếp. Không gợi ý chủ đề tài chính."
+		}
 		payload["tools"] = aiTools(chatMode)
 		payload["parallel_tool_calls"] = false
 	}

@@ -104,6 +104,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	sentAt := time.Now()
 	var input struct {
 		Revision     *int64      `json:"revision"`
+		EntryTool    string      `json:"entryTool"`
+		Target       string      `json:"targetId"`
 		ToolEvents   bool        `json:"toolEvents"`
 		Conversation *string     `json:"conversationId"`
 		Consent      bool        `json:"consent"`
@@ -134,6 +136,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, 400, "Mã trò chuyện không hợp lệ.")
 		return
 	}
+	if (input.EntryTool != "" && (input.Mode != "chat" || !allowedEntry(input.EntryTool))) || (entryTargets[input.EntryTool] != "") != (input.Target != "") || len(input.Target) > 128 {
+		fail(w, 400, "Thao tác thêm không hợp lệ.")
+		return
+	}
 	var financeContext []string
 	var d finance.Data
 	var revision int64
@@ -156,7 +162,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		return true
 	}
 	if input.Mode == "chat" {
-		financeContext = []string{"", "mcp"}
+		financeContext = []string{"", "mcp", input.EntryTool}
 	} else if input.Mode != "" {
 		if !loadBook() {
 			return
@@ -185,7 +191,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	last := input.Messages[len(input.Messages)-1].Content
 	cash, save, clarify := contextualCash(input.Messages)
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
-	if chatWrite && (save || clarify) {
+	if input.EntryTool == "" && chatWrite && (save || clarify) {
 		finish := func(reply aiProposal, saved bool) {
 			result := map[string]any{"proposal": reply, "balanceSaved": saved}
 			if input.Conversation != nil {
@@ -274,7 +280,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var memory string
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := input.Mode == "chat" && (monthly || upcomingQuestion.MatchString(question))
+	direct := input.EntryTool == "" && input.Mode == "chat" && (monthly || upcomingQuestion.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 	} else {
@@ -297,6 +303,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 		tool := proposal.call.Name
+		if (input.EntryTool != "" && input.EntryTool != tool) || (input.EntryTool == "" && allowedEntry(tool) && !aiWritable(tool)) {
+			fail(w, 400, "Công cụ không khớp thao tác đã chọn.")
+			return
+		}
+		proposal.call.target = input.Target
 		if event != nil && input.ToolEvents {
 			if event("tool", tool) != nil {
 				return
@@ -394,10 +405,17 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	for _, field := range []string{"message", "title", "dueAt", "timeZone"} {
 		properties[field] = map[string]any{"type": "string"}
 	}
-	useTools := len(financeContext) == 2 && financeContext[1] == "mcp"
+	scope := ""
+	if len(financeContext) == 3 {
+		scope = financeContext[2]
+	}
+	useTools := len(financeContext) >= 2 && financeContext[1] == "mcp"
 	prompt := "Giúp tạo lời nhắc một lần bằng tiếng Việt. Hỏi lại khi thiếu nội dung, ngày hoặc giờ; không đoán thông tin mơ hồ. Không khẳng định đã lưu."
 	if useTools {
 		prompt = stewardPrompt + stewardTools
+		if scope != "" {
+			prompt += "\nNgười dùng chọn thêm bằng " + scope + ". Chỉ dùng hàm này. Đối tượng liên kết (nếu cần) đã được ứng dụng chọn, không hỏi ID. Thiếu dữ kiện thì hỏi lại, không đoán. Không sửa hoặc xóa."
+		}
 	} else if len(financeContext) > 0 && financeContext[0] != "" {
 		prompt = stewardPrompt + "\nTrả lời dựa trên kết quả đã tra cứu bên dưới. Không có công cụ ghi ở bước này. Không suy đoán dữ liệu thiếu."
 	}
@@ -429,13 +447,13 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		}
 	}
 	if useTools {
-		payload["tools"] = aiTools(chatMode)
+		payload["tools"] = aiTools(chatMode, scope)
 		payload["parallel_tool_calls"] = false
 	}
 	if emit != nil {
 		payload["stream"] = true
 		delete(payload, "response_format")
-		if useTools {
+		if useTools && scope == "" {
 			input[0].Content += " Dùng propose_reminder khi người dùng yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh)."
 			payload["tools"] = append(payload["tools"].([]any), map[string]any{"type": "function", "function": map[string]any{
 				"name": "propose_reminder", "description": "Đề xuất lời nhắc để người dùng xác nhận, message là lời mời xác nhận.",

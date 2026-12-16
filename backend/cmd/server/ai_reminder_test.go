@@ -371,3 +371,33 @@ func TestChatMCPConfirm(t *testing.T) {
 		t.Fatal("missing budget")
 	}
 }
+
+func TestEntryScopes(t *testing.T) {
+	for name, field := range entryTargets {
+		for _, chat := range []bool{true, false} {
+			tools := aiTools(chat, name)
+			if len(tools) != 1 {
+				t.Fatal(name)
+			}
+			f := tools[0].(map[string]any)
+			if chat {
+				f = f["function"].(map[string]any)
+			}
+			schema := f["parameters"].(map[string]any)
+			props := schema["properties"].(map[string]any)
+			if f["name"] != name || props[field] != nil || props["requestKey"] != nil {
+				t.Fatal(name)
+			}
+			for _, key := range schema["required"].([]string) {
+				if props[key] == nil {
+					t.Fatal(key)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt"} {
+		if allowedEntry(name) {
+			t.Fatal(name)
+		}
+	}
+}

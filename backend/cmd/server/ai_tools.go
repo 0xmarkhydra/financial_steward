@@ -20,6 +20,7 @@ import (
 )
 
 type aiCall struct {
+	target    string
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
@@ -39,14 +40,27 @@ func aiWritable(name string) bool {
 	return false
 }
 
-func aiTools(chat bool) []any {
+var entryTargets = map[string]string{
+	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
+	"set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
+}
+
+func allowedEntry(name string) bool {
+	_, ok := entryTargets[name]
+	return ok || aiWritable(name)
+}
+
+func aiTools(chat bool, scope string) []any {
 	var tools []any
 	for _, raw := range append(mcpReadTools(), mcpExtraTools()...) {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if scope != "" && name != scope {
+			continue
+		}
 		if tool["annotations"] != nil {
-			if !aiWritable(name) {
+			if !aiWritable(name) && scope != name {
 				continue
 			}
 			props := schema["properties"].(map[string]any)
@@ -54,7 +68,14 @@ func aiTools(chat bool) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
-			schema["required"] = required[:len(required)-1]
+			delete(props, entryTargets[name])
+			filtered := []string{}
+			for _, k := range required {
+				if props[k] != nil {
+					filtered = append(filtered, k)
+				}
+			}
+			schema["required"] = filtered
 		}
 		f := map[string]any{"name": name, "description": tool["description"], "parameters": schema, "strict": false}
 		if chat {
@@ -83,7 +104,7 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 		return
 	}
 	act := in.Action
-	if !in.Confirmed || a.aiKey == "" || !aiWritable(act.Name) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
+	if !in.Confirmed || a.aiKey == "" || !allowedEntry(act.Name) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
 		fail(w, 400, "Đề xuất không hợp lệ hoặc đã hết hạn.")
 		return
 	}
@@ -278,7 +299,18 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return aiProposal{}, invalid
 	}
 	now := time.Now().In(time.FixedZone("ICT", 7*3600))
-	if aiWritable(call.Name) {
+	if allowedEntry(call.Name) {
+		for _, k := range []string{"debtId", "loanId", "groupId"} {
+			if _, ok := args[k]; ok {
+				return aiProposal{}, invalid
+			}
+		}
+		if field := entryTargets[call.Name]; field != "" {
+			if call.target == "" {
+				return aiProposal{}, invalid
+			}
+			args[field] = call.target
+		}
 		for _, key := range []string{"requestKey", "trigger", "need", "note"} {
 			if _, ok := args[key]; ok {
 				return aiProposal{}, invalid

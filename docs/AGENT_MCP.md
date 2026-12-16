@@ -4,18 +4,18 @@
 
 | Tình huống | Hành vi mong đợi |
 |---|---|
-| “Alo”, “cảm ơn” | Trả lời ngay, không gửi dữ liệu và không liệt kê khoản nợ. |
+| “Alo”, “cảm ơn” | Khi đăng nhập, gửi thẳng đến AI cùng hội thoại gần đây, không tự tải sổ. Bản mẫu dùng quy tắc. |
 | “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Cộng giao dịch chi trên máy theo ngày Việt Nam, không gửi AI. “Nay tôi tiêu gì rồi?” kèm chi tiết theo danh mục, không kèm ghi chú. Chỉ tính khoản đã ghi đến hôm nay. |
 | “40k tiền cacao” khi bắt đầu chat | Mở khoản chi 40.000 ₫ để xem lại. Chỉ lưu khi xác nhận. |
 | “Nếu chi 40k thì có đủ không?” | Trả lời giả định, không ghi sổ. |
 | Bàn phím mở, tin nhiều dòng, chạm gợi ý | Giữ ô nhập và nút gửi trong màn hình, không xóa nháp khi chọn gợi ý. |
 | Mạng lỗi trước khi có đề xuất | Khôi phục câu vừa gửi nếu chưa có nháp mới. Không tự gửi lại. |
-| Đổi phiên hoặc tạo hội thoại mới | Không dùng lại quyền chia sẻ hay ngữ cảnh cũ. |
+| Đổi phiên hoặc tạo hội thoại mới | Xóa ngữ cảnh cũ. |
 
 ## Implemented
 - Flutter: sau đăng nhập, Trợ lý dùng chung hàm nghiệp vụ MCP trong Go. Không cần kết nối OAuth ChatGPT riêng. Bản demo và ghi nhanh dạng “chi ăn trưa 85k” dùng quy tắc cục bộ.
 - Cấu hình trên backend hoặc trong `.env` ở thư mục gốc khi chạy Docker Compose: `AI_REMINDERS_ENABLED=1`, `OPENAI_MODEL` và `OPENAI_API_KEY`. Khởi động lại API sau khi cấu hình. Mặc định dùng OpenAI Responses. Với API tương thích, đặt `OPENAI_BASE_URL` (HTTPS, gồm /v1) và `OPENAI_API_MODE=chat_completions`. Model cần hỗ trợ function calling và JSON. Không đặt khóa trong Flutter hoặc VITE.
-- Chế độ `mcp` cho phép đồng ý một lượt hoặc trong cuộc trò chuyện hiện tại. Đổi phiên, đăng xuất hoặc tạo cuộc trò chuyện mới sẽ xóa lựa chọn. Lời chào đơn giản và cảm ơn được xử lý cục bộ. AI có thể gọi một trong bốn công cụ đọc tổng quan, lịch 30 ngày (tối đa 60 mục, ẩn tên), ngân sách, hành vi. Kết quả đọc được gửi lại để diễn giải, tối đa hai lần gọi model mỗi lượt. Không chia sẻ ghi chú trong sổ, tên từ bản ghi hoặc ID. Tin nhắn do người dùng nhập vẫn được gửi nguyên văn.
+- Chế độ `chat`: nút gửi chuyển câu hỏi và tối đa 5 cặp hội thoại gần nhất tới AI. Không đính kèm sổ ở lần gọi đầu. Backend chỉ đọc sổ khi nhận lệnh công cụ. AI có thể gọi một trong bốn công cụ đọc tổng quan, lịch 30 ngày (tối đa 60 mục, ẩn tên), ngân sách, hành vi. Kết quả đọc được gửi lại để diễn giải, tối đa hai lần gọi model mỗi lượt. Không chia sẻ ghi chú trong sổ, tên từ bản ghi hoặc ID. Tin nhắn do người dùng nhập vẫn được gửi nguyên văn.
 - Ghi thu chi, cho vay, kế hoạch thu chi và ngân sách chỉ tạo đề xuất. Sau khi người dùng duyệt, `POST /api/v1/ai/confirm` kiểm tra chữ ký, phiên và hạn 5 phút, dùng chung nhật ký và chống trùng MCP. Các lệnh sửa/xóa và đọc bản ghi chi tiết chưa mở cho chat. Đã thử API giả và PostgreSQL tạm; chưa kiểm chứng nhà cung cấp thật.
 - Rollover planner: track due dates, fees, funding sources and status. Completing a rollover does NOT change principal automatically.
 - Go JSON-RPC endpoint POST /mcp has four read-only summary tools and additional detailed-read and financial-write tools. Expanded tools require `finance:write`; they can change the authenticated account's records.

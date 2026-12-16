@@ -29,9 +29,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       password = TextEditingController(),
       message = TextEditingController();
   final chat = <String>[];
-  bool aiBusy = false, consentForChat = false;
+  bool aiBusy = false;
   bool lastWasSpending = false;
-  String? pendingQuestion;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
   int? aiGeneration;
@@ -39,9 +38,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void resetAiConversation() {
     aiEpoch++;
-    consentForChat = false;
     lastWasSpending = false;
-    pendingQuestion = null;
     aiBusy = false;
     aiGeneration = null;
     aiMessages.clear();
@@ -1476,53 +1473,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  Widget sharingChoice(String question) {
-    final generation = b.sessionGeneration, owner = b.userId;
-    void allow(bool remember) {
-      if (question != pendingQuestion ||
-          !b.isReminderSession(generation, owner))
-        return;
-      consentForChat = remember;
-      ask(question, shareOnce: true);
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        assistantBubble('Bạn · $question'),
-        txt('Dùng AI cho câu này?', 17, ink, FontWeight.w600),
-        gap(8),
-        txt(
-          'OpenAI hoặc dịch vụ AI tương thích sẽ nhận tin nhắn, ngữ cảnh gần đây, số dư, tổng thu chi, công nợ, ngân sách và kỳ hạn ẩn tên.',
-          14,
-          muted,
-          FontWeight.w400,
-        ),
-        gap(12),
-        Wrap(
-          spacing: 8,
-          children: [
-            OutlinedButton(
-              onPressed: () => allow(false),
-              child: const Text('Gửi một lần'),
-            ),
-            FilledButton(
-              onPressed: () => allow(true),
-              child: const Text('Cho phép cả đoạn chat'),
-            ),
-          ],
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            onPressed: () => update(() => pendingQuestion = null),
-            child: const Text('Không gửi'),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -1540,7 +1490,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
             child: Row(
               children: [
-                Expanded(child: txt('Quản gia', 20, ink, FontWeight.w700)),
+                Expanded(
+                  child: txt(
+                    b.demo ? 'Quản gia' : 'Quản gia AI',
+                    20,
+                    ink,
+                    FontWeight.w700,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Cài đặt',
                   onPressed: settings,
@@ -1549,7 +1506,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 IconButton(
                   tooltip: 'Cuộc trò chuyện mới',
                   onPressed:
-                      chat.isEmpty && pendingQuestion == null
+                      chat.isEmpty
                           ? null
                           : () => update(() {
                             chat.clear();
@@ -1564,7 +1521,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           Divider(height: 1, color: line),
           Expanded(
             child:
-                chat.isEmpty && pendingQuestion == null
+                chat.isEmpty
                     ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       keyboardDismissBehavior:
@@ -1582,17 +1539,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount:
-                            chat.length + (pendingQuestion == null ? 1 : 2),
+                        itemCount: chat.length + 1,
                         itemBuilder: (context, index) {
-                          final question = pendingQuestion;
-                          if (question != null && index == 0)
-                            return sharingChoice(question);
-                          final i =
-                              chat.length -
-                              1 -
-                              index +
-                              (question == null ? 0 : 1);
+                          final i = chat.length - 1 - index;
                           if (i < 0) {
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 20),
@@ -1634,7 +1583,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               liveRegion: true,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: txt('Đang xử lý…', 13, muted),
+                child: txt('Đang trả lời…', 13, muted),
+              ),
+            ),
+          if (!b.demo &&
+              aiMessages.isEmpty &&
+              !aiBusy &&
+              constraints.maxHeight > 240)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
+              child: txt(
+                'Khi gửi, AI nhận tin nhắn và ngữ cảnh gần đây. Khi hỏi về sổ, AI có thể nhận số liệu đã ẩn tên.',
+                12,
+                muted,
+                FontWeight.w400,
               ),
             ),
           Padding(
@@ -1684,11 +1646,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       key: const ValueKey('assistant-input'),
                       focusNode: composerFocus,
                       controller: message,
-                      onChanged: (_) {
-                        if (pendingQuestion != null) {
-                          update(() => pendingQuestion = null);
-                        }
-                      },
                       style: TextStyle(color: ink, fontSize: 16, height: 1.38),
                       minLines: 1,
                       maxLines:
@@ -1703,7 +1660,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       onSubmitted: ask,
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
-                        hintText: 'Nhắn cho Quản gia…',
+                        hintText:
+                            b.demo
+                                ? 'Nhắn cho Quản gia…'
+                                : 'Nhắn cho Quản gia AI…',
                         hintStyle: TextStyle(
                           color: muted,
                           fontSize: 16,
@@ -1821,12 +1781,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void ask(String input, {bool shareOnce = false}) async {
+  void ask(String input) async {
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;
-    pendingQuestion = null;
     final typed = input == message.text;
     void consume() {
       if (typed && message.text == input) message.clear();
@@ -1921,15 +1880,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
-    if (RegExp(
-      r'^(alo+|alô|chào( bạn)?|xin chào|hi|hello|bạn ơi)[!.? ]*$',
-    ).hasMatch(s)) {
+    if (b.demo &&
+        RegExp(
+          r'^(alo+|alô|chào( bạn)?|xin chào|hi|hello|bạn ơi)[!.? ]*$',
+        ).hasMatch(s)) {
       replyLocally(
-        'Chào bạn, mình đây! Hôm nay bạn muốn xem lại chi tiêu hay ghi thêm một khoản?',
+        chat.isEmpty
+            ? 'Chào bạn, mình nghe đây!'
+            : 'Mình vẫn ở đây. Bạn muốn hỏi gì nào?',
       );
       return;
     }
-    if (RegExp(r'^(cảm ơn( bạn)?|cám ơn|thanks?)[!. ]*$').hasMatch(s)) {
+    if (b.demo &&
+        RegExp(r'^(cảm ơn( bạn)?|cám ơn|thanks?)[!. ]*$').hasMatch(s)) {
       replyLocally('Không có gì, khi nào cần cứ gọi mình nhé.');
       return;
     }
@@ -1953,11 +1916,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final generation = b.sessionGeneration,
             owner = b.userId,
             epoch = aiEpoch;
-        if (!consentForChat && !shareOnce) {
-          composerFocus.unfocus();
-          update(() => pendingQuestion = input);
-          return;
-        }
         consume();
         update(() {
           aiBusy = true;
@@ -1979,7 +1937,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             method: 'POST',
             body: {
               'consent': true,
-              'mode': 'mcp',
+              'mode': 'chat',
               'owner': owner,
               'messages': [
                 ...aiMessages,

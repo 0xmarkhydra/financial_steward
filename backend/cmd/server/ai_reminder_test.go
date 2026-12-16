@@ -310,6 +310,12 @@ func TestChatMCPConfirm(t *testing.T) {
 		if bytes.Contains(body, []byte(token)) || bytes.Contains(body, []byte(owner.ID)) || bytes.Contains(body, []byte("void_financial_record")) {
 			t.Fatal("unexpected access")
 		}
+		if bytes.Contains(body, []byte("5-1")) {
+			if bytes.Contains(body, []byte("recordedExpenseToday")) || bytes.Contains(body, []byte("85000")) {
+				t.Fatal("general chat leaked financial context")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"4\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`))}, nil
+		}
 		reply := `{"status":"completed","output":[{"type":"function_call","name":"record_transaction","arguments":"{\"type\":\"expense\",\"category\":\"Lunch\",\"amount\":85000}"}]}`
 		if strings.HasSuffix(r.URL.Path, "completions") {
 			reply = `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"suggest_spending_budget","arguments":"{}"}}]}}]}`
@@ -356,6 +362,10 @@ func TestChatMCPConfirm(t *testing.T) {
 	post("confirm", string(payload), 200)
 	post("confirm", string(payload), 200)
 	count(1)
+	ordinary := strings.NewReplacer("mcp", "chat", "Ăn trưa 85k", "5-1").Replace(input)
+	if !bytes.Contains(post("reminder-proposal", ordinary, 200), []byte(`"message":"4"`)) {
+		t.Fatal("missing answer")
+	}
 	a.aiEndpoint = "https://example.invalid/chat/completions"
 	if !bytes.Contains(post("reminder-proposal", strings.Replace(input, "Ăn trưa 85k", "Ngân sách?", 1), 200), []byte("Budget")) {
 		t.Fatal("missing budget")

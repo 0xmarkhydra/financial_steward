@@ -92,7 +92,7 @@ void main() {
         writes++;
         return http.Response('{"saved":true}', 200);
       }
-      expect(body['mode'], 'mcp');
+      expect(body['mode'], 'chat');
       return http.Response(jsonEncode({'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }));
     await t.pumpWidget(AIChatApp(book));
@@ -103,11 +103,11 @@ void main() {
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
     for (final choice in ['Hủy', 'Xác nhận lưu']) {
-      home.ask('Ghi giúp ăn trưa 85k hôm nay');
+      await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Ghi giúp ăn trưa 85k hôm nay');
+      await t.pump();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Gửi một lần'));
-      await t.pumpAndSettle();
-      expect(find.textContaining('Ăn trưa'), findsOneWidget);
+      expect(find.textContaining('Ăn trưa'), findsOneWidget, reason: '$choice: ${home.chat}, busy=${home.aiBusy}');
       expect(writes, 0);
       await t.tap(find.text(choice));
       await t.pumpAndSettle();
@@ -137,8 +137,6 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Gửi một lần'));
-      await t.pumpAndSettle();
       if (!cancel) book.sample();
       await t.tap(find.text(cancel ? 'Hủy' : 'Xác nhận lưu'));
       await t.pumpAndSettle();
@@ -165,8 +163,6 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Gửi một lần'));
     await t.pumpAndSettle();
     await t.tap(find.text('Xác nhận lưu'));
     await t.pumpAndSettle();
@@ -197,8 +193,6 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Gửi một lần'));
-    await t.pumpAndSettle();
     expect(writes, isEmpty);
     expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
     await t.tap(find.text('Xác nhận lưu'));
@@ -221,8 +215,6 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Gửi một lần'));
-    await t.pumpAndSettle();
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
   });
@@ -244,8 +236,6 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Gửi một lần'));
-    await t.pump();
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi việc khác');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
@@ -255,36 +245,38 @@ void main() {
     response.complete(http.Response('{}', 503));
     await t.pumpAndSettle();
   });
-  testWidgets('nhắc qua chat hỏi đồng ý trước khi gửi tin nhắn', (t) async {
-    var requests = 0;
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
-      requests++;
-      return http.Response('{}', 500);
+  testWidgets('hi, chào bạn, 5-1 gửi thẳng tới AI, giữ ngữ cảnh', (t) async {
+    final requests = <List>[];
+    final replies = ['Chào bạn!', 'Mình nghe đây.', '5 − 1 = 4'];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+      final body = jsonDecode(utf8.decode(request.bodyBytes));
+      expect(body['mode'], 'chat');
+      requests.add(body['messages']);
+      return http.Response.bytes(utf8.encode(jsonEncode({'proposal': {'message': replies[requests.length-1], 'title': '', 'dueAt': '', 'timeZone': ''}})), 200);
     }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
-    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'owner'; });
     await t.pumpAndSettle();
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
-    await t.pump();
-    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    for (final (i, text) in ['hi', 'chào bạn', '5-1'].indexed) {
+      await t.enterText(find.byKey(const ValueKey('assistant-input')), text);
+      await t.pump();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      expect(requests.length, i+1);
+      expect(home.message.text, isEmpty);
+      expect(home.chat.last, replies[i]);
+      expect(find.text('Dùng AI cho câu này?'), findsNothing);
+    }
+    expect(requests.last.map((m) => m['content']), ['hi', replies[0], 'chào bạn', replies[1], '5-1']);
+    await t.tap(find.byTooltip('Cuộc trò chuyện mới'));
     await t.pumpAndSettle();
-    expect(find.textContaining('OpenAI'), findsWidgets);
-    expect(requests, 0);
-    await t.tap(find.text('Không gửi'));
-    await t.pumpAndSettle();
-    expect(requests, 0);
-    expect(home.message.text, 'Nhắc tôi trả tiền điện');
-    home.ask('Cần thu');
-    await t.pumpAndSettle();
-    await t.tap(find.text('Gửi một lần'));
-    await t.pumpAndSettle();
-    expect(home.message.text, 'Nhắc tôi trả tiền điện');
+    expect(home.aiMessages, isEmpty);
   });
-  testWidgets('đồng ý gửi nhận câu hỏi bổ sung từ AI', (t) async {
+  testWidgets('nhận câu hỏi bổ sung từ AI', (t) async {
     final requests = <http.Request>[];
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
       requests.add(request);
@@ -300,8 +292,6 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Cho phép cả đoạn chat'));
     await t.pumpAndSettle();
     expect(requests, hasLength(1));
     expect(requests.single.url.path, '/api/v1/ai/reminder-proposal');

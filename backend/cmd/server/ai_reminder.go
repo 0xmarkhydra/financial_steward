@@ -122,26 +122,34 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, http.StatusBadRequest, "Tin nhắn không hợp lệ.")
 		return
 	}
-	if input.Mode != "" && input.Mode != "finance" && input.Mode != "mcp" {
+	if input.Mode != "" && input.Mode != "finance" && input.Mode != "mcp" && input.Mode != "chat" {
 		fail(w, http.StatusBadRequest, "Chế độ AI không hợp lệ.")
 		return
 	}
 	var financeContext []string
 	var d finance.Data
-	if input.Mode == "mcp" && input.Owner != s.user.ID {
+	if (input.Mode == "mcp" || input.Mode == "chat") && input.Owner != s.user.ID {
 		fail(w, 409, "Tài khoản đã thay đổi.")
 		return
 	}
-	if input.Mode != "" {
+	loadBook := func() bool {
 		var raw []byte
 		if err := a.db.QueryRowContext(r.Context(), "SELECT data FROM financial_states WHERE user_id=$1", s.user.ID).Scan(&raw); err != nil {
 			fail(w, http.StatusServiceUnavailable, "Không thể tải dữ liệu tài chính.")
-			return
+			return false
 		}
 		var err error
 		d, err = finance.Decode(raw)
 		if err != nil {
 			fail(w, http.StatusServiceUnavailable, "Dữ liệu tài chính không hợp lệ.")
+			return false
+		}
+		return true
+	}
+	if input.Mode == "chat" {
+		financeContext = []string{"", "mcp"}
+	} else if input.Mode != "" {
+		if !loadBook() {
 			return
 		}
 		financeContext = []string{aiFinanceSummary(d, time.Now())}
@@ -160,6 +168,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	proposal, err := requestAIConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, financeContext...)
 	if err == nil && proposal.call != nil {
+		if input.Mode == "chat" {
+			if !loadBook() {
+				return
+			}
+			if proposal.call.Name == "get_financial_summary" {
+				financeContext[0] = aiFinanceSummary(d, time.Now())
+			}
+		}
 		proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call)
 	}
 	if err != nil {
@@ -223,7 +239,10 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	}
 	useTools := len(financeContext) == 2 && financeContext[1] == "mcp"
 	if useTools {
-		input[0].Content = "Bạn là Quản gia tài chính. Trả lời bằng tiếng Việt đời thường, xưng mình, gọi bạn. Hiểu câu nối tiếp theo hội thoại, không chào lại mỗi lượt. Nếu chỉ trò chuyện thì đáp tự nhiên, không đọc số liệu hay gọi công cụ. Khi hỏi tiền, nói kết quả trước, định dạng như 40.000 ₫. Phân biệt đã ghi và dự kiến. Không Markdown, không nhắc tên công cụ. Giờ Việt Nam. Dùng công cụ đọc phù hợp khi hỏi số dư, kỳ hạn, ngân sách, hành vi chi tiêu. Không đoán dữ liệu thiếu. Chỉ đề xuất một thao tác ghi khi người dùng muốn ghi rõ ràng, đủ dữ liệu. Câu hỏi giả định không phải lệnh ghi. Nếu thiếu, hỏi đúng một câu ngắn về phần còn thiếu. Không lặp lại thao tác đã ghi hay đã hủy. Gọi hàm ghi chỉ tạo đề xuất, không bao giờ tuyên bố đã lưu hoặc chuyển tiền. Không ghi tiền vay thành thu chi. Nếu không gọi hàm, trả JSON gồm bốn chuỗi message, title, dueAt, timeZone; ba trường cuối rỗng trừ khi yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh). Giờ UTC: " + time.Now().UTC().Format(time.RFC3339) + "\nTổng hợp đến hôm nay: " + financeContext[0]
+		input[0].Content = "Bạn là Quản gia, trợ lý AI đa năng có thể giúp quản lý tài chính. Trò chuyện tự nhiên bằng tiếng Việt, xưng mình, gọi bạn. Trả lời đúng điều người dùng vừa hỏi, hiểu câu nối tiếp, không lặp lại câu trước. Với lời chào, đáp ngắn gọn và thân thiện, không mời ghi chi tiêu. Với phép tính, trả ngay kết quả. Không tự chuyển chủ đề sang tài chính. Không gọi công cụ cho trò chuyện thường, kiến thức hoặc tính toán. Khi hỏi tiền, nói kết quả trước, định dạng như 40.000 ₫. Phân biệt đã ghi và dự kiến. Không Markdown, không nhắc tên công cụ. Giờ Việt Nam. Chỉ dùng công cụ đọc khi người dùng hỏi về sổ cá nhân của họ. Dùng get_financial_summary cho số dư, thu chi, công nợ; dùng công cụ tương ứng cho kỳ hạn, ngân sách, hành vi chi tiêu. Không đoán dữ liệu thiếu. Chỉ đề xuất một thao tác ghi khi người dùng muốn ghi rõ ràng, đủ dữ liệu. Câu hỏi giả định không phải lệnh ghi. Nếu thiếu, hỏi đúng một câu ngắn về phần còn thiếu. Không lặp lại thao tác đã ghi hay đã hủy. Gọi hàm ghi chỉ tạo đề xuất, không bao giờ tuyên bố đã lưu hoặc chuyển tiền. Không ghi tiền vay thành thu chi. Nếu không gọi hàm, trả JSON gồm bốn chuỗi message, title, dueAt, timeZone; ba trường cuối rỗng trừ khi yêu cầu lời nhắc một lần đủ ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh). Giờ UTC: " + time.Now().UTC().Format(time.RFC3339)
+		if financeContext[0] != "" {
+			input[0].Content += "\nTổng hợp đến hôm nay: " + financeContext[0]
+		}
 		payload["tools"] = aiTools(chatMode)
 		payload["parallel_tool_calls"] = false
 	}

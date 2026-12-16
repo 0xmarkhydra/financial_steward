@@ -394,6 +394,22 @@ extension Panels on Home {
               ],
             ),
           ),
+          StatefulBuilder(
+            builder:
+                (_, refresh) => IconButton(
+                  tooltip:
+                      soundOn ? 'Tắt âm thanh của Cú' : 'Bật âm thanh của Cú',
+                  icon: Icon(
+                    soundOn
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                  ),
+                  onPressed: () {
+                    toggleSounds(!soundOn);
+                    refresh(() {});
+                  },
+                ),
+          ),
         ],
       ),
     ),
@@ -1227,6 +1243,7 @@ extension Panels on Home {
                       await custom(clean);
                     } else {
                       await b.edit((data) => apply(clean, chosen, data));
+                      celebrate();
                       if (date) day = chosen;
                     }
                   });

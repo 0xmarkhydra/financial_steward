@@ -262,6 +262,7 @@ void main() {
       expect(find.textContaining('16/12/2026'), findsOneWidget);
       expect(find.textContaining('Ghi giao dịch ngày'), findsNothing);
       expect(writes, 0);
+      expect(home.spark, 0, reason: "Không báo thành công trước khi lưu");
       await t.tap(find.text(choice));
       await t.pumpAndSettle();
       if (sent.length == 1) {
@@ -277,6 +278,7 @@ void main() {
     expect(writes, 1);
     expect(book.revision, 2);
     expect(home.chat.last, contains('Đã ghi sổ'));
+    expect(home.spark, 1);
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

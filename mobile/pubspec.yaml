@@ -1,10 +1,12 @@
 name: app
 description: Quản gia tài chính
 publish_to: none
-version: 1.0.0+18
+version: 1.0.0+19
 environment:
   sdk: ^3.7.0
 dependencies:
+  audioplayers: ^6.5.1
+  shared_preferences: ^2.5.3
   flutter:
     sdk: flutter
   flutter_localizations:

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
@@ -20,6 +22,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
+part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
 
@@ -47,6 +50,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
   bool dark = false, week = false, hide = false, busy = false;
+  AudioPlayer? player;
+  bool soundOn = false, soundChanged = false;
+  int spark = 0, soundEpoch = 0;
   bool showPassword = false;
   bool register = false, restoring = false, restoreFailed = false;
   int _restoreAttempt = 0;
@@ -122,6 +128,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    loadSounds();
     WidgetsBinding.instance.addObserver(this);
     b.sample();
     day = b.today;
@@ -172,6 +179,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     midnight?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
+    soundEpoch++;
+    player?.dispose();
     voiceLevel.dispose();
     b.dispose();
     mail.dispose();
@@ -184,6 +193,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     lifecycle = state;
+    if (state != AppLifecycleState.resumed) hush();
     if ((state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached) &&
@@ -409,6 +419,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void go(int i, [int f = 0]) => update(() {
+    if (tab != i) {
+      chime("tap");
+      HapticFeedback.selectionClick();
+    }
     if (i != 2) stopVoice();
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == 2 && tab != 2) {
@@ -521,6 +535,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     child: child,
                   ),
                 ),
+              if (spark > 0 && active) sparkle(),
               if (obscured || deviceLocked)
                 Positioned.fill(child: Material(child: privacyScreen())),
             ],
@@ -1793,6 +1808,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: holdOwl(
                         owlFlight((size.maxHeight * .44).clamp(122, 245)),
                         () {
+                          chime("hello");
+                          HapticFeedback.selectionClick();
                           if (!still) update(() => flight++);
                         },
                       ),
@@ -2821,6 +2838,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
+      celebrate();
       if (matchesPhoto) {
         try {
           await dismissPhoto(photo);
@@ -2911,6 +2929,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
+    chime('send');
     final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
     final period =
         RegExp(
@@ -3093,7 +3112,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           } else if (result['conversationId'] is String) {
             conversationId = result['conversationId'] as String;
           }
-          if (result['balanceSaved'] == true) activeTool = 'set_cash_opening';
+          if (result['balanceSaved'] == true) {
+            activeTool = 'set_cash_opening';
+            celebrate();
+          }
           if (activeTool != null) usedTools[chat.length] = activeTool!;
           final action = proposal['action'];
           if (action != null) {
@@ -3194,6 +3216,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 mounted &&
                 b.isReminderSession(generation, owner) &&
                 epoch == aiEpoch) {
+              celebrate();
               update(() => chat.add('Đã lưu lời nhắc.'));
               unawaited(refreshNotifications());
             } else if (saveFailed &&

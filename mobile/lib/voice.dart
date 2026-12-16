@@ -216,6 +216,8 @@ extension ChatVoice on Home {
     final epoch = voiceEpoch;
     bool current() => mounted && epoch == voiceEpoch && dictating;
     try {
+      await hush();
+      if (!current()) return;
       final available = await speech.initialize(
         finalTimeout: const Duration(milliseconds: 900),
         onError: (e) {
@@ -321,6 +323,8 @@ extension ChatVoice on Home {
     }
 
     try {
+      await hush();
+      if (!current()) return;
       reader.setCompletionHandler(() {
         if (current()) update(() => reading = null);
       });

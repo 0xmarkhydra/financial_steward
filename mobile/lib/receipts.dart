@@ -244,6 +244,7 @@ extension Receipts on Home {
         );
       }
     });
+    if (fresh.isNotEmpty) celebrate();
     await deleteRecorded(done);
   }
 

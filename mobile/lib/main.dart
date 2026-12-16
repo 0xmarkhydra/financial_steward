@@ -36,6 +36,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
   bool dark = false, week = false, hide = false, busy = false;
+  bool showPassword = false;
   bool register = false, restoring = false, restoreFailed = false;
   int _restoreAttempt = 0;
   bool active = const bool.fromEnvironment('DEMO');
@@ -296,6 +297,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   StewardDesign get design => StewardDesign(dark);
   Color get card => design.surface;
   Color get green => design.accent;
+  Color get incomeColor =>
+      dark ? const Color(0xff65e5bc) : const Color(0xff08795c);
   Color get red => design.danger;
   Color get ink => design.ink;
   Color get muted => design.muted;
@@ -607,57 +610,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           if (active &&
                               !chatting &&
                               MediaQuery.viewInsetsOf(ctx).bottom == 0)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(34),
-                                child: NavigationBar(
-                                  animationDuration:
-                                      MediaQuery.disableAnimationsOf(ctx)
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 240),
-                                  height: 62,
-                                  backgroundColor: card,
-                                  indicatorColor: green.withAlpha(32),
-                                  selectedIndex: tab,
-                                  onDestinationSelected: go,
-                                  destinations: [
-                                    NavigationDestination(
-                                      icon: Icon(Icons.calendar_month_outlined),
-                                      selectedIcon: Icon(
-                                        Icons.calendar_month_rounded,
-                                      ),
-                                      label: 'Lịch tài chính',
-                                    ),
-                                    NavigationDestination(
-                                      icon: Icon(
-                                        Icons.account_balance_wallet_outlined,
-                                      ),
-                                      selectedIcon: Icon(
-                                        Icons.account_balance_wallet_rounded,
-                                      ),
-                                      label: 'Thu chi',
-                                    ),
-                                    NavigationDestination(
-                                      icon: Badge(
-                                        isLabelVisible:
-                                            pendingPhotos.isNotEmpty,
-                                        label: Text(
-                                          pendingPhotos.length.toString(),
-                                        ),
-                                        child: const Icon(
-                                          Icons.chat_bubble_outline_rounded,
-                                        ),
-                                      ),
-                                      selectedIcon: Icon(
-                                        Icons.chat_bubble_rounded,
-                                      ),
-                                      label: 'Trợ lý',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                            menu(ctx),
                         ],
                       ),
                     ),
@@ -667,6 +620,106 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget menu(BuildContext context) {
+    final duration =
+        MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 320);
+    const icons = [
+      Icons.calendar_month_outlined,
+      Icons.account_balance_wallet_outlined,
+      Icons.chat_bubble_outline_rounded,
+    ];
+    const labels = ['Lịch tài chính', 'Thu chi', 'Trợ lý'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: TweenAnimationBuilder<double>(
+          duration: duration,
+          curve: Curves.easeInOutCubic,
+          tween: Tween(end: tab.toDouble()),
+          builder:
+              (context, position, child) => LayoutBuilder(
+                builder: (_, size) {
+                  final center = size.maxWidth * (position + .5) / 3;
+                  return SizedBox(
+                    height: 80,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          top: 18,
+                          child: PhysicalShape(
+                            clipper: _MenuCurve(center),
+                            color: card,
+                            elevation: 3,
+                            shadowColor: const Color(0x29253b75),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        Positioned.fill(top: 18, child: child!),
+                        Positioned(
+                          left: center - 23,
+                          top: 1,
+                          child: IgnorePointer(
+                            child: ExcludeSemantics(
+                              child: Container(
+                                width: 46,
+                                height: 46,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: StewardDesign.blue,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0x483855e5),
+                                      offset: Offset(0, 5),
+                                      blurRadius: 12,
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(
+                                  icons[position.round()],
+                                  color: Colors.white,
+                                  size: 23,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          child: NavigationBar(
+            height: 62,
+            backgroundColor: Colors.transparent,
+            indicatorColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            animationDuration: duration,
+            selectedIndex: tab,
+            onDestinationSelected: (i) {
+              if (i != tab) go(i);
+            },
+            destinations: [
+              for (final (i, label) in labels.indexed)
+                NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: i == 2 && pendingPhotos.isNotEmpty,
+                    label: Text(pendingPhotos.length.toString()),
+                    child: Icon(icons[i]),
+                  ),
+                  selectedIcon: const SizedBox.square(dimension: 23),
+                  label: label,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -730,7 +783,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           colors:
               dark
                   ? const [Color(0xff173771), Color(0xff0b1740)]
-                  : const [Color(0xff122963), Color(0xff245bdb)],
+                  : const [Color(0xff112752), Color(0xff234dba)],
         ),
         boxShadow: [
           BoxShadow(
@@ -753,7 +806,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   children: [
                     assistantAvatar(size: 42),
                     const SizedBox(width: 7),
-                    txt('Cú Quản Gia', 18, Colors.white, FontWeight.bold),
+                    txt('Cú Quản Gia', 17, Colors.white, FontWeight.w600),
                     const Icon(
                       Icons.keyboard_arrow_down,
                       color: Colors.white,
@@ -848,7 +901,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (c, size) {
       final wide = size.maxWidth >= 720;
       final width = wide ? size.maxWidth * .53 : size.maxWidth;
-      final height = ((size.maxHeight - 430) / 5).clamp(58.0, 76.0);
+      final height = ((size.maxHeight - 430) / 5).clamp(62.0, 76.0);
       final first = week ? day : DateTime(day.year, day.month);
       final start = DateTime(
         first.year,
@@ -873,7 +926,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             decoration: BoxDecoration(
               color: card,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: line),
             ),
             child: Column(
               children: [
@@ -892,12 +944,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                Align(
-                  alignment: Alignment.center,
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   child: SegmentedButton<bool>(
                     showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      side: WidgetStatePropertyAll(BorderSide.none),
+                    style: SegmentedButton.styleFrom(
+                      side: BorderSide.none,
+                      backgroundColor: Colors.transparent,
+                      selectedBackgroundColor: card,
+                      foregroundColor: muted,
+                      selectedForegroundColor: green,
                       visualDensity: VisualDensity.compact,
                     ),
                     segments: const [
@@ -931,9 +991,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       for (int r = 0; r < cells; r += 7)
                         Container(
                           height: height,
-                          decoration: BoxDecoration(
-                            border: Border(top: BorderSide(color: line)),
-                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Row(
                             children: [
                               for (int i = 0; i < 7; i++)
@@ -1017,7 +1075,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          txt('+ Thu   ', 12, green),
+                          txt('+ Thu   ', 12, incomeColor),
                           txt('− Chi    ', 12, red),
                           txt('k = nghìn · tr = triệu', 10, muted),
                         ],
@@ -1130,6 +1188,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ? Duration.zero
                   : const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
+          margin: const EdgeInsets.symmetric(horizontal: 1),
           key: ValueKey('day-${iso(d)}'),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
@@ -1144,7 +1203,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             border:
                 !ghost && today
                     ? Border.all(
-                      color: selected ? const Color(0xffb2ffdf) : green,
+                      color: selected ? const Color(0xffb2ffdf) : incomeColor,
                       width: 1.5,
                     )
                     : null,
@@ -1184,7 +1243,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
               amount(
                 ghost ? 0 : sum(a, 1),
-                selected ? const Color(0xffb2ffdf) : green,
+                selected ? const Color(0xffb2ffdf) : incomeColor,
               ),
               amount(
                 ghost ? 0 : sum(a, -1),
@@ -1214,7 +1273,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   );
   Widget transaction(Event e) {
     final positive = e.value > 0;
-    final color = positive ? green : red;
+    final color = positive ? incomeColor : red;
     return tap(
       Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1351,7 +1410,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 net == 0 || hide
                     ? ink
                     : net > 0
-                    ? green
+                    ? incomeColor
                     : red,
               ),
             ),
@@ -1387,15 +1446,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  txt('CÚ QUẢN GIA', 10, muted, FontWeight.w700),
-                  title('Thu chi'),
-                ],
-              ),
-            ),
+            Expanded(child: txt('Thu chi', 25, ink, FontWeight.w700)),
             IconButton(
               tooltip: 'Cài đặt',
               onPressed: settings,
@@ -1408,6 +1459,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           ],
         ),
+        gap(10),
         box(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1420,9 +1472,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   icon: Icon(hide ? Icons.visibility_off : Icons.visibility),
                 ),
               ),
-              txt('Dòng tiền ròng', 13, muted),
-              gap(4),
-              fit(signed(sum(paid)), 30, ink),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Flexible(child: fit(signed(sum(paid)), 28, ink)),
+                  const SizedBox(width: 10),
+                  txt('Thu − chi', 12, muted),
+                ],
+              ),
               gap(14),
               Row(
                 children: [
@@ -1431,7 +1488,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       'Đã thu',
                       sum(paid, 1),
                       Icons.south_west_rounded,
-                      green,
+                      incomeColor,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1449,14 +1506,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         ),
         gap(),
-        row(
-          txt('Quản lý tài chính', 16, ink, FontWeight.w700),
-          txt('6 tiện ích', 11, muted),
-        ),
-        gap(8),
         modules(),
-        gap(18),
-        txt('Giao dịch', 16, ink, FontWeight.w700),
+        gap(22),
+        txt('Giao dịch', 19, ink, FontWeight.w700),
         gap(8),
         TextField(
           onChanged: (v) => update(() => query = v),
@@ -3050,4 +3102,29 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ]),
     );
   }
+}
+
+class _MenuCurve extends CustomClipper<Path> {
+  const _MenuCurve(this.x);
+  final double x;
+  @override
+  Path getClip(Size size) {
+    final bar =
+        Path()..addRRect(
+          RRect.fromRectAndRadius(
+            Offset.zero & size,
+            const Radius.circular(30),
+          ),
+        );
+    final notch =
+        Path()
+          ..moveTo(x - 44, 0)
+          ..cubicTo(x - 23, 0, x - 32, 35, x, 35)
+          ..cubicTo(x + 32, 35, x + 23, 0, x + 44, 0)
+          ..close();
+    return Path.combine(PathOperation.difference, bar, notch);
+  }
+
+  @override
+  bool shouldReclip(_MenuCurve old) => old.x != x;
 }

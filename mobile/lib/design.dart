@@ -5,18 +5,23 @@ import 'package:flutter/material.dart';
 class StewardDesign {
   const StewardDesign(this.dark);
   final bool dark;
+  static const blue = LinearGradient(
+    colors: [Color(0xff225afa), Color(0xff6444e6)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
   static const brand = Color(0xff2055ce);
   static const radius = 22.0;
   static const fieldRadius = 16.0;
   static const gap = 12.0;
   Color get surface => dark ? const Color(0xff18274d) : Colors.white;
-  Color get canvas => dark ? const Color(0xff0a1430) : const Color(0xfff2f5ff);
-  Color get ink => dark ? const Color(0xffeff4ff) : const Color(0xff122756);
-  Color get muted => dark ? const Color(0xffa8bde6) : const Color(0xff53648a);
+  Color get canvas => dark ? const Color(0xff0a1430) : const Color(0xfff6f7fb);
+  Color get ink => dark ? const Color(0xffeff4ff) : const Color(0xff15233e);
+  Color get muted => dark ? const Color(0xffa8bde6) : const Color(0xff5b6780);
   Color get accent => dark ? const Color(0xff97bcff) : const Color(0xff194fc4);
-  Color get danger => dark ? const Color(0xffffa58f) : const Color(0xffb84632);
+  Color get danger => dark ? const Color(0xffffa58f) : const Color(0xffbd4339);
   Color get outline => muted.withAlpha(dark ? 48 : 29);
-  Color get field => dark ? const Color(0xff20335f) : const Color(0xfff5f7ff);
+  Color get field => dark ? const Color(0xff20335f) : const Color(0xffffffff);
   static Widget press(
     BuildContext context,
     Set<WidgetState> states,
@@ -124,13 +129,17 @@ class StewardDesign {
           foregroundBuilder: press,
           backgroundColor: const Color(0xffffcf49),
           foregroundColor: const Color(0xff132c67),
-          elevation: 2,
+          elevation: 0,
           shadowColor: const Color(0xffd29116),
           minimumSize: const Size(44, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(fieldRadius),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          textStyle: const TextStyle(
+            fontFamily: "Roboto",
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+          ),
         ),
       ),
       chipTheme: ChipThemeData(

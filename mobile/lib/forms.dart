@@ -15,55 +15,61 @@ extension Panels on Home {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(32),
-                color: const Color(0xff112962),
-              ),
+            TweenAnimationBuilder<double>(
+              duration:
+                  MediaQuery.disableAnimationsOf(page)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 580),
+              curve: Curves.easeOutCubic,
+              tween: Tween(begin: 0, end: 1),
+              builder:
+                  (_, v, child) => Opacity(
+                    opacity: v,
+                    child: Transform.translate(
+                      offset: Offset(0, 18 * (1 - v)),
+                      child: child,
+                    ),
+                  ),
               child: Column(
                 children: [
-                  Stack(
-                    children: [
-                      Image.asset(
-                        'assets/owl.webp',
-                        width: double.infinity,
-                        height: 196,
+                  Container(
+                    height: MediaQuery.sizeOf(page).height < 700 ? 148 : 204,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(32),
+                      color: const Color(0xff112962),
+                      image: const DecorationImage(
+                        image: AssetImage('assets/owl.webp'),
                         fit: BoxFit.cover,
+                        alignment: Alignment(0, -.2),
                       ),
-                      const Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Colors.transparent, Color(0xff112962)],
-                              stops: [.70, 1],
-                            ),
-                          ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x28264ac1),
+                          blurRadius: 24,
+                          offset: Offset(0, 10),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  fit('Cú Quản Gia Thu Chi', 26, Colors.white),
-                  gap(6),
-                  txt(
-                    'Mỗi ngày một chút, vững vàng hơn.',
-                    14,
-                    const Color(0xffffd966),
+                  gap(26),
+                  fit('Cú Quản Gia Thu Chi', 26, ink),
+                  gap(7),
+                  AnimatedSwitcher(
+                    duration:
+                        MediaQuery.disableAnimationsOf(page)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                    child: Text(
+                      register
+                          ? 'Tạo tài khoản để bắt đầu.'
+                          : 'Đăng nhập để mở sổ thu chi của bạn.',
+                      key: ValueKey(register),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: muted),
+                    ),
                   ),
-                  gap(22),
                 ],
               ),
-            ),
-            gap(12),
-            title(register ? 'Tạo tài khoản' : 'Chào bạn!'),
-            txt(
-              register
-                  ? 'Bắt đầu quản lý tài chính của bạn.'
-                  : 'Đăng nhập để tiếp tục quản lý tài chính.',
-              14,
-              muted,
             ),
             gap(24),
             TextField(
@@ -82,17 +88,60 @@ extension Panels on Home {
                   register
                       ? const [AutofillHints.newPassword]
                       : const [AutofillHints.password],
-              obscureText: true,
-              decoration: const InputDecoration(
+              obscureText: !showPassword,
+              onSubmitted: (_) {
+                if (!busy) auth(register);
+              },
+              decoration: InputDecoration(
                 labelText: 'Mật khẩu',
-                prefixIcon: Icon(Icons.lock_outline),
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  tooltip: showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',
+                  icon: Icon(
+                    showPassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 20,
+                  ),
+                  onPressed: () => update(() => showPassword = !showPassword),
+                ),
               ),
             ),
             gap(20),
-            button(register ? 'Đăng ký' : 'Đăng nhập', () => auth(register)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: StewardDesign.blue,
+                borderRadius: BorderRadius.circular(17),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x332754ef),
+                    offset: Offset(0, 6),
+                    blurRadius: 15,
+                  ),
+                ],
+              ),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(44, 54),
+                ),
+                onPressed: () => auth(register),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(register ? 'Đăng ký' : 'Đăng nhập'),
+                    const SizedBox(width: 10),
+                    const Icon(Icons.arrow_forward_rounded, size: 20),
+                  ],
+                ),
+              ),
+            ),
+            gap(6),
             TextButton(
               onPressed:
                   () => update(() {
+                    showPassword = false;
                     register = !register;
                     error = '';
                   }),
@@ -145,6 +194,7 @@ extension Panels on Home {
   void exitAccount() {
     receipts = {};
     password.clear();
+    showPassword = false;
     mail.clear();
     message.clear();
     clearEntry();
@@ -1257,46 +1307,56 @@ extension Panels on Home {
     'budgets': ('Ngân sách', Icons.savings_outlined),
     'alerts': ('Nhắc hạn', Icons.notifications_none),
   };
-  Widget modules() => box(
-    GridView.count(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 3,
-      mainAxisExtent: 86,
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      children: [
-        for (final e in modulesMap.entries)
-          tap(
-            Container(
-              decoration: BoxDecoration(
-                color: card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: line),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: green.withAlpha(20),
-                      borderRadius: BorderRadius.circular(11),
+  Widget modules() => LayoutBuilder(
+    builder: (_, constraints) {
+      final compact =
+          constraints.maxWidth < 340 ||
+          MediaQuery.textScalerOf(page).scale(12) > 14;
+      return Wrap(
+        runSpacing: 10,
+        children: [
+          for (final (i, e) in modulesMap.entries.indexed)
+            SizedBox(
+              width: constraints.maxWidth / (compact ? 3 : 6),
+              child: tap(
+                Column(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(
+                        e.value.$2,
+                        size: 22,
+                        color:
+                            dark
+                                ? green
+                                : const [
+                                  Color(0xff2857c4),
+                                  Color(0xff087b66),
+                                  Color(0xff8054bc),
+                                  Color(0xffce622d),
+                                  Color(0xffb74472),
+                                  Color(0xff33639f),
+                                ][i],
+                      ),
                     ),
-                    child: Icon(e.value.$2, color: green, size: 20),
-                  ),
-                  gap(5),
-                  Flexible(child: fit(e.value.$1, 12)),
-                ],
+                    gap(6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: fit(e.value.$1, 11, ink),
+                    ),
+                  ],
+                ),
+                () => module(e.key),
               ),
             ),
-            () => module(e.key),
-          ),
-      ],
-    ),
-    pad: 7,
+        ],
+      );
+    },
   );
   void module(String k) {
     if (k == 'alerts') {

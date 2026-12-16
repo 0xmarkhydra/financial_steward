@@ -777,6 +777,7 @@ class Book {
   }
 
   Future<void> edit(void Function(J) change) async {
+    final generation = _sessionGeneration;
     final copy = jsonDecode(jsonEncode(data)) as J;
     change(copy);
     if (!demo) {
@@ -785,6 +786,7 @@ class Book {
         method: 'PUT',
         body: {'data': copy, 'revision': revision},
       );
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
       revision = r['revision'];
     }
     data = copy;

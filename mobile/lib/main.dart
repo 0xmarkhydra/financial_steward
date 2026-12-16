@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -243,12 +244,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     update(() {
       authenticating = false;
       // Face ID can finish before iOS resumes. Keep the privacy overlay until then.
-      if (ok && (lifecycle == AppLifecycleState.resumed ||
-          lifecycle == AppLifecycleState.inactive)) {
+      if (ok &&
+          (lifecycle == AppLifecycleState.resumed ||
+              lifecycle == AppLifecycleState.inactive)) {
         deviceLocked = false;
         error = '';
       } else {
-        error = 'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
+        error =
+            'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
       }
     });
     if (!deviceLocked && !obscured) unawaited(scanPhotos());
@@ -1836,6 +1839,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
       final compact = constraints.maxHeight < 420 || keyboard;
+      final showPhoto =
+          pendingPhotos.isNotEmpty && !scanning && entryDay == null && !aiBusy;
       return Column(
         children: [
           Padding(
@@ -1909,13 +1914,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         itemCount:
                             chat.length +
                             (streaming == null ? 0 : 1) +
-                            (pendingPhotos.isEmpty || entryDay != null || aiBusy
-                                ? 0
-                                : 1),
+                            (showPhoto ? 1 : 0),
                         itemBuilder: (context, index) {
-                          if (pendingPhotos.isNotEmpty &&
-                              entryDay == null &&
-                              !aiBusy) {
+                          if (showPhoto) {
                             if (index == 0) return photoQuestion();
                             index--;
                           }
@@ -2188,25 +2189,46 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['date'] != null) 'Ngày: ${args['date']}',
       if (args['dueDate'] != null) 'Đến hạn: ${args['dueDate']}',
     ].join('\n');
-    final confirmed = await showDialog<bool>(
-      context: page,
-      builder:
-          (dialog) => AlertDialog(
-            scrollable: true,
-            title: const Text('Xác nhận ghi sổ'),
-            content: Text(detail),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Hủy'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Xác nhận lưu'),
-              ),
-            ],
-          ),
-    );
+    final matchesPhoto =
+        photo != null &&
+        action['name'] == 'record_transaction' &&
+        args['amount'] == photo['amount'] &&
+        args['date'] == photo['date'];
+    final confirmed =
+        matchesPhoto &&
+                photo['asset'] != null &&
+                args['type'] == 'expense' &&
+                photo['outgoing'] == true &&
+                !deviceLocked &&
+                !obscured &&
+                !b
+                    .items('transactions')
+                    .any(
+                      (e) =>
+                          e['amount'] == args['amount'] &&
+                          e['date'] == args['date'] &&
+                          e['type'] == 'expense',
+                    )
+            ? true
+            : await showDialog<bool>(
+              context: page,
+              builder:
+                  (dialog) => AlertDialog(
+                    scrollable: true,
+                    title: const Text('Xác nhận ghi sổ'),
+                    content: Text(detail),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialog, false),
+                        child: const Text('Hủy'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialog, true),
+                        child: const Text('Xác nhận lưu'),
+                      ),
+                    ],
+                  ),
+            );
     if (!current()) return;
     if (confirmed != true) {
       update(() => chat.add('Đã hủy. Chưa ghi sổ.'));
@@ -2222,12 +2244,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
-      if (photo != null &&
-          action['name'] == 'record_transaction' &&
-          args['amount'] == photo['amount'] &&
-          args['date'] == photo['date']) {
+      if (matchesPhoto) {
         try {
           await dismissPhoto(photo);
+          if (current()) await deleteRecorded([photo]);
         } catch (_) {
           if (current()) {
             update(
@@ -2258,8 +2278,31 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final typed = raw == message.text;
-    final date = typed ? entryDay : null;
-    final photo = typed ? entryPhoto : null;
+    final replyToPhoto =
+        typed &&
+        entryDay == null &&
+        pendingPhotos.isNotEmpty &&
+        !scanning &&
+        !RegExp(
+          r'bao nhiêu|thế nào|gì|tổng|không|hôm|tháng|tuần|mấy|chưa',
+          caseSensitive: false,
+        ).hasMatch(raw) &&
+        RegExp(
+          r'^(chi|thu)\s+[^0-9?]+$',
+          caseSensitive: false,
+        ).hasMatch(raw.trim());
+    final J? photo =
+        replyToPhoto
+            ? pendingPhotos.first
+            : typed
+            ? entryPhoto
+            : null;
+    final date =
+        photo != null
+            ? DateTime.parse(photo['date'])
+            : typed
+            ? entryDay
+            : null;
     if (raw.trim().isEmpty) return;
     final input =
         date == null

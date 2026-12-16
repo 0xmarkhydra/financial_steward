@@ -22,14 +22,15 @@ J? transferDraft(String text, DateTime today) {
   }
   s = s.replaceAll(RegExp(r'\s+'), ' ');
   if (!RegExp(
-        r'(chuyen (khoan|tien)|giao dich|nhan tien) thanh cong|transfer successful',
+        r'(chuyen (khoan|tien)|thanh toan|giao dich|nhan tien) thanh cong|transfer successful',
       ).hasMatch(s) ||
       RegExp(r'khong thanh cong|that bai|dang xu ly|pending').hasMatch(s)) {
     return null;
   }
-  final m = RegExp(
+  final amounts = RegExp(
     r'(?:^|[ :+-])(\d{1,3}(?:[., ]\d{3})+|\d{1,12})\s*(?:vnd|₫|d)(?![a-z])',
-  ).firstMatch(s);
+  ).allMatches(s);
+  final m = amounts.firstOrNull;
   if (m == null) return null;
   final amount = int.tryParse(m[1]!.replaceAll(RegExp(r'\D'), ''));
   if (amount == null || amount < 1 || amount > 999999999999) return null;
@@ -49,7 +50,17 @@ J? transferDraft(String text, DateTime today) {
     'key': [iso(date), amount, ref ?? s.hashCode].join(':'),
     'amount': amount,
     'date': iso(date),
-    'income': s.contains('nhan tien thanh cong'),
+    if (ref != null &&
+        d != null &&
+        !date.isAfter(today) &&
+        amounts.length == 1 &&
+        RegExp(
+          r'(chuyen (tien|khoan)|thanh toan|transfer) (thanh cong|successful)',
+        ).hasMatch(s) &&
+        !RegExp(
+          r'nhan tien|hoan tien|so du|tien vao|bao co|chuyen noi bo|tien vay|tra no',
+        ).hasMatch(s))
+      'outgoing': true,
   };
 }
 
@@ -100,21 +111,40 @@ extension Receipts on Home {
       }
       final queue = [...pendingPhotos],
           seen = List<String>.from(state['seen'] ?? []);
-      for (final text in batch['texts']) {
+      for (final image in batch['texts']) {
+        final String text = image['text'];
         final draft = transferDraft(text, b.today);
         if (draft == null ||
             seen.contains(draft['key']) ||
             queue.any((e) => e['key'] == draft['key'])) {
           continue;
         }
+        if (image['clear'] == true && draft['outgoing'] == true) {
+          final label = await _photos.invokeMethod<String>('classify', text);
+          if (!current() || receipts != state) return;
+          final category =
+              const {
+                'food': 'Ăn uống',
+                'transport': 'Đi lại',
+                'shopping': 'Mua sắm',
+                'utility': 'Hóa đơn',
+                'health': 'Y tế',
+                'education': 'Học tập',
+                'entertainment': 'Giải trí',
+                'housing': 'Nhà ở',
+              }[label];
+          if (category != null) draft['category'] = category;
+        }
+        draft['asset'] = image['asset'];
         seen.add(draft['key']);
         queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
       }
       await saveQueue({
         'pending': queue,
         'cursor': batch['cursor'],
-        'seen': seen.reversed.take(100).toList().reversed.toList(),
+        'seen': seen.reversed.take(500).toList().reversed.toList(),
       });
+      if (current()) await recordPhotos();
     } catch (_) {
       if (current()) {
         update(
@@ -123,13 +153,103 @@ extension Receipts on Home {
         );
       }
     } finally {
-      scanning = false;
+      if (mounted) update(() => scanning = false);
+    }
+  }
+
+  Future<void> recordPhotos() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() =>
+        mounted &&
+        active &&
+        !deviceLocked &&
+        !obscured &&
+        b.isReminderSession(generation, owner);
+    final ready = pendingPhotos.where((e) => e['category'] != null).toList();
+    if (ready.isEmpty || !current()) return;
+    final rows = b.items('transactions');
+    final fresh =
+        ready
+            .where(
+              (e) =>
+                  !rows.any(
+                    (x) =>
+                        x['id'] == e['id'] ||
+                        (x['date'] == e['date'] &&
+                            x['amount'] == e['amount'] &&
+                            x['type'] == 'expense'),
+                  ) &&
+                  ready
+                          .where(
+                            (x) =>
+                                x['date'] == e['date'] &&
+                                x['amount'] == e['amount'],
+                          )
+                          .length ==
+                      1,
+            )
+            .toList();
+    final done =
+        ready.where((e) => rows.any((x) => x['id'] == e['id'])).toList();
+    if (fresh.isNotEmpty) {
+      try {
+        await b.edit((data) {
+          final transactions = data['transactions'] ??= [];
+          for (final e in fresh) {
+            transactions.add({
+              'id': e['id'],
+              'date': e['date'],
+              'amount': e['amount'],
+              'type': 'expense',
+              'category': e['category'],
+              'note': '',
+            });
+          }
+        });
+      } catch (_) {
+        if (current())
+          update(
+            () =>
+                error =
+                    'Chưa ghi được khoản chi. Cú sẽ thử lại khi mở ứng dụng.',
+          );
+        return;
+      }
+      done.addAll(fresh);
+    }
+    if (!current() || done.isEmpty) return;
+    await saveQueue({
+      ...receipts,
+      'pending': pendingPhotos.where((e) => !done.contains(e)).toList(),
+    });
+    if (!current()) return;
+    update(() {
+      for (final e in done) {
+        chat.add(
+          'Đã ghi chi ${cash(e["amount"])} · ${e["category"]} · ${e["date"]} từ ảnh chuyển khoản.',
+        );
+      }
+    });
+    await deleteRecorded(done);
+  }
+
+  Future<void> deleteRecorded(List items) async {
+    final ids = items.map((e) => e['asset']).whereType<String>().toList();
+    if (ids.isEmpty || deviceLocked || obscured) return;
+    final owner = b.userId, generation = b.sessionGeneration;
+    try {
+      if (await _photos.invokeMethod<bool>('delete', ids) == true) return;
+    } on PlatformException {
+      // The transaction is already saved even when Photos denies deletion.
+    }
+    if (mounted && b.isReminderSession(generation, owner)) {
+      update(() => error = 'Đã ghi sổ. Ảnh vẫn còn trong thư viện.');
     }
   }
 
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Cú chỉ đọc ảnh chụp màn hình mới khi mở ứng dụng. Ảnh và bản nháp ở trên iPhone. Khi bấm Gửi, AI nhận ngày, số tiền và mô tả của bạn. Chỉ ghi sổ sau khi bạn xác nhận.',
+      'Cú chỉ đọc ảnh chụp màn hình mới khi mở ứng dụng. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, đồng bộ giao dịch rồi yêu cầu xóa ảnh. Khoản chưa rõ sẽ được hỏi trong chat.',
       14,
       muted,
     ),
@@ -168,7 +288,7 @@ extension Receipts on Home {
       'Dọn ảnh chụp màn hình',
       Icons.cleaning_services_outlined,
       () => run(cleanScreens),
-      'Kiểm tra 100 ảnh gần nhất, bỏ qua ảnh yêu thích',
+      'Tất cả ảnh màn hình và tên bắt đầu bằng Screen, Chụp màn hình',
     ),
   ]);
 
@@ -179,96 +299,122 @@ extension Receipts on Home {
       return;
     }
     if (items == null) throw 'Hãy cho phép dùng Ảnh trong Cài đặt iPhone.';
-    final selected = <String>{};
+    final protected = pendingPhotos.map((e) => e['asset']).toSet();
+    final rows = items.where((e) => !protected.contains(e['id'])).toList();
+    final selected = rows.map((e) => e['id'] as String).toSet();
+    Widget preview(String asset) => FutureBuilder<Uint8List?>(
+      future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
+      builder:
+          (_, snapshot) =>
+              snapshot.data == null
+                  ? const Icon(Icons.image_outlined)
+                  : Image.memory(snapshot.data!),
+    );
     await sheet('Dọn ảnh', [
       txt(
-        items.isEmpty
-            ? 'Không thấy ảnh trùng hoặc ảnh trên 30 ngày.'
-            : 'Chạm ảnh để xem lớn. Chỉ đánh dấu ảnh muốn xóa. Xóa trong Ảnh có thể đồng bộ qua iCloud.',
+        rows.isEmpty
+            ? 'Không có ảnh màn hình cần dọn.'
+            : 'Đã chọn cả ảnh mới và ảnh yêu thích. Bỏ chọn ảnh cần giữ. Xóa sẽ đồng bộ nếu dùng Ảnh iCloud.',
         14,
         muted,
       ),
-      StatefulBuilder(
-        builder:
-            (context, refresh) => Column(
-              children: [
-                for (final item in items)
-                  ListTile(
-                    leading: Image.memory(item['image'], width: 48),
-                    title: Text(
-                      item['duplicate'] ? 'Bản trùng khớp' : 'Ảnh trên 30 ngày',
-                    ),
-                    subtitle: Text(
-                      iso(
-                        DateTime.fromMillisecondsSinceEpoch(
-                          (item['date'] * 1000).round(),
-                        ),
-                      ),
-                    ),
-                    onTap:
-                        () => showDialog<void>(
-                          context: context,
-                          builder:
-                              (ctx) => Dialog(
-                                child: Stack(
-                                  children: [
-                                    InteractiveViewer(
-                                      child: Image.memory(item['image']),
-                                    ),
-                                    Positioned(
-                                      right: 0,
-                                      child: IconButton.filled(
-                                        tooltip: 'Đóng',
-                                        icon: const Icon(Icons.close),
-                                        onPressed: () => Navigator.pop(ctx),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        ),
-                    trailing: Checkbox(
-                      value: selected.contains(item['id']),
-                      onChanged:
-                          (checked) => refresh(() {
-                            if (checked == true) {
-                              selected.add(item['id']);
-                            } else {
-                              selected.remove(item['id']);
-                            }
-                          }),
-                    ),
+      if (rows.isNotEmpty)
+        StatefulBuilder(
+          builder:
+              (context, refresh) => Column(
+                children: [
+                  CheckboxListTile(
+                    title: Text('Tất cả ${rows.length} ảnh'),
+                    value: selected.length == rows.length,
+                    onChanged:
+                        (all) => refresh(() {
+                          selected.clear();
+                          if (all == true)
+                            selected.addAll(rows.map((e) => e['id'] as String));
+                        }),
                   ),
-                if (selected.isNotEmpty)
-                  button('Xóa ${selected.length} ảnh đã chọn', () async {
-                    if (!b.isReminderSession(generation, owner) ||
-                        deviceLocked) {
-                      return;
-                    }
-                    close();
-                    try {
-                      final ok = await _photos.invokeMethod<bool>(
-                        'delete',
-                        selected.toList(),
-                      );
-                      if (mounted && b.isReminderSession(generation, owner)) {
-                        ScaffoldMessenger.of(page).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              ok == true
-                                  ? 'Đã chuyển ảnh vào Đã xóa gần đây.'
-                                  : 'Chưa xóa ảnh.',
+                  SizedBox(
+                    height: MediaQuery.sizeOf(context).height * 0.42,
+                    child: ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final item = rows[index];
+                        final String asset = item['id'];
+                        return ListTile(
+                          leading: SizedBox(width: 48, child: preview(asset)),
+                          title: Text(
+                            item['name'],
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            iso(
+                              DateTime.fromMillisecondsSinceEpoch(
+                                (item['date'] * 1000).round(),
+                              ),
                             ),
                           ),
+                          onTap:
+                              () => showDialog<void>(
+                                context: context,
+                                builder:
+                                    (_) => Dialog(
+                                      child: InteractiveViewer(
+                                        child: preview(asset),
+                                      ),
+                                    ),
+                              ),
+                          trailing: Checkbox(
+                            value: selected.contains(asset),
+                            onChanged:
+                                (v) => refresh(() {
+                                  if (v == true) {
+                                    selected.add(asset);
+                                  } else {
+                                    selected.remove(asset);
+                                  }
+                                }),
+                          ),
                         );
+                      },
+                    ),
+                  ),
+                  if (selected.isNotEmpty)
+                    button('Xóa ${selected.length} ảnh đã chọn', () async {
+                      if (!b.isReminderSession(generation, owner) ||
+                          deviceLocked) {
+                        return;
                       }
-                    } on PlatformException {
-                      update(() => error = 'Không xóa được ảnh.');
-                    }
-                  }),
-              ],
-            ),
-      ),
+                      close();
+                      try {
+                        final ok = await _photos.invokeMethod<bool>(
+                          'delete',
+                          selected
+                              .difference(
+                                pendingPhotos
+                                    .map((e) => e['asset'])
+                                    .whereType<String>()
+                                    .toSet(),
+                              )
+                              .toList(),
+                        );
+                        if (mounted && b.isReminderSession(generation, owner)) {
+                          ScaffoldMessenger.of(page).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok == true
+                                    ? 'Đã chuyển ảnh vào Đã xóa gần đây.'
+                                    : 'Chưa xóa ảnh.',
+                              ),
+                            ),
+                          );
+                        }
+                      } on PlatformException {
+                        update(() => error = 'Không xóa được ảnh.');
+                      }
+                    }),
+                ],
+              ),
+        ),
     ]);
   }
 
@@ -298,7 +444,7 @@ extension Receipts on Home {
           ),
           gap(6),
           txt(
-            'Cho Cú biết bạn thu hay chi, cho việc gì. Khi gửi, AI chỉ nhận ngày, số tiền và lời bạn viết.',
+            'Trả lời ngay, ví dụ “Chi ăn trưa”. AI nhận ngày, số tiền và lời bạn viết. Ghi xong, Cú sẽ yêu cầu xóa ảnh.',
             14,
             muted,
           ),

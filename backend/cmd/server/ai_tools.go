@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -90,6 +91,9 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 	if err != nil {
 		fail(w, 409, "Không thể xác nhận ghi sổ. Hãy kiểm tra lại dữ liệu.")
 		return
+	}
+	if err := a.finishChatAction(r.Context(), s.user.ID, act); err != nil {
+		log.Print("ai: saved action but failed to update chat history")
 	}
 	response(w, 200, result)
 }

@@ -58,7 +58,13 @@ func (a *server) saveChat(ctx context.Context, owner, thread, question string, p
 	if proposal.Title != "" {
 		answer += "\n\nĐề xuất lời nhắc: " + proposal.Title + " · " + proposal.DueAt
 	}
-	turn, err := json.Marshal([]aiMessage{{Role: "user", Content: question}, {Role: "assistant", Content: answer}})
+	reply := map[string]string{"role": "assistant", "content": answer}
+	if proposal.Action != nil {
+		if key, ok := proposal.Action.Args["requestKey"].(string); ok && key != "" {
+			reply["pendingKey"] = key
+		}
+	}
+	turn, err := json.Marshal([]map[string]string{{"role": "user", "content": question}, reply})
 	if err != nil {
 		return "", err
 	}
@@ -136,4 +142,21 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	response(w, 200, map[string]any{"conversationId": thread, "messages": raw})
+}
+
+func (a *server) finishChatAction(ctx context.Context, owner string, act aiAction) error {
+	key, ok := act.Args["requestKey"].(string)
+	if !ok || key == "" {
+		return nil
+	}
+	text := "Đã ghi sổ."
+	if amount, ok := act.Args["amount"].(float64); ok {
+		text += " " + vnd(amount)
+	}
+	_, err := a.db.ExecContext(ctx, `UPDATE ai_chats SET messages=(
+		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
+			jsonb_build_object('role','assistant','content',$3::text) ELSE m END ORDER BY n)
+		FROM jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n))
+		WHERE user_id=$1 AND messages @> jsonb_build_array(jsonb_build_object('pendingKey',$2::text))`, owner, key, text)
+	return err
 }

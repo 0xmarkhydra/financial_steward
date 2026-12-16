@@ -26,7 +26,8 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	}
 	a := server{db: db}
 	ctx := context.Background()
-	thread, err := a.saveChat(ctx, owner, "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &aiAction{Signature: "secret"}}, time.Now())
+	act := aiAction{Signature: "secret", Args: map[string]any{"requestKey": "key1"}}
+	thread, err := a.saveChat(ctx, owner, "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &act}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +52,15 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	raw := call(owner, "GET", "latest", 200)
 	if !strings.Contains(raw, "**Chào bạn**") || strings.Contains(raw, "secret") || strings.Count(raw, "role") != 4 {
 		t.Fatal(raw)
+	}
+	for _, uid := range []string{other, owner, owner} {
+		if err := a.finishChatAction(ctx, uid, act); err != nil {
+			t.Fatal(err)
+		}
+		got := call(owner, "GET", thread, 200)
+		if strings.Contains(got, "Đã ghi sổ.") != (uid == owner) || strings.Count(got, "role") != 4 {
+			t.Fatal(got)
+		}
 	}
 	if _, err = db.Exec("UPDATE ai_chats SET updated_at="+chatMidnight+"-interval '1 second' WHERE id=$1", thread); err != nil {
 		t.Fatal(err)

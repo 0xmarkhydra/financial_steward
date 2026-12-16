@@ -409,12 +409,12 @@ func TestDocumentIsDataOnly(t *testing.T) {
 			t.Fatal("document exposed tools")
 		}
 		messages := body["messages"].([]any)
-		if len(messages) != 3 || !strings.Contains(messages[1].(map[string]any)["content"].(string), "chi 90k") {
+		if len(messages) != 5 || messages[3].(map[string]any)["content"] != "90k" || !strings.Contains(messages[1].(map[string]any)["content"].(string), "chi 90k") {
 			t.Fatal("missing document")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"record_transaction","arguments":"{}"}}]}}]}`))}, nil
 	})}
-	_, err := requestAIConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "test", []aiMessage{{Role: "user", Content: "Tóm tắt"}}, "", "document", "chi 90k")
+	_, err := requestAIConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "test", []aiMessage{{Role: "user", Content: "[Tài liệu] Tóm tắt"}, {Role: "assistant", Content: "90k"}, {Role: "user", Content: "[Tài liệu] Khoản đó là gì?"}}, "", "document", "chi 90k")
 	if err == nil {
 		t.Fatal("accepted unexpected write")
 	}

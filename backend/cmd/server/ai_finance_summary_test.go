@@ -69,3 +69,52 @@ func TestUpcomingReply(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyRemainingAndCashFollowUp(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "partial", Minimum: 5000000, Balance: 8000000, DueDay: 4},
+		{ID: "paid", Minimum: 3000000, Balance: 5000000, DueDay: 20},
+		{ID: "future", Minimum: 15566000, Balance: 20000000, DueDay: 21},
+	}
+	d.Payments = []finance.Payment{
+		{DebtID: "partial", Date: "2026-12-03", Principal: 2789550},
+		{DebtID: "paid", Period: "2026-12", Date: "2026-11-29", Principal: 3000000},
+	}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Status: "planned", DueDate: "2026-12-22", Amount: 1100000},
+		{Direction: "out", Status: "planned", DueDate: "2027-01-01", Amount: 8000000},
+	}
+	q := []aiMessage{{Role: "user", Content: "tôi còn cần tiêu bao tiền nữa"}}
+	if !monthlyQuestion.MatchString(q[0].Content) {
+		t.Fatal("monthly question routed to budget")
+	}
+	q = append(q, aiMessage{Role: "assistant", Content: "33.714.358 ₫"}, aiMessage{Role: "user", Content: "số tiền còn lại của tôi còn lại khoảng 8tr5"})
+	cash, ok := declaredCash(q[2].Content)
+	if !ok || cash != 8500000 {
+		t.Fatal("wrong cash")
+	}
+	reply := monthlyReply(d, now, &cash)
+	for _, want := range []string{"18.876.450 ₫", "10.376.450 ₫", "2.210.450 ₫", "16.666.000 ₫"} {
+		if !strings.Contains(reply, want) {
+			t.Fatal(reply)
+		}
+	}
+	if got := upcomingOutflows(paymentSchedule(d, now, false))["2026-12"]; got != 16666000 {
+		t.Fatal(got)
+	}
+}
+
+func TestDeclaredCash(t *testing.T) {
+	for _, q := range []string{"Tôi còn 8tr5", "Số dư hiện tại là 8.500.000 ₫", "số tiền còn lại của tôi còn lại khoảng 8tr5", "Mình còn 8,5 triệu"} {
+		if n, ok := declaredCash(q); !ok || n != 8500000 {
+			t.Fatal(q, n, ok)
+		}
+	}
+	for _, q := range []string{"nếu tôi còn 8tr5", "Tôi còn 8tr5?", "Tôi còn nợ 8tr5", "tôi còn 8tr5 phải trả", "hôm qua tôi còn 8tr5", "8tr5", "Tôi còn 85"} {
+		if _, ok := declaredCash(q); ok {
+			t.Fatal(q)
+		}
+	}
+}

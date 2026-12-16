@@ -159,7 +159,7 @@ void main() {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {
       var writes = 0;
       final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: ChatDevice(), client: MockClient((request) async {
-        if (request.url.path.endsWith('reminder-proposal')) {
+        if (request.url.path.endsWith('/ai/chat')) {
           return http.Response(jsonEncode({'proposal': {'message': 'Kiểm tra lời nhắc', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
         }
         writes++;
@@ -186,7 +186,7 @@ void main() {
     final device = ChatDevice();
     var writes = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
-      if (request.url.path.endsWith('reminder-proposal')) {
+      if (request.url.path.endsWith('/ai/chat')) {
         return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       writes++;
@@ -214,7 +214,7 @@ void main() {
     final writes = <Map<String, dynamic>>[];
     final device = ChatDevice();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
-      if (request.url.path.endsWith('reminder-proposal')) {
+      if (request.url.path.endsWith('/ai/chat')) {
         return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       final payload = jsonDecode(request.body) as Map<String, dynamic>;
@@ -333,7 +333,7 @@ void main() {
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(requests, hasLength(1));
-    expect(requests.single.url.path, '/api/v1/ai/reminder-proposal');
+    expect(requests.single.url.path, '/api/v1/ai/chat');
     expect(jsonDecode(requests.single.body)['consent'], isTrue);
     expect(home.chat.last, contains('Bạn muốn nhắc lúc nào?'));
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Ngày mai lúc 9 giờ');

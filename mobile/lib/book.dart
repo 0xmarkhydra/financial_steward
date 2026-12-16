@@ -400,7 +400,7 @@ class Book {
       throw const FormatException('Phản hồi AI chưa hoàn tất.');
     }
     final response = await http.Response.fromStream(res);
-    if (response.statusCode == 409) {
+    if (response.statusCode == 409 && onTool == null) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }
     if (response.statusCode >= 300) {

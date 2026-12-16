@@ -844,6 +844,10 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		return map[string]any{"records": records, "currency": "VND", "note": "Recorded data only; transaction list limited to last 100 stored entries"}, nil
 	}
+	return a.writeMCP(ctx, userID, name, args, nil)
+}
+
+func (a *server) writeMCP(ctx context.Context, userID, name string, args map[string]any, expected *int64) (any, error) {
 	key, _ := args["requestKey"].(string)
 	if len(key) < 8 || len(key) > 100 || strings.TrimSpace(key) != key {
 		return nil, fmt.Errorf("invalid requestKey")
@@ -871,6 +875,9 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 	}
 	if err != sql.ErrNoRows {
 		return nil, fmt.Errorf("cannot check request receipt")
+	}
+	if expected != nil && revision != *expected {
+		return nil, fmt.Errorf("state changed")
 	}
 	previous, err := finance.Decode(raw)
 	if err != nil {

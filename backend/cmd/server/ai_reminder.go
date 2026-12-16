@@ -102,6 +102,7 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, erro
 
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
 	var input struct {
+		Revision     *int64      `json:"revision"`
 		ToolEvents   bool        `json:"toolEvents"`
 		Conversation *string     `json:"conversationId"`
 		Consent      bool        `json:"consent"`
@@ -134,13 +135,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	var financeContext []string
 	var d finance.Data
+	var revision int64
 	if (input.Mode == "mcp" || input.Mode == "chat") && input.Owner != s.user.ID {
 		fail(w, 409, "Tài khoản đã thay đổi.")
 		return
 	}
 	loadBook := func() bool {
 		var raw []byte
-		if err := a.db.QueryRowContext(r.Context(), "SELECT data FROM financial_states WHERE user_id=$1", s.user.ID).Scan(&raw); err != nil {
+		if err := a.db.QueryRowContext(r.Context(), "SELECT revision,data FROM financial_states WHERE user_id=$1", s.user.ID).Scan(&revision, &raw); err != nil {
 			fail(w, http.StatusServiceUnavailable, "Không thể tải dữ liệu tài chính.")
 			return false
 		}
@@ -162,6 +164,48 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if input.Mode == "mcp" {
 			financeContext = append(financeContext, "mcp")
 		}
+	}
+	last := input.Messages[len(input.Messages)-1].Content
+	if cash, ok := declaredCash(last); ok && input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat" {
+		if !loadBook() {
+			return
+		}
+		if input.Revision == nil || revision != *input.Revision {
+			fail(w, 409, "Sổ đã thay đổi.")
+			return
+		}
+		now := time.Now().In(time.FixedZone("ICT", 7*3600))
+		date := now.Format("2006-01-02")
+		opening := cash - finance.CashMovement(d, date, date).Net
+		if opening < 0 {
+			response(w, 200, map[string]any{"proposal": aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}})
+			return
+		}
+		key, err := id()
+		if err != nil {
+			fail(w, 503, "Không thể tạo yêu cầu lưu.")
+			return
+		}
+		_, err = a.writeMCP(r.Context(), s.user.ID, "set_cash_opening", map[string]any{"amount": opening, "date": date, "requestKey": key}, &revision)
+		if err != nil {
+			fail(w, 409, "Không xác nhận được số dư.")
+			return
+		}
+		reply := aiProposal{Message: "Đã cập nhật số dư hiện tại: **" + vnd(cash) + "**."}
+		if n := len(input.Messages); n >= 3 && monthlyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
+			reply.Message += "\n\n" + monthlyReply(d, now, &cash)
+		}
+		result := map[string]any{"proposal": reply, "balanceSaved": true}
+		if input.Conversation != nil {
+			thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply)
+			if err != nil {
+				result["historySaved"] = false
+			} else {
+				result["conversationId"] = thread
+			}
+		}
+		response(w, 200, result)
+		return
 	}
 	allowed, err := reserveAIRequest(r.Context(), a.db, s.user.ID)
 	if err != nil {
@@ -192,8 +236,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		emit = func(delta string) error { return event("delta", delta) }
 	}
 	var proposal aiProposal
-	question := strings.ToLower(strings.Join(strings.Fields(input.Messages[len(input.Messages)-1].Content), " "))
-	direct := input.Mode == "chat" && upcomingQuestion.MatchString(strings.TrimRight(question, "?!. "))
+	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
+	monthly := monthlyQuestion.MatchString(question)
+	direct := input.Mode == "chat" && (monthly || upcomingQuestion.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 	} else {
@@ -214,7 +259,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct {
+		if direct && monthly {
+			proposal = aiProposal{Message: monthlyReply(d, time.Now().In(time.FixedZone("ICT", 7*3600)), nil)}
+		} else if direct {
 			data := mcpFinanceOutputAt(d, tool, time.Now().In(time.FixedZone("ICT", 7*3600))).(map[string]any)
 			missing, _ := data["missingCardStatements"].([]string)
 			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), len(missing))}

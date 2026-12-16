@@ -264,8 +264,25 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			"warning":                    "Estimates depend on manually entered data. A minimum credit-card payment may be less than the full statement balance.",
 		}
 	}
+	upcoming := paymentSchedule(d, now, false)
+	return map[string]any{
+		"asOf": today, "currency": "VND", "deadlines": upcoming,
+		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingCardStatements": missingCardStatements,
+	}
+}
+
+// The calendar includes unpaid items earlier this month. Upcoming queries
+// instead start today and can span the next calendar month.
+func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline {
 	upcoming := make([]mcpDeadline, 0)
+	today := now.Format("2006-01-02")
+	start, asOf := today, today
 	end := now.AddDate(0, 0, 30).Format("2006-01-02")
+	if calendar {
+		start = now.Format("2006-01") + "-01"
+		end = time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+		asOf = ""
+	}
 	debtNames := map[string]string{}
 	for _, v := range d.Debts {
 		debtNames[v.ID] = v.Name
@@ -280,7 +297,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		}
 	}
 	for _, plan := range d.CashPlans {
-		if plan.Status != "planned" || plan.DueDate < today || plan.DueDate > end {
+		if plan.Status != "planned" || plan.DueDate < start || plan.DueDate > end {
 			continue
 		}
 		kind := "scheduled_payable"
@@ -321,7 +338,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			if date > end {
 				break
 			}
-			if date < today {
+			if date < start {
 				continue
 			}
 			projection := phuongProjectRound(g, d.PhuongEntries, round)
@@ -335,16 +352,28 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			}
 		}
 	}
+	type paymentKey struct{ debt, period string }
+	paid := make(map[paymentKey]float64)
+	paidInterest := make(map[paymentKey]float64)
+	for _, p := range d.Payments {
+		period := p.Period
+		if period == "" && len(p.Date) >= 7 {
+			period = p.Date[:7]
+		}
+		key := paymentKey{p.DebtID, period}
+		paid[key] += p.Principal + p.Interest + p.Fee
+		paidInterest[key] += p.Interest
+	}
 	// Anchoring on day 1 prevents Go AddDate from skipping February/short months.
 	for _, v := range d.Debts {
 		if v.Kind == "card" && len(v.CardStatements) > 0 {
 			for _, row := range v.CardStatements {
-				if row.DueDate > end {
+				if row.DueDate > end || (calendar && row.DueDate < start) {
 					continue
 				}
-				left := finance.CardMinimumRemaining(v, row, d.Payments, today)
+				left := finance.CardMinimumRemaining(v, row, d.Payments, asOf)
 				if row.Method == "rollover" {
-					if fee := finance.CardRolloverFeeRemaining(v, row, d.Payments, today); fee > 0 {
+					if fee := finance.CardRolloverFeeRemaining(v, row, d.Payments, asOf); fee > 0 {
 						upcoming = append(upcoming, mcpDeadline{Name: "Phí đáo: " + v.Name, Date: row.DueDate, Amount: fee, Kind: "card_rollover_fee"})
 					}
 					if left > 0 {
@@ -360,11 +389,20 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			continue
 		}
 		if len(v.Installments) > 0 {
+			remainingPaid := paid[paymentKey{v.ID, now.Format("2006-01")}]
 			for _, row := range v.Installments {
-				if row.Date > end {
+				if row.Date > end || (calendar && row.Date < start) {
 					continue
 				}
-				left := finance.InstallmentRemaining(v, row, d.Payments)
+				var left float64
+				if calendar {
+					// Calendar allocates the month's payments to the earliest installments first.
+					amount := row.Principal + row.Interest + row.Fee
+					left = max(0, amount-remainingPaid)
+					remainingPaid = max(0, remainingPaid-amount)
+				} else {
+					left = finance.InstallmentRemaining(v, row, d.Payments)
+				}
 				if left > 0 {
 					upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
 				}
@@ -376,23 +414,26 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			first := time.Date(year, month+time.Month(offset), 1, 0, 0, 0, 0, now.Location())
 			y, m, _ := first.Date()
 			last := time.Date(y, m+1, 0, 0, 0, 0, 0, now.Location()).Day()
-			day := v.DueDay
-			if day > last {
-				day = last
+			if first.Format("2006-01-02") > end {
+				break
 			}
-			date := time.Date(y, m, day, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
-			if date >= today && date <= end {
-				minimum := v.Minimum
-				if v.RepaymentType != "interest_only" && minimum > v.Balance {
-					minimum = v.Balance
-				}
+			date := time.Date(y, m, min(v.DueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+			minimum := v.Minimum
+			if v.RepaymentType != "interest_only" {
+				minimum = min(minimum, v.Balance)
+			}
+			key := paymentKey{v.ID, date[:7]}
+			minimum -= paid[key]
+			interest := v.InterestExpected - paidInterest[key]
+			if minimum <= 0 && v.InterestDueDay > 0 {
+				date = time.Date(y, m, min(v.InterestDueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+				minimum = interest
+			}
+			if minimum > 0 && date >= start && date <= end && date >= v.CreatedAt {
 				upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: date, Amount: minimum, Kind: "recurring_estimate"})
 			}
 		}
 	}
 	sort.SliceStable(upcoming, func(i, j int) bool { return upcoming[i].Date < upcoming[j].Date })
-	return map[string]any{
-		"asOf": today, "currency": "VND", "deadlines": upcoming,
-		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingCardStatements": missingCardStatements,
-	}
+	return upcoming
 }

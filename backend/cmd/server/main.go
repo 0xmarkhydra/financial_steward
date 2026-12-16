@@ -124,6 +124,7 @@ func run() error {
 	mux.HandleFunc("GET /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("DELETE /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
+	mux.HandleFunc("POST /api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
 	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.aiReminderProposal))
 	mux.HandleFunc("GET /api/v1/reminders", a.withAuth(a.listReminders))
 	mux.HandleFunc("GET /api/v1/reminders/notification-snapshot", a.withAuth(a.reminderNotificationSnapshot))
@@ -454,7 +455,7 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			return
 		}
 		requestContext := r.Context()
-		if r.URL.Path == "/api/v1/ai/reminder-proposal" {
+		if r.URL.Path == "/api/v1/ai/reminder-proposal" || r.URL.Path == "/api/v1/ai/chat" {
 			var cancelRequest context.CancelFunc
 			// Tool-assisted answers may make two 20-second provider calls.
 			if r.Header.Get("Accept") == "application/x-ndjson" {
@@ -495,7 +496,7 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			fail(w, 503, "Tạm thời không thể kiểm tra phiên đăng nhập.")
 			return
 		}
-		if r.URL.Path == "/api/v1/ai/reminder-proposal" {
+		if r.URL.Path == "/api/v1/ai/reminder-proposal" || r.URL.Path == "/api/v1/ai/chat" {
 			next(w, r.WithContext(requestContext), session{user: u, hash: hash, web: web})
 		} else {
 			next(w, r.WithContext(ctx), session{user: u, hash: hash, web: web})

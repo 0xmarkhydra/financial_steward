@@ -11,6 +11,7 @@ import (
 	"golang.org/x/text/message"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +96,66 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 
 // Only unqualified upcoming expense questions use the full 30-day window.
 var upcomingQuestion = regexp.MustCompile(`^(sắp tới|thời gian tới|30 ngày tới) (tôi |mình |em |anh )?((mất |cần |phải |sẽ )?(bao nhiêu|bao)( tiền)? (phải |cần )?chi|(cần |phải |sẽ )?chi bao( nhiêu)?( tiền)?|có (những )?khoản (nào (cần |phải )?chi|chi nào)( không| ko| k)?)$`)
+
+var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ giờ đến cuối tháng )?(tôi |mình |em |anh )?(còn |còn phải |còn cần |phải |cần )(chi|tiêu|trả|thanh toán) (bao nhiêu|bao)( tiền)?( nữa)?( trong tháng này| tháng này| đến cuối tháng)?$`)
+
+// Only a standalone present-tense balance declaration can change the book.
+// Never parse an assistant reply, a question, or a hypothetical as a write.
+var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(?:([0-9]{1,6})[,.]([0-9]{1,2}) *(?:tr|triệu)|([0-9]{1,6}) *(?:tr|triệu)([0-9]{0,3})|([0-9]{1,3}(?:[. ][0-9]{3})+|[0-9]{4,12}|0) *(?:đ|₫|vnd)?)(?: thôi)?$`)
+
+func normalizedQuestion(s string) string {
+	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(s), " ")), "?!. ")
+}
+
+func declaredCash(text string) (float64, bool) {
+	if strings.Contains(text, "?") {
+		return 0, false
+	}
+	q := normalizedQuestion(text)
+	m := cashDeclaration.FindStringSubmatch(q)
+	if m == nil {
+		return 0, false
+	}
+	digits := strings.NewReplacer(".", "", " ", "").Replace(m[5])
+	if digits == "" {
+		whole, fraction := m[1]+m[3], m[2]+m[4]
+		digits = whole + fraction + strings.Repeat("0", 6-len(fraction))
+	}
+	amount, err := strconv.ParseInt(digits, 10, 64)
+	return float64(amount), err == nil && amount <= 999999999999
+}
+
+func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Sprintf("%.0f ₫", n) }
+
+func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
+	rows := paymentSchedule(d, now, true)
+	total := upcomingOutflows(rows)[now.Format("2006-01")]
+	past := 0.0
+	for _, row := range rows {
+		if row.Date < now.Format("2006-01-02") && outflowLabels[row.Kind] != "" {
+			past += row.Amount
+		}
+	}
+	p := message.NewPrinter(language.Vietnamese)
+	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
+	if cash != nil {
+		diff := *cash - total
+		result := "dư"
+		if diff < 0 {
+			result = "thiếu"
+			diff = -diff
+		}
+		if diff == 0 {
+			text += "\n\nSố tiền bạn vừa nêu vừa đủ cho các khoản này."
+		} else {
+			text += p.Sprintf("\n\nVới **%.0f ₫** bạn vừa nêu, bạn %s khoảng **%.0f ₫** nếu không có thêm thu chi.", *cash, result, diff)
+		}
+	}
+	if past > 0 {
+		text += p.Sprintf("\n\n- Đã qua ngày hẹn, chưa ghi nhận thanh toán đủ: **%.0f ₫**\n- Từ hôm nay đến cuối tháng: **%.0f ₫**", past, total-past)
+	}
+	return text
+}
 
 var outflowLabels = map[string]string{
 	"scheduled_payable": "Đã lên lịch", "phuong_contribution": "Đóng phường", "card_rollover_fee": "Phí đáo hạn",
@@ -183,6 +244,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			continue
 		}
 		result := mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
+		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
+			result["calendarRemainingPayable"] = upcomingOutflows(paymentSchedule(d, now, true))[now.Format("2006-01")]
+			summary += "\nCòn phải trả tháng này là calendarRemainingPayable, đã trừ thanh toán. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
+		}
 		delete(result, "cashOpening")
 		delete(result, "categorySuggestions")
 		if missing, ok := result["missingCardStatements"].([]string); ok {

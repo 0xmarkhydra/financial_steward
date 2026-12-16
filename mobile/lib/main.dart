@@ -1430,6 +1430,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget toolLine(String tool, {bool running = false}) {
     final label = switch (tool) {
+      'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
@@ -2152,7 +2153,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             aiMessages.removeRange(0, 2);
           }
           final result = await b.api(
-            'ai/reminder-proposal',
+            'ai/chat',
             onTool: (tool) {
               if (mounted &&
                   streaming == partial &&
@@ -2173,6 +2174,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'mode': 'chat',
               'conversationId': conversationId,
               'toolEvents': true,
+              'revision': b.revision,
               'owner': owner,
               'messages': [
                 ...aiMessages,
@@ -2180,6 +2182,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ],
             },
           );
+          if (result['balanceSaved'] == true &&
+              mounted &&
+              b.isReminderSession(generation, owner)) {
+            try {
+              await b.reload();
+              if (mounted && b.isReminderSession(generation, owner))
+                update(() {});
+            } catch (_) {
+              if (mounted && b.isReminderSession(generation, owner)) {
+                update(
+                  () => error = 'Đã lưu số dư. Tải lại trang để cập nhật lịch.',
+                );
+              }
+            }
+          }
           if (!mounted ||
               !b.isReminderSession(generation, owner) ||
               epoch != aiEpoch)
@@ -2197,6 +2214,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           } else if (result['conversationId'] is String) {
             conversationId = result['conversationId'] as String;
           }
+          if (result['balanceSaved'] == true) activeTool = 'set_cash_opening';
           if (activeTool != null) usedTools[chat.length] = activeTool!;
           final action = proposal['action'];
           if (action != null) {
@@ -2333,6 +2351,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               final status = e is SessionApiError ? e.status : null;
               update(
                 () => chat.add(switch (status) {
+                  409 =>
+                    'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',
                   429 => 'Đã hết lượt AI. Hãy thử lại sau.',
                   503 =>
                     'AI chưa sẵn sàng. Bạn vẫn có thể nhập trực tiếp bằng biểu mẫu.',

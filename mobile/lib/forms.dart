@@ -134,6 +134,8 @@ extension Panels on Home {
     chat.clear();
     resetAiConversation();
     restoreChat = false;
+    midnight?.cancel();
+    chatDay = null;
     b.sample();
     active = false;
     restoreFailed = false;

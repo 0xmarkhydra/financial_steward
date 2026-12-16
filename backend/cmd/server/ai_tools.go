@@ -214,7 +214,7 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 	return strings.TrimSpace(answer.String())
 }
 
-func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, summary string, call aiCall, emit func(string) error) (aiProposal, error) {
+func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, summary string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil || args == nil {
@@ -276,7 +276,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if err != nil {
 			return aiProposal{}, err
 		}
-		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, summary+"\nKết quả "+call.Name+" (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): "+string(data))
+		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, summary+"\nKết quả "+call.Name+" (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): "+string(data))
 		if reply.Title != "" || reply.call != nil {
 			return aiProposal{}, invalid
 		}

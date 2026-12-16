@@ -40,6 +40,29 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int aiEpoch = 0;
   String conversationId = '';
   bool restoreChat = false;
+  DateTime? chatDay;
+  Timer? midnight;
+
+  void checkChatDay() {
+    midnight?.cancel();
+    if (!mounted || !active || b.demo) return;
+    final today = b.today;
+    if (chatDay != null && today != chatDay && !aiBusy) {
+      update(() {
+        chat.clear();
+        resetAiConversation();
+      });
+    }
+    if (!aiBusy) chatDay = today;
+    final next = DateTime.utc(
+      today.year,
+      today.month,
+      today.day + 1,
+    ).subtract(const Duration(hours: 7));
+    final delay = next.difference(DateTime.now().toUtc());
+    if (delay > Duration.zero) midnight = Timer(delay, checkChatDay);
+  }
+
   int? aiGeneration;
   final aiMessages = <J>[];
 
@@ -106,6 +129,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    midnight?.cancel();
     b.dispose();
     mail.dispose();
     password.dispose();
@@ -117,6 +141,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     lifecycle = state;
+    if (state == AppLifecycleState.resumed && chatDay != null) checkChatDay();
     if (!b.nativeSession || !active || b.demo) return;
     update(() {
       obscured = state != AppLifecycleState.resumed;
@@ -316,6 +341,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == 2 && tab != 2) {
       beforeChat = tab;
+      checkChatDay();
       if (restoreChat && !b.demo) {
         restoreChat = false;
         unawaited(run(() => openChat('latest')));
@@ -1807,7 +1833,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
-                'Chat AI được lưu theo tài khoản. AI dùng ngữ cảnh chat và số liệu ẩn tên khi cần.',
+                'Mỗi ngày một cuộc trò chuyện mới. Quản gia có thể tham khảo các chat đã lưu của bạn.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
@@ -1999,6 +2025,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void ask(String input) async {
+    checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
@@ -2374,6 +2401,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               aiBusy = false;
             });
           partial.dispose();
+          if (mounted && epoch == aiEpoch) checkChatDay();
         }
         return;
       }

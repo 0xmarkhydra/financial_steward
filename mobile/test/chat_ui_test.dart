@@ -77,6 +77,15 @@ void main() {
     expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
     expect(home.aiMessages.length, 2);
     expect(find.byType(MarkdownBody), findsOneWidget);
+    home.message.text = 'Tin nhắn đang viết';
+    home.chatDay = book.today.subtract(const Duration(days: 1));
+    home.conversationId = 'yesterday';
+    home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(home.chat, isEmpty);
+    expect(home.aiMessages, isEmpty);
+    expect(home.conversationId, isEmpty);
+    expect(home.message.text, 'Tin nhắn đang viết');
   });
 
   testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {

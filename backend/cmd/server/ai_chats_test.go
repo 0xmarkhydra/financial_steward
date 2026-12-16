@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestChatOwnerAndDeletion(t *testing.T) {
@@ -25,14 +26,14 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	}
 	a := server{db: db}
 	ctx := context.Background()
-	thread, err := a.saveChat(ctx, owner, "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &aiAction{Signature: "secret"}})
+	thread, err := a.saveChat(ctx, owner, "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &aiAction{Signature: "secret"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = a.saveChat(ctx, other, thread, "x", aiProposal{}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = a.saveChat(ctx, other, thread, "x", aiProposal{}, time.Now()); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
-	if _, err = a.saveChat(ctx, owner, thread, "5-1", aiProposal{Message: "4"}); err != nil {
+	if _, err = a.saveChat(ctx, owner, thread, "5-1", aiProposal{Message: "4"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	call := func(uid, method, key string, status int) string {
@@ -51,6 +52,26 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	if !strings.Contains(raw, "**Chào bạn**") || strings.Contains(raw, "secret") || strings.Count(raw, "role") != 4 {
 		t.Fatal(raw)
 	}
+	if _, err = db.Exec("UPDATE ai_chats SET updated_at="+chatMidnight+"-interval '1 second' WHERE id=$1", thread); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(owner, "GET", "latest", 200); strings.Contains(got, "messages") {
+		t.Fatal("restored yesterday", got)
+	}
+	call(owner, "GET", thread, 200)
+	recall := func(uid, current string, n int) string {
+		got, err := a.chatMemory(ctx, uid, current, "Chào", n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if !strings.Contains(recall(owner, "", 0), "Chào") || recall(other, "", 0) != "" || recall(owner, thread, 4) != "" {
+		t.Fatal("wrong memory scope")
+	}
 	call(owner, "DELETE", thread, 200)
+	if recall(owner, "", 0) != "" {
+		t.Fatal("deleted conversation was recalled")
+	}
 	call(owner, "GET", thread, 404)
 }

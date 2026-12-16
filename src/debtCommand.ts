@@ -2,6 +2,7 @@ import type { FinanceData, Debt, Installment } from './types';
 import { addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
+import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 
 export type ReminderKind = 'debt' | 'interest' | 'rollover' | 'budget' | 'phuong';
 export type Severity = 'overdue' | 'urgent' | 'upcoming' | 'info';
@@ -80,6 +81,18 @@ function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'inte
 export function financeReminders(data:FinanceData,asOf=localISO()):FinanceReminder[]{
   const out:FinanceReminder[]=[];
   for(const d of data.debts){
+    if(d.cardStatements?.length){
+      for(const s of d.cardStatements){
+        const delta=daysUntil(s.dueDate,asOf); if(delta>30)continue;
+        const left=cardMinimumRemaining(data,d,s,asOf);
+        if(left>0)out.push({id:'card-minimum:'+d.id+':'+s.period,kind:'debt',severity:scoreDue(delta),title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+d.name,date:s.dueDate,days:delta,amount:left,target:'debts',detail:'Số tiền còn thiếu theo sao kê và bản ghi thanh toán; đối chiếu ghi có ngân hàng.'});
+        if(s.method==='rollover'){
+          const fee=cardRolloverFeeRemaining(data,d,s,asOf);
+          if(fee>0)out.push({id:'card-fee:'+d.id+':'+s.period,kind:'rollover',severity:scoreDue(delta),title:'Phí đáo: '+d.name,date:s.dueDate,days:delta,amount:fee,target:'debts',detail:'Phí dịch vụ riêng, không phải tiền thanh toán tối thiểu cho ngân hàng.'});
+        }
+      }
+      continue;
+    }
     if(d.installments?.length){
       if(d.balance>0)for(const row of d.installments){
         const delta=daysUntil(row.date,asOf); if(delta>30)continue;
@@ -96,7 +109,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
   const currentMonth=monthKey(asOf);
   const prevMonth=addMonths(currentMonth,-1);
   for(const d of data.debts){
-    if(d.balance<=0||d.installments?.length)continue;
+    if(d.balance<=0||d.installments?.length||d.cardStatements?.length)continue;
     for(const kind of ['debt','interest'] as const){
       const dueDay=kind==='debt'?d.dueDay:d.interestDueDay;
       const amount=kind==='debt'?d.minimum:d.interestExpected;
@@ -115,6 +128,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
     const delta=daysUntil(r.dueDate,asOf);
     if(delta>30)continue;
     const d=data.debts.find(v=>v.id===r.debtId);
+    if(r.kind==='card'&&d?.cardStatements?.some(s=>s.period===monthKey(r.dueDate)))continue;
     out.push({
       id:'rollover:'+r.id,kind:'rollover',severity:scoreDue(delta),
       title:(r.kind==='card'?'Đáo thẻ: ':'Đáo hạn nợ: ')+(d?.name||'Khoản nợ'),

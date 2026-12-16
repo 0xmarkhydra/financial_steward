@@ -1,0 +1,398 @@
+import 'package:app/main.dart';
+import 'package:app/book.dart';
+import 'package:app/device_session.dart';
+import 'dart:convert';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class AIChatApp extends Steward {
+  const AIChatApp(this.book, {super.key});
+  final Book book;
+  @override
+  State<Steward> createState() => AIChatHome();
+}
+
+class AIChatHome extends Home {
+  @override
+  Book get b => (widget as AIChatApp).book;
+}
+
+class NoDevice extends DeviceSession {
+  @override
+  bool get supported => false;
+}
+
+class ChatDevice extends DeviceSession {
+  String? pending;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> read(String url) async => null;
+  @override
+  Future<String?> readReminder(String url, String userId) async => pending;
+  @override
+  Future<void> writeReminder(String url, String userId, String value) async { pending = value; }
+  @override
+  Future<void> clearReminder(String url, String userId) async { pending = null; }
+}
+
+void main() {
+  testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
+    var writes = 0;
+    final action = {
+      'name': 'record_transaction',
+      'arguments': {'type': 'expense', 'amount': 85000, 'date': '2026-12-16', 'category': 'Ăn trưa'},
+      'signature': 'test',
+    };
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/state')) return http.Response('{"revision":2,"data":{}}', 200);
+      final body = jsonDecode(utf8.decode(request.bodyBytes));
+      if (path.endsWith('/confirm')) {
+        expect(body, {'confirmed': true, 'action': action});
+        writes++;
+        return http.Response('{"saved":true}', 200);
+      }
+      expect(body['mode'], 'mcp');
+      return http.Response(jsonEncode({'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    for (final choice in ['Hủy', 'Xác nhận lưu']) {
+      home.ask('Ghi giúp ăn trưa 85k hôm nay');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Đồng ý gửi'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Ăn trưa'), findsOneWidget);
+      expect(writes, 0);
+      await t.tap(find.text(choice));
+      await t.pumpAndSettle();
+    }
+    expect(writes, 1);
+    expect(book.revision, 2);
+    expect(home.chat.last, contains('Đã ghi sổ'));
+  });
+  for (final cancel in [true, false]) {
+    testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {
+      var writes = 0;
+      final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: ChatDevice(), client: MockClient((request) async {
+        if (request.url.path.endsWith('reminder-proposal')) {
+          return http.Response(jsonEncode({'proposal': {'message': 'Kiểm tra lời nhắc', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        }
+        writes++;
+        return http.Response('{}', 500);
+      }));
+      await t.pumpWidget(AIChatApp(book));
+      await t.pumpAndSettle();
+      final home = t.state<AIChatHome>(find.byType(AIChatApp));
+      home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+      await t.pumpAndSettle();
+      await t.tap(find.text('Trợ lý'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
+      await t.pump();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Đồng ý gửi'));
+      await t.pumpAndSettle();
+      if (!cancel) book.sample();
+      await t.tap(find.text(cancel ? 'Hủy' : 'Xác nhận lưu'));
+      await t.pumpAndSettle();
+      expect(writes, 0);
+    });
+  }
+  testWidgets('chat hướng dẫn kiểm tra yêu cầu chờ khi lưu mất phản hồi', (t) async {
+    final device = ChatDevice();
+    var writes = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
+      if (request.url.path.endsWith('reminder-proposal')) {
+        return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      }
+      writes++;
+      throw http.ClientException('mất kết nối');
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xác nhận lưu'));
+    await t.pumpAndSettle();
+    expect(writes, 1);
+    expect(device.pending, isNotNull);
+    expect(home.chat.last, contains('có thể đã được lưu'));
+    expect(home.chat.last, contains('Nhắc hạn'));
+  });
+  testWidgets('đề xuất AI chỉ tạo lời nhắc sau xác nhận', (t) async {
+    final writes = <Map<String, dynamic>>[];
+    final device = ChatDevice();
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
+      if (request.url.path.endsWith('reminder-proposal')) {
+        return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      }
+      final payload = jsonDecode(request.body) as Map<String, dynamic>;
+      writes.add(payload);
+      return http.Response(jsonEncode({'reminder': {...payload, 'id': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'revision': 1}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    expect(writes, isEmpty);
+    expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
+    await t.tap(find.text('Xác nhận lưu'));
+    await t.pumpAndSettle();
+    expect(writes.single['title'], 'Trả tiền điện');
+    expect(writes.single['dueAt'], '2099-01-02T09:30:00+07:00');
+    expect(writes.single['timeZone'], 'Asia/Ho_Chi_Minh');
+    expect(device.pending, isNull);
+  });
+  testWidgets('AI hết phiên đăng nhập sẽ thoát tài khoản', (t) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async => http.Response('{}', 401)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(book.token, isEmpty);
+  });
+  testWidgets('không gửi yêu cầu AI thứ hai khi yêu cầu trước đang chờ', (t) async {
+    final response = Completer<http.Response>();
+    var requests = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) {
+      requests++;
+      return response.future;
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pump();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi việc khác');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Đồng ý gửi'), findsNothing);
+    expect(requests, 1);
+    response.complete(http.Response('{}', 503));
+    await t.pumpAndSettle();
+  });
+  testWidgets('nhắc qua chat hỏi đồng ý trước khi gửi tin nhắn', (t) async {
+    var requests = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+      requests++;
+      return http.Response('{}', 500);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('OpenAI'), findsWidgets);
+    expect(requests, 0);
+    await t.tap(find.text('Không gửi'));
+    await t.pumpAndSettle();
+    expect(requests, 0);
+  });
+  testWidgets('đồng ý gửi nhận câu hỏi bổ sung từ AI', (t) async {
+    final requests = <http.Request>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+      requests.add(request);
+      return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc lúc nào?', 'title': '', 'dueAt': '', 'timeZone': ''}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi trả tiền điện');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, '/api/v1/ai/reminder-proposal');
+    expect(jsonDecode(requests.single.body)['consent'], isTrue);
+    expect(home.chat.last, contains('Bạn muốn nhắc lúc nào?'));
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Ngày mai lúc 9 giờ');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đồng ý gửi'));
+    await t.pumpAndSettle();
+    expect(requests, hasLength(2));
+    expect(jsonDecode(requests.last.body)['messages'], [
+      {'role': 'user', 'content': 'Nhắc tôi trả tiền điện'},
+      {'role': 'assistant', 'content': 'Bạn muốn nhắc lúc nào?'},
+      {'role': 'user', 'content': 'Ngày mai lúc 9 giờ'},
+    ]);
+  });
+  Future<void> openAssistant(WidgetTester t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(393, 852);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('câu nhắc không mở nhầm giao dịch', (t) async {
+    await openAssistant(t);
+    await t.enterText(
+      find.byKey(const ValueKey('assistant-input')),
+      'nhắc tôi ngày 15',
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm giao dịch'), findsNothing);
+    final reply = t.state<Home>(find.byType(Steward)).chat.last;
+    expect(reply, contains('Chưa kết nối AI'));
+    expect(reply, contains('Lời nhắc cá nhân'));
+  });
+
+  testWidgets('số tiền đứng đầu mở khoản chi, không trả danh sách nợ', (t) async {
+    await openAssistant(t);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), '40k tiền cacao uống');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm giao dịch'), findsOneWidget);
+    expect(find.text('cacao uống'), findsOneWidget);
+    expect(find.text('40000'), findsOneWidget);
+    expect(find.text('Chi'), findsWidgets);
+  });
+
+  testWidgets('câu chi có số tiền vẫn mở giao dịch', (t) async {
+    await openAssistant(t);
+    await t.enterText(
+      find.byKey(const ValueKey('assistant-input')),
+      'Ăn trưa 85k',
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm giao dịch'), findsOneWidget);
+  });
+
+  for (final viewport in [
+    const Size(320, 640),
+    const Size(320, 852),
+    const Size(393, 852),
+    const Size(1024, 852),
+  ]) {
+    testWidgets('chat layout and send at ${viewport.width}x${viewport.height}', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = viewport;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.pumpWidget(const Steward());
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Khám phá bằng dữ liệu mẫu'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Trợ lý'));
+      await t.pumpAndSettle();
+      expect(find.text('Hôm nay mình quản lý tiền thế nào?'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.tap(find.byTooltip('Cài đặt'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Đêm trăng'));
+      await t.pumpAndSettle();
+      expect(t.state<Home>(find.byType(Steward)).dark, isTrue);
+      expect(t.takeException(), isNull);
+      t.view.viewInsets = const FakeViewPadding(bottom: 310);
+      addTearDown(t.view.resetViewInsets);
+      await t.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(t.takeException(), isNull);
+      await t.enterText(
+        find.byKey(const ValueKey('assistant-input')),
+        'Cuối tháng',
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      expect(t.state<Home>(find.byType(Steward)).chat.length, 2);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is SelectableText &&
+              (w.data ?? '').contains('Dự kiến cuối tháng'),
+        ),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Cuộc trò chuyện mới'));
+      await t.pumpAndSettle();
+      expect(find.text('Hôm nay mình quản lý tiền thế nào?'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+}

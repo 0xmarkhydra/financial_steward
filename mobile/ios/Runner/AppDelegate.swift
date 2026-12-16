@@ -1,13 +1,485 @@
 import Flutter
 import UIKit
+import UserNotifications
+
+protocol ReminderNotificationCenter {
+  func permission(_ completion: @escaping (String) -> Void)
+  func requestPermission(_ completion: @escaping (Error?) -> Void)
+  func pending(_ completion: @escaping ([UNNotificationRequest]) -> Void)
+  func delivered(_ completion: @escaping ([String]) -> Void)
+  func add(_ request: UNNotificationRequest, _ completion: @escaping (Error?) -> Void)
+  func removePending(_ identifiers: [String])
+  func removeDelivered(_ identifiers: [String])
+}
+
+struct SystemReminderNotificationCenter: ReminderNotificationCenter {
+  private let center = UNUserNotificationCenter.current()
+
+  func permission(_ completion: @escaping (String) -> Void) {
+    center.getNotificationSettings { settings in
+      switch settings.authorizationStatus {
+      case .notDetermined: completion("notDetermined")
+      case .authorized, .provisional: completion("authorized")
+      default: completion("denied")
+      }
+    }
+  }
+  func requestPermission(_ completion: @escaping (Error?) -> Void) {
+    center.requestAuthorization(options: [.alert, .sound]) { _, error in completion(error) }
+  }
+  func pending(_ completion: @escaping ([UNNotificationRequest]) -> Void) {
+    center.getPendingNotificationRequests(completionHandler: completion)
+  }
+  func delivered(_ completion: @escaping ([String]) -> Void) {
+    center.getDeliveredNotifications { completion($0.map { $0.request.identifier }) }
+  }
+  func add(_ request: UNNotificationRequest, _ completion: @escaping (Error?) -> Void) {
+    center.add(request, withCompletionHandler: completion)
+  }
+  func removePending(_ identifiers: [String]) {
+    center.removePendingNotificationRequests(withIdentifiers: identifiers)
+  }
+  func removeDelivered(_ identifiers: [String]) {
+    center.removeDeliveredNotifications(withIdentifiers: identifiers)
+  }
+}
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  var reminderCenter: ReminderNotificationCenter = SystemReminderNotificationCenter()
+  private var reminderJobs: [(@escaping () -> Void) -> Void] = []
+  private var reminderBusy = false
+  private var reminderVersions: [String: Int] = [:]
+
+  func presentReminderInForeground(_ identifier: String, completion: (UNNotificationPresentationOptions) -> Void) -> Bool {
+    guard identifier.hasPrefix("steward.reminder.") else { return false }
+    if #available(iOS 14.0, *) { completion([.banner, .list, .sound]) }
+    else { completion([.alert, .sound]) }
+    return true
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if !presentReminderInForeground(notification.request.identifier, completion: completionHandler) {
+      super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
+    }
+  }
+
+  private func onMain(_ body: @escaping () -> Void) {
+    if Thread.isMainThread { body() } else { DispatchQueue.main.async(execute: body) }
+  }
+
+  private func enqueueReminder(_ job: @escaping (@escaping () -> Void) -> Void) {
+    reminderJobs.append(job)
+    runNextReminder()
+  }
+
+  private func runNextReminder() {
+    guard !reminderBusy, !reminderJobs.isEmpty else { return }
+    reminderBusy = true
+    let job = reminderJobs.removeFirst()
+    job { [weak self] in
+      self?.onMain {
+        self?.reminderBusy = false
+        self?.runNextReminder()
+      }
+    }
+  }
+
+  private func enabledKey(_ owner: String) -> String { "steward.reminder.enabled.\(owner)" }
+  private func leaseKey(_ owner: String) -> String { "steward.reminder.lease.\(owner)" }
+  private func cleanupKey(_ owner: String) -> String { "steward.reminder.cleanup.\(owner)" }
+  private func batchKey(_ owner: String) -> String { "steward.reminder.batch.\(owner)" }
+  private func ownerPrefix(_ owner: String) -> String { "steward.reminder.\(owner)." }
+  private func saveDefaults() -> Bool { UserDefaults.standard.synchronize() }
+
+  private func reminderError(_ code: String, _ message: String) -> FlutterError {
+    FlutterError(code: code, message: message, details: nil)
+  }
+
+  private func current(_ owner: String, _ session: String, _ version: Int) -> Bool {
+    UserDefaults.standard.string(forKey: leaseKey(owner)) == session &&
+      (reminderVersions[owner] ?? 0) == version &&
+      UserDefaults.standard.string(forKey: cleanupKey(owner)) == nil
+  }
+
+  private func removeRequests(
+    _ center: ReminderNotificationCenter,
+    matching: @escaping (String) -> Bool,
+    delivered: Bool,
+    completion: @escaping (Bool) -> Void
+  ) {
+    center.pending { pending in self.onMain {
+      let ids = pending.map(\.identifier).filter(matching)
+      let remove = { (deliveredIDs: [String]) in
+        center.removePending(ids)
+        if delivered { center.removeDelivered(deliveredIDs.filter(matching)) }
+        center.pending { remaining in self.onMain {
+          guard !remaining.map(\.identifier).contains(where: matching) else {
+            completion(false)
+            return
+          }
+          if delivered {
+            center.delivered { remainingDelivered in self.onMain {
+              completion(!remainingDelivered.contains(where: matching))
+            } }
+          } else {
+            completion(true)
+          }
+        } }
+      }
+      if delivered {
+        center.delivered { ids in self.onMain { remove(ids) } }
+      } else {
+        remove([])
+      }
+    } }
+  }
+
+  private func recoverReminder(_ owner: String, _ center: ReminderNotificationCenter, _ completion: @escaping (Bool) -> Void) {
+    let defaults = UserDefaults.standard
+    if let token = defaults.string(forKey: cleanupKey(owner)) {
+      defaults.removeObject(forKey: enabledKey(owner))
+      removeRequests(center, matching: { $0.hasPrefix(self.ownerPrefix(owner)) }, delivered: true) { removed in
+        guard removed, defaults.string(forKey: self.cleanupKey(owner)) == token else {
+          completion(false)
+          return
+        }
+        defaults.removeObject(forKey: self.batchKey(owner))
+        defaults.removeObject(forKey: self.cleanupKey(owner))
+        let saved = self.saveDefaults()
+        if !saved { defaults.set(token, forKey: self.cleanupKey(owner)) }
+        completion(saved)
+      }
+      return
+    }
+    guard let batch = defaults.dictionary(forKey: batchKey(owner)),
+          let phase = batch["phase"] as? String,
+          let prefix = batch["prefix"] as? String,
+          prefix.hasPrefix(ownerPrefix(owner)) else {
+      completion(defaults.object(forKey: batchKey(owner)) == nil)
+      return
+    }
+    let obsolete = Set((batch["obsolete"] as? [String] ?? []).filter { $0.hasPrefix(ownerPrefix(owner)) })
+    guard phase == "installing" || phase == "committed" else { completion(false); return }
+    removeRequests(center, matching: { id in
+      phase == "installing" ? id.hasPrefix(prefix) : obsolete.contains(id)
+    }, delivered: false) { removed in
+      guard removed, defaults.string(forKey: self.cleanupKey(owner)) == nil else {
+        completion(false)
+        return
+      }
+      defaults.removeObject(forKey: self.batchKey(owner))
+      let saved = self.saveDefaults()
+      if !saved { defaults.set(batch, forKey: self.batchKey(owner)) }
+      completion(saved)
+    }
+  }
+
+  private func recoverAllReminders() {
+    let prefixes = ["steward.reminder.cleanup.", "steward.reminder.batch."]
+    let owners = Set(UserDefaults.standard.dictionaryRepresentation().keys.compactMap { key -> String? in
+      guard let prefix = prefixes.first(where: { key.hasPrefix($0) }),
+            let owner = UUID(uuidString: String(key.dropFirst(prefix.count))) else { return nil }
+      return owner.uuidString.lowercased()
+    })
+    for owner in owners {
+      enqueueReminder { done in self.recoverReminder(owner, self.reminderCenter) { _ in done() } }
+    }
+  }
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let notificationCenter = UNUserNotificationCenter.current()
+    if notificationCenter.delegate == nil { notificationCenter.delegate = self }
+    recoverAllReminders()
+    FlutterMethodChannel(
+      name: "cloud.financialsteward.app/notifications",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterError(code: "unavailable", message: "Không thể quản lý thông báo.", details: nil))
+        return
+      }
+      self.handleReminderCall(call, result: result)
+    }
+  }
+
+  private func enableReminder(
+    _ owner: String, _ session: String, _ version: Int,
+    _ center: ReminderNotificationCenter, _ result: @escaping FlutterResult,
+    _ done: @escaping () -> Void
+  ) {
+    func finish(_ permission: String) {
+      guard current(owner, session, version) else {
+        result(reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
+      }
+      if permission == "authorized" {
+        let previous = UserDefaults.standard.string(forKey: enabledKey(owner))
+        UserDefaults.standard.set(UUID().uuidString, forKey: enabledKey(owner))
+        guard saveDefaults() else {
+          if let previous = previous { UserDefaults.standard.set(previous, forKey: enabledKey(owner)) }
+          else { UserDefaults.standard.removeObject(forKey: enabledKey(owner)) }
+          result(reminderError("storage", "Không thể lưu lựa chọn thông báo.")); done(); return
+        }
+      }
+      result(["permission": permission, "enabled": permission == "authorized"])
+      done()
+    }
+    center.permission { permission in self.onMain {
+      guard self.current(owner, session, version) else {
+        result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
+      }
+      if permission != "notDetermined" { finish(permission); return }
+      center.requestPermission { error in self.onMain {
+        guard error == nil else {
+          result(self.reminderError("permission", "Không thể yêu cầu quyền thông báo.")); done(); return
+        }
+        center.permission { updated in self.onMain { finish(updated) } }
+      } }
+    } }
+  }
+
+  private func replaceReminders(
+    _ owner: String, _ session: String, _ version: Int, _ reminders: [(String, Double)],
+    _ center: ReminderNotificationCenter, _ result: @escaping FlutterResult,
+    _ done: @escaping () -> Void
+  ) {
+    let defaults = UserDefaults.standard
+    guard defaults.string(forKey: enabledKey(owner)) != nil else {
+      result(reminderError("disabled", "Thông báo chưa được bật.")); done(); return
+    }
+    center.permission { permission in self.onMain {
+      guard self.current(owner, session, version) else {
+        result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
+      }
+      guard permission == "authorized" else {
+        result(self.reminderError("permission", "iPhone chưa cho phép thông báo.")); done(); return
+      }
+      center.pending { pending in self.onMain {
+        guard self.current(owner, session, version) else {
+          result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
+        }
+        let prefix = self.ownerPrefix(owner)
+        let old = pending.filter { $0.identifier.hasPrefix(prefix) }
+        var kept = Set<String>()
+        var missing: [(String, Double)] = []
+        let now = Date().timeIntervalSince1970 * 1000
+        for (id, ms) in reminders where ms > now {
+          let date = Date(timeIntervalSince1970: ceil(ms / 1000))
+          if let same = old.first(where: { request in
+            guard !kept.contains(request.identifier), request.identifier.hasSuffix(".\(id)"),
+                  let trigger = request.trigger as? UNCalendarNotificationTrigger, !trigger.repeats,
+                  trigger.dateComponents.timeZone?.secondsFromGMT() == 0 else { return false }
+            return trigger.nextTriggerDate() == date
+          }) {
+            kept.insert(same.identifier)
+          } else {
+            missing.append((id, ms))
+          }
+        }
+        // ponytail: Reserve capacity before additions; revisit when iOS exposes a documented queue limit.
+        guard pending.count + missing.count <= 64 else {
+          result(self.reminderError("capacity", "Không đủ chỗ để cập nhật lịch thông báo an toàn.")); done(); return
+        }
+        let batchPrefix = prefix + UUID().uuidString.lowercased() + "."
+        let obsolete = old.map(\.identifier).filter { !kept.contains($0) }
+        let installing: [String: Any] = ["phase": "installing", "prefix": batchPrefix]
+        defaults.set(installing, forKey: self.batchKey(owner))
+        guard self.saveDefaults() else {
+          result(self.reminderError("storage", "Không thể lưu trạng thái lịch thông báo.")); done(); return
+        }
+
+        func abort(_ code: String, _ message: String) {
+          self.removeRequests(center, matching: { $0.hasPrefix(batchPrefix) }, delivered: false) { removed in
+            if removed && defaults.string(forKey: self.cleanupKey(owner)) == nil {
+              defaults.removeObject(forKey: self.batchKey(owner))
+              _ = self.saveDefaults()
+            }
+            result(self.reminderError(code, message))
+            done()
+          }
+        }
+
+        func addNext(_ index: Int) {
+          guard self.current(owner, session, version) else {
+            abort("stale-session", "Phiên thông báo đã thay đổi."); return
+          }
+          if index == missing.count {
+            center.pending { actual in self.onMain {
+              let expected = Set(missing.map { batchPrefix + $0.0 }).union(kept)
+              guard expected.isSubset(of: Set(actual.map(\.identifier))) else {
+                abort("schedule-unconfirmed", "Không thể xác nhận lịch thông báo."); return
+              }
+              guard self.current(owner, session, version) else {
+                abort("stale-session", "Phiên thông báo đã thay đổi."); return
+              }
+              defaults.set(["phase": "committed", "prefix": batchPrefix, "obsolete": obsolete],
+                           forKey: self.batchKey(owner))
+              guard self.saveDefaults() else {
+                defaults.set(installing, forKey: self.batchKey(owner))
+                abort("storage", "Không thể lưu trạng thái lịch thông báo."); return
+              }
+              let obsoleteIDs = Set(obsolete)
+              self.removeRequests(center, matching: { obsoleteIDs.contains($0) }, delivered: false) { removed in
+                guard removed, self.current(owner, session, version) else {
+                  result(self.reminderError("cleanup-pending", "Chưa thể xác nhận cập nhật lịch thông báo.")); done(); return
+                }
+                defaults.removeObject(forKey: self.batchKey(owner))
+                guard self.saveDefaults() else {
+                  defaults.set(["phase": "committed", "prefix": batchPrefix, "obsolete": obsolete],
+                               forKey: self.batchKey(owner))
+                  result(self.reminderError("storage", "Không thể lưu trạng thái lịch thông báo.")); done(); return
+                }
+                result(true)
+                done()
+              }
+            } }
+            return
+          }
+          let (id, ms) = missing[index]
+          if ms <= Date().timeIntervalSince1970 * 1000 {
+            missing.remove(at: index)
+            addNext(index)
+            return
+          }
+          var calendar = Calendar(identifier: .gregorian)
+          calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+          var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second],
+                                                    from: Date(timeIntervalSince1970: ceil(ms / 1000)))
+          components.timeZone = calendar.timeZone
+          let content = UNMutableNotificationContent()
+          content.title = "Nhắc nhở"
+          content.body = "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
+          content.sound = .default
+          let request = UNNotificationRequest(identifier: batchPrefix + id, content: content,
+                                              trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
+          center.add(request) { error in self.onMain {
+            if error != nil { abort("schedule", "Không thể đặt lịch thông báo.") }
+            else { addNext(index + 1) }
+          } }
+        }
+        addNext(0)
+      } }
+    } }
+  }
+
+  @objc func handleReminderCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if !Thread.isMainThread {
+      DispatchQueue.main.async { self.handleReminderCall(call, result: result) }
+      return
+    }
+    guard let args = call.arguments as? [String: Any],
+          let rawOwner = args["owner"] as? String,
+          let ownerID = UUID(uuidString: rawOwner),
+          let rawSession = args["session"] as? String,
+          let sessionID = UUID(uuidString: rawSession) else {
+      result(reminderError("invalid-arguments", "Tài khoản hoặc phiên không hợp lệ."))
+      return
+    }
+    let owner = ownerID.uuidString.lowercased()
+    let session = sessionID.uuidString.lowercased()
+    let defaults = UserDefaults.standard
+    let center = reminderCenter
+    var reminders: [(String, Double)] = []
+    if call.method == "replace" {
+      guard let rows = args["reminders"] as? [[String: Any]], rows.count <= 50 else {
+        result(reminderError("invalid-arguments", "Lời nhắc không hợp lệ."))
+        return
+      }
+      var ids = Set<String>()
+      for row in rows {
+        guard let rawID = row["id"] as? String, let id = UUID(uuidString: rawID),
+              let ms = row["dueAtMs"] as? NSNumber, CFGetTypeID(ms) != CFBooleanGetTypeID(),
+              ms.doubleValue.isFinite, ms.doubleValue.rounded() == ms.doubleValue,
+              ms.doubleValue > 0, ms.doubleValue <= 253402300799000,
+              ids.insert(id.uuidString.lowercased()).inserted else {
+          result(reminderError("invalid-arguments", "Lời nhắc không hợp lệ."))
+          return
+        }
+        reminders.append((id.uuidString.lowercased(), ms.doubleValue))
+      }
+    }
+
+    if call.method == "bind" {
+      let previous = defaults.string(forKey: leaseKey(owner))
+      if previous != session {
+        reminderVersions[owner, default: 0] += 1
+        defaults.set(session, forKey: leaseKey(owner))
+        guard saveDefaults() else {
+          if let previous = previous { defaults.set(previous, forKey: leaseKey(owner)) }
+          else { defaults.removeObject(forKey: leaseKey(owner)) }
+          result(reminderError("storage", "Không thể lưu phiên thông báo."))
+          return
+        }
+      }
+    } else if defaults.string(forKey: leaseKey(owner)) != session {
+      if call.method == "clear" || call.method == "disable" { result(false) }
+      else { result(reminderError("stale-session", "Phiên thông báo đã thay đổi.")) }
+      return
+    }
+
+    if call.method == "clear" || call.method == "disable" {
+      reminderVersions[owner, default: 0] += 1
+      let token = UUID().uuidString
+      defaults.set(token, forKey: cleanupKey(owner))
+      defaults.removeObject(forKey: enabledKey(owner))
+      guard saveDefaults() else {
+        result(reminderError("storage", "Không thể lưu yêu cầu xóa thông báo."))
+        return
+      }
+      enqueueReminder { done in
+        self.recoverReminder(owner, center) { success in
+          if success { result(true) }
+          else { result(self.reminderError("cleanup-pending", "Chưa thể xác nhận xóa thông báo.")) }
+          done()
+        }
+      }
+      return
+    }
+
+    guard ["bind", "status", "enable", "replace"].contains(call.method) else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    let version = reminderVersions[owner] ?? 0
+    enqueueReminder { done in
+      self.recoverReminder(owner, center) { recovered in
+        guard recovered else {
+          result(self.reminderError("cleanup-pending", "Chưa thể xác nhận xóa thông báo."))
+          done()
+          return
+        }
+        guard self.current(owner, session, version) else {
+          result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi."))
+          done()
+          return
+        }
+        if call.method == "bind" {
+          result(true)
+          done()
+        } else if call.method == "status" {
+          center.permission { permission in self.onMain {
+            guard self.current(owner, session, version) else {
+              result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
+            }
+            result(["permission": permission, "enabled": defaults.string(forKey: self.enabledKey(owner)) != nil])
+            done()
+          } }
+        } else if call.method == "enable" {
+          self.enableReminder(owner, session, version, center, result, done)
+        } else {
+          self.replaceReminders(owner, session, version, reminders, center, result, done)
+        }
+      }
+    }
   }
 }

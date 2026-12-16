@@ -1,0 +1,604 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:app/book.dart';
+import 'package:app/device_session.dart';
+import 'package:app/main.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class FailingDevice extends DeviceSession {
+  String? saved;
+  bool failClear = false, failReminderClear = false;
+  final reminders = <String, String>{};
+  Completer<void>? reminderClearStarted, allowReminderClear;
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<String?> read(String url) async => saved;
+
+  @override
+  Future<bool> authenticate() async => true;
+
+  @override
+  Future<void> clear(String url) async {
+    if (failClear) throw StateError('secure storage unavailable');
+    saved = null;
+  }
+
+  @override
+  Future<void> clearReminder(String url, String userId) async {
+    if (failReminderClear) throw StateError('secure storage unavailable');
+    reminderClearStarted?.complete();
+    if (allowReminderClear != null) await allowReminderClear!.future;
+    reminders.remove('$url:$userId');
+  }
+}
+
+class TestSteward extends Steward {
+  const TestSteward(this.book, {super.key});
+  final Book book;
+
+  @override
+  State<Steward> createState() => TestHome();
+}
+
+class TestHome extends Home {
+  @override
+  Book get b => (widget as TestSteward).book;
+}
+
+void main() {
+  Future<(TestHome, FailingDevice, List<String>)> signedIn(
+    WidgetTester tester, {
+    required int status,
+    bool? deleted,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final device = FailingDevice();
+    final requests = <String>[];
+    final book = Book(
+      web: false,
+      apiUrl: 'https://api.example.test',
+      deviceSession: device,
+      client: MockClient((request) async {
+        requests.add('${request.method} ${request.url.path}');
+        return http.Response(
+          request.method == 'DELETE' && status == 200
+              ? jsonEncode({'deleted': deleted ?? true})
+              : '{}',
+          status,
+        );
+      }),
+    );
+    await tester.pumpWidget(TestSteward(book));
+    await tester.pumpAndSettle();
+    final home = tester.state<TestHome>(find.byType(TestSteward));
+    home.update(() {
+      book.token = 'test-session';
+      book.email = 'test@example.invalid';
+      book.data['transactions'] = [
+        {
+          'id': 'test-transaction',
+          'date': iso(book.today),
+          'type': 'expense',
+          'category': 'Confidential test item',
+          'amount': 1234,
+        },
+      ];
+      home.message.text = 'Confidential chat draft';
+      home.chat.add('Confidential chat history');
+      home.day = book.today;
+      home.active = true;
+    });
+    device.failClear = true;
+    await tester.pumpAndSettle();
+    return (home, device, requests);
+  }
+
+  Future<void> settings(WidgetTester tester) async {
+    await tester.tap(find.text('Trợ lý'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Cài đặt'));
+    await tester.pumpAndSettle();
+  }
+
+  for (final operation in ['Xóa tài khoản', 'Đăng xuất']) {
+    testWidgets('$operation dọn dữ liệu khi xóa phiên trên thiết bị lỗi', (
+      tester,
+    ) async {
+      final (home, _, requests) = await signedIn(tester, status: 200);
+      await settings(tester);
+      await tester.ensureVisible(find.text(operation));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(operation));
+      await tester.pumpAndSettle();
+      if (operation == 'Xóa tài khoản') {
+        await tester.enterText(find.byType(TextFormField), 'test-password');
+        await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+        await tester.pumpAndSettle();
+      }
+
+      expect(home.active, isFalse);
+      expect(home.b.token, isEmpty);
+      expect(home.b.data.toString(), isNot(contains('Confidential test item')));
+      expect(home.message.text, isEmpty);
+      expect(home.chat, isEmpty);
+      expect(find.text('Đăng nhập'), findsOneWidget);
+      expect(home.error.toLowerCase(), contains('phiên'));
+      expect(home.error.toLowerCase(), contains('thiết bị'));
+      expect(find.text(home.error), findsOneWidget);
+      expect(
+        requests,
+        contains(
+          operation == 'Xóa tài khoản'
+              ? 'DELETE /api/v1/account'
+              : 'POST /api/v1/auth/logout',
+        ),
+      );
+    });
+  }
+
+  testWidgets('phiên 401 dọn dữ liệu dù không xóa được phiên thiết bị', (
+    tester,
+  ) async {
+    final (home, _, requests) = await signedIn(tester, status: 401);
+    Object? thrown;
+    try {
+      await home.run(home.b.reload);
+    } catch (error) {
+      thrown = error;
+    }
+    await tester.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(home.b.token, isEmpty);
+    expect(home.b.data.toString(), isNot(contains('Confidential test item')));
+    expect(home.message.text, isEmpty);
+    expect(home.chat, isEmpty);
+    expect(find.text('Đăng nhập'), findsOneWidget);
+    expect(home.error.toLowerCase(), contains('thiết bị'));
+    expect(find.text(home.error), findsOneWidget);
+    expect(thrown, isNull);
+    expect(requests, contains('GET /api/v1/state'));
+  });
+
+  testWidgets('401 của phiên cũ không đăng xuất phiên mới', (tester) async {
+    final response = Completer<http.Response>();
+    final sent = Completer<void>();
+    final book = Book(
+      web: false,
+      apiUrl: 'https://api.example.test',
+      deviceSession: FailingDevice(),
+      client: MockClient((_) {
+        sent.complete();
+        return response.future;
+      }),
+    );
+    await tester.pumpWidget(TestSteward(book));
+    await tester.pumpAndSettle();
+    final home = tester.state<TestHome>(find.byType(TestSteward));
+    home.update(() {
+      book.token = 'token-a';
+      book.userId = 'user-a';
+      home.active = true;
+    });
+    final request = home.run(book.reload);
+    await sent.future;
+    home.update(() {
+      book.sample();
+      book.token = 'token-b';
+      book.userId = 'user-b';
+      book.data['private'] = 'Dữ liệu B';
+      home.active = true;
+    });
+    response.complete(http.Response('{}', 401));
+    await request;
+    await tester.pumpAndSettle();
+    expect(home.active, isTrue);
+    expect(book.token, 'token-b');
+    expect(book.data['private'], 'Dữ liệu B');
+    expect(home.error, isEmpty);
+  });
+
+  testWidgets('đăng xuất từ màn khóa vẫn dọn dữ liệu khi Keychain lỗi', (
+    tester,
+  ) async {
+    final (home, _, requests) = await signedIn(tester, status: 200);
+    home.update(() => home.deviceLocked = true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đăng xuất'));
+    await tester.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(home.b.token, isEmpty);
+    expect(home.message.text, isEmpty);
+    expect(home.b.data.toString(), isNot(contains('Confidential test item')));
+    expect(home.error.toLowerCase(), contains('thiết bị'));
+    expect(find.text(home.error), findsOneWidget);
+    expect(requests, contains('POST /api/v1/auth/logout'));
+  });
+
+  for (final operation in ['Xóa tài khoản', 'Đăng xuất']) {
+    testWidgets('$operation lỗi server không báo đã thoát', (tester) async {
+      final (home, _, requests) = await signedIn(tester, status: 500);
+      await settings(tester);
+      await tester.ensureVisible(find.text(operation));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(operation));
+      await tester.pumpAndSettle();
+      if (operation == 'Xóa tài khoản') {
+        await tester.enterText(find.byType(TextFormField), 'test-password');
+        await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+        await tester.pumpAndSettle();
+      }
+      expect(home.active, isTrue);
+      expect(home.b.data.toString(), contains('Confidential test item'));
+      expect(home.message.text, 'Confidential chat draft');
+      expect(home.error, isNotEmpty);
+      expect(find.text(home.error), findsOneWidget);
+      expect(
+        requests,
+        contains(
+          operation == 'Xóa tài khoản'
+              ? 'DELETE /api/v1/account'
+              : 'POST /api/v1/auth/logout',
+        ),
+      );
+    });
+  }
+
+  test('khôi phục phiên 401 dọn dữ liệu dù xóa phiên thiết bị lỗi', () async {
+    final device =
+        FailingDevice()
+          ..saved = 'test-session'
+          ..failClear = true;
+    final book = Book(
+      web: false,
+      apiUrl: 'https://api.example.test',
+      deviceSession: device,
+      client: MockClient((_) async => http.Response(jsonEncode({}), 401)),
+    );
+    book.sample();
+    book.data['private'] = 'Confidential test item';
+    Object? thrown;
+    try {
+      await book.restoreSession();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(book.token, isEmpty);
+    expect(book.data.toString(), isNot(contains('Confidential test item')));
+    expect(thrown, isNotNull);
+    book.dispose();
+  });
+
+  testWidgets('quên phiên sau lỗi khôi phục vẫn dọn RAM nếu Keychain lỗi', (
+    tester,
+  ) async {
+    final device =
+        FailingDevice()
+          ..saved = 'test-session'
+          ..failClear = true;
+    final book = Book(
+      web: false,
+      apiUrl: 'https://api.example.test',
+      deviceSession: device,
+      client: MockClient((_) async => http.Response('{}', 500)),
+    );
+    await tester.pumpWidget(TestSteward(book));
+    await tester.pumpAndSettle();
+    final home = tester.state<TestHome>(find.byType(TestSteward));
+    expect(home.restoreFailed, isTrue);
+    expect(book.token, 'test-session');
+    await tester.tap(find.text('Quên phiên trên thiết bị và đăng nhập lại'));
+    await tester.pumpAndSettle();
+    expect(home.restoreFailed, isFalse);
+    expect(book.token, isEmpty);
+    expect(find.text('Đăng nhập'), findsOneWidget);
+    expect(home.error.toLowerCase(), contains('thiết bị'));
+  });
+
+  testWidgets('không thoát khi server chưa xác nhận xóa tài khoản', (
+    tester,
+  ) async {
+    final (home, device, _) = await signedIn(
+      tester,
+      status: 200,
+      deleted: false,
+    );
+    device.failClear = false;
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pumpAndSettle();
+    expect(home.active, isTrue);
+    expect(home.b.token, 'test-session');
+    expect(home.error.toLowerCase(), contains('xác nhận'));
+  });
+
+  testWidgets('xóa tài khoản chỉ xóa nháp lời nhắc của tài khoản đó', (
+    tester,
+  ) async {
+    final (home, device, _) = await signedIn(tester, status: 200);
+    const url = 'https://api.example.test';
+    device.failClear = false;
+    home.b.userId = 'user-a';
+    device.reminders['$url:user-a'] = 'nháp A';
+    device.reminders['$url:user-b'] = 'nháp B';
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(device.reminders['$url:user-a'], isNull);
+    expect(device.reminders['$url:user-b'], 'nháp B');
+  });
+
+  testWidgets('xóa tài khoản vẫn thoát và cảnh báo nếu không xóa được nháp', (
+    tester,
+  ) async {
+    final (home, device, _) = await signedIn(tester, status: 200);
+    device.failClear = false;
+    device.failReminderClear = true;
+    home.b.userId = 'user-a';
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(home.b.token, isEmpty);
+    expect(home.error.toLowerCase(), contains('lời nhắc'));
+    expect(home.error.toLowerCase(), contains('thiết bị'));
+  });
+
+  testWidgets('xóa tài khoản cảnh báo cả nháp và phiên còn trên thiết bị', (
+    tester,
+  ) async {
+    final (home, device, _) = await signedIn(tester, status: 200);
+    const url = 'https://api.example.test';
+    device.failClear = true;
+    device.failReminderClear = true;
+    device.saved = 'saved-token';
+    device.reminders['$url:user-a'] = 'nháp A';
+    home.b.userId = 'user-a';
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pumpAndSettle();
+    expect(home.active, isFalse);
+    expect(home.b.token, isEmpty);
+    expect(device.saved, 'saved-token');
+    expect(device.reminders['$url:user-a'], 'nháp A');
+    expect(home.error.toLowerCase(), contains('lời nhắc'));
+    expect(home.error.toLowerCase(), contains('phiên'));
+    expect(home.error.toLowerCase(), contains('thiết bị'));
+    expect(find.text(home.error), findsOneWidget);
+  });
+
+  testWidgets('xóa tài khoản cũ không đăng xuất tài khoản mới', (tester) async {
+    final (home, device, _) = await signedIn(tester, status: 200);
+    const url = 'https://api.example.test';
+    device.failClear = false;
+    device.reminderClearStarted = Completer<void>();
+    device.allowReminderClear = Completer<void>();
+    device.reminders['$url:user-a'] = 'nháp A';
+    device.reminders['$url:user-b'] = 'nháp B';
+    home.b.userId = 'user-a';
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pump();
+    await device.reminderClearStarted!.future;
+    home.update(() {
+      home.b.sample();
+      home.b.token = 'token-b';
+      home.b.userId = 'user-b';
+      home.active = true;
+    });
+    device.allowReminderClear!.complete();
+    await tester.pumpAndSettle();
+    expect(home.active, isTrue);
+    expect(home.b.token, 'token-b');
+    expect(home.b.userId, 'user-b');
+    expect(device.reminders['$url:user-a'], isNull);
+    expect(device.reminders['$url:user-b'], 'nháp B');
+  });
+
+  testWidgets('đổi phiên khi bind không gửi yêu cầu xóa bằng phiên mới', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      const channel = MethodChannel('cloud.financialsteward.app/notifications');
+      final bind = Completer<bool>();
+      var bindStarted = false;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'bind') {
+          bindStarted = true;
+          return bind.future;
+        }
+        return true;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      final (home, device, requests) = await signedIn(tester, status: 200);
+      device.failClear = false;
+      home.b.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      await settings(tester);
+      await tester.ensureVisible(find.text('Xóa tài khoản'));
+      await tester.tap(find.text('Xóa tài khoản'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'test-password');
+      await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+      await tester.pump();
+      expect(bindStarted, isTrue);
+      expect(requests, isEmpty);
+      home.update(() {
+        home.b.sample();
+        home.b.token = 'token-b';
+        home.b.userId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        home.active = true;
+      });
+      bind.complete(true);
+      await tester.pumpAndSettle();
+      expect(requests, isEmpty);
+      expect(home.b.token, 'token-b');
+      expect(home.active, isTrue);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('xóa phiên cũ không hủy lịch của phiên mới cùng tài khoản', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      const channel = MethodChannel('cloud.financialsteward.app/notifications');
+      const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      final calls = <MethodCall>[];
+      String? bound;
+      var scheduled = false;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        final session = call.arguments['session'] as String;
+        if (call.method == 'bind') {
+          bound = session;
+          return true;
+        }
+        if (call.method == 'clear') {
+          if (bound != session) return false;
+          scheduled = false;
+          return true;
+        }
+        throw PlatformException(code: 'unexpected');
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      final (home, device, _) = await signedIn(tester, status: 200);
+      device.failClear = false;
+      device.reminderClearStarted = Completer<void>();
+      device.allowReminderClear = Completer<void>();
+      home.b.userId = owner;
+      await settings(tester);
+      await tester.ensureVisible(find.text('Xóa tài khoản'));
+      await tester.tap(find.text('Xóa tài khoản'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'test-password');
+      await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+      await tester.pump();
+      await device.reminderClearStarted!.future;
+      expect(calls.where((call) => call.method == 'bind'), hasLength(1));
+      final oldLease = calls.first.arguments['session'];
+      home.update(() {
+        home.b.sample();
+        home.b.token = 'token-b';
+        home.b.userId = owner;
+        home.active = true;
+      });
+      final newLease = home.b.notificationLease;
+      await home.b.bindNotifications(owner, home.b.sessionGeneration, newLease);
+      scheduled = true;
+      device.allowReminderClear!.complete();
+      await tester.pumpAndSettle();
+      final clear = calls.singleWhere((call) => call.method == 'clear');
+      expect(clear.arguments['session'], oldLease);
+      expect(oldLease, isNot(newLease));
+      expect(calls.where((call) => call.method == 'bind'), hasLength(2));
+      expect(scheduled, isTrue);
+      expect(home.active, isTrue);
+      expect(home.b.token, 'token-b');
+      expect(home.error.toLowerCase(), contains('thông báo'));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('bind lỗi vẫn xóa tài khoản và cảnh báo không dọn được lịch', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      const channel = MethodChannel('cloud.financialsteward.app/notifications');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return false;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      final (home, device, requests) = await signedIn(tester, status: 200);
+      device.failClear = false;
+      home.b.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      await settings(tester);
+      await tester.ensureVisible(find.text('Xóa tài khoản'));
+      await tester.tap(find.text('Xóa tài khoản'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'test-password');
+      await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+      await tester.pumpAndSettle();
+      expect(requests, contains('DELETE /api/v1/account'));
+      expect(calls, ['bind', 'clear']);
+      expect(home.active, isFalse);
+      expect(home.error.toLowerCase(), contains('thông báo'));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  for (final operation in ['Đăng xuất', 'Xóa tài khoản']) {
+    testWidgets('$operation hủy lịch thông báo của tài khoản', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        const channel = MethodChannel('cloud.financialsteward.app/notifications');
+        final calls = <MethodCall>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+          call,
+        ) async {
+          calls.add(call);
+          return true;
+        });
+        addTearDown(() => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+        final (home, device, _) = await signedIn(tester, status: 200);
+        device.failClear = false;
+        home.b.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        await settings(tester);
+        await tester.ensureVisible(find.text(operation));
+        await tester.tap(find.text(operation));
+        await tester.pumpAndSettle();
+        if (operation == 'Xóa tài khoản') {
+          await tester.enterText(find.byType(TextFormField), 'test-password');
+          await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+          await tester.pumpAndSettle();
+        }
+        expect(home.active, isFalse);
+        final clear = calls.singleWhere((call) => call.method == 'clear');
+        expect(clear.arguments['owner'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+        expect(clear.arguments['session'], matches(RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        )));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+}

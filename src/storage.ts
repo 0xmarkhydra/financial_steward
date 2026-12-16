@@ -17,8 +17,23 @@ function validInstallments(d:Record<string,unknown>):boolean {
  const terms=d.payoffTerms;
  return terms===undefined||(obj(terms)&&num(terms.percent)&&terms.percent<=100&&typeof terms.verified==='boolean'&&str(terms.source,2000)&&!!terms.source.trim());
 }
+function validCardStatements(d:Record<string,unknown>):boolean {
+ const rows=d.cardStatements;
+ if(rows===undefined)return true;
+ if(!Array.isArray(rows)||rows.length>600||(rows.length>0&&d.kind!=='card'))return false;
+ const seen=new Set<string>();
+ for(const s of rows){
+   if(!obj(s)||!str(s.period,7)||!date(s.period+'-01')||seen.has(s.period)||!date(s.dueDate)||s.dueDate.slice(0,7)!==s.period||
+      (s.overdueDate!==undefined&&(!date(s.overdueDate)||s.overdueDate<s.dueDate))||
+      !num(s.statementBalance)||!num(s.minimumDue)||!Number.isInteger(s.statementBalance)||!Number.isInteger(s.minimumDue)||s.minimumDue>s.statementBalance||
+      (s.method!=='minimum'&&s.method!=='rollover')||
+      (s.rolloverFee!==undefined&&(!num(s.rolloverFee)||!Number.isInteger(s.rolloverFee)))||(s.method==='minimum'&&!!s.rolloverFee))return false;
+   seen.add(s.period);
+ }
+ return true;
+}
 function validDebt(d:unknown): d is Debt {
-  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&d.dueDay>=1&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
+  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&d.dueDay>=1&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&validCardStatements(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
 }
 function validTransaction(t:unknown):t is Transaction {
   return obj(t)&&id(t.id)&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
@@ -26,7 +41,7 @@ function validTransaction(t:unknown):t is Transaction {
     (t.trigger===undefined||(t.type==='expense'&&['planned','impulse','promotion','emotion','social'].includes(String(t.trigger))));
 }
 function validPayment(p:unknown):p is Payment {
-  return obj(p)&&id(p.id)&&id(p.debtId)&&date(p.date)&&(p.period===undefined||(str(p.period,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.period)))&&num(p.principal)&&num(p.interest)&&num(p.fee)&&p.principal+p.interest+p.fee>0&&str(p.note,2000);
+  return obj(p)&&id(p.id)&&id(p.debtId)&&date(p.date)&&(p.period===undefined||(str(p.period,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.period)))&&num(p.principal)&&num(p.interest)&&num(p.fee)&&p.principal+p.interest+p.fee>0&&str(p.note,2000)&&(p.cardMethod===undefined||(!!p.period&&(p.cardMethod==='minimum'||(p.cardMethod==='rollover'&&p.principal===0&&p.interest===0))));
 }
 function validBudget(b:unknown):b is Budget {return obj(b)&&str(b.category,100)&&num(b.limit);}
 function validPreferences(p:unknown):p is Preferences {return obj(p)&&num(p.monthlyIncome)&&num(p.essentials)&&num(p.reserve)&&(p.strategy==='avalanche'||p.strategy==='snowball');}
@@ -46,8 +61,78 @@ function validCashPlan(v:unknown):v is CashPlan {
 function validReceivable(v:unknown):v is Receivable {
  return obj(v)&&id(v.id)&&str(v.borrower,140)&&!!v.borrower.trim()&&num(v.amount)&&v.amount>0&&date(v.date)&&str(v.note,2000)&&(v.dueDate===undefined||(date(v.dueDate)&&v.dueDate>=v.date))&&Array.isArray(v.receipts)&&v.receipts.length<=10000&&v.receipts.every(p=>obj(p)&&id(p.id)&&num(p.amount)&&p.amount>0&&date(p.date)&&p.date>=String(v.date))&&v.receipts.reduce((sum,p)=>sum+p.amount,0)<=v.amount;
 }
-export function parseData(input:unknown):FinanceData {
+// ponytail: this mirrors the v1 server schema; update it when server fields change.
+const backupFields:Record<string,string[]>={
+  root:['version','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
+  cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','date'],
+  debts:['id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
+  cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
+  installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
+  transactions:['id','type','amount','category','date','note','need','trigger'],payments:['id','debtId','date','period','principal','interest','fee','note','cardMethod'],
+  budgets:['category','limit'],preferences:['monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
+  phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
+  payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
+  phuongEntries:['id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
+  agentChat:['id','role','content','createdAt'],cashPlans:['id','title','direction','amount','dueDate','status','note','completedAt','linkedTransactionId'],
+};
+const moneyFields=new Set(['statementBalance','minimumDue','rolloverFee','amount','original','balance','minimum','interestExpected','cashReceived','principal','interest','fee','limit','monthlyIncome','essentials','reserve','contribution','payoutExpected','expectedNet','expectedIncrement','expectedWithheld','postPayoutIncrement','withheldContribution']);
+function backupError(value:unknown,key='root',unknownOnly=false):string {
+  if(Array.isArray(value)){
+    for(const item of value){const error=Array.isArray(item)&&!unknownOnly?'dữ liệu không hợp lệ':backupError(item,key,unknownOnly);if(error)return error;}
+    return '';
+  }
+  if(!obj(value))return !unknownOnly&&moneyFields.has(key)&&typeof value==='number'&&!Number.isInteger(value)?'số tiền phải là số nguyên':'';
+  const allowed=backupFields[key];
+  if(!allowed)return 'trường không hỗ trợ';
+  for(const [name,item] of Object.entries(value)){
+    if(!allowed.includes(name))return 'trường không hỗ trợ';
+    const error=backupError(item,name,unknownOnly);if(error)return error;
+  }
+  return '';
+}
+function incompleteRecord(next:unknown,previous:unknown):boolean {
+  if(!obj(next)||!obj(previous))return false;
+  return Object.entries(previous).some(([key,old])=>{
+    if(old===undefined)return false;
+    if(!Object.hasOwn(next,key)||next[key]===undefined)return true;
+    const value=next[key];
+    if(obj(old)&&obj(value))return incompleteRecord(value,old);
+    if(!Array.isArray(old)||!Array.isArray(value))return false;
+    // ponytail: known record keys only; add a stable identity when a new nested array is introduced.
+    const identity=key==='budgets'?'category':key==='payoutPlans'?'shareIndex':key==='installments'?'date':key==='cardStatements'?'period':'id';
+    const existing=new Map(old.filter(obj).filter(row=>row[identity]!==undefined).map(row=>[row[identity],row]));
+    return value.some(row=>obj(row)&&row[identity]!==undefined&&existing.has(row[identity])&&incompleteRecord(row,existing.get(row[identity])));
+  });
+}
+function validateRestored(data:FinanceData):FinanceData {
+  const totals=new Map<string,number>();
+  for(const payment of data.payments)totals.set(payment.debtId,(totals.get(payment.debtId)||0)+payment.principal);
+  // ponytail: mirror this server invariant; the server still validates the complete state.
+  if(data.debts.some(debt=>Math.abs(debt.balance+(totals.get(debt.id)||0)-debt.original)>1))throw new Error('Dư nợ không khớp với lịch sử thanh toán. Không thay đổi dữ liệu.');
+  // The server reads at most 4 MiB including the state envelope; 19 digits cover its BIGINT revision.
+  if(new TextEncoder().encode(JSON.stringify({data,revision:9e18})).length>4*1024*1024)throw new Error('Bản sao lưu vượt dung lượng máy chủ cho phép. Không thay đổi dữ liệu.');
+  return data;
+}
+export function parseData(input:unknown,current?:FinanceData):FinanceData {
+  if(current&&backupError(current,'root',true))throw new Error('Dữ liệu hiện tại có trường không hỗ trợ. Không thay đổi dữ liệu; hãy cập nhật ứng dụng trước khi khôi phục.');
+  if(current&&obj(input)&&input.version===2){
+    if(input.format!=='financial-steward-finance'||Object.keys(input).some(key=>!['format','version','finance'].includes(key))||!obj(input.finance)||!Object.hasOwn(input.finance,'cashOpening')||!['receivables','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'].every(key=>Array.isArray((input.finance as Record<string,unknown>)[key])))throw new Error('Bản sao lưu không đầy đủ hoặc không hỗ trợ. Không thay đổi dữ liệu.');
+    const error=backupError(input.finance);
+    if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
+    const finance={...input.finance};
+    if(finance.cashOpening===null)delete finance.cashOpening;
+    return validateRestored(parseData(finance));
+  }
   if(!obj(input)||input.version!==1||!Array.isArray(input.debts)||!Array.isArray(input.transactions)||!Array.isArray(input.payments)||!Array.isArray(input.budgets)||!validPreferences(input.preferences)) throw new Error('Tệp không đúng định dạng Financial Steward.');
+  // ponytail: reject incomplete legacy snapshots; add a versioned format for reminders and explicit deletion.
+  if(current){
+    const error=backupError(input);
+    if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
+    if(Object.entries(current).some(([key,value])=>(!Object.hasOwn(input,key)||input[key]===undefined)&&value!==undefined&&value!==null&&(!Array.isArray(value)||value.length>0)))throw new Error('Bản sao lưu thiếu nhóm dữ liệu hiện có. Không thay đổi dữ liệu; hãy xuất dữ liệu hiện tại và chuẩn bị bản sao lưu đầy đủ.');
+    const merged={...current,...input};
+    if(incompleteRecord(merged,current))throw new Error('Bản sao lưu thiếu thông tin trong bản ghi hiện tại. Không thay đổi dữ liệu; hãy xuất dữ liệu hiện tại và chuẩn bị bản sao lưu đầy đủ.');
+    return validateRestored(parseData(merged));
+  }
   if(input.debts.length>10000||input.transactions.length>100000||input.payments.length>100000||input.budgets.length>1000)throw new Error('Tệp dữ liệu vượt giới hạn.');
   if(!input.debts.every(validDebt)||!input.transactions.every(validTransaction)||!input.payments.every(validPayment)||!input.budgets.every(validBudget))throw new Error('Tệp có dữ liệu không hợp lệ.');
   const debts=input.debts as Debt[];const transactions=input.transactions as Transaction[];const payments=input.payments as Payment[];const budgets=input.budgets as Budget[];
@@ -78,6 +163,8 @@ export function loadData():FinanceData {
 }
 export function saveData(data:FinanceData):void {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
 export function exportData(data:FinanceData):void {
-  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const finance={...data,cashOpening:data.cashOpening===undefined?null:data.cashOpening,receivables:data.receivables===undefined?[]:data.receivables,rollovers:data.rollovers===undefined?[]:data.rollovers,phuongGroups:data.phuongGroups===undefined?[]:data.phuongGroups,phuongEntries:data.phuongEntries===undefined?[]:data.phuongEntries,agentChat:data.agentChat===undefined?[]:data.agentChat,cashPlans:data.cashPlans===undefined?[]:data.cashPlans};
+  const backup={format:'financial-steward-finance',version:2,finance};
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='financial-steward-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

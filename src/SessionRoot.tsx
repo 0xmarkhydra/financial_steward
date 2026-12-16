@@ -25,22 +25,27 @@ export default function SessionRoot(){
  const flushing=useRef(false);
  const blocked=useRef(false);
  const current=useRef<FinanceData|null>(null);
+ const sessionToken=useRef<string|null>(null);
+ const generation=useRef(0);
  useEffect(()=>{
   let active=true;
+  const started=generation.current;
   (async()=>{
    try{
     const token=await getToken();
     if(!token)return;
-    const [info,state]=await Promise.all([me(),getState()]);
-    if(!active)return;
+    const [info,state]=await Promise.all([me(token),getState(token)]);
+    if(!active||generation.current!==started)return;
+    generation.current++;
+    sessionToken.current=token;
     revision.current=state.revision;
     current.current=state.data;
     setRestoreError(false);
     setSession({account:info.user,data:state.data,revision:state.revision});
    }catch(err){
-    if(active){
+    if(active&&generation.current===started){
       if(err instanceof APIError && err.status===401){
-        await clearToken().catch(()=>{});
+        // ponytail: keep the rejected token until login; clear it only with atomic compare-and-delete.
         setRestoreError(false);
         setMessage('Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.');
       }else{
@@ -58,37 +63,44 @@ export default function SessionRoot(){
    return()=>window.removeEventListener('online',reconnect);
  },[session]);
  const persist=useCallback((data:FinanceData)=>{
-  if(blocked.current)return;
   current.current=data;
-  pending.current=data;
   setUnsaved(data);
+  if(blocked.current)return;
+  const token=sessionToken.current;
+  if(!token){blocked.current=true;setStatus('error');setMessage('Phiên đăng nhập không hợp lệ.');return;}
+  const started=generation.current;
+  pending.current=data;
   setStatus('saving');
   if(flushing.current)return;
   flushing.current=true;
   void (async()=>{
    try{
-    while(pending.current&&!blocked.current){
+    while(generation.current===started&&pending.current&&!blocked.current){
      const snapshot=pending.current;
      pending.current=null;
      try{
-      const result=await saveState(snapshot,revision.current);
+      const result=await saveState(snapshot,revision.current,token);
+      if(generation.current!==started)return;
       revision.current=result.revision;
       if(!pending.current){setUnsaved(null);setStatus('saved');}
      }catch(err){
+      if(generation.current!==started)return;
       blocked.current=true;
       pending.current=null;
       setStatus(err instanceof Error&&'status' in err&&(err as {status?:number}).status===409?'conflict':'error');
       setMessage(err instanceof Error?err.message:'Không thể lưu dữ liệu.');
      }
     }
-   }finally{flushing.current=false;}
+   }finally{if(generation.current===started)flushing.current=false;}
   })();
  },[]);
  const openSession=async (auth:{token:string;user:Account})=>{
   await setToken(auth.token);
-  const state=await getState();
+  const state=await getState(auth.token);
+  generation.current++;
+  sessionToken.current=auth.token;
   setRestoreError(false);
-  pending.current=null;blocked.current=false;revision.current=state.revision;setStatus('saved');setUnsaved(null);current.current=state.data;
+  pending.current=null;flushing.current=false;blocked.current=false;revision.current=state.revision;setStatus('saved');setUnsaved(null);current.current=state.data;
   setSession({account:auth.user,data:state.data,revision:state.revision});
  };
  async function submit(e:FormEvent<HTMLFormElement>){
@@ -102,20 +114,30 @@ export default function SessionRoot(){
  }
  async function endSession(deletePassword?:string){
   if(unsaved||status==='saving'){if(!window.confirm('Vẫn có dữ liệu chưa đồng bộ. Bạn muốn tiếp tục? Hãy xuất sao lưu trước nếu cần.'))return;}
-  try{if(deletePassword!==undefined)await deleteAccount(deletePassword);else await logout();}
+  const started=generation.current,token=sessionToken.current;
+  if(!token)return;
+  try{if(deletePassword!==undefined)await deleteAccount(deletePassword,token);else await logout(token);}
   catch(err){
+    if(generation.current!==started)return;
     setMessage(err instanceof Error?err.message:'Không thể thực hiện thao tác.');
     // Never claim logout succeeded if the server still holds a valid session.
     if(deletePassword!==undefined)throw err;
     if(!(err instanceof APIError && err.status===401))return;
   }
-  await clearToken();
-  setSession(null);setUnsaved(null);blocked.current=false;revision.current=0;pending.current=null;setStatus('saved');
+  if(generation.current!==started)return;
+  generation.current++;flushing.current=false;
+  setLoading(true);
+  try{await clearToken();}catch{setMessage('Phiên trên máy chủ đã kết thúc, nhưng chưa thể xóa thông tin đăng nhập khỏi thiết bị.');}
+  sessionToken.current=null;setSession(null);setUnsaved(null);blocked.current=false;revision.current=0;pending.current=null;setStatus('saved');
+  setLoading(false);
  }
  async function reload(){
-  try{setLoading(true);const state=await getState();revision.current=state.revision;current.current=state.data;pending.current=null;blocked.current=false;setUnsaved(null);setStatus('saved');if(session)setSession({...session,data:state.data});}
-  catch(err){setMessage(err instanceof Error?err.message:'Không thể tải lại dữ liệu.');}
-  finally{setLoading(false);}
+  if(unsaved&&!window.confirm('Tải lại sẽ thay thế dữ liệu chưa đồng bộ. Bạn đã xuất sao lưu nếu cần?'))return;
+  const started=generation.current,token=sessionToken.current;
+  if(!token)return;
+  try{setLoading(true);const state=await getState(token);if(generation.current!==started)return;revision.current=state.revision;current.current=state.data;pending.current=null;blocked.current=false;setUnsaved(null);setStatus('saved');setSession(prev=>prev?{...prev,data:state.data,revision:state.revision}:prev);}
+  catch(err){if(generation.current===started){setSession(prev=>prev?{...prev,data:current.current||prev.data}:prev);setMessage(err instanceof Error?err.message:'Không thể tải lại dữ liệu.');}}
+  finally{if(generation.current===started)setLoading(false);}
  }
  useEffect(()=>{
   if(status!=='saving'&&!unsaved)return;

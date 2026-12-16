@@ -1,6 +1,6 @@
 # Quản gia · Flutter
 
-Mã Flutter cho Web, Android và iOS trong kho financial_steward. Kiểm tra với Flutter 3.29.3 và Dart 3.7.2. Thư mục này chạy độc lập với ứng dụng React.
+Mã Flutter cho Web, Android và iOS trong kho financial_steward. Môi trường kiểm thử Flutter 3.41.2 / Dart 3.11.0. Thư mục này chạy độc lập với ứng dụng React.
 
 ## Chạy thử
 
@@ -15,7 +15,7 @@ Chọn **Khám phá bằng dữ liệu mẫu**. Ngày mẫu là 12/12/2026. Dữ
 
 ## Kết nối máy chủ thử nghiệm
 
-Truyền --dart-define=API_URL=https://your-staging-host khi chạy hoặc build. Thay địa chỉ bằng máy chủ Go của môi trường thử nghiệm, bỏ dấu / cuối và không thêm /api/v1. Mặc định không có địa chỉ máy chủ. Khi đăng nhập, thao tác lưu sẽ ghi vào tài khoản trên máy chủ đã cấu hình. Flutter Web dùng cookie HttpOnly/Secure/SameSite=Strict do API quản lý, tự khôi phục khi mở app. API phải cùng site HTTPS và CORS phải cho phép đúng origin web. Phiên có cửa sổ 30 ngày kể từ lần sử dụng, tối đa 90 ngày kể từ lần đăng nhập. iOS/Android native vẫn dùng phiên RAM; chưa triển khai Keychain/Keystore. Khi gặp xung đột phiên bản, tải lại dữ liệu từ menu Quản gia trước khi thử lại.
+Truyền --dart-define=API_URL=https://your-staging-host khi chạy hoặc build. Thay địa chỉ bằng máy chủ Go của môi trường thử nghiệm, bỏ dấu / cuối và không thêm /api/v1. Mặc định không có địa chỉ máy chủ. Khi đăng nhập, thao tác lưu sẽ ghi vào tài khoản trên máy chủ đã cấu hình. Flutter Web dùng cookie HttpOnly/Secure/SameSite=Strict do API quản lý, tự khôi phục khi mở app. API phải cùng site HTTPS và CORS phải cho phép đúng origin web. Phiên có cửa sổ 30 ngày kể từ lần sử dụng, tối đa 90 ngày kể từ lần đăng nhập. iOS/Android có tùy chọn ghi nhớ phiên bằng Keychain/Keystore và xác thực Face ID/vân tay hoặc mã khóa hệ điều hành. Bật trong menu Quản gia sau khi đăng nhập. Phiên native có thời hạn máy chủ 30 ngày cố định. Chưa có gia hạn native tự động. Không lưu bí mật vào localStorage trên PWA. Cần kiểm thử thiết bị thật trước phát hành. Khi gặp xung đột phiên bản, tải lại dữ liệu từ menu Quản gia trước khi thử lại.
 
 ## Phạm vi nghiệm thu
 

@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+type mcpDeadline struct {
+	Name   string  `json:"name"`
+	Date   string  `json:"date"`
+	Amount float64 `json:"amount"`
+	Kind   string  `json:"kind"`
+}
+
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
@@ -20,6 +27,15 @@ type mcpResponse struct {
 	ID      json.RawMessage `json:"id,omitempty"`
 	Result  any             `json:"result,omitempty"`
 	Error   any             `json:"error,omitempty"`
+}
+
+func mcpReadTools() []any {
+	return []any{
+		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "suggest_spending_budget", "description": "Read-only budget guidance using user-provided monthly income, essentials, reserve and debt minimums.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+	}
 }
 
 func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
@@ -51,12 +67,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		result = map[string]any{}
 
 	case "tools/list":
-		tools := append([]any{
-			map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-			map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-			map[string]any{"name": "suggest_spending_budget", "description": "Read-only budget guidance using user-provided monthly income, essentials, reserve and debt minimums.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-			map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		}, mcpExtraTools()...)
+		tools := append(mcpReadTools(), mcpExtraTools()...)
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
 			scopes := []string{oauthReadScope}
@@ -146,11 +157,27 @@ func mcpFinanceOutput(d finance.Data, tool string) any {
 func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	today := now.Format("2006-01-02")
 	debtTotal, minTotal := 0.0, 0.0
+	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
+	missingCardStatements := []string{}
 	for _, v := range d.Debts {
 		if v.Balance <= 0 {
 			continue
 		}
 		debtTotal += v.Balance
+		if v.Kind == "card" && len(v.CardStatements) > 0 {
+			if row, ok := finance.CardStatementFor(v, now.Format("2006-01")); ok {
+				cardBankMinimumRemaining += finance.CardMinimumRemaining(v, row, d.Payments, today)
+				planned := row.MinimumDue
+				if row.Method == "rollover" {
+					planned = row.RolloverFee
+				}
+				cardPlannedCash += planned
+				minTotal += planned
+			} else {
+				missingCardStatements = append(missingCardStatements, v.Name)
+			}
+			continue
+		}
 		minimum := v.Minimum
 		if v.RepaymentType != "interest_only" && minimum > v.Balance {
 			minimum = v.Balance
@@ -208,6 +235,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn,
 			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
+			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
 			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut - loanOut + loanIn + borrowed,
@@ -226,22 +254,17 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		}
 		return map[string]any{
 			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome,
-			"essentialsAssumed":          d.Preferences.Essentials,
-			"reserveAssumed":             d.Preferences.Reserve,
-			"minimumDebtPayments":        minTotal,
+			"essentialsAssumed":               d.Preferences.Essentials,
+			"reserveAssumed":                  d.Preferences.Reserve,
+			"minimumDebtPayments":             minTotal,
+			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
 			"phuongCommitmentThisMonth":  monthlyPhuongCommitment(d, now),
 			"discretionaryMonthlyBudget": available,
 			"minimumPaymentShortfall":    shortfall,
 			"warning":                    "Estimates depend on manually entered data. A minimum credit-card payment may be less than the full statement balance.",
 		}
 	}
-	type due struct {
-		Name   string  `json:"name"`
-		Date   string  `json:"date"`
-		Amount float64 `json:"amount"`
-		Kind   string  `json:"kind"`
-	}
-	upcoming := make([]due, 0)
+	upcoming := make([]mcpDeadline, 0)
 	end := now.AddDate(0, 0, 30).Format("2006-01-02")
 	debtNames := map[string]string{}
 	for _, v := range d.Debts {
@@ -253,7 +276,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			left -= p.Amount
 		}
 		if left > 0 && l.DueDate != "" && l.DueDate <= end {
-			upcoming = append(upcoming, due{Name: l.Borrower, Date: l.DueDate, Amount: left, Kind: "loan_receivable"})
+			upcoming = append(upcoming, mcpDeadline{Name: l.Borrower, Date: l.DueDate, Amount: left, Kind: "loan_receivable"})
 		}
 	}
 	for _, plan := range d.CashPlans {
@@ -264,15 +287,25 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		if plan.Direction == "in" {
 			kind = "scheduled_receivable"
 		}
-		upcoming = append(upcoming, due{Name: plan.Title, Date: plan.DueDate, Amount: plan.Amount, Kind: kind})
+		upcoming = append(upcoming, mcpDeadline{Name: plan.Title, Date: plan.DueDate, Amount: plan.Amount, Kind: kind})
 	}
 	for _, v := range d.Rollovers {
 		if v.Status == "planned" && v.DueDate <= end {
+			structured := false
+			for _, debt := range d.Debts {
+				if debt.ID == v.DebtID && v.Kind == "card" && len(v.DueDate) >= 7 {
+					_, structured = finance.CardStatementFor(debt, v.DueDate[:7])
+					break
+				}
+			}
+			if structured {
+				continue
+			}
 			name := debtNames[v.DebtID]
 			if name == "" {
 				name = "Khoản nợ"
 			}
-			upcoming = append(upcoming, due{Name: "Đáo hạn: " + name, Date: v.DueDate, Amount: v.Amount, Kind: "rollover"})
+			upcoming = append(upcoming, mcpDeadline{Name: "Đáo hạn: " + name, Date: v.DueDate, Amount: v.Amount, Kind: "rollover"})
 		}
 	}
 	for _, g := range d.PhuongGroups {
@@ -293,17 +326,36 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			}
 			projection := phuongProjectRound(g, d.PhuongEntries, round)
 			if projection.ExpectedOut > 0 {
-				upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: projection.ExpectedOut, Kind: "phuong_contribution"})
+				upcoming = append(upcoming, mcpDeadline{Name: g.Name, Date: date, Amount: projection.ExpectedOut, Kind: "phuong_contribution"})
 			}
 			for _, p := range projection.Payouts {
 				if p.ExpectedNet != nil {
-					upcoming = append(upcoming, due{Name: g.Name, Date: date, Amount: *p.ExpectedNet, Kind: "phuong_payout_expected"})
+					upcoming = append(upcoming, mcpDeadline{Name: g.Name, Date: date, Amount: *p.ExpectedNet, Kind: "phuong_payout_expected"})
 				}
 			}
 		}
 	}
 	// Anchoring on day 1 prevents Go AddDate from skipping February/short months.
 	for _, v := range d.Debts {
+		if v.Kind == "card" && len(v.CardStatements) > 0 {
+			for _, row := range v.CardStatements {
+				if row.DueDate > end {
+					continue
+				}
+				left := finance.CardMinimumRemaining(v, row, d.Payments, today)
+				if row.Method == "rollover" {
+					if fee := finance.CardRolloverFeeRemaining(v, row, d.Payments, today); fee > 0 {
+						upcoming = append(upcoming, mcpDeadline{Name: "Phí đáo: " + v.Name, Date: row.DueDate, Amount: fee, Kind: "card_rollover_fee"})
+					}
+					if left > 0 {
+						upcoming = append(upcoming, mcpDeadline{Name: "Đối soát ngân hàng (không cộng tiền chi dự kiến): " + v.Name, Date: row.DueDate, Amount: left, Kind: "card_bank_minimum_check"})
+					}
+				} else if left > 0 {
+					upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: row.DueDate, Amount: left, Kind: "card_minimum"})
+				}
+			}
+			continue
+		}
 		if v.Balance <= 0 {
 			continue
 		}
@@ -314,7 +366,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				}
 				left := finance.InstallmentRemaining(v, row, d.Payments)
 				if left > 0 {
-					upcoming = append(upcoming, due{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
+					upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
 				}
 			}
 			continue
@@ -334,13 +386,13 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				if v.RepaymentType != "interest_only" && minimum > v.Balance {
 					minimum = v.Balance
 				}
-				upcoming = append(upcoming, due{Name: v.Name, Date: date, Amount: minimum, Kind: "recurring_estimate"})
+				upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: date, Amount: minimum, Kind: "recurring_estimate"})
 			}
 		}
 	}
 	sort.SliceStable(upcoming, func(i, j int) bool { return upcoming[i].Date < upcoming[j].Date })
 	return map[string]any{
 		"asOf": today, "currency": "VND", "deadlines": upcoming,
-		"note": "Recurring dates are estimates and may not reflect actual credit-card statement cycles, amounts already paid, or changed loan terms.",
+		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingCardStatements": missingCardStatements,
 	}
 }

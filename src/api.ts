@@ -45,10 +45,10 @@ export async function request<T>(path:string,method='GET',body?:unknown,authToke
 }
 export const register=(email:string,password:string)=>request<AuthResponse>('/api/v1/auth/register','POST',{email,password},'');
 export const login=(email:string,password:string)=>request<AuthResponse>('/api/v1/auth/login','POST',{email,password},'');
-export const me=()=>request<{user:Account}>('/api/v1/me');
-export const getState=()=>request<ServerState>('/api/v1/state');
-export const saveState=(data:FinanceData,revision:number)=>request<{revision:number}>('/api/v1/state','PUT',{data,revision});
+export const me=(token:string)=>request<{user:Account}>('/api/v1/me','GET',undefined,token);
+export const getState=(token:string)=>request<ServerState>('/api/v1/state','GET',undefined,token);
+export const saveState=(data:FinanceData,revision:number,token:string)=>request<{revision:number}>('/api/v1/state','PUT',{data,revision},token);
 export interface JournalEntry {id:number;revision:number;eventType:string;action:string;recordId:string;title:string;amount:number;createdAt:string;}
 export const getJournal=()=>request<{events:JournalEntry[]}>('/api/v1/journal');
-export const logout=()=>request('/api/v1/auth/logout','POST');
-export const deleteAccount=(password:string)=>request('/api/v1/account','DELETE',{password});
+export const logout=(token:string)=>request('/api/v1/auth/logout','POST',undefined,token);
+export const deleteAccount=(password:string,token:string)=>request('/api/v1/account','DELETE',{password},token);

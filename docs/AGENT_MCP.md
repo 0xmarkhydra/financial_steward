@@ -1,18 +1,21 @@
 # Financial Steward Agent & MCP (prototype)
 
 ## Implemented
-- In-app rule-based financial agent: debt priority, repayment projection, debt rollover risks, upcoming deadlines, negative cash flow, minimum-payment shortfall. No external LLM calls.
+- Flutter: sau đăng nhập, Trợ lý dùng chung hàm nghiệp vụ MCP trong Go. Không cần kết nối OAuth ChatGPT riêng. Bản demo và ghi nhanh dạng “chi ăn trưa 85k” dùng quy tắc cục bộ.
+- Cấu hình trên backend hoặc trong `.env` ở thư mục gốc khi chạy Docker Compose: `AI_REMINDERS_ENABLED=1`, `OPENAI_MODEL` và `OPENAI_API_KEY`. Khởi động lại API sau khi cấu hình. Mặc định dùng OpenAI Responses. Với API tương thích, đặt `OPENAI_BASE_URL` (HTTPS, gồm /v1) và `OPENAI_API_MODE=chat_completions`. Model cần hỗ trợ function calling và JSON. Không đặt khóa trong Flutter hoặc VITE.
+- Chế độ `mcp` yêu cầu đồng ý từng lượt. AI có thể gọi một trong bốn công cụ đọc tổng quan, lịch 30 ngày (tối đa 60 mục, ẩn tên), ngân sách, hành vi. Kết quả đọc được gửi lại để diễn giải, tối đa hai lần gọi model mỗi lượt. Không chia sẻ ghi chú trong sổ, tên từ bản ghi hoặc ID. Tin nhắn do người dùng nhập vẫn được gửi nguyên văn.
+- Ghi thu chi, cho vay, kế hoạch thu chi và ngân sách chỉ tạo đề xuất. Sau khi người dùng duyệt, `POST /api/v1/ai/confirm` kiểm tra chữ ký, phiên và hạn 5 phút, dùng chung nhật ký và chống trùng MCP. Các lệnh sửa/xóa và đọc bản ghi chi tiết chưa mở cho chat. Đã thử API giả và PostgreSQL tạm; chưa kiểm chứng nhà cung cấp thật.
 - Rollover planner: track due dates, fees, funding sources and status. Completing a rollover does NOT change principal automatically.
-- Go JSON-RPC endpoint POST /mcp with four **read-only** tools: get_financial_summary, list_upcoming_payments, suggest_spending_budget and analyze_spending_behavior. The new tool summarizes spending patterns without exposing notes or individual transaction IDs.
-- Every /mcp request requires the existing account bearer token and reads ONLY that account's finance state. Never expose bearer tokens in prompts, logs or public repositories.
+- Go JSON-RPC endpoint POST /mcp has four read-only summary tools and additional detailed-read and financial-write tools. Expanded tools require `finance:write`; they can change the authenticated account's records.
+- OAuth grants are scoped to an account; the legacy app bearer is limited to read scope. Never expose bearer tokens in prompts, logs or public repositories.
 
 ## OAuth MCP integration — staging implementation, chưa xác nhận ChatGPT thật
-Nhánh mới bổ sung OAuth discovery, DCR (callback ChatGPT được giới hạn), authorization-code+PKCE S256, consent theo tài khoản, opaque hashed tokens có scope/audience, refresh rotation và thu hồi quyền. Go API cung cấp 4 tool **chỉ đọc**; không có write/modify MCP tool.
+Mã local có OAuth discovery, DCR (callback ChatGPT được giới hạn), authorization-code+PKCE S256, consent theo tài khoản, opaque hashed tokens có scope/audience, refresh rotation và thu hồi quyền. Quyền `finance:write` cho phép đọc chi tiết và thay đổi một số bản ghi tài chính; không chuyển tiền thật. Một số thao tác có trường xác nhận, không phải mọi lệnh ghi đều có xác nhận độc lập. Chưa có tool MCP tạo lời nhắc cá nhân.
 
 **Chỉ dùng staging để test, chưa đánh dấu ChatGPT đã kết nối thành công.** Phải cấu hình `MCP_PUBLIC_ORIGIN`, xử lý DNS của tên miền tùy chỉnh, chạy end-to-end OAuth flow và thử quét tool từ ChatGPT. Xem `docs/CHATGPT_MCP_OAUTH.md`. Legacy Bearer token từ PWA vẫn được hỗ trợ để không phá client cũ nhưng không được sao chép vào ChatGPT.
 
 ## Web guide and developer validation
-The Quản gia web sidebar now includes **Kết nối ChatGPT**, with a clearly marked connection status, developer MCP endpoint, setup prerequisites, real-time authenticated `tools/list` diagnostics, and the four read-only tools.
+The Quản gia web sidebar includes **Kết nối ChatGPT** and connection diagnostics. Verify its current scope descriptions against the deployed backend before release.
 
 Run `npm run smoke:staging` to verify all MCP tools with an automatically deleted test account as part of the Railway integration test. **Successful internal tests do not mean ChatGPT can connect.**
 
@@ -24,4 +27,4 @@ Never display, export, or copy account bearer tokens in the PWA's connection gui
 The agent currently calculates warnings on screen only. Server-side scheduled checks, notification delivery, push permissions, deduplication and notification history remain TODO.
 
 ## Data safety
-No automated payments, loans, rollovers or state writes from MCP. The financial numbers are estimates from user-entered records. Never request card PAN, CVV, bank password or OTP.
+MCP can write financial records with expanded consent but cannot perform a bank transfer. The financial numbers are estimates from user-entered records. Never request card PAN, CVV, bank password or OTP.

@@ -18,6 +18,11 @@ services:
     build: ./backend
     environment:
       APP_ENV: development
+      AI_REMINDERS_ENABLED: "${AI_REMINDERS_ENABLED:-0}"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_API_MODE: ${OPENAI_API_MODE:-responses}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       PORT: "8080"
       DATABASE_URL: postgres://financial:${POSTGRES_PASSWORD:-local_development_only}@postgres:5432/financial_steward?sslmode=disable
       CORS_ORIGINS: http://localhost:5173,http://localhost:4173,capacitor://localhost,http://localhost

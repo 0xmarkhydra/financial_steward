@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Session synchronization checks</title>
+<div id="root"></div>
+<pre id="result">Running…</pre>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import SessionRoot from '/src/SessionRoot.tsx';
+import { EMPTY_DATA } from '/src/types.ts';
+
+const originalFetch = window.fetch;
+const originalConfirm = window.confirm;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalAnchorClick = HTMLAnchorElement.prototype.click;
+const results = [];
+const native = new URLSearchParams(location.search).has('native');
+const secure = window.fakeSecure = {
+  value: null,
+  failRemove: false,
+  delayRemove: false,
+  removing: false,
+  releaseRemove: null,
+  async get() { return this.value; },
+  async set(_key, value) { this.value = value; },
+  async remove() {
+    this.removing = true;
+    if (this.failRemove) throw new Error('fake secure storage unavailable');
+    if (this.delayRemove) await new Promise(resolve => { this.releaseRemove = resolve; });
+    this.value = null;
+  },
+};
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitFor(fn, description) {
+  for (let i = 0; i < 200; i++) {
+    const value = fn();
+    if (value) return value;
+    await pause(10);
+  }
+  throw new Error('Timed out: ' + description);
+}
+function button(label) {
+  return [...document.querySelectorAll('button')].find(el => el.textContent.trim() === label);
+}
+async function click(label) {
+  (await waitFor(() => button(label), label)).click();
+}
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+}
+function setup(behavior, token = null) {
+  sessionStorage.clear();
+  Object.assign(secure, { value: token, failRemove: false, delayRemove: false, removing: false, releaseRemove: null });
+  window.confirm = () => true;
+  window.fetch = async (url, options = {}) => {
+    const path = new URL(String(url), location.href).pathname;
+    if (!path.startsWith('/api/')) return originalFetch(url, options);
+    const account = options.headers?.Authorization?.replace('Bearer ', '') || '';
+    if (path === '/api/v1/auth/login') {
+      const email = JSON.parse(options.body).email;
+      const id = email.startsWith('a@') ? 'a' : 'b';
+      return json({ token: id, user: { id, email } });
+    }
+    if (path === '/api/v1/me') return behavior.me ? behavior.me(account) : json({ user: { id: account, email: account + '@example.test' } });
+    if (path === '/api/v1/auth/logout') return json({});
+    if (path === '/api/v1/state' && options.method === 'GET') return behavior.get(account);
+    if (path === '/api/v1/state' && options.method === 'PUT') return behavior.put(account, JSON.parse(options.body));
+    throw new Error('Unexpected fake API request: ' + path);
+  };
+  const root = createRoot(document.getElementById('root'));
+  root.render(React.createElement(SessionRoot));
+  return () => {
+    root.unmount();
+    window.fetch = originalFetch;
+    window.confirm = originalConfirm;
+    URL.createObjectURL = originalCreateObjectURL;
+    HTMLAnchorElement.prototype.click = originalAnchorClick;
+    sessionStorage.clear();
+  };
+}
+async function login(id) {
+  const email = await waitFor(() => document.querySelector('input[name="email"]'), 'login form');
+  email.value = id + '@example.test';
+  document.querySelector('input[name="password"]').value = 'test-password';
+  await click('Đăng nhập');
+  await waitFor(() => button('Nhập số dư đầu ngày'), 'account dashboard');
+}
+async function changeCash(amount) {
+  await click(button('Nhập số dư đầu ngày') ? 'Nhập số dư đầu ngày' : 'Đối chiếu số dư');
+  const field = await waitFor(() => document.querySelector('[role="dialog"] input[name="amount"]'), 'cash form');
+  field.value = String(amount);
+  await click('Lưu số dư');
+  await waitFor(() => document.querySelector('.net-box strong')?.textContent.includes(String(amount)), 'updated cash balance');
+  await pause(30);
+}
+async function check(name, run) {
+  try {
+    await run();
+    results.push('PASS ' + name);
+  } catch (error) {
+    results.push('FAIL ' + name + ': ' + error.message);
+  }
+  document.getElementById('result').textContent = results.join('\n');
+}
+
+await check('A late save does not change B revision', async () => {
+  let releaseA;
+  let releaseB;
+  const writes = [];
+  const cleanup = setup({
+    get: account => json({ data: structuredClone(EMPTY_DATA), revision: account === 'a' ? 1 : 20 }),
+    put: (account, body) => {
+      writes.push({ account, ...body });
+      if (account === 'a') return new Promise(resolve => { releaseA = () => resolve(json({ revision: 2 })); });
+      if (!releaseB) return new Promise(resolve => { releaseB = () => resolve(json({ revision: 21 }, body.revision === 20 ? 200 : 409)); });
+      return json({ revision: 22 }, body.revision === 21 ? 200 : 409);
+    },
+  });
+  try {
+    await login('a');
+    await changeCash(100);
+    await waitFor(() => releaseA, 'A save');
+    await click('Dữ liệu & cài đặt');
+    await click('Đăng xuất');
+    await login('b');
+    await changeCash(200);
+    releaseA();
+    const b = await waitFor(() => writes.find(write => write.account === 'b'), 'B save');
+    if (b.revision !== 20 || b.data.cashOpening.amount !== 200) throw new Error('B saved with revision ' + b.revision);
+    await pause(30);
+    await changeCash(300);
+    if (writes.filter(write => write.account === 'b').length !== 1) throw new Error('B saves overlapped');
+    releaseB();
+    const second = await waitFor(() => writes.filter(write => write.account === 'b')[1], 'B second save');
+    if (second.revision !== 21 || second.data.cashOpening.amount !== 300) throw new Error('B latest edit was not saved with revision 21');
+    await waitFor(() => !document.querySelector('.sync-banner'), 'B save completion');
+  } finally {
+    releaseA?.();
+    releaseB?.();
+    cleanup();
+  }
+});
+
+await check('A failed reload preserves unsaved edits on screen', async () => {
+  let reads = 0;
+  const cleanup = setup({
+    get: () => ++reads === 1 ? json({ data: structuredClone(EMPTY_DATA), revision: 1 }) : json({ error: 'offline' }, 500),
+    put: () => json({ error: 'conflict' }, 409),
+  });
+  try {
+    await login('a');
+    await changeCash(100);
+    await waitFor(() => button('Tải lại'), 'conflict banner');
+    await click('Tải lại');
+    await waitFor(() => reads === 2 && button('Tải lại'), 'failed reload');
+    const amount = document.querySelector('.net-box strong')?.textContent || '';
+    if (!amount.includes('100')) throw new Error('unsaved balance disappeared: ' + amount);
+  } finally { cleanup(); }
+});
+
+await check('Declining reload keeps unsaved edits', async () => {
+  let reads = 0;
+  const cleanup = setup({
+    get: () => { reads++; return json({ data: structuredClone(EMPTY_DATA), revision: reads }); },
+    put: () => json({ error: 'conflict' }, 409),
+  });
+  try {
+    await login('a');
+    await changeCash(100);
+    await waitFor(() => button('Tải lại'), 'conflict banner');
+    window.confirm = () => false;
+    await click('Tải lại');
+    await pause(50);
+    if (reads !== 1) throw new Error('reload proceeded despite declined confirmation');
+    if (!document.querySelector('.net-box strong')?.textContent.includes('100')) throw new Error('unsaved balance disappeared');
+  } finally { cleanup(); }
+});
+
+await check('Export includes edits made after a conflict', async () => {
+  let exported;
+  const cleanup = setup({
+    get: () => json({ data: structuredClone(EMPTY_DATA), revision: 1 }),
+    put: () => json({ error: 'conflict' }, 409),
+  });
+  URL.createObjectURL = blob => { exported = blob; return 'blob:test'; };
+  HTMLAnchorElement.prototype.click = () => {};
+  try {
+    await login('a');
+    await changeCash(100);
+    await waitFor(() => button('Xuất dữ liệu'), 'conflict banner');
+    await changeCash(200);
+    await click('Xuất dữ liệu');
+    const backup = JSON.parse(await exported.text());
+    const data = backup.finance || backup;
+    if (data.cashOpening.amount !== 200) throw new Error('exported balance was ' + data.cashOpening.amount);
+  } finally { cleanup(); }
+});
+
+if (native) await check('A stale 401 cannot remove a newly restored token', async () => {
+  let releaseA;
+  const cleanup = setup({
+    me: account => account === 'a'
+      ? new Promise(resolve => { releaseA = () => resolve(json({ error: 'expired' }, 401)); })
+      : json({ user: { id: account, email: account + '@example.test' } }),
+    get: account => json({ data: structuredClone(EMPTY_DATA), revision: account === 'a' ? 1 : 20 }),
+    put: () => json({ revision: 21 }),
+  }, 'a');
+  try {
+    secure.delayRemove = true;
+    await waitFor(() => releaseA, 'A restore request');
+    releaseA();
+    await pause(40);
+    secure.value = 'b';
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => button('Nhập số dư đầu ngày'), 'B restored dashboard');
+    secure.releaseRemove?.();
+    await pause(40);
+    if (secure.value !== 'b') throw new Error('stale restore removed B token');
+  } finally { secure.releaseRemove?.(); cleanup(); }
+});
+
+if (native) await check('Logout clears the visible session if secure storage removal fails', async () => {
+  const cleanup = setup({
+    get: () => json({ data: structuredClone(EMPTY_DATA), revision: 1 }),
+    put: () => json({ revision: 2 }),
+  });
+  try {
+    await login('a');
+    await click('Dữ liệu & cài đặt');
+    secure.failRemove = true;
+    await click('Đăng xuất');
+    await waitFor(() => document.querySelector('input[name="email"]'), 'login form after logout');
+    if (!document.querySelector('.auth-error')?.textContent.toLowerCase().includes('chưa thể xóa')) throw new Error('storage error not shown');
+  } finally { cleanup(); }
+});
+
+document.getElementById('result').dataset.finished = 'true';
+</script>
+</html>

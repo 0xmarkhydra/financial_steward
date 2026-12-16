@@ -1,0 +1,363 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAIProposalReturnsValidatedReminder(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-only-key" {
+			t.Error("invalid OpenAI request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Xác nhận lời nhắc\",\"title\":\"Trả tiền điện\",\"dueAt\":\"2099-01-02T09:00:00+07:00\",\"timeZone\":\"Asia/Ho_Chi_Minh\"}"}]}]}`)
+	}))
+	defer upstream.Close()
+	got, err := requestAIProposal(context.Background(), upstream.Client(), upstream.URL, "test-only-key", "test-model", "Nhắc trả tiền điện lúc 9 giờ ngày 2/1/2099")
+	if err != nil || got.Title != "Trả tiền điện" || got.DueAt != "2099-01-02T09:00:00+07:00" {
+		t.Fatalf("proposal = %+v, err = %v", got, err)
+	}
+}
+
+func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
+	base, dbURL := reminderTestServer(t)
+	status, registered := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"ai-quota@example.invalid","password":"test-only-password-123!"}`)
+	var account struct {
+		ID string `json:"id"`
+	}
+	if status != 201 || json.Unmarshal(registered["user"], &account) != nil || account.ID == "" {
+		t.Fatal("registration failed")
+	}
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var wg sync.WaitGroup
+	results := make(chan bool, 30)
+	for i := 0; i < 30; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := reserveAIRequest(context.Background(), db, account.ID)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- ok
+		}()
+	}
+	wg.Wait()
+	close(results)
+	allowed := 0
+	for ok := range results {
+		if ok {
+			allowed++
+		}
+	}
+	if allowed != 20 {
+		t.Fatalf("allowed %d requests, want 20", allowed)
+	}
+}
+
+func TestAIQuotaLimitsTotalAcrossAccounts(t *testing.T) {
+	_, dbURL := reminderTestServer(t)
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	owners := make([]string, 51)
+	for i := range owners {
+		owners[i], err = id()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(`INSERT INTO users (id,email,password_hash) VALUES ($1,$2,'test')`, owners[i], fmt.Sprintf("quota-%d@example.invalid", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 1000; i++ {
+		ok, err := reserveAIRequest(context.Background(), db, owners[i/20])
+		if err != nil || !ok {
+			t.Fatalf("request %d: allowed=%v error=%v", i, ok, err)
+		}
+	}
+	if ok, err := reserveAIRequest(context.Background(), db, owners[50]); err != nil || ok {
+		t.Fatalf("request beyond total: allowed=%v error=%v", ok, err)
+	}
+}
+
+func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
+	base, dbURL := reminderTestServer(t)
+	status, registered := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"ai-route@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	if status != 201 || json.Unmarshal(registered["token"], &token) != nil || token == "" {
+		t.Fatal("registration failed")
+	}
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Khi nào?\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`)
+	}))
+	defer upstream.Close()
+	a := &server{db: db, aiKey: "test-only-key", aiModel: "test-model", aiEndpoint: upstream.URL, aiClient: upstream.Client()}
+	for i := 0; i < 21; i++ {
+		req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		want := http.StatusOK
+		if i == 20 {
+			want = http.StatusTooManyRequests
+		}
+		if out.Code != want {
+			t.Fatalf("request %d status = %d, want %d", i, out.Code, want)
+		}
+	}
+	if calls != 20 {
+		t.Fatalf("upstream calls = %d, want 20", calls)
+	}
+}
+
+func TestAIConfigEnablesOnlyExplicitlyConfiguredServer(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_MODE", "")
+	t.Setenv("AI_REMINDERS_ENABLED", "1")
+	t.Setenv("OPENAI_API_KEY", "test-only-key")
+	t.Setenv("OPENAI_MODEL", "test-model")
+	a := &server{}
+	a.configureAI()
+	if a.aiClient == nil {
+		t.Fatal("server did not enable AI")
+	}
+	a.aiClient.Transport = testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.openai.com/v1/responses" || r.Header.Get("Authorization") != "Bearer test-only-key" {
+			return nil, fmt.Errorf("unexpected destination or credentials")
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Khi nào?\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`))}, nil
+	})
+	got, err := requestAIConversation(context.Background(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, []aiMessage{{Role: "user", Content: "Nhắc tôi"}})
+	if err != nil || got.Message != "Khi nào?" {
+		t.Fatalf("configured request: %+v, %v", got, err)
+	}
+}
+
+func TestAIReminderAllowsTimeForUpstreamResponse(t *testing.T) {
+	base, dbURL := reminderTestServer(t)
+	status, registered := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"ai-time@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	if status != 201 || json.Unmarshal(registered["token"], &token) != nil || token == "" {
+		t.Fatal("registration failed")
+	}
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) < 12*time.Second {
+			return nil, fmt.Errorf("insufficient upstream time")
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Khi nào?\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`))}, nil
+	})}
+	a := &server{db: db, aiKey: "test-key", aiModel: "test-model", aiEndpoint: "https://example.invalid", aiClient: client}
+	req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", strings.NewReader(`{"consent":true,"messages":[{"role":"user","content":"Nhắc tôi"}]}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	out := httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	if out.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", out.Code, out.Body.String())
+	}
+}
+
+type testRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f testRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAIConversationRetainsMissingReminderContext(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []aiMessage `json:"input"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid request")
+			return
+		}
+		if len(body.Input) != 4 || body.Input[1].Content != "Nhắc trả tiền điện" || body.Input[2].Content != "Khi nào?" || body.Input[3].Content != "9 giờ ngày 2/1/2099" {
+			http.Error(w, "missing context", http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Xác nhận\",\"title\":\"Trả tiền điện\",\"dueAt\":\"2099-01-02T09:00:00+07:00\",\"timeZone\":\"Asia/Ho_Chi_Minh\"}"}]}]}`)
+	}))
+	defer upstream.Close()
+	conversation := []aiMessage{{Role: "user", Content: "Nhắc trả tiền điện"}, {Role: "assistant", Content: "Khi nào?"}, {Role: "user", Content: "9 giờ ngày 2/1/2099"}}
+	got, err := requestAIConversation(context.Background(), upstream.Client(), upstream.URL, "test-only-key", "test-model", conversation)
+	if err != nil || got.Title != "Trả tiền điện" {
+		t.Fatalf("proposal = %+v, err = %v", got, err)
+	}
+}
+
+func TestAIProposalRejectsMissingStructuredFields(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Bạn muốn nhắc lúc nào?\"}"}]}]}`)
+	}))
+	defer upstream.Close()
+	_, err := requestAIProposal(context.Background(), upstream.Client(), upstream.URL, "test-only-key", "test-model", "Nhắc tôi")
+	if err == nil {
+		t.Fatal("accepted a response missing required fields")
+	}
+}
+
+func TestAIReminderRouteRequiresAuthenticationAndConsent(t *testing.T) {
+	base, _ := reminderTestServer(t)
+	const path = "/api/v1/ai/reminder-proposal"
+	const body = `{"messages":[{"role":"user","content":"Nhắc tôi"}]}`
+	if status, _ := reminderRequest(t, base, "POST", path, "", body); status != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d", status)
+	}
+	status, registered := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"ai-test@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	if status != http.StatusCreated || json.Unmarshal(registered["token"], &token) != nil || token == "" {
+		t.Fatal("registration failed")
+	}
+	if status, _ = reminderRequest(t, base, "POST", path, token, body); status != http.StatusBadRequest {
+		t.Fatalf("missing consent status = %d", status)
+	}
+}
+func TestAIConfigCustomChatCompletions(t *testing.T) {
+	t.Setenv("AI_REMINDERS_ENABLED", "1")
+	t.Setenv("OPENAI_API_KEY", "test-only-key")
+	t.Setenv("OPENAI_MODEL", "custom-model")
+	t.Setenv("OPENAI_BASE_URL", "https://models.example.invalid/v1/")
+	t.Setenv("OPENAI_API_MODE", "chat_completions")
+	a := &server{}
+	a.configureAI()
+	if a.aiClient == nil || a.aiEndpoint != "https://models.example.invalid/v1/chat/completions" {
+		t.Fatal("custom endpoint not configured")
+	}
+	a.aiClient.Transport = testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var payload struct {
+			Model    string      `json:"model"`
+			Messages []aiMessage `json:"messages"`
+			Stream   bool        `json:"stream"`
+		}
+		if r.URL.String() != a.aiEndpoint || r.Header.Get("Authorization") != "Bearer test-only-key" || json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Model != "custom-model" || len(payload.Messages) != 2 || payload.Messages[0].Role != "system" || payload.Stream {
+			t.Fatal("unexpected Chat Completions request")
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Khi nào?\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}}]}`))}, nil
+	})
+	got, err := requestAIConversation(context.Background(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, []aiMessage{{Role: "user", Content: "Nhắc tôi"}})
+	if err != nil || got.Message != "Khi nào?" {
+		t.Fatalf("custom model request: %+v, %v", got, err)
+	}
+}
+
+func TestAIConfigRejectsUnsafeEndpoint(t *testing.T) {
+	t.Setenv("AI_REMINDERS_ENABLED", "1")
+	t.Setenv("OPENAI_API_KEY", "test-only-key")
+	t.Setenv("OPENAI_MODEL", "custom-model")
+	t.Setenv("OPENAI_API_MODE", "chat_completions")
+	for _, base := range []string{"http://example.invalid/v1", "https://user:pass@example.invalid/v1", "https://example.invalid/v1?token=x", "https://example.invalid/v1#fragment", "not-a-url"} {
+		t.Setenv("OPENAI_BASE_URL", base)
+		a := &server{}
+		a.configureAI()
+		if a.aiClient != nil || a.aiKey != "" {
+			t.Fatal("unsafe endpoint enabled")
+		}
+	}
+	t.Setenv("OPENAI_BASE_URL", "https://example.invalid/v1")
+	t.Setenv("OPENAI_API_MODE", "unknown")
+	a := &server{}
+	a.configureAI()
+	if a.aiClient != nil {
+		t.Fatal("unknown mode enabled")
+	}
+}
+
+func TestChatMCPConfirm(t *testing.T) {
+	base, url := reminderTestServer(t)
+	status, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"mcp-chat@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if status != 201 || json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses"}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(token)) || bytes.Contains(body, []byte(owner.ID)) || bytes.Contains(body, []byte("void_financial_record")) {
+			t.Fatal("unexpected access")
+		}
+		reply := `{"status":"completed","output":[{"type":"function_call","name":"record_transaction","arguments":"{\"type\":\"expense\",\"category\":\"Lunch\",\"amount\":85000}"}]}`
+		if strings.HasSuffix(r.URL.Path, "completions") {
+			reply = `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"suggest_spending_budget","arguments":"{}"}}]}}]}`
+			if !bytes.Contains(body, []byte(`"tools"`)) {
+				if !bytes.Contains(body, []byte("discretionaryMonthlyBudget")) || bytes.Contains(body, []byte("Lunch")) {
+					t.Fatal("wrong tool context")
+				}
+				reply = `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Budget\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`
+			}
+		} else if !bytes.Contains(body, []byte("record_transaction")) {
+			t.Fatal("missing tools")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	post := func(path, body string, want int) []byte {
+		req := httptest.NewRequest("POST", "/api/v1/ai/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		handler := a.aiReminderProposal
+		if path == "confirm" {
+			handler = a.confirmAIAction
+		}
+		a.withAuth(handler)(out, req)
+		if out.Code != want {
+			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
+		}
+		return out.Body.Bytes()
+	}
+	input := `{"mode":"mcp","consent":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"Ăn trưa 85k"}]}`
+	var got struct{ Proposal aiProposal }
+	if json.Unmarshal(post("reminder-proposal", input, 200), &got) != nil || got.Proposal.Action == nil {
+		t.Fatal("missing action")
+	}
+	payload, _ := json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", strings.Replace(string(payload), "85000", "99000", 1), 400)
+	post("confirm", strings.Replace(string(payload), "true", "false", 1), 400)
+	count := func(want int) {
+		var n int
+		if err := db.QueryRow("SELECT jsonb_array_length(data->'transactions') FROM financial_states WHERE user_id=$1", owner.ID).Scan(&n); err != nil || n != want {
+			t.Fatalf("transactions %v %d", err, n)
+		}
+	}
+	count(0)
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	count(1)
+	a.aiEndpoint = "https://example.invalid/chat/completions"
+	if !bytes.Contains(post("reminder-proposal", strings.Replace(input, "Ăn trưa 85k", "Ngân sách?", 1), 200), []byte("Budget")) {
+		t.Fatal("missing budget")
+	}
+}

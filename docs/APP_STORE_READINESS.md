@@ -1,0 +1,37 @@
+# Quản Gia Tài Chính — Commercial Ready / TestFlight
+
+## Release scope
+Personal financial recordkeeping, debt tracking, plans and reminders. No lending, payment transmission, brokerage or custody. Current local assistant is rules-based, not a connected generative AI service; store copy must not imply otherwise. Keep the free MVP functional before testing subscription demand. Proposed price 99,000 VND/month is unvalidated; do not activate charges or purchase services without owner approval.
+
+## Release gates
+- [x] Flutter web and native shared UI, Go API, PostgreSQL, MCP.
+- [x] PWA HttpOnly session and explicit origin protection (prior deployment).
+- [x] Native optional secure device-local remembered session, OS authentication and app background privacy UI; mocked tests.
+- [ ] Physical iPhone: first login, enable Face ID, relaunch, cancellation, passcode fallback, app switcher, background modal, logout and expired session; verify Keychain data and app reinstall behavior.
+- [ ] Android: SDK, signed release, Keystore and biometrics on device.
+- [ ] Verify financial totals against API for multiple months, debts, loans, phuong and rollover. Resolve remaining React/Flutter parity gaps; native must not depend on legacy web for advertised features.
+- [ ] Native reminders and notification permissions; do not imply background notifications before delivery is tested.
+- [ ] Verify account deletion end-to-end, backup retention and support workflow with disposable account.
+- [ ] Verify privacy manifest and required-reason API declarations for all SDKs in final archive; review encryption export compliance.
+- [ ] Publish accurate privacy policy and support URL, identify legal operator/contact, complete App Privacy and age rating declarations; verify data handling/retention before publishing. Obtain explicit consent before sharing financial data with any third-party AI provider.
+- [ ] App Store Connect record, bundle identifier ownership, signing team, distribution certificate/profile, signed archive, screenshots, review instructions/demo account.
+- [ ] TestFlight internal testing and review on physical devices; only then external beta/public submission.
+- [ ] If premium added later, implement StoreKit purchases, restore, receipt/server entitlement validation, cancellation and subscription disclosure. No payment activation for initial beta.
+
+## Build
+Local toolchain checked 2026-12-13: Xcode 26.3 / iOS SDK 26.2, Flutter 3.41.2. Android SDK unavailable at configured path. iOS target 13.0 or later. Check actual Apple SDK requirements again before uploading; Xcode 27 SDK requirements begin April 2027.
+```sh
+cd mobile
+flutter pub get
+flutter test
+flutter build ios --release --no-codesign --dart-define=API_URL=https://api-quan-gia.codelocal.cloud
+```
+Unsigned output is NOT a TestFlight upload. Confirm the intended bundle ID and team before creating a signed IPA. Do not embed signing credentials or real user data in review material.
+
+Apple references:
+- https://developer.apple.com/app-store/review/guidelines/
+- https://developer.apple.com/support/upcoming-requirements/
+- https://developer.apple.com/app-store/submitting/
+
+## Cost control
+No new paid services or ads in this phase. Confirm existing Apple Developer membership and signing access before any payment. Test core experience with a small internal group; validate willingness to pay before building subscription infrastructure.

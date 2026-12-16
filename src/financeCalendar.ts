@@ -2,6 +2,7 @@ import type {FinanceData} from './types';
 import {localISO,monthKey,total} from './finance';
 import {phuongDate,phuongProjectRound,phuongCycleLabel} from './phuong';
 import {installmentRemaining} from './debtCommand';
+import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 
 export type CalendarCategory='planned-out'|'planned-in'|'actual-out'|'actual-in'|'rollover'|'completed';
 export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry'|'receivable';
@@ -36,6 +37,18 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return events;
  const push=(e:CalendarEvent)=>events.push(e);
  for(const debt of data.debts){
+  if(debt.cardStatements?.length){
+   const s=debt.cardStatements.find(row=>row.period===month);
+   if(s){
+    const left=cardMinimumRemaining(data,debt,s);
+    if(left>0)push({id:'card-minimum:'+debt.id+':'+month,date:s.dueDate,title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+debt.name,amount:left,kind:'planned-out',source:'debt',target:'debts',addToExpected:s.method==='minimum',detail:'Còn thiếu theo sao kê; xác nhận ngân hàng đã ghi nhận. Không cộng trùng với phí đáo.'});
+    if(s.method==='rollover'){
+     const fee=cardRolloverFeeRemaining(data,debt,s);
+     if(fee>0)push({id:'card-fee:'+debt.id+':'+month,date:s.dueDate,title:'Phí đáo: '+debt.name,amount:fee,kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Phí dịch vụ dự kiến; không phải tiền nạp vào ngân hàng.'});
+    }
+   }
+   continue;
+  }
   if(debt.balance<=0)continue;
   if(debt.installments?.length){
    for(const row of debt.installments){
@@ -63,6 +76,7 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
  for(const rollover of data.rollovers||[]){
   if(monthKey(rollover.dueDate)!==month||rollover.status!=='planned')continue;
   const debt=data.debts.find(d=>d.id===rollover.debtId);
+  if(rollover.kind==='card'&&debt?.cardStatements?.some(s=>s.period===month))continue;
   push({id:'rollover:'+rollover.id,date:rollover.dueDate,title:'Đáo hạn: '+(debt?.name||'Khoản nợ'),
    amount:rollover.amount,kind:'rollover',source:'rollover',target:'rollovers',addToExpected:false,
    detail:'Mốc cần xử lý đáo hạn, không được cộng như tiền chi thực tế hay dòng tiền ra dự kiến. Phí dự kiến cần theo dõi riêng.'});

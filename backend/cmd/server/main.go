@@ -32,6 +32,10 @@ var migrations embed.FS
 
 type server struct {
 	db         *sql.DB
+	aiKey      string
+	aiModel    string
+	aiEndpoint string
+	aiClient   *http.Client
 	origins    map[string]bool
 	production bool
 	limitMu    sync.Mutex
@@ -103,6 +107,7 @@ func run() error {
 		return err
 	}
 	a := &server{db: db, origins: origins, production: production, attempts: map[string]attempt{}}
+	a.configureAI()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		response(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -111,8 +116,18 @@ func run() error {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.withAuth(a.logout))
 	mux.HandleFunc("GET /api/v1/me", a.withAuth(a.me))
+	mux.HandleFunc("POST /api/v1/push/devices", a.withAuth(a.registerPushDevice))
+	mux.HandleFunc("DELETE /api/v1/push/devices", a.withAuth(a.registerPushDevice))
 	mux.HandleFunc("DELETE /api/v1/account", a.withAuth(a.deleteAccount))
 	mux.HandleFunc("GET /api/v1/state", a.withAuth(a.getState))
+	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
+	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.aiReminderProposal))
+	mux.HandleFunc("GET /api/v1/reminders", a.withAuth(a.listReminders))
+	mux.HandleFunc("GET /api/v1/reminders/notification-snapshot", a.withAuth(a.reminderNotificationSnapshot))
+	mux.HandleFunc("POST /api/v1/reminders", a.withAuth(a.createReminder))
+	mux.HandleFunc("GET /api/v1/reminders/{id}", a.withAuth(a.getReminder))
+	mux.HandleFunc("PUT /api/v1/reminders/{id}", a.withAuth(a.updateReminder))
+	mux.HandleFunc("DELETE /api/v1/reminders/{id}", a.withAuth(a.deleteReminder))
 	mux.HandleFunc("GET /api/v1/journal", a.withAuth(a.getJournal))
 	mux.HandleFunc("GET /api/v1/mcp/status", a.withAuth(a.mcpOAuthStatus))
 	mux.HandleFunc("POST /api/v1/mcp/revoke", a.withAuth(a.revokeMCPAccess))
@@ -133,7 +148,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -435,7 +450,13 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			fail(w, 401, "Cần đăng nhập.")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		requestContext := r.Context()
+		if r.URL.Path == "/api/v1/ai/reminder-proposal" {
+			var cancelRequest context.CancelFunc
+			requestContext, cancelRequest = context.WithTimeout(requestContext, 24*time.Second)
+			defer cancelRequest()
+		}
+		ctx, cancel := context.WithTimeout(requestContext, 8*time.Second)
 		defer cancel()
 		var u user
 		var err error
@@ -465,7 +486,11 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			fail(w, 503, "Tạm thời không thể kiểm tra phiên đăng nhập.")
 			return
 		}
-		next(w, r.WithContext(ctx), session{user: u, hash: hash, web: web})
+		if r.URL.Path == "/api/v1/ai/reminder-proposal" {
+			next(w, r.WithContext(requestContext), session{user: u, hash: hash, web: web})
+		} else {
+			next(w, r.WithContext(ctx), session{user: u, hash: hash, web: web})
+		}
 	}
 }
 func (a *server) me(w http.ResponseWriter, r *http.Request, s session) {

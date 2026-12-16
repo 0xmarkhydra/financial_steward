@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'device_session.dart';
 import 'package:http/http.dart' as http;
 import 'session_client.dart'
     if (dart.library.js_interop) 'session_client_web.dart'
@@ -9,6 +13,15 @@ typedef J = Map<String, dynamic>;
 String iso(DateTime t) => t.toIso8601String().substring(0, 10);
 String dm(DateTime t) => '${t.day}/${t.month}';
 String id() => DateTime.now().microsecondsSinceEpoch.toString();
+String _secureUuid() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
 String digits(int x) => x.abs().toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),
   (m) => '${m[1]}.',
@@ -35,6 +48,26 @@ int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
 int numOf(dynamic x) => (x as num?)?.round() ?? 0;
 List<J> list(J d, String k) => (d[k] as List? ?? []).cast<J>();
 
+Iterable<J> cardPeriodPayments(J debt, J statement, Iterable<J> payments) =>
+    payments.where((p) =>
+        p['debtId'] == debt['id'] &&
+        ((p['period'] ?? '') == ''
+                ? p['date'].toString().substring(0, 7)
+                : p['period']) == statement['period']);
+
+int cardMinimumRemaining(J debt, J statement, Iterable<J> payments) =>
+    max(0, numOf(statement['minimumDue']) - total(
+      cardPeriodPayments(debt, statement, payments).map((p) =>
+          p['cardMethod'] == 'rollover' ? 0 :
+          numOf(p['principal']) + numOf(p['interest']) +
+          (p['cardMethod'] == 'minimum' ? numOf(p['fee']) : 0))));
+
+int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
+    max(0, numOf(statement['rolloverFee']) - total(
+      cardPeriodPayments(debt, statement, payments)
+          .where((p) => p['cardMethod'] == 'rollover')
+          .map((p) => numOf(p['fee']))));
+
 class Event {
   final String day, name, kind;
   final int value;
@@ -52,19 +85,210 @@ class SessionApiError implements Exception {
 }
 
 class Book {
-  Book({http.Client? client, bool? web, String? apiUrl})
-    : _client = client ?? transport.createSessionClient(),
-      web = web ?? transport.cookieSession,
-      apiUrl = apiUrl ?? url;
+  Book({
+    http.Client? client,
+    bool? web,
+    String? apiUrl,
+    DeviceSession? deviceSession,
+  }) : device = deviceSession ?? DeviceSession(),
+       _client = client ?? transport.createSessionClient(),
+       web = web ?? transport.cookieSession,
+       apiUrl = apiUrl ?? url;
   final http.Client _client;
+  final DeviceSession device;
+  bool remembered = false;
+  bool get nativeSession =>
+      !web && device.supported && apiUrl.startsWith('https://');
   final bool web;
   final String apiUrl;
   bool _webSignedIn = false;
-  bool get canRestore => web && apiUrl.startsWith('https://');
+  int _sessionGeneration = 0;
+  bool _reminderBusy = false;
+  int _notificationSequence = 0, _reminderEpoch = 0;
+  int? _notificationLeaseGeneration;
+  String? _notificationLease;
+  static const _notifications = MethodChannel(
+    'cloud.financialsteward.app/notifications',
+  );
+  final _reminderWrites = <String, Future<void>>{};
+  static final _sessionStorageTail = <String, Future<void>>{};
+
+  Future<T> _withSessionStorage<T>(Future<T> Function() operation) {
+    final previous = _sessionStorageTail[apiUrl] ?? Future<void>.value();
+    final done = Completer<void>();
+    final tail = done.future;
+    _sessionStorageTail[apiUrl] = tail;
+    return () async {
+      await previous;
+      try {
+        return await operation();
+      } finally {
+        if (identical(_sessionStorageTail[apiUrl], tail)) {
+          _sessionStorageTail.remove(apiUrl);
+        }
+        done.complete();
+      }
+    }();
+  }
+  int get sessionGeneration => _sessionGeneration;
+  bool isReminderSession(int generation, String owner) =>
+      generation == _sessionGeneration && userId == owner && !demo;
+  bool get canRestore =>
+      (web || nativeSession) && apiUrl.startsWith('https://');
+  bool get supportsNotifications =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && nativeSession;
+
+  String get notificationLease {
+    if (_notificationLeaseGeneration != _sessionGeneration) {
+      _notificationLeaseGeneration = _sessionGeneration;
+      _notificationLease = _secureUuid();
+    }
+    return _notificationLease!;
+  }
+
+  Future<void> bindNotifications(String owner, int generation, String lease) async {
+    if (!isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+    final result = await _notifications.invokeMethod<dynamic>('bind', {
+      'owner': owner,
+      'session': lease,
+    });
+    if (result != true || !isReminderSession(generation, owner)) {
+      throw 'Không thể xác nhận phiên thông báo.';
+    }
+  }
+
+  Future<J> notificationStatus({bool enable = false}) async {
+    if (!supportsNotifications || demo || userId.isEmpty) {
+      throw 'Không thể kiểm tra thông báo trên thiết bị này.';
+    }
+    final owner = userId, generation = _sessionGeneration;
+    final lease = notificationLease;
+    await bindNotifications(owner, generation, lease);
+    final result = await _notifications.invokeMethod<dynamic>(
+      enable ? 'enable' : 'status',
+      {'owner': owner, 'session': lease},
+    );
+    if (!isReminderSession(generation, owner)) {
+      throw 'Phiên đã thay đổi. Hãy kiểm tra lại thông báo.';
+    }
+    if (result is! Map ||
+        result['enabled'] is! bool ||
+        !['notDetermined', 'denied', 'authorized'].contains(result['permission'])) {
+      throw 'Không thể kiểm tra quyền thông báo.';
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
+  Future<int?> syncNotifications() => _syncNotifications(0);
+
+  Future<int?> _syncNotifications(int attempt) async {
+    if (!supportsNotifications || demo || userId.isEmpty) {
+      throw 'Không thể đồng bộ thông báo trên thiết bị này.';
+    }
+    final owner = userId, generation = _sessionGeneration;
+    final sequence = ++_notificationSequence, epoch = _reminderEpoch;
+    final lease = notificationLease;
+    await bindNotifications(owner, generation, lease);
+    if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+    Future<int?> retry() {
+      if (attempt >= 2) throw 'Lời nhắc đang thay đổi. Hãy thử đồng bộ lại.';
+      return _syncNotifications(attempt + 1);
+    }
+    final J snapshot;
+    try {
+      snapshot = await api('reminders/notification-snapshot');
+    } on SessionApiError catch (e) {
+      if (e.status != 401 || !isReminderSession(generation, owner)) rethrow;
+      try {
+        await clearNotifications(owner, lease: lease);
+      } catch (_) {
+        throw const SessionApiError(
+          401,
+          'Phiên đăng nhập hết hạn. Không thể xóa thông báo cũ; hãy tắt thông báo trong Cài đặt iPhone.',
+        );
+      }
+      throw const SessionApiError(
+        401,
+        'Phiên đăng nhập hết hạn. Thông báo đã tắt; hãy đăng nhập và bật lại.',
+      );
+    }
+    if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+    if (epoch != _reminderEpoch) return retry();
+    final rows = snapshot['reminders'], total = snapshot['total'];
+    if (rows is! List || total is! int || total < 0 ||
+        rows.length != min(total, 50)) {
+      throw 'Không thể đọc danh sách để đồng bộ thông báo.';
+    }
+    final ids = <String>{}, reminders = <J>[];
+    for (final row in rows) {
+      if (row is! J || row['id'] is! String ||
+          !RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(row['id']) ||
+          !ids.add(row['id']) || row['dueAt'] is! String ||
+          row['revision'] is! int || row['revision'] < 1) {
+        throw 'Không thể đọc danh sách để đồng bộ thông báo.';
+      }
+      final match = RegExp(
+        r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$',
+      ).firstMatch(row['dueAt']);
+      final due = DateTime.tryParse(row['dueAt']);
+      if (match == null || due == null || due.year < 1 ||
+          due.year != int.parse(match[1]!) || due.month != int.parse(match[2]!) ||
+          due.day != int.parse(match[3]!) || due.hour != int.parse(match[4]!) ||
+          due.minute != int.parse(match[5]!) || due.second != int.parse(match[6]!)) {
+        throw 'Không thể đọc thời gian thông báo.';
+      }
+      if (due.isAfter(DateTime.now())) {
+        reminders.add({'id': row['id'], 'dueAtMs': due.millisecondsSinceEpoch});
+      }
+    }
+    if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+    if (epoch != _reminderEpoch) return retry();
+    final result = await _notifications.invokeMethod<dynamic>('replace', {
+      'owner': owner,
+      'session': lease,
+      'reminders': reminders,
+    });
+    if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+    if (result != true) throw 'Chưa thể xác nhận lịch thông báo trên iPhone.';
+    if (epoch != _reminderEpoch) return retry();
+    return total;
+  }
+
+  void reminderChanged() => _reminderEpoch++;
+
+  Future<void> clearNotifications(String owner, {String? lease}) async {
+    _notificationSequence++;
+    if (supportsNotifications && owner.isNotEmpty) {
+      final currentLease = lease ?? notificationLease;
+      if (lease == null) {
+        await bindNotifications(owner, _sessionGeneration, currentLease);
+      }
+      final result = await _notifications.invokeMethod<dynamic>('clear', {
+        'owner': owner,
+        'session': currentLease,
+      });
+      if (result != true) throw 'Không thể xác nhận đã xóa lịch thông báo.';
+    }
+  }
+
+  Future<void> disableNotifications() async {
+    final owner = userId, generation = _sessionGeneration;
+    _notificationSequence++;
+    final lease = notificationLease;
+    await bindNotifications(owner, generation, lease);
+    final result = await _notifications.invokeMethod<dynamic>('disable', {
+      'owner': owner,
+      'session': lease,
+    });
+    if (result != true) throw 'Không thể xác nhận đã tắt thông báo.';
+    if (!isReminderSession(generation, owner)) {
+      throw 'Phiên đã thay đổi. Hãy kiểm tra lại thông báo.';
+    }
+  }
   void dispose() => _client.close();
   J data = {};
   int revision = 0;
-  String token = '', email = '';
+  String token = '', email = '', userId = '';
   static const url = String.fromEnvironment('API_URL');
   bool get demo => token.isEmpty && !_webSignedIn;
   DateTime get today =>
@@ -75,8 +299,11 @@ class Book {
           );
   List<J> items(String k) => list(data, k);
   void sample() {
+    _sessionGeneration++;
+    userId = '';
     token = '';
     _webSignedIn = false;
+    remembered = false;
     revision = 0;
     email = 'Bản trải nghiệm';
     data = {
@@ -137,7 +364,7 @@ class Book {
     final response = await _client
         .send(req)
         .then(http.Response.fromStream)
-        .timeout(const Duration(seconds: 15));
+        .timeout(Duration(seconds: path == 'ai/reminder-proposal' ? 30 : 15));
     if (response.statusCode == 409) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }
@@ -154,35 +381,318 @@ class Book {
         : jsonDecode(utf8.decode(response.bodyBytes)) as J;
   }
 
+  Future<J> createReminder(String title, DateTime wallTime) async {
+    if (!nativeSession || demo || userId.isEmpty) {
+      throw 'Không thể lưu lời nhắc an toàn trên thiết bị này.';
+    }
+    final name = title.trim();
+    if (name.isEmpty ||
+        name.runes.length > 200 ||
+        RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(name) ||
+        wallTime.year < 1 ||
+        wallTime.year > 9999) {
+      throw 'Kiểm tra nội dung và thời gian lời nhắc.';
+    }
+    if (_reminderBusy) throw 'Đang xử lý lời nhắc. Hãy đợi.';
+    _reminderBusy = true;
+    final owner = userId, generation = _sessionGeneration;
+    void checkSession() {
+      if (!isReminderSession(generation, owner)) {
+        throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
+      }
+    }
+
+    try {
+      if (await device.readReminder(apiUrl, owner) != null) {
+        throw 'Có lời nhắc chưa xác nhận. Hãy kiểm tra trước khi tạo mới.';
+      }
+      checkSession();
+      final key = _secureUuid();
+      final time =
+          '${wallTime.hour.toString().padLeft(2, '0')}:'
+          '${wallTime.minute.toString().padLeft(2, '0')}';
+      final payload = {
+        'requestKey': key,
+        'title': name,
+        'dueAt': '${iso(wallTime)}T$time:00+07:00',
+        'timeZone': 'Asia/Ho_Chi_Minh',
+      };
+      final write = device.writeReminder(apiUrl, owner, jsonEncode(payload));
+      _reminderWrites[owner] = write;
+      try {
+        await write;
+      } finally {
+        if (identical(_reminderWrites[owner], write)) {
+          _reminderWrites.remove(owner);
+        }
+      }
+      checkSession();
+      return await _sendReminder(owner, generation, payload);
+    } finally {
+      _reminderBusy = false;
+    }
+  }
+
+  Future<J> retryReminder() async {
+    if (!nativeSession || demo || userId.isEmpty) {
+      throw 'Không thể kiểm tra lời nhắc an toàn trên thiết bị này.';
+    }
+    if (_reminderBusy) throw 'Đang xử lý lời nhắc. Hãy đợi.';
+    _reminderBusy = true;
+    final owner = userId, generation = _sessionGeneration;
+    try {
+      final decoded = await pendingReminder();
+      if (decoded == null) throw 'Không có lời nhắc đang chờ xác nhận.';
+      return await _sendReminder(owner, generation, decoded);
+    } finally {
+      _reminderBusy = false;
+    }
+  }
+
+  Future<J?> pendingReminder() async {
+    if (!nativeSession || demo || userId.isEmpty) {
+      throw 'Không thể kiểm tra lời nhắc an toàn trên thiết bị này.';
+    }
+    final owner = userId, generation = _sessionGeneration;
+    final raw = await device.readReminder(apiUrl, owner);
+    if (!isReminderSession(generation, owner)) {
+      throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
+    }
+    if (raw == null) return null;
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      throw 'Dữ liệu lời nhắc đang chờ không hợp lệ. Hãy liên hệ hỗ trợ.';
+    }
+    if (decoded is! J ||
+        decoded.length != 4 ||
+        decoded['requestKey'] is! String ||
+        !RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ).hasMatch(decoded['requestKey']) ||
+        decoded['title'] is! String ||
+        (decoded['title'] as String).trim().isEmpty ||
+        decoded['dueAt'] is! String ||
+        DateTime.tryParse(decoded['dueAt']) == null ||
+        decoded['timeZone'] != 'Asia/Ho_Chi_Minh') {
+      throw 'Dữ liệu lời nhắc đang chờ không hợp lệ. Hãy liên hệ hỗ trợ.';
+    }
+    return decoded;
+  }
+
+  Future<void> discardPendingReminder(String requestKey) async {
+    if (_reminderBusy) throw 'Đang xử lý lời nhắc. Hãy đợi.';
+    _reminderBusy = true;
+    final owner = userId, generation = _sessionGeneration;
+    try {
+      final pending = await pendingReminder();
+      if (pending == null || pending['requestKey'] != requestKey) {
+        throw 'Yêu cầu chờ đã thay đổi. Hãy kiểm tra lại.';
+      }
+      if (!isReminderSession(generation, owner)) {
+        throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
+      }
+      try {
+        await device.clearReminder(apiUrl, owner);
+      } catch (_) {
+        throw 'Không thể xóa yêu cầu chờ trên thiết bị.';
+      }
+    } finally {
+      _reminderBusy = false;
+    }
+  }
+
+  Future<J> _sendReminder(String owner, int generation, J payload) async {
+    final result = await api('reminders', method: 'POST', body: payload);
+    if (!isReminderSession(generation, owner)) {
+      throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
+    }
+    final item = result['reminder'];
+    if (item is! J ||
+        item['id'] is! String ||
+        !RegExp(
+          r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+        ).hasMatch(item['id']) ||
+        item['title'] != payload['title'] ||
+        item['timeZone'] != payload['timeZone'] ||
+        item['dueAt'] is! String ||
+        DateTime.tryParse(item['dueAt']) !=
+            DateTime.tryParse(payload['dueAt']) ||
+        item['revision'] != 1) {
+      throw 'Không thể xác nhận lời nhắc đã lưu. Hãy thử kiểm tra lại.';
+    }
+    reminderChanged();
+    try {
+      await device.clearReminder(apiUrl, owner);
+    } catch (_) {
+      throw 'Đã nhận phản hồi nhưng chưa xóa được yêu cầu lưu trên thiết bị. Hãy thử xác nhận lại.';
+    }
+    if (!isReminderSession(generation, owner)) {
+      throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
+    }
+    return result;
+  }
+
+  Future<void> clearDeletedReminder(String owner, int generation) async {
+    if (isReminderSession(generation, owner)) {
+      _sessionGeneration++;
+      userId = '';
+    }
+    final write = _reminderWrites[owner];
+    if (write != null) {
+      try {
+        await write;
+      } catch (_) {
+        // Deletion still has to clear a possibly partial secure-storage write.
+      }
+    }
+    if (nativeSession && owner.isNotEmpty) {
+      try {
+        await device.clearReminder(apiUrl, owner);
+      } catch (_) {
+        throw 'Không thể xóa bản nháp lời nhắc trên thiết bị.';
+      }
+    }
+  }
+
   Future<void> signIn(String mail, String password, bool create) async {
+    final generation = ++_sessionGeneration;
+    userId = '';
     final response = await api(
       create ? 'auth/register' : 'auth/login',
       method: 'POST',
       body: {'email': mail, 'password': password},
     );
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    if (nativeSession) {
+      await _withSessionStorage(() async {
+        if (generation == _sessionGeneration) await device.clear(apiUrl);
+      });
+    }
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    remembered = false;
     token = web ? '' : response['token'] as String;
     try {
       await reload();
-      email = (response['user'] as J)['email'] as String;
+      final user = response['user'] as J;
+      email = user['email'] as String;
+      userId = user['id'] is String ? user['id'] as String : '';
       _webSignedIn = web;
     } catch (_) {
-      token = '';
-      _webSignedIn = false;
+      if (generation == _sessionGeneration) {
+        token = '';
+        userId = '';
+        _webSignedIn = false;
+      }
       rethrow;
     }
   }
 
   // The browser owns the HttpOnly cookie. No session secret is stored in Dart or JS.
-  Future<bool> restoreSession() async {
+  Future<bool?> restoreSession() async {
+    final generation = ++_sessionGeneration;
+    String? savedOwner, savedLease, savedRecord;
+    userId = '';
     if (!canRestore) return false;
     try {
+      if (nativeSession) {
+        final saved = await _withSessionStorage(() => device.read(apiUrl));
+        if (generation != _sessionGeneration) return null;
+        if (saved == null || saved.isEmpty) return false;
+        savedRecord = saved;
+        if (!await device.authenticate()) {
+          throw 'Xác thực thiết bị chưa thành công.';
+        }
+        if (generation != _sessionGeneration) return null;
+        if (saved.startsWith('{')) {
+          final dynamic record = jsonDecode(saved);
+          final uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
+          if (record is! Map || record['token'] is! String ||
+              (record['token'] as String).isEmpty || record['owner'] is! String ||
+              record['lease'] is! String || !uuid.hasMatch(record['owner'] as String) ||
+              !uuid.hasMatch(record['lease'] as String)) {
+            throw 'Phiên lưu trên thiết bị không hợp lệ.';
+          }
+          token = record['token'] as String;
+          savedOwner = record['owner'] as String;
+          savedLease = record['lease'] as String;
+        } else {
+          token = saved;
+        }
+        remembered = true;
+      }
       final me = await api('me');
+      if (generation != _sessionGeneration) return null;
+      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != savedRecord) {
+        if (generation == _sessionGeneration) sample();
+        return null;
+      }
+      if (generation != _sessionGeneration) return null;
+      final user = me['user'] as J;
+      if (savedOwner != null && user['id'] != savedOwner) {
+        token = '';
+        remembered = false;
+        throw 'Tài khoản phiên lưu không khớp. Hãy đăng nhập lại.';
+      }
       await reload();
-      email = (me['user'] as J)['email'] as String;
-      _webSignedIn = true;
+      if (generation != _sessionGeneration) return null;
+      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != savedRecord) {
+        if (generation == _sessionGeneration) sample();
+        return null;
+      }
+      if (generation != _sessionGeneration) return null;
+      if (supportsNotifications && savedOwner == null && user['id'] is String &&
+          RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(user['id'] as String)) {
+        final migrated = await _withSessionStorage(() async {
+          if (generation != _sessionGeneration || await device.read(apiUrl) != savedRecord) return false;
+          await device.write(apiUrl, jsonEncode({
+            'token': token, 'owner': user['id'], 'lease': notificationLease,
+          }));
+          return generation == _sessionGeneration;
+        });
+        if (!migrated) {
+          if (generation == _sessionGeneration) sample();
+          return null;
+        }
+      }
+      email = user['email'] as String;
+      userId = user['id'] is String ? user['id'] as String : '';
+      if (savedLease != null) {
+        _notificationLeaseGeneration = generation;
+        _notificationLease = savedLease;
+      }
+      _webSignedIn = web;
       return true;
-    } on SessionApiError catch (e) {
-      if (e.status == 401) {
+    } catch (e) {
+      if (generation != _sessionGeneration) return null;
+      if (e is SessionApiError && e.status == 401) {
+        try {
+          final cleared = nativeSession
+              ? await _withSessionStorage(() async {
+                  if (generation != _sessionGeneration ||
+                      await device.read(apiUrl) != savedRecord) return false;
+                  if (supportsNotifications && savedOwner == null) {
+                    throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt iPhone trước khi đăng nhập lại.';
+                  }
+                  if (savedOwner != null && savedLease != null) {
+                    await clearNotifications(savedOwner!, lease: savedLease);
+                  }
+                  if (generation != _sessionGeneration) return false;
+                  await device.clear(apiUrl);
+                  return true;
+                })
+              : true;
+          if (!cleared) {
+            if (generation == _sessionGeneration) sample();
+            return null;
+          }
+        } catch (_) {
+          if (generation != _sessionGeneration) return null;
+          sample();
+          rethrow;
+        }
+        if (generation != _sessionGeneration) return null;
         sample();
         return false;
       }
@@ -190,8 +700,43 @@ class Book {
     }
   }
 
+  Future<bool> enableRememberedSession() async {
+    final generation = _sessionGeneration, sessionToken = token;
+    if (!nativeSession || demo || token.isEmpty || !await device.available()) {
+      return false;
+    }
+    if (!await device.authenticate()) return false;
+    return _withSessionStorage(() async {
+      if (generation != _sessionGeneration || token != sessionToken) return false;
+      final uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
+      final saved = supportsNotifications && uuid.hasMatch(userId)
+          ? jsonEncode({'token': sessionToken, 'owner': userId, 'lease': notificationLease})
+          : sessionToken;
+      await device.write(apiUrl, saved);
+      if (generation != _sessionGeneration || token != sessionToken) return false;
+      remembered = true;
+      return true;
+    });
+  }
+
+  Future<void> clearDeviceSession() async {
+    final generation = _sessionGeneration;
+    try {
+      if (nativeSession) {
+        await _withSessionStorage(() async {
+          if (generation == _sessionGeneration) await device.clear(apiUrl);
+        });
+      }
+      if (generation == _sessionGeneration) remembered = false;
+    } catch (_) {
+      throw 'Không thể xóa phiên đăng nhập đã lưu trên thiết bị.';
+    }
+  }
+
   Future<void> reload() async {
+    final generation = _sessionGeneration;
     final r = await api('state');
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
     data = r['data'];
     revision = r['revision'];
   }
@@ -391,6 +936,21 @@ class Book {
     for (final x in items('debts')) {
       if (x['origin'] == 'new_cash') {
         add(x, 'debts', x['name'], x['createdAt'], numOf(x['cashReceived']));
+      }
+      final statements = list(x, 'cardStatements');
+      if (statements.isNotEmpty) {
+        for (final s in statements.where((s) => s['period'] == prefix)) {
+          final rollover = s['method'] == 'rollover';
+          final left = rollover
+              ? cardRolloverFeeRemaining(x, s, items('payments'))
+              : cardMinimumRemaining(x, s, items('payments'));
+          if (left > 0) {
+            add(x, 'debts',
+                '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
+                s['dueDate'], -left, false);
+          }
+        }
+        continue;
       }
       if (numOf(x['balance']) <= 0) continue;
       String due(int n) => iso(

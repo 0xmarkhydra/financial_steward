@@ -1,6 +1,13 @@
-// Integration smoke test for isolated Railway staging. Uses disposable account, removes it in finally.
-// Usage: node scripts/staging-smoke.mjs
+// Integration smoke test for isolated Railway staging. Attempts to remove its disposable account in finally.
+// Usage: SMOKE_ALLOW_OAUTH_CLIENT=1 node scripts/staging-smoke.mjs
 import { randomBytes, createHash } from 'node:crypto';
+
+const oauthWarning = 'This smoke test registers an OAuth client that remains on the server and is not deleted.';
+if (process.env.SMOKE_ALLOW_OAUTH_CLIENT !== '1') {
+  console.error(oauthWarning, 'Set SMOKE_ALLOW_OAUTH_CLIENT=1 to opt in. No requests were sent.');
+  process.exit(1);
+}
+console.warn('WARNING:', oauthWarning);
 
 const origin = process.env.SMOKE_WEB_URL || 'https://quan-gia.codelocal.cloud';
 const api = process.env.SMOKE_API_URL || 'https://api-quan-gia.codelocal.cloud';
@@ -8,10 +15,12 @@ const runId = Date.now().toString(36) + '-' + randomBytes(4).toString('hex');
 const email = 'steward-smoke-' + runId + '@example.invalid';
 const password = 'Smoke!' + randomBytes(20).toString('hex');
 let token;
+let accountMayExist = false;
 let successful = 0;
-const expected = (condition, message) => { if (!condition) throw Error(message); };
+class SmokeCheckError extends Error {}
+const expected = (condition, message) => { if (!condition) throw new SmokeCheckError(message); };
 async function check(name, fn) {
-  await fn();
+  try { await fn(); } catch (error) { console.error('FAIL', name); throw error; }
   console.log('PASS', name);
   successful += 1;
 }
@@ -111,7 +120,7 @@ try {
       redirect:'manual',signal:AbortSignal.timeout(12000)});
     const consent=await browser.text();
     expected(browser.status===200&&consent.includes('Đăng nhập và cấp quyền') && consent.includes('name="grant_write" value="yes"') && consent.includes('name="grant_offline" value="yes"'),
-      'ChatGPT cannot navigate to consent page: HTTP '+browser.status+' '+consent.slice(0,180));
+      'ChatGPT cannot navigate to consent page: HTTP '+browser.status);
     expected(!browser.headers.get('access-control-allow-origin'),'Cross-origin consent GET must not enable CORS');
     oauthFlow={clientId:good.data.client_id,verifier:codeVerifier,state:authorizationUrl.searchParams.get('state'),requestId:consent.match(/name="request_id" value="([^"]+)"/)?.[1]};
     expected(Boolean(oauthFlow.requestId),'OAuth consent request id missing');
@@ -134,8 +143,9 @@ try {
     expected(r.status===401, 'Unauthorized state should be 401');
   });
   await check('Create disposable test account', async () => {
+    accountMayExist = true;
     const r=await request('/api/v1/auth/register','POST',{email,password},'');
-    expected(r.status===201 && typeof r.data.token==='string','Signup failed HTTP '+r.status+' '+JSON.stringify(r.data));
+    expected(r.status===201 && typeof r.data.token==='string' && r.data.token,'Signup failed HTTP '+r.status);
     token=r.data.token;
   });
   await check('OAuth consent, code exchange, MCP access and refresh rotation end to end', async () => {
@@ -154,7 +164,7 @@ try {
     };
     const fields={grant_type:'authorization_code',client_id:oauthFlow.clientId,code:callback.searchParams.get('code'),redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code_verifier:oauthFlow.verifier,resource:api+'/mcp'};
     const issued=await exchange(fields);
-    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token && issued.data.scope.split(' ').includes('finance:write') && issued.data.scope.split(' ').includes('offline_access'),'OAuth token exchange failed HTTP '+issued.status+' '+(issued.data.error||''));
+    expected(issued.status===200 && issued.data.access_token && issued.data.refresh_token && issued.data.scope.split(' ').includes('finance:write') && issued.data.scope.split(' ').includes('offline_access'),'OAuth token exchange failed HTTP '+issued.status);
     const replay=await exchange(fields);
     expected(replay.status===400,'OAuth code replay was accepted');
     const call=await request('/mcp','POST',{jsonrpc:'2.0',id:31,method:'tools/list',params:{}},issued.data.access_token);
@@ -206,7 +216,7 @@ try {
     const corrected=await request('/api/v1/state');
     expected(corrected.data.data.debts.length===1 && corrected.data.data.debts[0].id===debtId && corrected.data.data.debts[0].balance===50000000 && corrected.data.data.payments.length===0 && corrected.data.data.transactions.length===0,'Duplicate correction altered cash or retained debt');
     // V2: a net receipt is planned and later confirmed without subtracting its covered contribution twice.
-    const write=async(name,args)=>{const result=await invoke(name,{...args,requestKey:crypto.randomUUID()});expected(result.data.result?.isError===false,'V2 '+name+' failed: '+JSON.stringify(result.data.result));return JSON.parse(result.data.result.content[0].text).record};
+    const write=async(name,args)=>{const result=await invoke(name,{...args,requestKey:crypto.randomUUID()});expected(result.data.result?.isError===false,'V2 '+name+' failed');return JSON.parse(result.data.result.content[0].text).record};
     const ph=await write('create_phuong_group',{name:'Synthetic quarterly',role:'member',contribution:10000000,cycle:'monthly',intervalMonths:3,shareCount:2,status:'draft'});
     await write('set_phuong_payout_plan',{groupId:ph.id,shareIndex:1,round:2,expectedNet:140000000,expectedIncrement:3000000,coversRound:true});
     const legacyIn=await write('create_cash_plan',{title:'Synthetic receipt',direction:'in',amount:140000000,dueDate:'2026-01-20'});
@@ -301,7 +311,7 @@ try {
       phuongGroups:[...(before.data.data.phuongGroups||[]),group],
       phuongEntries:[...(before.data.data.phuongEntries||[]),entry],agentChat};
     const saved=await request('/api/v1/state','PUT',{data:updated,revision:before.data.revision});
-    expected(saved.status===200,'Daily phuong save failed '+saved.status+' '+JSON.stringify(saved.data));
+    expected(saved.status===200,'Daily phuong save failed '+saved.status);
     const stateCheck=await request('/api/v1/state');
     expected(stateCheck.data.data.phuongGroups.some(g=>g.id===groupId&&g.cycle==='daily'),'Daily phuong group not stored');
     expected(stateCheck.data.data.phuongEntries.some(e=>e.id===entryId&&e.round===1),'Daily contribution not stored');
@@ -314,7 +324,7 @@ try {
   await check('MCP budget reserves daily phuong contributions',async()=>{
     const r=await request('/mcp','POST',{jsonrpc:'2.0',id:4,method:'tools/call',params:{name:'suggest_spending_budget',arguments:{}}});
     const output=JSON.parse(r.data.result.content[0].text);
-    expected(output.phuongCommitmentThisMonth===Math.min(30,monthDays)*200000,'MCP failed to reserve daily contributions: '+output.phuongCommitmentThisMonth);
+    expected(output.phuongCommitmentThisMonth===Math.min(30,monthDays)*200000,'MCP failed to reserve daily contributions');
   });
   await check('Persist calendar receivables/payables and audit without private notes',async()=>{
     const before=await request('/api/v1/state');
@@ -366,16 +376,36 @@ try {
     const old=await request('/api/v1/state','GET',undefined,revoked);
     expected(old.status===401,'Revoked token still works');
     const login=await request('/api/v1/auth/login','POST',{email,password},'');
-    expected(login.status===200 && typeof login.data.token==='string','Relogin failed');
+    expected(login.status===200 && typeof login.data.token==='string' && login.data.token,'Relogin failed');
     token=login.data.token;
   });
+} catch(error) {
+  console.error('FAILED:', error instanceof SmokeCheckError ? error.message : 'Unexpected error; details suppressed');
+  process.exitCode = 1;
 } finally {
-  if(token){
+  if(accountMayExist){
     try {
-      const cleanup=await request('/api/v1/account','DELETE',{password});
-      if(cleanup.status!==200) console.warn('WARNING cleanup failed with HTTP',cleanup.status);
-      else console.log('CLEANUP disposed smoke account');
-    } catch(error) { console.warn('WARNING cleanup interrupted:',error.message); }
+      const restoreSession=async()=>{
+        const login=await request('/api/v1/auth/login','POST',{email,password},'');
+        token=login.status===200 && typeof login.data.token==='string' && login.data.token ? login.data.token : null;
+      };
+      if(!token) await restoreSession();
+      if(token){
+        let cleanup=await request('/api/v1/account','DELETE',{password});
+        if(cleanup.status===401){
+          await restoreSession();
+          if(token) cleanup=await request('/api/v1/account','DELETE',{password});
+        }
+        if(cleanup.status===200 && cleanup.data.deleted===true){
+          accountMayExist=false;
+          console.log('CLEANUP disposed smoke account');
+        } else console.error('WARNING cleanup not confirmed with HTTP',cleanup.status);
+      }
+    } catch { console.error('WARNING cleanup interrupted by a request failure'); }
+  }
+  if(accountMayExist){
+    console.error('WARNING cleanup not confirmed; account may remain:',email,'Check and remove it manually.');
+    process.exitCode = 1;
   }
 }
-console.log('SUCCESS:',successful,'staging smoke checks passed');
+if(!process.exitCode) console.log('SUCCESS:',successful,'staging smoke checks passed');

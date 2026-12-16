@@ -35,6 +35,8 @@ void main() {
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);
+      await t.ensureVisible(find.text('Đáo thẻ'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Đáo thẻ'));
       await t.pumpAndSettle();
       await t.tap(find.text('Xác nhận đã trả'));

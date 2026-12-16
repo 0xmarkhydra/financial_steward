@@ -1,0 +1,39 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"financialsteward/backend/internal/finance"
+)
+
+func TestAIFinanceSummary(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{ID: "private-id", Type: "expense", Amount: 60000, Date: "2026-12-14", Note: "private-note", Category: "private-category"},
+		{Type: "expense", Amount: 20000, Date: "2026-12-13"},
+		{Type: "income", Amount: 100000, Date: "2026-12-14"},
+		{Type: "expense", Amount: 500000, Date: "2026-12-15"},
+		{Type: "expense", Amount: 500000, Date: "2026-11-30"},
+	}
+	d.Debts = []finance.Debt{{Balance: 300000, Name: "private-debt"}}
+	d.Receivables = []finance.Receivable{{Amount: 50000, Receipts: []finance.LoanReceipt{{Amount: 10000}}}}
+	now := time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
+	raw := aiFinanceSummary(d, now)
+	for _, secret := range []string{"private-id", "private-note", "private-category", "private-debt"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("summary leaked %s", secret)
+		}
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["dateVietnam"] != "2026-12-14" || got["recordedExpenseToday"] != float64(60000) ||
+		got["recordedExpenseMonth"] != float64(80000) || got["recordedIncomeToday"] != float64(100000) ||
+		got["recordedDebtBalance"] != float64(300000) || got["recordedReceivableBalance"] != float64(40000) {
+		t.Fatalf("unexpected summary: %s", raw)
+	}
+}

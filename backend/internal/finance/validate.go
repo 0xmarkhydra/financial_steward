@@ -26,24 +26,25 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
-	Origin           string        `json:"origin,omitempty"`
-	CashReceived     float64       `json:"cashReceived,omitempty"`
-	RepaymentType    string        `json:"repaymentType,omitempty"`
-	Installments     []Installment `json:"installments,omitempty"`
-	PayoffTerms      *PayoffTerms  `json:"payoffTerms,omitempty"`
-	ID               string        `json:"id"`
-	Name             string        `json:"name"`
-	Lender           string        `json:"lender"`
-	Kind             string        `json:"kind"`
-	Original         float64       `json:"original"`
-	Balance          float64       `json:"balance"`
-	APR              float64       `json:"apr"`
-	Minimum          float64       `json:"minimum"`
-	DueDay           int           `json:"dueDay"`
-	InterestDueDay   int           `json:"interestDueDay,omitempty"`
-	InterestExpected float64       `json:"interestExpected,omitempty"`
-	CreatedAt        string        `json:"createdAt"`
-	Note             string        `json:"note"`
+	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
+	Origin           string          `json:"origin,omitempty"`
+	CashReceived     float64         `json:"cashReceived,omitempty"`
+	RepaymentType    string          `json:"repaymentType,omitempty"`
+	Installments     []Installment   `json:"installments,omitempty"`
+	PayoffTerms      *PayoffTerms    `json:"payoffTerms,omitempty"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Lender           string          `json:"lender"`
+	Kind             string          `json:"kind"`
+	Original         float64         `json:"original"`
+	Balance          float64         `json:"balance"`
+	APR              float64         `json:"apr"`
+	Minimum          float64         `json:"minimum"`
+	DueDay           int             `json:"dueDay"`
+	InterestDueDay   int             `json:"interestDueDay,omitempty"`
+	InterestExpected float64         `json:"interestExpected,omitempty"`
+	CreatedAt        string          `json:"createdAt"`
+	Note             string          `json:"note"`
 }
 type Transaction struct {
 	ID       string  `json:"id"`
@@ -56,14 +57,15 @@ type Transaction struct {
 	Trigger  string  `json:"trigger,omitempty"`
 }
 type Payment struct {
-	ID        string  `json:"id"`
-	DebtID    string  `json:"debtId"`
-	Date      string  `json:"date"`
-	Period    string  `json:"period,omitempty"`
-	Principal float64 `json:"principal"`
-	Interest  float64 `json:"interest"`
-	Fee       float64 `json:"fee"`
-	Note      string  `json:"note"`
+	CardMethod string  `json:"cardMethod,omitempty"`
+	ID         string  `json:"id"`
+	DebtID     string  `json:"debtId"`
+	Date       string  `json:"date"`
+	Period     string  `json:"period,omitempty"`
+	Principal  float64 `json:"principal"`
+	Interest   float64 `json:"interest"`
+	Fee        float64 `json:"fee"`
+	Note       string  `json:"note"`
 }
 type Budget struct {
 	Category string  `json:"category"`
@@ -247,6 +249,9 @@ func (d Data) Validate() error {
 		default:
 			return errors.New("invalid repayment type")
 		}
+		if err := ValidateCardStatements(v); err != nil {
+			return err
+		}
 		if err := ValidateInstallmentTerms(v); err != nil {
 			return err
 		}
@@ -271,6 +276,16 @@ func (d Data) Validate() error {
 		}
 		if !containsDebt(d.Debts, v.DebtID) {
 			return errors.New("payment references missing debt")
+		}
+		if v.CardMethod != "" {
+			if v.Period == "" || (v.CardMethod != "minimum" && v.CardMethod != "rollover") || (v.CardMethod == "rollover" && (v.Principal != 0 || v.Interest != 0)) {
+				return errors.New("invalid card payment method")
+			}
+			for _, debt := range d.Debts {
+				if debt.ID == v.DebtID && debt.Kind != "card" {
+					return errors.New("card payment references non-card debt")
+				}
+			}
 		}
 		totals[v.DebtID] += v.Principal
 	}

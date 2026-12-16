@@ -1,0 +1,118 @@
+import 'package:flutter/material.dart';
+
+/// Steward design tokens: warm mineral surfaces, emerald accent, graphite ink.
+/// Use semantic colors rather than screen-specific palettes.
+class StewardDesign {
+  const StewardDesign(this.dark);
+  final bool dark;
+  static const brand = Color(0xff076d64);
+  static const radius = 22.0;
+  static const fieldRadius = 16.0;
+  static const gap = 12.0;
+  Color get surface => dark ? const Color(0xff14242b) : Colors.white;
+  Color get canvas => dark ? const Color(0xff0c191f) : const Color(0xfff3f6f4);
+  Color get ink => dark ? const Color(0xffeaf4f2) : const Color(0xff152e2b);
+  Color get muted => dark ? const Color(0xffa8c1bd) : const Color(0xff526c66);
+  Color get accent => dark ? const Color(0xff79dec2) : const Color(0xff007760);
+  Color get danger => dark ? const Color(0xffffa58f) : const Color(0xffb84632);
+  Color get outline => muted.withAlpha(dark ? 48 : 29);
+  Color get field => dark ? const Color(0xff1b3036) : const Color(0xffedf3f0);
+  ThemeData theme() {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: brand,
+      brightness: dark ? Brightness.dark : Brightness.light,
+    ).copyWith(
+      primary: accent,
+      surface: surface,
+      onSurface: ink,
+      error: danger,
+      outline: outline,
+    );
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(fieldRadius),
+      borderSide: BorderSide(color: color),
+    );
+    return ThemeData(
+      fontFamily: 'Roboto',
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: canvas,
+      dividerColor: outline,
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        indicatorColor: accent.withAlpha(26),
+        elevation: 0,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontSize: 11,
+            fontWeight:
+                states.contains(WidgetState.selected)
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+            color: states.contains(WidgetState.selected) ? accent : muted,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 23,
+            color: states.contains(WidgetState.selected) ? accent : muted,
+          ),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(fieldRadius),
+        ),
+        iconColor: muted,
+        textColor: ink,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: field,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        border: border(Colors.transparent),
+        enabledBorder: border(outline),
+        focusedBorder: border(accent),
+        labelStyle: TextStyle(color: muted, fontSize: 14),
+        hintStyle: TextStyle(color: muted, fontSize: 14),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: brand,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(44, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(fieldRadius),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: surface,
+        selectedColor: accent.withAlpha(27),
+        side: BorderSide(color: outline),
+        shape: const StadiumBorder(),
+        labelStyle: TextStyle(
+          color: ink,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: accent,
+        linearTrackColor: outline,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+    );
+  }
+}

@@ -6,11 +6,13 @@ export interface PayoffTerms {percent:number;verified:boolean;source:string;}
 export type DebtOrigin = 'opening_spent' | 'opening_remaining' | 'new_cash' | 'non_cash';
 export type RepaymentType = 'interest_only' | 'installment' | 'flexible';
 export interface CashOpening { date:string; amount:number; }
-export interface Debt { origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
+export type CardPaymentMethod = 'minimum' | 'rollover';
+export interface CardStatement { period:string; dueDate:string; overdueDate?:string; statementBalance:number; minimumDue:number; method:CardPaymentMethod; rolloverFee?:number; }
+export interface Debt { cardStatements?:CardStatement[]; origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
 export type SpendingNeed = 'essential' | 'flexible';
 export type SpendingTrigger = 'planned' | 'impulse' | 'promotion' | 'emotion' | 'social';
 export interface Transaction { id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
-export interface Payment { id: string; debtId: string; date: string; period?: string; principal: number; interest: number; fee: number; note: string; }
+export interface Payment { cardMethod?:CardPaymentMethod; id: string; debtId: string; date: string; period?: string; principal: number; interest: number; fee: number; note: string; }
 export interface Budget { category: string; limit: number; }
 export interface Preferences { monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }
 export interface Rollover { id:string; debtId:string; kind:'card'|'loan'; dueDate:string; amount:number; fee:number; funding:'own'|'bank_transfer'|'refinance'|'other'; status:'planned'|'completed'|'cancelled'; completedAt:string; note:string; }

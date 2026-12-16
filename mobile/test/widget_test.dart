@@ -69,6 +69,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
       await t.pumpAndSettle();
+      await t.tap(find.text('Lịch tài chính'));
+      await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.text('Điện nước'), findsNothing);
       expect(find.text('+3tr'), findsOneWidget);

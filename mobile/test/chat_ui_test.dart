@@ -482,8 +482,7 @@ void main() {
     await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Trợ lý'));
-    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('assistant-input')), findsOneWidget);
   }
 
   testWidgets('kiểm tra bản nháp trước khi gửi và đọc tiền không kèm Markdown', (t) async {
@@ -514,9 +513,9 @@ void main() {
     t.view.resetViewInsets();
   });
 
-  testWidgets('chat toàn màn hình quay về đúng tab, giữ nội dung nháp', (t) async {
+  testWidgets('Trợ lý ở giữa, quay về đúng tab, giữ nội dung nháp', (t) async {
     await openAssistant(t);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
     await t.tap(find.byTooltip('Quay lại'));
     await t.pumpAndSettle();
     await t.tap(find.text('Thu chi'));
@@ -526,7 +525,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nháp');
     await t.tap(find.byTooltip('Quay lại'));
     await t.pumpAndSettle();
-    expect(t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
+    expect(t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 2);
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
     expect(find.text('Nháp'), findsOneWidget);
@@ -590,7 +589,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Trợ lý'));
       await t.pumpAndSettle();
-      expect(find.text('Bạn muốn hỏi gì?'), findsOneWidget);
+      expect(find.text('Hôm nay Cú giúp gì bạn?'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byTooltip('Cài đặt'));
       await t.pumpAndSettle();
@@ -624,7 +623,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Cuộc trò chuyện mới'));
       await t.pumpAndSettle();
-      expect(find.text('Bạn muốn hỏi gì?'), findsOneWidget);
+      expect(find.text('Hôm nay Cú giúp gì bạn?'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

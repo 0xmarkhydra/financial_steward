@@ -211,6 +211,21 @@ void main() {
     expect(home.error, isEmpty);
   });
 
+  testWidgets('Face ID trả kết quả trước resumed vẫn mở khóa và giữ phiên', (tester) async {
+    final (home, _, _) = await signedIn(tester, status: 200);
+    home.b.remembered = true;
+    home.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(home.deviceLocked, isTrue);
+    home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    home.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(home.obscured, isTrue);
+    home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(home.deviceLocked, isFalse);
+    expect(home.obscured, isFalse);
+    expect(home.b.token, 'test-session');
+  });
+
   testWidgets('đăng xuất từ màn khóa vẫn dọn dữ liệu khi Keychain lỗi', (
     tester,
   ) async {

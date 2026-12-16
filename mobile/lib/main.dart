@@ -38,6 +38,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int _restoreAttempt = 0;
   bool active = const bool.fromEnvironment('DEMO');
   bool deviceLocked = false, authenticating = false, obscured = false;
+  bool unlockOnResume = false;
   AppLifecycleState lifecycle = AppLifecycleState.resumed;
   String query = '', error = '';
   final mail = TextEditingController(),
@@ -170,14 +171,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (!b.nativeSession || !active || b.demo) return;
     update(() {
       obscured = state != AppLifecycleState.resumed;
-      if (!authenticating &&
-          (state == AppLifecycleState.paused ||
+      if ((state == AppLifecycleState.paused ||
               state == AppLifecycleState.hidden) &&
           b.remembered) {
         deviceLocked = true;
+        unlockOnResume = !authenticating;
       }
     });
     if (state == AppLifecycleState.resumed) {
+      if (deviceLocked && unlockOnResume) {
+        unlockOnResume = false;
+        unawaited(unlockDevice());
+      }
       unawaited(refreshNotifications());
       unawaited(scanPhotos());
     }
@@ -230,14 +235,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Future<void> unlockDevice() async {
-    if (authenticating) return;
+    if (authenticating || !deviceLocked || obscured) return;
+    final generation = b.sessionGeneration, owner = b.userId;
     update(() => authenticating = true);
     final ok = await b.device.authenticate();
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
     update(() {
       authenticating = false;
-      if (ok && lifecycle == AppLifecycleState.resumed) deviceLocked = false;
+      // Face ID can finish before iOS resumes. Keep the privacy overlay until then.
+      if (ok && (lifecycle == AppLifecycleState.resumed ||
+          lifecycle == AppLifecycleState.inactive)) {
+        deviceLocked = false;
+        error = '';
+      } else {
+        error = 'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
+      }
     });
-    if (ok) unawaited(scanPhotos());
+    if (!deviceLocked && !obscured) unawaited(scanPhotos());
   }
 
   Widget privacyScreen() => ColoredBox(

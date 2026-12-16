@@ -157,6 +157,8 @@ extension Panels on Home {
     active = false;
     restoreFailed = false;
     deviceLocked = false;
+    authenticating = false;
+    unlockOnResume = false;
     obscured = false;
     register = false;
     week = false;

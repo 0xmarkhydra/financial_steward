@@ -77,7 +77,7 @@ void main() {
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField), '120000');
       await t.pump();
-      await t.tap(find.text('Đính kèm'));
+      await t.tap(find.text('Dùng để phân tích'));
       await t.pumpAndSettle();
       await preview;
       expect(calls, isEmpty);
@@ -86,7 +86,32 @@ void main() {
       expect(jsonDecode(calls.single)['document'], '120000');
       expect(calls.single, isNot(contains('secret')));
       expect(calls.single, isNot(contains('private')));
-      expect(h.attachment, isNull);
+      expect(h.chatFiles, hasLength(1));
+      await t.enterText(
+        find.byKey(const ValueKey('assistant-input')),
+        'Khoản này là gì?',
+      );
+      await t.pump();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      final second = jsonDecode(calls.last);
+      expect(second['document'], '120000');
+      expect(second['messages'], hasLength(3));
+      expect(second['messages'][1]['content'], 'OK');
+      h.selectFiles([
+        ...h.chatFiles,
+        (name: 'other.csv', text: '456', image: false),
+      ]);
+      await t.pumpAndSettle();
+      h.ask('So sánh hai tệp');
+      await t.pumpAndSettle();
+      final third = jsonDecode(calls.last);
+      expect(third['document'], 'Tệp 1:\n120000\n\nTệp 2:\n456');
+      expect(third['messages'], hasLength(1));
+      h.newChat();
+      await t.pumpAndSettle();
+      expect(h.chatFiles, isEmpty);
+      expect(h.fileMessages, isEmpty);
     },
   );
 }

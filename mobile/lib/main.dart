@@ -81,7 +81,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final usedTools = <int, String>{};
   String? activeTool;
   bool lastWasSpending = false;
-  ChatFile? attachment;
+  final chatFiles = <ChatFile>[];
+  final fileMessages = <J>[];
   bool loadingFile = false;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
@@ -2360,8 +2361,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (tab != 2) go(2);
     update(() {
       if (entryPhoto == null) {
-        attachment = null;
-        entryScope = null;
+        clearEntry();
         entryDay = date;
         entryPhoto = photo;
       }
@@ -2372,7 +2372,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void clearEntry() {
-    attachment = null;
+    chatFiles.clear();
+    fileMessages.clear();
     entryScope = null;
     entryDay = null;
     entryPhoto = null;
@@ -2644,7 +2645,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           !scanning &&
           entryDay == null &&
           entryScope == null &&
-          attachment == null &&
+          chatFiles.isEmpty &&
           !aiBusy;
       return Column(
         children: [
@@ -2715,7 +2716,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           Divider(height: 1, thickness: .6, color: chatLine),
           Expanded(
             child:
-                chat.isEmpty && pendingPhotos.isEmpty
+                chat.isEmpty && chatFiles.isNotEmpty
+                    ? documentWelcome()
+                    : chat.isEmpty && pendingPhotos.isEmpty
                     ? assistantWelcome()
                     : chatFeed(showPhoto: showPhoto, hasReply: hasReply),
           ),
@@ -2723,6 +2726,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             voiceStrip(context)
           else if (!b.demo &&
               chat.isEmpty &&
+              chatFiles.isEmpty &&
               pendingPhotos.isEmpty &&
               !aiBusy &&
               constraints.maxHeight > 240)
@@ -2733,6 +2737,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
+            ),
+          if (chatFiles.isNotEmpty && chat.isNotEmpty && !compact)
+            txt(
+              'Đang phân tích tệp · Mỗi câu hỏi gửi kèm phần chữ đã chọn',
+              12,
+              chatMuted,
             ),
           fileStrip(),
           if (entryScope case final scope?)
@@ -2875,6 +2885,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         hintText:
                             dictating
                                 ? 'Đang nghe…'
+                                : chatFiles.isNotEmpty
+                                ? (fileMessages.isEmpty
+                                    ? 'Hỏi Cú về tài liệu…'
+                                    : 'Hỏi tiếp về tài liệu…')
                                 : entryPhoto != null
                                 ? 'Thu hay chi, cho việc gì?'
                                 : entryDay != null
@@ -2904,7 +2918,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         final mic =
                             !aiBusy &&
                             (dictating ||
-                                (attachment == null &&
+                                ((chatFiles.isEmpty ||
+                                        fileMessages.isNotEmpty) &&
                                     value.text.trim().isEmpty));
                         return IconButton.filled(
                           tooltip:
@@ -3309,7 +3324,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     if (loadingFile) return;
-    final file = attachment;
+    final file = chatFiles.isEmpty ? null : documentText(chatFiles);
+    final turns = file == null ? aiMessages : fileMessages;
     if (file != null && b.demo) {
       ScaffoldMessenger.of(page).showSnackBar(
         const SnackBar(content: Text('Đăng nhập để phân tích tệp với Cú.')),
@@ -3345,10 +3361,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : typed
             ? entryDay
             : null;
-    if (raw.trim().isEmpty && file == null) return;
+    if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
     final input =
         file != null
-            ? '[${file.image ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và các khoản tiền đáng chú ý." : raw.trim()}'
+            ? '[${chatFiles.every((f) => f.image) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và chỉ ra các điểm đáng chú ý." : raw.trim()}'
             : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
@@ -3359,11 +3375,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiGeneration = b.sessionGeneration;
 
     void consume() {
-      if (file != null) attachment = null;
       if (scope != null) entryScope = null;
       if (typed && message.text == raw) {
         message.clear();
-        clearEntry();
+        if (file == null) clearEntry();
       }
     }
 
@@ -3503,15 +3518,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           chat.add('Bạn · ${file == null ? raw.trim() : input}');
         });
         try {
-          while (aiMessages.length > 10 ||
-              (aiMessages.isNotEmpty &&
-                  aiMessages.fold<int>(
+          while (turns.length > 10 ||
+              (turns.isNotEmpty &&
+                  turns.fold<int>(
                         input.trim().runes.length,
                         (total, item) =>
                             total + (item['content'] as String).runes.length,
                       ) >
                       6000)) {
-            aiMessages.removeRange(0, 2);
+            turns.removeRange(0, 2);
           }
           final result = await b.api(
             'ai/chat',
@@ -3539,14 +3554,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'mode': 'chat',
               'conversationId': conversationId,
               'toolEvents': true,
-              if (file != null) 'document': file.text,
+              if (file != null) 'document': file,
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
               'revision': b.revision,
               'owner': owner,
               'messages': [
-                ...aiMessages,
+                ...turns,
                 {'role': 'user', 'content': input.trim()},
               ],
             },
@@ -3619,7 +3634,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
             markdownReplies.add(chat.length);
             aiGeneration = generation;
-            aiMessages.addAll([
+            turns.addAll([
               {'role': 'user', 'content': input.trim()},
               {
                 'role': 'assistant',
@@ -3729,7 +3744,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
             } else {
               if (typed && message.text.isEmpty) {
-                attachment = file;
                 entryScope = scope;
                 entryDay = date;
                 entryPhoto = photo;

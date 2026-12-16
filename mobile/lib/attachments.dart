@@ -7,10 +7,10 @@ extension Attachments on Home {
     composerFocus.unfocus();
     sheet('Thêm vào trò chuyện', [
       action(
-        'Ảnh hoặc tài liệu',
+        'Phân tích tệp với Cú',
         Icons.attach_file,
         () => readFile(),
-        'Ảnh, PDF, Word, Excel, CSV, TXT · tối đa 10 MB',
+        'Ảnh, PDF, Word, Excel, CSV, TXT · tối đa 10 MB/tệp',
       ),
       action(
         'Dán ảnh',
@@ -102,8 +102,15 @@ extension Attachments on Home {
                   ? ''
                   : 'Giao dịch${receipt["date"] == null ? "" : " ngày ${localDate(receipt["date"])}"} · ${money(receipt["amount"])}')
               : String.fromCharCodes(content.runes.take(24000));
+      final file = (name: name, text: text, image: image);
+      if (!image &&
+          content.runes.length <= 24000 &&
+          documentText([...chatFiles, file]).runes.length <= 24000) {
+        selectFiles([...chatFiles, file]);
+        return;
+      }
       await reviewFile(
-        (name: name, text: text, image: image),
+        file,
         local: image ? content : null,
         cut: !image && content.runes.length > 24000,
       );
@@ -127,11 +134,23 @@ extension Attachments on Home {
 
   Future<void> reviewFile(
     ChatFile file, {
+    int? index,
     String? local,
     bool cut = false,
   }) async {
     final epoch = aiEpoch, generation = b.sessionGeneration;
     var edited = file.text;
+    List<ChatFile> selection() {
+      final files = chatFiles.toList();
+      final updated = (name: file.name, text: edited.trim(), image: file.image);
+      if (index == null) {
+        files.add(updated);
+      } else {
+        files[index] = updated;
+      }
+      return files;
+    }
+
     composerFocus.unfocus();
     await sheet(file.name, [
       if (local != null) ...[
@@ -167,18 +186,19 @@ extension Attachments on Home {
                   ),
                 ),
                 gap(),
-                if (edited.trim().isEmpty || edited.runes.length > 24000)
+                if (edited.trim().isEmpty ||
+                    documentText(selection()).runes.length > 24000)
                   txt(
                     edited.trim().isEmpty
                         ? 'Chọn phần chữ ở trên rồi dán vào ô này.'
-                        : 'Rút gọn còn 24.000 ký tự.',
+                        : 'Tổng nội dung các tệp tối đa 24.000 ký tự.',
                     13,
                     muted,
                   )
                 else
-                  button('Đính kèm', () {
+                  button(index == null ? 'Dùng để phân tích' : 'Cập nhật', () {
                     if (edited.trim().isEmpty ||
-                        edited.runes.length > 24000 ||
+                        documentText(selection()).runes.length > 24000 ||
                         generation != b.sessionGeneration ||
                         epoch != aiEpoch ||
                         deviceLocked ||
@@ -186,14 +206,7 @@ extension Attachments on Home {
                         aiBusy)
                       return;
                     close();
-                    update(() {
-                      clearEntry();
-                      attachment = (
-                        name: file.name,
-                        text: edited.trim(),
-                        image: file.image,
-                      );
-                    });
+                    selectFiles(selection());
                   }),
               ],
             ),
@@ -201,31 +214,127 @@ extension Attachments on Home {
     ]);
   }
 
+  String documentText(List<ChatFile> files) =>
+      files.length == 1
+          ? files.first.text
+          : [
+            for (final (i, f) in files.indexed) 'Tệp ${i + 1}:\n${f.text}',
+          ].join('\n\n');
+
+  void selectFiles(List<ChatFile> files) {
+    update(() {
+      clearEntry();
+      chatFiles.addAll(files);
+    });
+    composerFocus.requestFocus();
+  }
+
+  Widget documentWelcome() => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          assistantAvatar(size: 58),
+          gap(),
+          txt(
+            chatFiles.length == 1
+                ? 'Bạn muốn tìm hiểu gì trong tệp?'
+                : 'Bạn muốn so sánh các tệp thế nào?',
+            20,
+            chatInk,
+            FontWeight.w700,
+          ),
+          gap(8),
+          txt(
+            'Cú chỉ phân tích, không ghi giao dịch. Mỗi lần gửi, AI sẽ nhận phần chữ của các tệp đang chọn. Chạm tên tệp để xem hoặc sửa.',
+            14,
+            chatMuted,
+          ),
+          gap(16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final suggestion in [
+                'Tóm tắt ý chính',
+                'Tìm điểm bất thường',
+                if (chatFiles.length > 1)
+                  'So sánh các tệp'
+                else
+                  'Lập bảng số liệu',
+              ])
+                ActionChip(
+                  label: Text(suggestion),
+                  onPressed: () {
+                    final draft = message.text.trim();
+                    message.value = TextEditingValue(
+                      text: draft.isEmpty ? suggestion : '$draft · $suggestion',
+                      selection: TextSelection.collapsed(
+                        offset:
+                            draft.isEmpty
+                                ? suggestion.length
+                                : draft.length + 3 + suggestion.length,
+                      ),
+                    );
+                    composerFocus.requestFocus();
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget fileStrip() {
-    final f = attachment;
     if (loadingFile)
       return const LinearProgressIndicator(
         semanticsLabel: 'Đang đọc tệp trên máy',
       );
-    if (f == null) return const SizedBox.shrink();
-    return Row(
-      children: [
-        const SizedBox(width: 16),
-        Expanded(
-          child: TextButton.icon(
-            onPressed: () => reviewFile(f),
-            icon: Icon(
-              f.image ? Icons.image_outlined : Icons.description_outlined,
+    if (chatFiles.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 54,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          for (final (i, f) in chatFiles.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InputChip(
+                avatar: Icon(
+                  f.image ? Icons.image_outlined : Icons.description_outlined,
+                  size: 18,
+                ),
+                label: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: math.min(
+                      190,
+                      MediaQuery.sizeOf(page).width * .48,
+                    ),
+                  ),
+                  child: Text(
+                    '${chatFiles.length > 1 ? "${i + 1}. " : ""}${f.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                onPressed: aiBusy ? null : () => reviewFile(f, index: i),
+                deleteButtonTooltipMessage: 'Ngừng phân tích tệp',
+                onDeleted:
+                    aiBusy
+                        ? null
+                        : () => selectFiles(chatFiles.toList()..removeAt(i)),
+              ),
             ),
-            label: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          IconButton(
+            tooltip: 'Thêm tệp để so sánh',
+            icon: const Icon(Icons.note_add_outlined),
+            onPressed: aiBusy ? null : () => readFile(),
           ),
-        ),
-        IconButton(
-          tooltip: 'Bỏ đính kèm',
-          onPressed: () => update(() => attachment = null),
-          icon: const Icon(Icons.close),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -40,6 +40,42 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {
+    var calls = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+      calls++;
+      return http.Response('{}', 500);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      book.token = 'session';
+      book.userId = 'owner';
+      book.data = {'transactions': [
+        {'date': iso(book.today), 'category': 'Cacao', 'amount': 40000, 'type': 'expense', 'note': 'riêng tư'},
+        {'date': iso(book.today), 'category': 'Ăn sáng', 'amount': 30000, 'type': 'expense'},
+        {'date': iso(book.today), 'category': 'Lương', 'amount': 1000000, 'type': 'income'},
+        {'date': '2020-01-01', 'category': 'Cũ', 'amount': 90000, 'type': 'expense'},
+      ]};
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'nay tôi tiêu gì rồi');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(home.chat.last, allOf(contains('70.000 ₫'), contains('Cacao'), contains('Ăn sáng')));
+    expect(home.chat.last, isNot(anyOf(contains('Lương'), contains('Cũ'), contains('riêng tư'))));
+    home.ask('Còn hôm qua?');
+    await t.pumpAndSettle();
+    expect(home.chat.last, contains('chưa ghi'));
+    expect(home.aiMessages, isEmpty);
+    expect(calls, 0);
+  });
   testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
     var writes = 0;
     final action = {
@@ -69,7 +105,7 @@ void main() {
     for (final choice in ['Hủy', 'Xác nhận lưu']) {
       home.ask('Ghi giúp ăn trưa 85k hôm nay');
       await t.pumpAndSettle();
-      await t.tap(find.text('Đồng ý gửi'));
+      await t.tap(find.text('Gửi một lần'));
       await t.pumpAndSettle();
       expect(find.textContaining('Ăn trưa'), findsOneWidget);
       expect(writes, 0);
@@ -101,7 +137,7 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Đồng ý gửi'));
+      await t.tap(find.text('Gửi một lần'));
       await t.pumpAndSettle();
       if (!cancel) book.sample();
       await t.tap(find.text(cancel ? 'Hủy' : 'Xác nhận lưu'));
@@ -130,7 +166,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Gửi một lần'));
     await t.pumpAndSettle();
     await t.tap(find.text('Xác nhận lưu'));
     await t.pumpAndSettle();
@@ -161,7 +197,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Gửi một lần'));
     await t.pumpAndSettle();
     expect(writes, isEmpty);
     expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
@@ -185,7 +221,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Gửi một lần'));
     await t.pumpAndSettle();
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
@@ -208,13 +244,13 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Gửi một lần'));
     await t.pump();
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Nhắc tôi việc khác');
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    expect(find.text('Đồng ý gửi'), findsNothing);
+    expect(find.text('Gửi một lần'), findsNothing);
     expect(requests, 1);
     response.complete(http.Response('{}', 503));
     await t.pumpAndSettle();
@@ -244,7 +280,7 @@ void main() {
     expect(home.message.text, 'Nhắc tôi trả tiền điện');
     home.ask('Cần thu');
     await t.pumpAndSettle();
-    await t.tap(find.text('Đồng ý gửi'));
+    await t.tap(find.text('Gửi một lần'));
     await t.pumpAndSettle();
     expect(home.message.text, 'Nhắc tôi trả tiền điện');
   });
@@ -265,7 +301,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Cho phép trong cuộc trò chuyện này'));
+    await t.tap(find.text('Cho phép cả đoạn chat'));
     await t.pumpAndSettle();
     expect(requests, hasLength(1));
     expect(requests.single.url.path, '/api/v1/ai/reminder-proposal');
@@ -275,7 +311,7 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    expect(find.text('Đồng ý gửi'), findsNothing);
+    expect(find.text('Gửi một lần'), findsNothing);
     await t.pumpAndSettle();
     expect(requests, hasLength(2));
     expect(jsonDecode(requests.last.body)['messages'], [

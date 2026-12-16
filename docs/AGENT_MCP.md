@@ -5,7 +5,7 @@
 | Tình huống | Hành vi mong đợi |
 |---|---|
 | “Alo”, “cảm ơn” | Trả lời ngay, không gửi dữ liệu và không liệt kê khoản nợ. |
-| “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Hiểu câu tiếp theo trong cùng hội thoại, nói số tiền trước, phân biệt số đã ghi với dự kiến. |
+| “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Cộng giao dịch chi trên máy theo ngày Việt Nam, không gửi AI. “Nay tôi tiêu gì rồi?” kèm chi tiết theo danh mục, không kèm ghi chú. Chỉ tính khoản đã ghi đến hôm nay. |
 | “40k tiền cacao” khi bắt đầu chat | Mở khoản chi 40.000 ₫ để xem lại. Chỉ lưu khi xác nhận. |
 | “Nếu chi 40k thì có đủ không?” | Trả lời giả định, không ghi sổ. |
 | Bàn phím mở, tin nhiều dòng, chạm gợi ý | Giữ ô nhập và nút gửi trong màn hình, không xóa nháp khi chọn gợi ý. |

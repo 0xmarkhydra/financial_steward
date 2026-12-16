@@ -30,6 +30,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false, consentForChat = false;
+  bool lastWasSpending = false;
+  String? pendingQuestion;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
   int? aiGeneration;
@@ -38,6 +40,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void resetAiConversation() {
     aiEpoch++;
     consentForChat = false;
+    lastWasSpending = false;
+    pendingQuestion = null;
     aiBusy = false;
     aiGeneration = null;
     aiMessages.clear();
@@ -1472,6 +1476,53 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  Widget sharingChoice(String question) {
+    final generation = b.sessionGeneration, owner = b.userId;
+    void allow(bool remember) {
+      if (question != pendingQuestion ||
+          !b.isReminderSession(generation, owner))
+        return;
+      consentForChat = remember;
+      ask(question, shareOnce: true);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        assistantBubble('Bạn · $question'),
+        txt('Dùng AI cho câu này?', 17, ink, FontWeight.w600),
+        gap(8),
+        txt(
+          'OpenAI hoặc dịch vụ AI tương thích sẽ nhận tin nhắn, ngữ cảnh gần đây, số dư, tổng thu chi, công nợ, ngân sách và kỳ hạn ẩn tên.',
+          14,
+          muted,
+          FontWeight.w400,
+        ),
+        gap(12),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton(
+              onPressed: () => allow(false),
+              child: const Text('Gửi một lần'),
+            ),
+            FilledButton(
+              onPressed: () => allow(true),
+              child: const Text('Cho phép cả đoạn chat'),
+            ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => update(() => pendingQuestion = null),
+            child: const Text('Không gửi'),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -1498,7 +1549,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 IconButton(
                   tooltip: 'Cuộc trò chuyện mới',
                   onPressed:
-                      chat.isEmpty
+                      chat.isEmpty && pendingQuestion == null
                           ? null
                           : () => update(() {
                             chat.clear();
@@ -1513,7 +1564,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           Divider(height: 1, color: line),
           Expanded(
             child:
-                chat.isEmpty
+                chat.isEmpty && pendingQuestion == null
                     ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       keyboardDismissBehavior:
@@ -1531,9 +1582,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount: chat.length + 1,
+                        itemCount:
+                            chat.length + (pendingQuestion == null ? 1 : 2),
                         itemBuilder: (context, index) {
-                          final i = chat.length - 1 - index;
+                          final question = pendingQuestion;
+                          if (question != null && index == 0)
+                            return sharingChoice(question);
+                          final i =
+                              chat.length -
+                              1 -
+                              index +
+                              (question == null ? 0 : 1);
                           if (i < 0) {
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 20),
@@ -1625,6 +1684,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       key: const ValueKey('assistant-input'),
                       focusNode: composerFocus,
                       controller: message,
+                      onChanged: (_) {
+                        if (pendingQuestion != null) {
+                          update(() => pendingQuestion = null);
+                        }
+                      },
                       style: TextStyle(color: ink, fontSize: 16, height: 1.38),
                       minLines: 1,
                       maxLines:
@@ -1757,10 +1821,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void ask(String input) async {
+  void ask(String input, {bool shareOnce = false}) async {
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
+    aiGeneration = b.sessionGeneration;
+    pendingQuestion = null;
     final typed = input == message.text;
     void consume() {
       if (typed && message.text == input) message.clear();
@@ -1777,6 +1843,84 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
+    final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
+    final period =
+        RegExp(
+          r'(?:^| )(hôm nay|nay|hôm qua|tháng này|tháng trước)(?: |$)',
+        ).firstMatch(query)?[1];
+    final followUp =
+        lastWasSpending &&
+        RegExp(
+          r'^(còn |thế )?(hôm nay|nay|hôm qua|tháng này|tháng trước)( thì sao)?$',
+        ).hasMatch(query);
+    final spending =
+        RegExp(r'(^| )(chi|tiêu|mua|xài)( |$)').hasMatch(query) &&
+        RegExp(
+          r'(^| )(gì|bao nhiêu|mấy|những khoản|hết nhiêu|liệt kê|xem|tổng)( |$)',
+        ).hasMatch(query) &&
+        !RegExp(
+          r'\d|(^| )(nếu|giả sử|mai|tuần|năm|nhắc|thêm|nên|có thể|ghi giúp|dự kiến|so với|thu|ngân sách|còn lại)( |$)',
+        ).hasMatch(query);
+    lastWasSpending = followUp || (period != null && spending);
+    if (lastWasSpending) {
+      final today = b.today;
+      final monthly = period!.startsWith('tháng');
+      final start =
+          monthly
+              ? DateTime(
+                today.year,
+                today.month - (period == 'tháng trước' ? 1 : 0),
+              )
+              : DateTime(
+                today.year,
+                today.month,
+                today.day - (period == 'hôm qua' ? 1 : 0),
+              );
+      final end =
+          period == 'tháng trước'
+              ? DateTime(today.year, today.month, 0)
+              : monthly
+              ? today
+              : start;
+      final from = iso(start), to = iso(end);
+      final rows = b
+          .items('transactions')
+          .where(
+            (x) =>
+                x['type'] == 'expense' &&
+                x['date'] is String &&
+                (x['date'] as String).compareTo(from) >= 0 &&
+                (x['date'] as String).compareTo(to) <= 0,
+          );
+      final sums = <String, int>{};
+      for (final x in rows) {
+        final label = x['category'] as String;
+        sums[label] = (sums[label] ?? 0) + numOf(x['amount']);
+      }
+      final when = switch (period) {
+        'hôm qua' => 'Hôm qua',
+        'tháng này' => 'Tháng này',
+        'tháng trước' => 'Tháng trước',
+        _ => 'Hôm nay',
+      };
+      final details =
+          sums.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      replyLocally(
+        sums.isEmpty
+            ? '$when bạn chưa ghi khoản chi nào.'
+            : [
+              '$when bạn đã chi ${cash(total(sums.values))}.',
+              if (!query.contains('bao nhiêu') || query.contains('gì')) ...[
+                '',
+                for (final row in details.take(10))
+                  '• ${row.key}: ${cash(row.value)}',
+                if (details.length > 10)
+                  '• Các mục khác: ${cash(total(details.skip(10).map((row) => row.value)))}',
+              ],
+            ].join('\n'),
+      );
+      return;
+    }
     if (RegExp(
       r'^(alo+|alô|chào( bạn)?|xin chào|hi|hello|bạn ơi)[!.? ]*$',
     ).hasMatch(s)) {
@@ -1787,20 +1931,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (RegExp(r'^(cảm ơn( bạn)?|cám ơn|thanks?)[!. ]*$').hasMatch(s)) {
       replyLocally('Không có gì, khi nào cần cứ gọi mình nhé.');
-      return;
-    }
-    if (b.demo &&
-        s.contains('hôm nay') &&
-        s.contains('chi') &&
-        (s.contains('bao nhiêu') || s.contains('mấy tiền'))) {
-      final spent = on(
-        b.today,
-      ).where((e) => e.done && e.kind == 'transactions' && e.value < 0);
-      replyLocally(
-        spent.isEmpty
-            ? 'Hôm nay chưa có khoản chi nào trong sổ mẫu.'
-            : 'Hôm nay bạn đã chi ${cash(total(spent.map((e) => -e.value)))} cho ${spent.length} khoản.',
-      );
       return;
     }
     final first = RegExp(
@@ -1823,41 +1953,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final generation = b.sessionGeneration,
             owner = b.userId,
             epoch = aiEpoch;
-        if (!consentForChat) {
-          final consent = await showDialog<String>(
-            context: page,
-            builder:
-                (dialog) => AlertDialog(
-                  scrollable: true,
-                  title: const Text('Trò chuyện với AI'),
-                  content: const Text(
-                    'Để trả lời, OpenAI hoặc dịch vụ AI tương thích sẽ nhận tin nhắn, hội thoại gần đây, số dư, tổng thu chi, công nợ, ngân sách và kỳ hạn đã ẩn tên. Không gửi ghi chú trong sổ hay mã tài khoản.\n\nBạn có thể bắt đầu cuộc trò chuyện mới để dừng chia sẻ.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialog),
-                      child: const Text('Không gửi'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialog, 'once'),
-                      child: const Text('Đồng ý gửi'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(dialog, 'chat'),
-                      child: const Text('Cho phép trong cuộc trò chuyện này'),
-                    ),
-                  ],
-                ),
-          );
-          if (consent == null ||
-              !mounted ||
-              !b.isReminderSession(generation, owner) ||
-              epoch != aiEpoch ||
-              aiBusy)
-            return;
-          consentForChat = consent == 'chat';
+        if (!consentForChat && !shareOnce) {
+          composerFocus.unfocus();
+          update(() => pendingQuestion = input);
+          return;
         }
-        aiGeneration = generation;
         consume();
         update(() {
           aiBusy = true;

@@ -3,7 +3,12 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/services.dart'
-    show MethodChannel, PlatformException, Clipboard, ClipboardData;
+    show
+        HapticFeedback,
+        MethodChannel,
+        PlatformException,
+        Clipboard,
+        ClipboardData;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -32,7 +37,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool scanning = false;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
-  bool dictating = false;
+  bool dictating = false,
+      cancelHold = false,
+      released = false,
+      micReady = false;
+  Completer<String>? holdResult;
+  final voiceLevel = ValueNotifier<double>(0);
   int? reading;
   int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
@@ -162,6 +172,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     midnight?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
+    voiceLevel.dispose();
     b.dispose();
     mail.dispose();
     password.dispose();
@@ -716,6 +727,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: size.maxWidth / 2 - 30,
+                          width: 60,
+                          top: 0,
+                          height: 52,
+                          child: ExcludeSemantics(
+                            child: holdOwl(
+                              const SizedBox.expand(key: ValueKey('owl-hold')),
+                              () {
+                                if (tab != 2) go(2);
+                              },
                             ),
                           ),
                         ),
@@ -1765,11 +1790,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     Semantics(
                       button: true,
                       label: 'Chào Cú',
-                      child: GestureDetector(
-                        onTap: still ? null : () => update(() => flight++),
-                        child: owlFlight(
-                          (size.maxHeight * .44).clamp(122, 245),
-                        ),
+                      child: holdOwl(
+                        owlFlight((size.maxHeight * .44).clamp(122, 245)),
+                        () {
+                          if (!still) update(() => flight++);
+                        },
                       ),
                     ),
                   gap(10),
@@ -1823,7 +1848,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       child: Text(
-                        'Thử nói “Ăn sáng 35 nghìn” để Cú ghi chi.',
+                        'Giữ Cú để nói, thả tay để gửi.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: chatMuted, fontSize: 14),
                       ),
@@ -2393,32 +2418,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
           ),
           if (dictating)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 4,
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.graphic_eq_rounded, color: red, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: txt('Đang nghe · Dừng để xem lại', 13, chatMuted),
-                    ),
-                    if (!MediaQuery.disableAnimationsOf(context))
-                      SizedBox(
-                        width: 44,
-                        child: LinearProgressIndicator(
-                          color: red,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            )
+            voiceStrip(context)
           else if (!b.demo &&
               chat.isEmpty &&
               pendingPhotos.isEmpty &&

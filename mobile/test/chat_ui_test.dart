@@ -513,6 +513,50 @@ void main() {
     t.view.resetViewInsets();
   });
 
+  testWidgets('Giữ Cú, trượt hủy hoặc thả để gửi đúng một lần', (t) async {
+    const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => true);
+    Future<void> notify(String method, Object value) async {
+      await messenger.handlePlatformMessage(channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, value)), (_) {});
+      await t.pump();
+    }
+    Future<void> words(int type, String text) => notify('textRecognition', jsonEncode({
+      'resultType': type, 'alternates': [{'recognizedWords': text, 'confidence': 1.0}],
+    }));
+    await openAssistant(t);
+    final home = t.state<Home>(find.byType(Steward));
+    await t.tap(find.text('Thu chi'));
+    await t.pumpAndSettle();
+    final pointer = await t.startGesture(t.getCenter(find.byKey(const ValueKey('owl-hold'))));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(home.dictating, isTrue);
+    await notify('notifyStatus','listening');
+    await words(0, 'Nhầm');
+    await pointer.moveBy(const Offset(0,-90));
+    await t.pump();
+    expect(find.text('Thả để hủy'), findsOneWidget);
+    await pointer.up();
+    await t.pumpAndSettle();
+    expect(home.chat, isEmpty);
+    expect(home.message.text, isEmpty);
+    final owl = await t.startGesture(t.getCenter(find.bySemanticsLabel('Chào Cú')));
+    await t.pump(const Duration(milliseconds: 600));
+    await notify('notifyStatus','listening');
+    await words(0, 'Cuối');
+    await owl.up();
+    await t.pump();
+    expect(home.chat, isEmpty);
+    await words(2, 'Cuối tháng');
+    await notify('notifyStatus','done');
+    await t.pumpAndSettle();
+    expect(home.chat.first, 'Bạn · Cuối tháng');
+    expect(home.chat.length, 2);
+    expect(home.dictating, isFalse);
+  });
+
   testWidgets('Chạm Cú phát lại chuyển động, vẫn nhập được ngay', (t) async {
     await openAssistant(t);
     await t.tap(find.bySemanticsLabel('Chào Cú'));

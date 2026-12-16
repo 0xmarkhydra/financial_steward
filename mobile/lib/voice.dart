@@ -9,7 +9,163 @@ String spokenReply(String text) =>
         .trim();
 
 extension ChatVoice on Home {
+  Widget holdOwl(Widget child, VoidCallback tap) => Listener(
+    onPointerCancel: (e) {
+      if (holdResult != null) update(stopVoice);
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: tap,
+      onLongPressStart: (_) {
+        if (dictating || aiBusy || busy) return;
+        if (message.text.isNotEmpty) {
+          voiceError('Gửi hoặc xóa bản nháp trước khi giữ Cú để nói.');
+          return;
+        }
+        if (tab != 2) go(2);
+        dictate(hold: true);
+      },
+      onLongPressMoveUpdate: (d) {
+        final cancel = d.offsetFromOrigin.dy < -64;
+        if (holdResult != null && cancel != cancelHold) {
+          update(() => cancelHold = cancel);
+          HapticFeedback.selectionClick();
+        }
+      },
+      onLongPressEnd: (_) => releaseOwl(),
+      child: ValueListenableBuilder<double>(
+        valueListenable: voiceLevel,
+        child: child,
+        builder:
+            (_, level, owl) => AnimatedScale(
+              duration:
+                  MediaQuery.disableAnimationsOf(page)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 110),
+              scale:
+                  dictating && !cancelHold && !released ? 1 + level * .07 : 1,
+              child: owl,
+            ),
+      ),
+    ),
+  );
+
+  Future<void> releaseOwl() async {
+    final pending = holdResult;
+    if (pending == null || released) return;
+    if (cancelHold || !micReady) {
+      update(stopVoice);
+      return;
+    }
+    update(() => released = true);
+    try {
+      if (!pending.isCompleted || speech.isListening) {
+        await speech.stop().timeout(const Duration(seconds: 2));
+      }
+      final words = await pending.future.timeout(const Duration(seconds: 2));
+      if (!mounted || holdResult != pending) return;
+      update(() {
+        holdResult = null;
+        dictating = false;
+        voiceEpoch++;
+      });
+      if (words.isEmpty) {
+        voiceError('Chưa nghe rõ. Giữ Cú để nói lại.');
+        return;
+      }
+      HapticFeedback.lightImpact();
+      ask(words);
+    } catch (_) {
+      if (mounted && holdResult == pending) {
+        voiceError('Chưa nhận được lời nói. Giữ Cú để thử lại.');
+      }
+    }
+  }
+
+  Widget voiceStrip(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final label =
+        cancelHold
+            ? 'Thả để hủy'
+            : released
+            ? 'Đang nhận lời nói…'
+            : !micReady
+            ? 'Đang mở mic…'
+            : holdResult == null
+            ? 'Đang nghe · Dừng để xem lại'
+            : 'Thả để gửi · Vuốt lên để hủy';
+    return Semantics(
+      liveRegion: true,
+      child: AnimatedContainer(
+        duration: still ? Duration.zero : const Duration(milliseconds: 160),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          gradient:
+              cancelHold
+                  ? const LinearGradient(
+                    colors: [Color(0xffb22245), Color(0xffae3321)],
+                  )
+                  : StewardDesign.blue,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              cancelHold ? Icons.delete_outline : Icons.mic_rounded,
+              size: 18,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 7),
+            Expanded(child: txt(label, 13, Colors.white)),
+            ValueListenableBuilder<double>(
+              valueListenable: voiceLevel,
+              builder:
+                  (_, level, child) => SizedBox(
+                    height: 24,
+                    child: Row(
+                      children: [
+                        for (int i = 0; i < 11; i++)
+                          AnimatedContainer(
+                            duration:
+                                still
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 100),
+                            curve: Curves.easeOut,
+                            width: 3,
+                            margin: const EdgeInsets.symmetric(horizontal: 1),
+                            height:
+                                still
+                                    ? 9
+                                    : 4 +
+                                        (1 - (i - 5).abs() / 7) *
+                                            (5 + 15 * level) *
+                                            (.65 +
+                                                .35 *
+                                                    math.cos(
+                                                      i * 2 + level * 5,
+                                                    )),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void stopVoice() {
+    if (holdResult != null) {
+      if (!holdResult!.isCompleted) holdResult!.complete('');
+      holdResult = null;
+      message.clear();
+    }
     voiceEpoch++;
     if (dictating) {
       dictating = false;
@@ -35,7 +191,8 @@ extension ChatVoice on Home {
     );
   }
 
-  Future<void> dictate() async {
+  Future<void> dictate({bool hold = false}) async {
+    if (holdResult != null) return;
     if (dictating) {
       final epoch = voiceEpoch;
       try {
@@ -51,12 +208,16 @@ extension ChatVoice on Home {
     composerFocus.unfocus();
     update(() {
       stopVoice();
+      if (hold) holdResult = Completer<String>();
+      cancelHold = released = micReady = false;
+      voiceLevel.value = 0;
       dictating = true;
     });
     final epoch = voiceEpoch;
     bool current() => mounted && epoch == voiceEpoch && dictating;
     try {
       final available = await speech.initialize(
+        finalTimeout: const Duration(milliseconds: 900),
         onError: (e) {
           if (!mounted || !dictating) return;
           voiceError(switch (e.errorMsg) {
@@ -76,6 +237,13 @@ extension ChatVoice on Home {
               dictating &&
               (status == SpeechToText.doneStatus ||
                   (kIsWeb && status == SpeechToText.notListeningStatus))) {
+            if (holdResult != null) {
+              if (status == SpeechToText.doneStatus &&
+                  !holdResult!.isCompleted) {
+                holdResult!.complete(message.text.trim());
+              }
+              return;
+            }
             if (message.text.trim().isEmpty) {
               voiceError('Chưa nghe rõ. Chạm mic để nói lại.');
             } else {
@@ -98,6 +266,12 @@ extension ChatVoice on Home {
           listenFor: const Duration(seconds: 45),
           pauseFor: Duration(seconds: kIsWeb ? 9 : 4),
         ),
+        onSoundLevelChange: (level) {
+          if (current() && level.isFinite) {
+            voiceLevel.value = (level < 0 ? (level + 55) / 50 : level / 10)
+                .clamp(0.0, 1.0);
+          }
+        },
         onResult: (result) {
           if (!current()) return;
           final words = result.recognizedWords.trim();
@@ -107,9 +281,21 @@ extension ChatVoice on Home {
               selection: TextSelection.collapsed(offset: words.length),
             );
           }
-          if (result.finalResult) update(() => dictating = false);
+          if (result.finalResult) {
+            if (hold) {
+              if (!holdResult!.isCompleted) {
+                holdResult!.complete(message.text.trim());
+              }
+            } else {
+              update(() => dictating = false);
+            }
+          }
         },
       );
+      if (current()) {
+        update(() => micReady = true);
+        if (hold) HapticFeedback.lightImpact();
+      }
     } catch (_) {
       if (current()) {
         voiceError('Không mở được mic. Hãy kiểm tra quyền truy cập.');

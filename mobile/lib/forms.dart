@@ -121,6 +121,7 @@ extension Panels on Home {
       throw 'Kiểm tra email và mật khẩu.';
     }
     await b.signIn(mail.text.trim(), password.text, create);
+    restoreChat = !create;
     password.clear();
     active = true;
     day = b.today;
@@ -132,6 +133,7 @@ extension Panels on Home {
     message.clear();
     chat.clear();
     resetAiConversation();
+    restoreChat = false;
     b.sample();
     active = false;
     restoreFailed = false;

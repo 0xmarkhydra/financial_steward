@@ -36,11 +36,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool lastWasSpending = false;
   final composerFocus = FocusNode();
   int aiEpoch = 0;
+  String conversationId = '';
+  bool restoreChat = false;
   int? aiGeneration;
   final aiMessages = <J>[];
 
   void resetAiConversation() {
     aiEpoch++;
+    conversationId = '';
     streaming = null;
     if (chat.isEmpty) markdownReplies.clear();
     lastWasSpending = false;
@@ -76,6 +79,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (attempt != _restoreAttempt || restored == null) return;
       update(() {
         active = restored;
+        restoreChat = restored;
         day = b.today;
       });
       if (restored) unawaited(refreshNotifications());
@@ -304,7 +308,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void go(int i, [int f = 0]) => update(() {
     FocusManager.instance.primaryFocus?.unfocus();
-    if (i == 2 && tab != 2) beforeChat = tab;
+    if (i == 2 && tab != 2) {
+      beforeChat = tab;
+      if (restoreChat && !b.demo) {
+        restoreChat = false;
+        unawaited(run(() => openChat('latest')));
+      }
+    }
     tab = i;
     filter = f;
     query = '';
@@ -1464,6 +1474,153 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  void newChat() => update(() {
+    chat.clear();
+    message.clear();
+    resetAiConversation();
+  });
+
+  Future<void> openChat(String id) async {
+    final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
+    final data = await b.api('ai/chats/$id?owner=$owner');
+    if (!mounted ||
+        epoch != aiEpoch ||
+        !b.isReminderSession(generation, owner) ||
+        data.isEmpty)
+      return;
+    final messages = (data['messages'] as List).cast<J>();
+    update(() {
+      chat.clear();
+      resetAiConversation();
+      conversationId = data['conversationId'] as String;
+      aiGeneration = generation;
+      for (final item in messages) {
+        final content = item['content'] as String;
+        if (item['role'] == 'user') {
+          chat.add('Bạn · $content');
+        } else {
+          markdownReplies.add(chat.length);
+          chat.add(content);
+        }
+      }
+      for (final item in messages.skip(
+        messages.length > 10 ? messages.length - 10 : 0,
+      )) {
+        aiMessages.add({
+          'role': item['role'],
+          'content': String.fromCharCodes(
+            (item['content'] as String).runes.take(2000),
+          ),
+        });
+      }
+    });
+  }
+
+  void history() => run(() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() => mounted && b.isReminderSession(generation, owner);
+    final result = await b.api('ai/chats?owner=$owner');
+    if (!current()) return;
+    final chats = (result['chats'] as List).cast<J>();
+    final choice = await showModalBottomSheet<({String id, bool delete})>(
+      context: page,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: chatPaper,
+      builder:
+          (context) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Lịch sử trò chuyện',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: chatInk,
+                  ),
+                ),
+                if (chats.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text('Chưa có cuộc trò chuyện nào.'),
+                  ),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    itemCount: chats.length,
+                    itemBuilder: (context, index) {
+                      final item = chats[index], id = item['id'] as String;
+                      final date =
+                          DateTime.parse(item['updatedAt'] as String).toLocal();
+                      return ListTile(
+                        leading: Icon(
+                          id == conversationId
+                              ? Icons.chat_bubble
+                              : Icons.chat_bubble_outline,
+                          color: chatInk,
+                          size: 20,
+                        ),
+                        title: Text(
+                          item['title'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: chatInk),
+                        ),
+                        subtitle: Text(
+                          MaterialLocalizations.of(
+                            context,
+                          ).formatMediumDate(date),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Xóa cuộc trò chuyện',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed:
+                              () => Navigator.pop(context, (
+                                id: id,
+                                delete: true,
+                              )),
+                        ),
+                        onTap:
+                            () =>
+                                Navigator.pop(context, (id: id, delete: false)),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+    );
+    if (!current() || choice == null) return;
+    if (!choice.delete) {
+      if (choice.id != conversationId) await openChat(choice.id);
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: page,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Xóa cuộc trò chuyện?'),
+            content: const Text('Bạn sẽ không thể khôi phục các tin nhắn này.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Hủy'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Xóa'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !current()) return;
+    await b.api('ai/chats/${choice.id}?owner=$owner', method: 'DELETE');
+    if (current() && conversationId == choice.id) newChat();
+  });
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -1494,15 +1651,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     FontWeight.w600,
                   ),
                 ),
+                if (!b.demo)
+                  IconButton(
+                    tooltip: 'Lịch sử trò chuyện',
+                    onPressed: aiBusy ? null : history,
+                    icon: const Icon(Icons.history_rounded),
+                    color: chatInk,
+                  ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: 'Cuộc trò chuyện mới',
-                    onPressed:
-                        () => update(() {
-                          chat.clear();
-                          message.clear();
-                          resetAiConversation();
-                        }),
+                    onPressed: newChat,
                     icon: const Icon(Icons.edit_square, size: 21),
                     color: chatInk,
                   ),
@@ -1586,7 +1745,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
-                'AI dùng ngữ cảnh chat và số liệu ẩn tên khi cần.',
+                'Chat AI được lưu theo tài khoản. AI dùng ngữ cảnh chat và số liệu ẩn tên khi cần.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
@@ -1943,6 +2102,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             body: {
               'consent': true,
               'mode': 'chat',
+              'conversationId': conversationId,
               'owner': owner,
               'messages': [
                 ...aiMessages,
@@ -1962,6 +2122,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               proposal['dueAt'] is! String ||
               proposal['timeZone'] is! String)
             throw 'Phản hồi AI không hợp lệ.';
+          if (result['historySaved'] == false) {
+            update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
+          } else if (result['conversationId'] is String) {
+            conversationId = result['conversationId'] as String;
+          }
           final action = proposal['action'];
           if (action != null) {
             await confirmFinance(action as J, generation, owner, epoch);

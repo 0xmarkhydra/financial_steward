@@ -120,6 +120,9 @@ func run() error {
 	mux.HandleFunc("DELETE /api/v1/push/devices", a.withAuth(a.registerPushDevice))
 	mux.HandleFunc("DELETE /api/v1/account", a.withAuth(a.deleteAccount))
 	mux.HandleFunc("GET /api/v1/state", a.withAuth(a.getState))
+	mux.HandleFunc("GET /api/v1/ai/chats", a.withAuth(a.chats))
+	mux.HandleFunc("GET /api/v1/ai/chats/{id}", a.withAuth(a.chats))
+	mux.HandleFunc("DELETE /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
 	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.aiReminderProposal))
 	mux.HandleFunc("GET /api/v1/reminders", a.withAuth(a.listReminders))
@@ -148,7 +151,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err

@@ -102,10 +102,11 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, erro
 
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
 	var input struct {
-		Consent  bool        `json:"consent"`
-		Messages []aiMessage `json:"messages"`
-		Owner    string      `json:"owner"`
-		Mode     string      `json:"mode"`
+		Conversation *string     `json:"conversationId"`
+		Consent      bool        `json:"consent"`
+		Messages     []aiMessage `json:"messages"`
+		Owner        string      `json:"owner"`
+		Mode         string      `json:"mode"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -124,6 +125,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	if input.Mode != "" && input.Mode != "finance" && input.Mode != "mcp" && input.Mode != "chat" {
 		fail(w, http.StatusBadRequest, "Chế độ AI không hợp lệ.")
+		return
+	}
+	if input.Conversation != nil && (input.Mode != "chat" || (*input.Conversation != "" && !validReminderUUID(*input.Conversation))) {
+		fail(w, 400, "Mã trò chuyện không hợp lệ.")
 		return
 	}
 	var financeContext []string
@@ -195,11 +200,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call, emit)
 	}
+	result := map[string]any{"proposal": proposal}
+	if err == nil && input.Conversation != nil {
+		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, input.Messages[len(input.Messages)-1].Content, proposal)
+		if saveErr != nil {
+			result["historySaved"] = false
+		} else {
+			result["conversationId"] = thread
+		}
+	}
 	if started {
 		if err != nil {
 			enc.Encode(map[string]string{"error": "incomplete"})
 		} else {
-			enc.Encode(map[string]any{"proposal": proposal})
+			enc.Encode(result)
 		}
 		return
 	}
@@ -207,7 +221,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, http.StatusBadGateway, "Không thể nhận đề xuất AI. Hãy thử lại sau.")
 		return
 	}
-	response(w, http.StatusOK, map[string]any{"proposal": proposal})
+	response(w, http.StatusOK, result)
 }
 
 func requestAIProposal(ctx context.Context, client *http.Client, endpoint, key, model, message string) (aiProposal, error) {

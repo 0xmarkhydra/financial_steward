@@ -58,10 +58,13 @@ try {
     const html=await r.text();
     expected(html.includes('flutter_bootstrap.js') && html.includes('rel="manifest"'), 'Flutter web entry missing');
     expected(!html.includes('id="root"'), 'React still served at root');
+    const version = html.match(/src="flutter_bootstrap\.js\?v=([a-f0-9]{16})"/)?.[1];
+    expected(version, 'Missing Flutter release version');
     for (const path of ['/flutter_bootstrap.js','/main.dart.js']) {
-      const res=await fetch(origin+path, {signal:AbortSignal.timeout(12000),cache:'no-store'});
+      const res=await fetch(origin+path+'?v='+version, {signal:AbortSignal.timeout(12000),cache:'no-store'});
       expected(res.ok && !res.headers.get('content-type')?.includes('text/html'), 'Missing Flutter JS '+path);
       if(path==='/main.dart.js') expected((await res.text()).includes(api), 'Flutter API_URL missing or incorrect');
+      else expected((await res.text()).includes('main.dart.js?v='+version), 'Flutter release mismatch');
     }
     const missing=await fetch(origin+'/missing-build-asset.js');
     expected(missing.status===404, 'Missing JS must not return HTML');

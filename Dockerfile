@@ -24,6 +24,14 @@ ARG VITE_API_URL=https://api-quan-gia.codelocal.cloud
 ARG API_URL
 RUN set -eu; endpoint="${API_URL:-$VITE_API_URL}"; case "$endpoint" in https://*) ;; *) echo 'HTTPS API_URL required'; exit 1;; esac; flutter build web --release --no-web-resources-cdn --dart-define="API_URL=$endpoint"
 
+# Cloudflare can keep stable JS and font URLs fresh for hours on iOS.
+RUN set -eu; cd build/web; \
+    rev=$(sha256sum main.dart.js flutter_bootstrap.js retire-legacy-worker.js assets/fonts/MaterialIcons-Regular.otf | sha256sum | cut -c1-16); \
+    mkdir "$rev"; ln -s ../assets "$rev/assets"; \
+    sed -i "s/flutter_bootstrap.js/flutter_bootstrap.js?v=$rev/;s/retire-legacy-worker.js/retire-legacy-worker.js?v=$rev/" index.html; \
+    sed -i "s/main\\.dart\\.js/main.dart.js?v=$rev/g;s|_flutter.loader.load({|_flutter.loader.load({config:{assetBase:'/$rev/'},|" flutter_bootstrap.js; \
+    grep -Fq "main.dart.js?v=$rev" flutter_bootstrap.js; grep -Fq "assetBase:'/$rev/'" flutter_bootstrap.js
+
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=flutter /app/mobile/build/web/ /usr/share/nginx/html/

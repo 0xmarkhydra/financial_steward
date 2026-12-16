@@ -46,9 +46,9 @@ async function runSmoke({ optIn, cleanup = 'ok', registration = 'ok', login = 'o
       if (path.pathname === '/healthz') {
         return req.headers.origin === 'https://invalid.example' ? json(res, 403, {}) : json(res, 200, { status: 'ok' });
       }
-      if (path.pathname === '/') return text(res, 200, 'flutter_bootstrap.js rel="manifest"');
-      if (path.pathname === '/flutter_bootstrap.js') return text(res, 200, 'bootstrap');
-      if (path.pathname === '/main.dart.js') return text(res, 200, origin);
+      if (path.pathname === '/') return text(res, 200, 'src="flutter_bootstrap.js?v=0123456789abcdef" rel="manifest"');
+      if (req.url === '/flutter_bootstrap.js?v=0123456789abcdef') return text(res, 200, 'main.dart.js?v=0123456789abcdef');
+      if (req.url === '/main.dart.js?v=0123456789abcdef') return text(res, 200, origin);
       if (path.pathname === '/missing-build-asset.js') return text(res, 404, 'missing');
       if (path.pathname === '/legacy/') return text(res, 200, 'id="root" /legacy/assets/');
       if (path.pathname === '/manifest.json') return json(res, 200, { display: 'standalone', id: '/', icons: [{}, {}] });

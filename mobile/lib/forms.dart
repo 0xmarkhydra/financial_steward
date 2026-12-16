@@ -7,114 +7,128 @@ extension Panels on Home {
     firstDate: DateTime(1900),
     lastDate: DateTime(2200),
   );
-  Widget login() => ListView(
-    padding: const EdgeInsets.all(20),
-    children: [
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xff123e38), Color(0xff087b68)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(30),
-        ),
+  Widget login() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            assistantAvatar(size: 42),
-            gap(12),
-            txt(
-              'QUẢN GIA TÀI CHÍNH',
-              11,
-              const Color(0xffa7ecd9),
-              FontWeight.w700,
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(32),
+                color: const Color(0xff112962),
+              ),
+              child: Column(
+                children: [
+                  Stack(
+                    children: [
+                      Image.asset(
+                        'assets/owl.webp',
+                        width: double.infinity,
+                        height: 196,
+                        fit: BoxFit.cover,
+                      ),
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Color(0xff112962)],
+                              stops: [.70, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  fit('Cú Quản Gia Thu Chi', 26, Colors.white),
+                  gap(6),
+                  txt(
+                    'Mỗi ngày một chút, vững vàng hơn.',
+                    14,
+                    const Color(0xffffd966),
+                  ),
+                  gap(22),
+                ],
+              ),
             ),
-            gap(8),
-            txt(
-              'An tâm hôm nay.\nChủ động ngày mai.',
-              25,
-              Colors.white,
-              FontWeight.w700,
-            ),
             gap(12),
+            title(register ? 'Tạo tài khoản' : 'Chào bạn!'),
             txt(
-              'Một nơi cho dòng tiền, công nợ và kế hoạch tài chính.',
+              register
+                  ? 'Bắt đầu quản lý tài chính của bạn.'
+                  : 'Đăng nhập để tiếp tục quản lý tài chính.',
               14,
-              const Color(0xffd3eee6),
+              muted,
             ),
+            gap(24),
+            TextField(
+              controller: mail,
+              autofillHints: const [AutofillHints.email],
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                prefixIcon: Icon(Icons.mail_outline),
+              ),
+            ),
+            gap(),
+            TextField(
+              controller: password,
+              autofillHints:
+                  register
+                      ? const [AutofillHints.newPassword]
+                      : const [AutofillHints.password],
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Mật khẩu',
+                prefixIcon: Icon(Icons.lock_outline),
+              ),
+            ),
+            gap(20),
+            button(register ? 'Đăng ký' : 'Đăng nhập', () => auth(register)),
+            TextButton(
+              onPressed:
+                  () => update(() {
+                    register = !register;
+                    error = '';
+                  }),
+              child: Text(
+                register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới',
+              ),
+            ),
+            const Divider(),
+            TextButton.icon(
+              onPressed: () {
+                password.clear();
+                update(() {
+                  b.sample();
+                  active = true;
+                  error = '';
+                  day = b.today;
+                });
+              },
+              icon: const Icon(Icons.auto_awesome_rounded),
+              label: const Text('Khám phá bằng dữ liệu mẫu'),
+            ),
+            Center(
+              child: txt('Dữ liệu mẫu chỉ tồn tại trong phiên này.', 12, muted),
+            ),
+            if (kIsWeb) ...[
+              gap(),
+              TextButton.icon(
+                onPressed: openLegacy,
+                icon: const Icon(Icons.open_in_browser),
+                label: const Text('Bản tương thích · nghiệp vụ nâng cao & MCP'),
+              ),
+            ],
           ],
         ),
       ),
-      gap(14),
-      title(register ? 'Tạo tài khoản' : 'Quản gia tài chính'),
-      txt(
-        register
-            ? 'Bắt đầu quản lý tài chính của bạn.'
-            : 'Đăng nhập để tiếp tục quản lý tài chính.',
-        14,
-        muted,
-      ),
-      gap(24),
-      TextField(
-        controller: mail,
-        autofillHints: const [AutofillHints.email],
-        keyboardType: TextInputType.emailAddress,
-        decoration: const InputDecoration(
-          labelText: 'Email',
-          prefixIcon: Icon(Icons.mail_outline),
-        ),
-      ),
-      gap(),
-      TextField(
-        controller: password,
-        autofillHints:
-            register
-                ? const [AutofillHints.newPassword]
-                : const [AutofillHints.password],
-        obscureText: true,
-        decoration: const InputDecoration(
-          labelText: 'Mật khẩu',
-          prefixIcon: Icon(Icons.lock_outline),
-        ),
-      ),
-      gap(20),
-      button(register ? 'Đăng ký' : 'Đăng nhập', () => auth(register)),
-      TextButton(
-        onPressed:
-            () => update(() {
-              register = !register;
-              error = '';
-            }),
-        child: Text(
-          register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới',
-        ),
-      ),
-      const Divider(),
-      TextButton.icon(
-        onPressed: () {
-          password.clear();
-          update(() {
-            b.sample();
-            active = true;
-            error = '';
-            day = b.today;
-          });
-        },
-        icon: const Icon(Icons.sailing_outlined),
-        label: const Text('Khám phá bằng dữ liệu mẫu'),
-      ),
-      Center(child: txt('Dữ liệu mẫu chỉ tồn tại trong phiên này.', 12, muted)),
-      if (kIsWeb) ...[
-        gap(),
-        TextButton.icon(
-          onPressed: openLegacy,
-          icon: const Icon(Icons.open_in_browser),
-          label: const Text('Bản tương thích · nghiệp vụ nâng cao & MCP'),
-        ),
-      ],
-    ],
+    ),
   );
   void auth(bool create) => run(() async {
     if (!mail.text.contains('@') || password.text.isEmpty) {
@@ -126,8 +140,10 @@ extension Panels on Home {
     active = true;
     day = b.today;
     unawaited(refreshNotifications());
+    unawaited(scanPhotos());
   });
   void exitAccount() {
+    receipts = {};
     password.clear();
     mail.clear();
     message.clear();
@@ -225,7 +241,7 @@ extension Panels on Home {
             : DateTime.parse(b.data['cashOpening']['date']),
   );
 
-  void settings() => sheet('Quản gia', [
+  void settings() => sheet('Cú Quản Gia Thu Chi', [
     box(
       Row(
         children: [
@@ -283,6 +299,13 @@ extension Panels on Home {
             ? 'Mở khóa khi quay lại ứng dụng'
             : 'Lưu phiên an toàn trên thiết bị',
       ),
+    if (b.supportsNotifications && !b.demo)
+      action(
+        'Ảnh trên iPhone',
+        Icons.photo_library_outlined,
+        photoSettings,
+        'Nhận diện chuyển khoản và dọn ảnh',
+      ),
     action('Nhắc hạn', Icons.notifications_none, reminders),
     if (b.supportsNotifications && !b.demo)
       action(
@@ -330,6 +353,8 @@ extension Panels on Home {
             Object? reminderFailure;
             try {
               await b.clearDeletedReminder(owner, generation);
+              if (b.supportsNotifications)
+                await _vault.delete(key: receiptKey(owner));
             } catch (error) {
               reminderFailure = error;
             }
@@ -337,7 +362,10 @@ extension Panels on Home {
               if (sameSession &&
                   b.sessionGeneration == generation + 1 &&
                   b.userId.isEmpty) {
-                await clearAndExit(notificationOwner: owner, notificationLease: lease);
+                await clearAndExit(
+                  notificationOwner: owner,
+                  notificationLease: lease,
+                );
               } else {
                 await b.clearNotifications(owner, lease: lease);
               }
@@ -460,11 +488,13 @@ extension Panels on Home {
         }
       } on SessionApiError catch (e) {
         notificationExpired = e.status == 401;
-        notificationError = notificationExpired
-            ? e.message
-            : 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
+        notificationError =
+            notificationExpired
+                ? e.message
+                : 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
       } catch (_) {
-        notificationError = 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
+        notificationError =
+            'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
       }
       if (!b.isReminderSession(generation, owner)) return;
     }
@@ -473,26 +503,46 @@ extension Panels on Home {
         if (!b.supportsNotifications)
           txt('Ứng dụng chưa có thông báo hệ thống cho lời nhắc.', 14, muted)
         else ...[
-          if (notificationError != null)
-            txt(notificationError, 14, red),
+          if (notificationError != null) txt(notificationError, 14, red),
           if (notificationExpired)
-            action('Thử tắt thông báo iPhone', Icons.notifications_off_outlined,
-                () => changeNotifications(false))
+            action(
+              'Thử tắt thông báo iPhone',
+              Icons.notifications_off_outlined,
+              () => changeNotifications(false),
+            )
           else if (notification == null)
             action('Thử lại thông báo', Icons.sync, personalReminders)
           else ...[
-          if (notification['permission'] == 'denied')
-            txt('Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.', 14, muted),
-          if (notification['enabled'] == true) ...[
-            if (notification['permission'] == 'authorized')
-              txt('Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.', 14, muted),
-            if (notificationTotal != null && notificationTotal > 50)
-              txt('Chỉ đặt lịch 50 lời nhắc gần nhất. Hãy mở ứng dụng để cập nhật.', 14, muted),
-            action('Tắt thông báo iPhone', Icons.notifications_off_outlined,
-                () => changeNotifications(false)),
-          ] else if (notification['permission'] != 'denied')
-            action('Bật thông báo iPhone', Icons.notifications_active_outlined,
-                () => changeNotifications(true)),
+            if (notification['permission'] == 'denied')
+              txt(
+                'Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.',
+                14,
+                muted,
+              ),
+            if (notification['enabled'] == true) ...[
+              if (notification['permission'] == 'authorized')
+                txt(
+                  'Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.',
+                  14,
+                  muted,
+                ),
+              if (notificationTotal != null && notificationTotal > 50)
+                txt(
+                  'Chỉ đặt lịch 50 lời nhắc gần nhất. Hãy mở ứng dụng để cập nhật.',
+                  14,
+                  muted,
+                ),
+              action(
+                'Tắt thông báo iPhone',
+                Icons.notifications_off_outlined,
+                () => changeNotifications(false),
+              ),
+            ] else if (notification['permission'] != 'denied')
+              action(
+                'Bật thông báo iPhone',
+                Icons.notifications_active_outlined,
+                () => changeNotifications(true),
+              ),
           ],
         ],
         if (pending != null)
@@ -536,48 +586,73 @@ extension Panels on Home {
     var syncing = sync, started = false, syncExpired = false;
     String? syncError;
     sheet('Thông báo iPhone', [
-      StatefulBuilder(builder: (context, refresh) {
-        if (syncing && !started) {
-          started = true;
-          unawaited(() async {
-            try {
-              final total = await b.syncNotifications();
-              if (total == null) {
-                syncError = 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
+      StatefulBuilder(
+        builder: (context, refresh) {
+          if (syncing && !started) {
+            started = true;
+            unawaited(() async {
+              try {
+                final total = await b.syncNotifications();
+                if (total == null) {
+                  syncError =
+                      'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
+                }
+              } on SessionApiError catch (e) {
+                syncExpired = e.status == 401;
+                syncError =
+                    syncExpired
+                        ? e.message
+                        : 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
+              } catch (_) {
+                syncError =
+                    'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
               }
-            } on SessionApiError catch (e) {
-              syncExpired = e.status == 401;
-              syncError = syncExpired
-                  ? e.message
-                  : 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
-            } catch (_) {
-              syncError = 'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
-            }
-            if (context.mounted && b.isReminderSession(generation, owner)) {
-              refresh(() => syncing = false);
-            }
-          }());
-        }
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (syncing) txt('Đang đồng bộ thông báo...', 14, muted),
-          if (syncError != null) txt(syncError!, 14, red),
-          if (syncExpired)
-            action('Thử tắt thông báo iPhone', Icons.notifications_off_outlined,
-                () => changeNotifications(false, fromSettings: true))
-          else ...[
-          if (notification['permission'] == 'denied')
-            txt('Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.', 14, muted),
-          if (notification['enabled'] == true) ...[
-            if (notification['permission'] == 'authorized')
-              txt('Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.', 14, muted),
-            action('Tắt thông báo iPhone', Icons.notifications_off_outlined,
-                () => changeNotifications(false, fromSettings: true)),
-          ] else if (notification['permission'] != 'denied')
-            action('Bật thông báo iPhone', Icons.notifications_active_outlined,
-                () => changeNotifications(true, fromSettings: true)),
-          ],
-        ]);
-      }),
+              if (context.mounted && b.isReminderSession(generation, owner)) {
+                refresh(() => syncing = false);
+              }
+            }());
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (syncing) txt('Đang đồng bộ thông báo...', 14, muted),
+              if (syncError != null) txt(syncError!, 14, red),
+              if (syncExpired)
+                action(
+                  'Thử tắt thông báo iPhone',
+                  Icons.notifications_off_outlined,
+                  () => changeNotifications(false, fromSettings: true),
+                )
+              else ...[
+                if (notification['permission'] == 'denied')
+                  txt(
+                    'Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.',
+                    14,
+                    muted,
+                  ),
+                if (notification['enabled'] == true) ...[
+                  if (notification['permission'] == 'authorized')
+                    txt(
+                      'Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.',
+                      14,
+                      muted,
+                    ),
+                  action(
+                    'Tắt thông báo iPhone',
+                    Icons.notifications_off_outlined,
+                    () => changeNotifications(false, fromSettings: true),
+                  ),
+                ] else if (notification['permission'] != 'denied')
+                  action(
+                    'Bật thông báo iPhone',
+                    Icons.notifications_active_outlined,
+                    () => changeNotifications(true, fromSettings: true),
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
     ]);
   });
 
@@ -589,7 +664,8 @@ extension Panels on Home {
       if (!b.isReminderSession(generation, owner)) return;
       if (enable) {
         final status = await b.notificationStatus(enable: true);
-        sync = status['enabled'] == true && status['permission'] == 'authorized';
+        sync =
+            status['enabled'] == true && status['permission'] == 'authorized';
       } else {
         await b.disableNotifications();
       }
@@ -675,21 +751,23 @@ extension Panels on Home {
       if (expired) {
         await showDialog<void>(
           context: page,
-          builder: (dialog) => AlertDialog(
-            title: const Text('Lời nhắc đã quá hạn'),
-            content: const Text(
-              'Lời nhắc đã được lưu nhưng đã quá hạn nên không đặt thông báo. Hãy sửa giờ để được nhắc.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Đã hiểu'),
+          builder:
+              (dialog) => AlertDialog(
+                title: const Text('Lời nhắc đã quá hạn'),
+                content: const Text(
+                  'Lời nhắc đã được lưu nhưng đã quá hạn nên không đặt thông báo. Hãy sửa giờ để được nhắc.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('Đã hiểu'),
+                  ),
+                ],
               ),
-            ],
-          ),
         );
       }
-      if (mounted && b.isReminderSession(generation, owner)) personalReminders();
+      if (mounted && b.isReminderSession(generation, owner))
+        personalReminders();
     }
   }
 
@@ -757,8 +835,9 @@ extension Panels on Home {
     String time() =>
         '${chosen.hour.toString().padLeft(2, '0')}:'
         '${chosen.minute.toString().padLeft(2, '0')}';
-    bool future() => DateTime.parse('${iso(chosen)}T${time()}:00+07:00')
-        .isAfter(DateTime.now());
+    bool future() => DateTime.parse(
+      '${iso(chosen)}T${time()}:00+07:00',
+    ).isAfter(DateTime.now());
     sheet(item == null ? 'Thêm lời nhắc' : 'Sửa lời nhắc', [
       StatefulBuilder(
         builder:
@@ -823,7 +902,9 @@ extension Panels on Home {
                     return;
                   }
                   if (!future()) {
-                    refresh(() => warning = 'Hãy chọn thời gian trong tương lai.');
+                    refresh(
+                      () => warning = 'Hãy chọn thời gian trong tương lai.',
+                    );
                     return;
                   }
                   final confirmed = await showDialog<bool>(
@@ -848,7 +929,9 @@ extension Panels on Home {
                   );
                   if (confirmed != true || !c.mounted) return;
                   if (!future()) {
-                    refresh(() => warning = 'Hãy chọn thời gian trong tương lai.');
+                    refresh(
+                      () => warning = 'Hãy chọn thời gian trong tương lai.',
+                    );
                     return;
                   }
                   Navigator.of(c).pop();
@@ -909,6 +992,7 @@ extension Panels on Home {
     Map<String, List<String>> options = const {},
     Future<void> Function(J)? custom,
     String submit = 'Lưu',
+    J? photo,
   }) {
     var chosen = start ?? day;
     final v = <String, dynamic>{
@@ -1002,6 +1086,8 @@ extension Panels on Home {
                     } else {
                       await b.edit((data) => apply(clean, chosen, data));
                       if (date) day = chosen;
+                      if (photo != null && pendingPhotos.contains(photo))
+                        await dismissPhoto(photo);
                     }
                   });
                 }),
@@ -1032,6 +1118,7 @@ extension Panels on Home {
     int value = 0,
     bool income = false,
     DateTime? date,
+    J? photo,
     Event? old,
   }) {
     final planned = old != null && !old.done;
@@ -1045,7 +1132,7 @@ extension Panels on Home {
         final target = old == null ? (plan ? 'cashPlans' : 'transactions') : k;
         final record = <String, dynamic>{
           ...?old?.raw,
-          'id': old?.raw['id'] ?? id(),
+          'id': old?.raw['id'] ?? photo?['id'] ?? id(),
           'amount': v['amount'],
           'note': v['note'],
           if (target == 'transactions') ...{
@@ -1060,9 +1147,12 @@ extension Panels on Home {
           },
         };
         final rows = data[target] ??= [];
+        if (photo != null && rows.any((x) => x['id'] == photo['id']))
+          throw 'Khoản này đã được ghi. Chọn Bỏ qua.';
         if (old != null) rows.removeWhere((x) => x['id'] == old.raw['id']);
         rows.add(record);
       },
+      photo: photo,
       initial: {
         'title': old?.name ?? name,
         'amount': old?.value.abs() ?? (value == 0 ? '' : value),
@@ -1401,7 +1491,8 @@ extension Panels on Home {
         final overdue = v['overdueDate'] as String;
         if (overdue.isNotEmpty) {
           final parsed = DateTime.tryParse(overdue);
-          if (parsed == null || iso(parsed) != overdue ||
+          if (parsed == null ||
+              iso(parsed) != overdue ||
               overdue.compareTo(dueDate) < 0) {
             throw 'Kiểm tra ngày chuyển quá hạn.';
           }
@@ -1430,9 +1521,10 @@ extension Panels on Home {
         'overdueDate': old?['overdueDate'] ?? '',
       },
       options: {
-        'method': old?['method'] == 'rollover'
-            ? ['Đáo hạn', 'Nạp tối thiểu']
-            : ['Nạp tối thiểu', 'Đáo hạn'],
+        'method':
+            old?['method'] == 'rollover'
+                ? ['Đáo hạn', 'Nạp tối thiểu']
+                : ['Nạp tối thiểu', 'Đáo hạn'],
       },
     );
   }
@@ -1440,8 +1532,13 @@ extension Panels on Home {
   void recordCardPayment(J x, J statement, {required bool rollover}) {
     form(
       rollover ? 'Ghi phí đáo · ${x["name"]}' : 'Nạp thẻ · ${x["name"]}',
-      rollover ? {'fee': 'Phí dịch vụ đã trả'} :
-          {'principal': 'Gốc theo phân bổ', 'interest': 'Lãi theo phân bổ', 'fee': 'Phí ngân hàng'},
+      rollover
+          ? {'fee': 'Phí dịch vụ đã trả'}
+          : {
+            'principal': 'Gốc theo phân bổ',
+            'interest': 'Lãi theo phân bổ',
+            'fee': 'Phí ngân hàng',
+          },
       (v, t, d) {
         if (iso(t).compareTo(iso(b.today)) > 0) {
           throw 'Ngày thực trả không được ở tương lai.';
@@ -1450,15 +1547,20 @@ extension Panels on Home {
         final principal = rollover ? 0 : numOf(v['principal']);
         final interest = rollover ? 0 : numOf(v['interest']);
         final fee = numOf(v['fee']);
-        if (principal > numOf(debt['balance']) || principal + interest + fee <= 0) {
+        if (principal > numOf(debt['balance']) ||
+            principal + interest + fee <= 0) {
           throw 'Kiểm tra số tiền và phân bổ.';
         }
         debt['balance'] = numOf(debt['balance']) - principal;
         (d['payments'] ??= []).add({
-          'id': id(), 'debtId': x['id'], 'date': iso(t),
+          'id': id(),
+          'debtId': x['id'],
+          'date': iso(t),
           'period': statement['period'],
           'cardMethod': rollover ? 'rollover' : 'minimum',
-          'principal': principal, 'interest': interest, 'fee': fee,
+          'principal': principal,
+          'interest': interest,
+          'fee': fee,
           'note': '',
         });
       },
@@ -1468,26 +1570,52 @@ extension Panels on Home {
   }
 
   void manageCard(J x) {
-    final statements = list(x, 'cardStatements').toList()
-      ..sort((a, c) => c['period'].toString().compareTo(a['period'].toString()));
+    final statements =
+        list(x, 'cardStatements').toList()..sort(
+          (a, c) => c['period'].toString().compareTo(a['period'].toString()),
+        );
     sheet('Thẻ tín dụng · ${x["name"]}', [
       if (statements.isEmpty)
-        txt('Chưa có sao kê. Nhập kỳ thanh toán trước khi ghi nạp tối thiểu hoặc phí đáo.'),
+        txt(
+          'Chưa có sao kê. Nhập kỳ thanh toán trước khi ghi nạp tối thiểu hoặc phí đáo.',
+        ),
       for (final s in statements) ...[
         gap(),
-        txt('${s["period"]} · ${s["method"] == "rollover" ? "Đáo hạn" : "Nạp tối thiểu"}', 16),
-        txt('Hạn: ${s["dueDate"]} · Dư nợ sao kê: ${cash(s["statementBalance"])}'),
-        txt('Tối thiểu còn thiếu: ${cash(cardMinimumRemaining(x, s, b.items("payments")))}'),
+        txt(
+          '${s["period"]} · ${s["method"] == "rollover" ? "Đáo hạn" : "Nạp tối thiểu"}',
+          16,
+        ),
+        txt(
+          'Hạn: ${s["dueDate"]} · Dư nợ sao kê: ${cash(s["statementBalance"])}',
+        ),
+        txt(
+          'Tối thiểu còn thiếu: ${cash(cardMinimumRemaining(x, s, b.items("payments")))}',
+        ),
         if (s['method'] == 'rollover')
-          txt('Phí đáo còn dự kiến: ${cash(cardRolloverFeeRemaining(x, s, b.items("payments")))}'),
-        if (s['overdueDate'] != null) txt('Ngày chuyển quá hạn: ${s["overdueDate"]}'),
-        action('Sửa sao kê / đổi phương thức', Icons.edit_outlined, () { close(); editCardStatement(x, s); }),
-        action('Ghi nạp thực tế vào ngân hàng', Icons.payment, () { close(); recordCardPayment(x, s, rollover: false); }),
+          txt(
+            'Phí đáo còn dự kiến: ${cash(cardRolloverFeeRemaining(x, s, b.items("payments")))}',
+          ),
+        if (s['overdueDate'] != null)
+          txt('Ngày chuyển quá hạn: ${s["overdueDate"]}'),
+        action('Sửa sao kê / đổi phương thức', Icons.edit_outlined, () {
+          close();
+          editCardStatement(x, s);
+        }),
+        action('Ghi nạp thực tế vào ngân hàng', Icons.payment, () {
+          close();
+          recordCardPayment(x, s, rollover: false);
+        }),
         if (s['method'] == 'rollover')
-          action('Ghi phí đáo đã trả', Icons.credit_card, () { close(); recordCardPayment(x, s, rollover: true); }),
+          action('Ghi phí đáo đã trả', Icons.credit_card, () {
+            close();
+            recordCardPayment(x, s, rollover: true);
+          }),
       ],
       gap(),
-      button('Thêm kỳ sao kê', () { close(); editCardStatement(x); }),
+      button('Thêm kỳ sao kê', () {
+        close();
+        editCardStatement(x);
+      }),
     ]);
   }
 

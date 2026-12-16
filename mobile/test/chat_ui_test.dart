@@ -41,6 +41,16 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  test('ảnh chuyển khoản chỉ tạo bản nháp, không giữ số tài khoản', () {
+    final day = DateTime(2026,12,17);
+    const receipt = 'Chuyển khoản thành công\n250.000 VND\n16/12/2026\nSTK 0987654321\nMã GD ABC123';
+    final item = transferDraft(receipt, day)!;
+    expect(item['amount'], 250000);
+    expect(item['date'], '2026-12-16');
+    expect(item.toString(), isNot(contains('0987654321')));
+    expect(transferDraft('Giao dịch không thành công 100.000 đ',day),isNull);
+    expect(transferDraft('Số dư 200.000 VND',day),isNull);
+  });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient.streaming((req, _) async {
@@ -470,14 +480,7 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
       await t.pumpWidget(const Steward());
       await t.pumpAndSettle();
-      await t.scrollUntilVisible(
-        find.text('Khám phá bằng dữ liệu mẫu'),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        ).first,
-      );
+      await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
       await t.pumpAndSettle();
       await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
       await t.pumpAndSettle();

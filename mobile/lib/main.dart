@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -10,6 +13,7 @@ import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
 part 'voice.dart';
+part 'receipts.dart';
 
 void main() => runApp(const Steward());
 
@@ -21,6 +25,8 @@ class Steward extends StatefulWidget {
 
 class Home extends State<Steward> with WidgetsBindingObserver {
   final b = Book();
+  J receipts = {};
+  bool scanning = false;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
   bool dictating = false;
@@ -120,7 +126,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         restoreChat = restored;
         day = b.today;
       });
-      if (restored) unawaited(refreshNotifications());
+      if (restored) {
+        unawaited(refreshNotifications());
+        unawaited(scanPhotos());
+      }
     } catch (e) {
       if (attempt != _restoreAttempt) return;
       update(() {
@@ -170,6 +179,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     });
     if (state == AppLifecycleState.resumed) {
       unawaited(refreshNotifications());
+      unawaited(scanPhotos());
     }
   }
 
@@ -227,6 +237,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       authenticating = false;
       if (ok && lifecycle == AppLifecycleState.resumed) deviceLocked = false;
     });
+    if (ok) unawaited(scanPhotos());
   }
 
   Widget privacyScreen() => ColoredBox(
@@ -453,7 +464,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     events = b.events(day);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Quản gia',
+      title: 'Cú Quản Gia Thu Chi',
       locale: const Locale('vi'),
       supportedLocales: const [Locale('vi')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -585,7 +596,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   indicatorColor: green.withAlpha(32),
                                   selectedIndex: tab,
                                   onDestinationSelected: go,
-                                  destinations: const [
+                                  destinations: [
                                     NavigationDestination(
                                       icon: Icon(Icons.calendar_month_outlined),
                                       selectedIcon: Icon(
@@ -603,8 +614,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                       label: 'Thu chi',
                                     ),
                                     NavigationDestination(
-                                      icon: Icon(
-                                        Icons.chat_bubble_outline_rounded,
+                                      icon: Badge(
+                                        isLabelVisible:
+                                            pendingPhotos.isNotEmpty,
+                                        label: Text(
+                                          pendingPhotos.length.toString(),
+                                        ),
+                                        child: const Icon(
+                                          Icons.chat_bubble_outline_rounded,
+                                        ),
                                       ),
                                       selectedIcon: Icon(
                                         Icons.chat_bubble_rounded,
@@ -632,8 +650,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       IconButton.filled(
         onPressed: fn,
         style: IconButton.styleFrom(
-          backgroundColor: white ? Colors.white : Colors.white.withAlpha(40),
-          foregroundColor: white ? const Color(0xff144440) : Colors.white,
+          backgroundColor:
+              white ? const Color(0xffffd052) : Colors.white.withAlpha(40),
+          foregroundColor: white ? const Color(0xff132e6e) : Colors.white,
         ),
         icon: Icon(icon, size: 22),
       );
@@ -685,12 +704,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           end: Alignment.bottomRight,
           colors:
               dark
-                  ? const [Color(0xff163d44), Color(0xff102339)]
-                  : const [Color(0xff10453f), Color(0xff086b5b)],
+                  ? const [Color(0xff173771), Color(0xff0b1740)]
+                  : const [Color(0xff122963), Color(0xff245bdb)],
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xff103f3a).withAlpha(32),
+            color: const Color(0xff102865).withAlpha(32),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -707,9 +726,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.sailing_rounded, color: Color(0xffbaf6e2)),
+                    assistantAvatar(size: 42),
                     const SizedBox(width: 7),
-                    txt('Quản gia', 19, Colors.white, FontWeight.bold),
+                    txt('Cú Quản Gia', 18, Colors.white, FontWeight.bold),
                     const Icon(
                       Icons.keyboard_arrow_down,
                       color: Colors.white,
@@ -954,7 +973,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               width: 10,
                               height: 10,
                               decoration: BoxDecoration(
-                                color: const Color(0xff076d64),
+                                color: const Color(0xff2055ce),
                                 borderRadius: BorderRadius.circular(3),
                               ),
                             ),
@@ -1091,7 +1110,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             borderRadius: BorderRadius.circular(12),
             color:
                 selected
-                    ? const Color(0xff076d64)
+                    ? const Color(0xff2055ce)
                     : !ghost && past
                     ? muted.withAlpha(dark ? 19 : 13)
                     : !ghost && today
@@ -1274,7 +1293,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  txt('TÀI CHÍNH CÁ NHÂN', 10, muted, FontWeight.w700),
+                  txt('CÚ QUẢN GIA', 10, muted, FontWeight.w700),
                   title('Thu chi'),
                 ],
               ),
@@ -1395,25 +1414,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [Color(0xff087d6c), Color(0xff104b46)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+      shape: BoxShape.circle,
+      border: Border.all(color: const Color(0xffffda72), width: 2),
+      image: const DecorationImage(
+        image: AssetImage('assets/owl.webp'),
+        fit: BoxFit.cover,
       ),
-      borderRadius: BorderRadius.circular(size * .34),
-    ),
-    child: Icon(
-      Icons.auto_awesome_rounded,
-      size: size * .51,
-      color: Colors.white,
     ),
   );
 
-  Color get chatPaper => dark ? const Color(0xff171717) : Colors.white;
-  Color get chatInk => dark ? Colors.white : const Color(0xff191919);
+  Color get chatPaper => dark ? const Color(0xff101c39) : Colors.white;
+  Color get chatInk => dark ? Colors.white : const Color(0xff122756);
   Color get chatMuted =>
-      dark ? const Color(0xffb5b5b5) : const Color(0xff686868);
-  Color get chatLine => dark ? Colors.white24 : const Color(0xffe3e3e3);
+      dark ? const Color(0xffb5b5b5) : const Color(0xff566482);
+  Color get chatLine => dark ? Colors.white24 : const Color(0xffdfe6f6);
 
   Widget assistantWelcome() => Center(
     child: SingleChildScrollView(
@@ -1422,6 +1436,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          assistantAvatar(size: 88),
+          gap(16),
           Text(
             'Bạn muốn hỏi gì?',
             textAlign: TextAlign.center,
@@ -1801,7 +1817,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
                 Expanded(
                   child: txt(
-                    b.demo ? 'Quản gia' : 'Quản gia AI',
+                    b.demo ? 'Cú Quản Gia' : 'Cú Quản Gia AI',
                     18,
                     chatInk,
                     FontWeight.w600,
@@ -1840,7 +1856,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
           Expanded(
             child:
-                chat.isEmpty
+                chat.isEmpty && pendingPhotos.isEmpty
                     ? assistantWelcome()
                     : Align(
                       alignment: Alignment.topCenter,
@@ -1851,8 +1867,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-                        itemCount: chat.length + (streaming == null ? 0 : 1),
+                        itemCount:
+                            chat.length +
+                            (streaming == null ? 0 : 1) +
+                            (pendingPhotos.isEmpty ? 0 : 1),
                         itemBuilder: (context, index) {
+                          if (pendingPhotos.isNotEmpty) {
+                            if (index == 0) return photoQuestion();
+                            index--;
+                          }
                           final i =
                               chat.length -
                               1 -
@@ -1926,6 +1949,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             )
           else if (!b.demo &&
               chat.isEmpty &&
+              pendingPhotos.isEmpty &&
               !aiBusy &&
               constraints.maxHeight > 240)
             Padding(
@@ -2049,9 +2073,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ? dictate
                                   : () => ask(value.text),
                           style: IconButton.styleFrom(
-                            backgroundColor: dictating ? red : chatInk,
-                            foregroundColor:
-                                dictating ? Colors.white : chatPaper,
+                            backgroundColor:
+                                dictating ? red : StewardDesign.brand,
+                            foregroundColor: Colors.white,
                             disabledBackgroundColor: chatLine,
                             disabledForegroundColor: chatMuted,
                           ),

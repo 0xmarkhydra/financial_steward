@@ -44,7 +44,7 @@ void main() {
       await t.tap(find.byKey(const ValueKey('day-2026-12-11')));
       await t.pumpAndSettle();
       expect(decoration('2026-12-12').border, isNotNull);
-      expect(decoration('2026-12-11').color, const Color(0xff076d64));
+      expect(decoration('2026-12-11').color, const Color(0xff2055ce));
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);

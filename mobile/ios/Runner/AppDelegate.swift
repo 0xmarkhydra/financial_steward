@@ -1,5 +1,8 @@
 import Flutter
 import UIKit
+import Photos
+import CryptoKit
+import Vision
 import UserNotifications
 
 protocol ReminderNotificationCenter {
@@ -201,6 +204,39 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     let notificationCenter = UNUserNotificationCenter.current()
     if notificationCenter.delegate == nil { notificationCenter.delegate = self }
     recoverAllReminders()
+    FlutterMethodChannel(name: "cloud.financialsteward.app/receipts",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      guard #available(iOS 14, *) else { result(false); return }
+      if call.method == "enable" {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+          DispatchQueue.main.async { result(status == .authorized || status == .limited) }
+        }
+      } else if call.method == "cleanup" {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+          guard status == .authorized || status == .limited else {
+            DispatchQueue.main.async { result(nil) }; return
+          }
+          DispatchQueue.global(qos: .utility).async {
+            let items = Self.clutter()
+            DispatchQueue.main.async { result(items) }
+          }
+        }
+      } else if call.method == "delete", let ids = call.arguments as? [String] {
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        guard assets.count == ids.count, !ids.isEmpty else { result(false); return }
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetChangeRequest.deleteAssets(assets)
+        }) { ok, _ in DispatchQueue.main.async { result(ok) } }
+      } else if call.method == "scan", let since = call.arguments as? Double {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { result(nil); return }
+        DispatchQueue.global(qos: .utility).async {
+          let batch = Self.receipts(after: since)
+          DispatchQueue.main.async { result(batch) }
+        }
+      } else { result(FlutterMethodNotImplemented) }
+    }
     FlutterMethodChannel(
       name: "cloud.financialsteward.app/notifications",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
@@ -481,5 +517,82 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
         }
       }
     }
+  }
+}
+
+extension AppDelegate {
+  private static func receipts(after since: Double) -> [String: Any] {
+    let options = PHFetchOptions()
+    let end = Date()
+    options.predicate = NSPredicate(format:
+      "creationDate > %@ AND creationDate <= %@ AND (mediaSubtypes & %d) != 0",
+      Date(timeIntervalSince1970: since) as NSDate, end as NSDate,
+      PHAssetMediaSubtype.photoScreenshot.rawValue)
+    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+    options.fetchLimit = 20
+    let assets = PHAsset.fetchAssets(with: .image, options: options)
+    let request = PHImageRequestOptions()
+    request.isSynchronous = true
+    request.isNetworkAccessAllowed = false
+    request.deliveryMode = .highQualityFormat
+    var texts = [String]()
+    var cursor = since
+    assets.enumerateObjects { asset, _, _ in
+      autoreleasepool {
+        cursor = asset.creationDate?.timeIntervalSince1970 ?? cursor
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) {
+          data, _, orientation, _ in
+          guard let data else { return }
+          let ocr = VNRecognizeTextRequest()
+          ocr.recognitionLevel = .accurate
+          if #available(iOS 16, *), let langs = try? ocr.supportedRecognitionLanguages(),
+             langs.contains("vi-VN") { ocr.recognitionLanguages = ["vi-VN", "en-US"] }
+          do {
+            try VNImageRequestHandler(data: data, orientation: orientation).perform([ocr])
+            let lines = ocr.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            texts.append(lines.joined(separator: "\n"))
+          } catch { return }
+        }
+      }
+    }
+    return ["cursor": assets.count == 20 ? cursor : end.timeIntervalSince1970, "texts": texts]
+  }
+}
+
+extension AppDelegate {
+  private static func clutter() -> [[String: Any]] {
+    let options = PHFetchOptions()
+    options.predicate = NSPredicate(format: "favorite == NO AND (mediaSubtypes & %d) != 0",
+                                    PHAssetMediaSubtype.photoScreenshot.rawValue)
+    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+    options.fetchLimit = 100
+    let assets = PHAsset.fetchAssets(with: .image, options: options)
+    let request = PHImageRequestOptions()
+    request.isSynchronous = true
+    request.isNetworkAccessAllowed = false
+    request.deliveryMode = .highQualityFormat
+    var seen = Set<SHA256.Digest>()
+    var items = [[String: Any]]()
+    assets.enumerateObjects { asset, _, _ in
+      autoreleasepool {
+        guard let date = asset.creationDate, asset.canPerform(.delete) else { return }
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) {
+          data, _, _, _ in
+          guard let data else { return }
+          let duplicate = !seen.insert(SHA256.hash(data: data)).inserted
+          guard duplicate || date.timeIntervalSinceNow < -30 * 86400,
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+              kCGImageSourceCreateThumbnailFromImageAlways: true,
+              kCGImageSourceCreateThumbnailWithTransform: true,
+              kCGImageSourceThumbnailMaxPixelSize: 680
+            ] as CFDictionary),
+            let thumb = UIImage(cgImage: image).jpegData(compressionQuality: 0.78) else { return }
+          items.append(["id": asset.localIdentifier, "duplicate": duplicate,
+                        "date": date.timeIntervalSince1970, "image": FlutterStandardTypedData(bytes: thumb)])
+        }
+      }
+    }
+    return items
   }
 }

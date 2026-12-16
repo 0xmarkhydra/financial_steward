@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:allowBackup="false"
-        android:label="Quản gia"
+        android:label="Cú Quản Gia Thu Chi"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

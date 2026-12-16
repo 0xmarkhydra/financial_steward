@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -55,6 +56,7 @@ class TestHome extends Home {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   Future<(TestHome, FailingDevice, List<String>)> signedIn(
     WidgetTester tester, {
     required int status,

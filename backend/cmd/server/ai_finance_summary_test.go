@@ -37,3 +37,19 @@ func TestAIFinanceSummary(t *testing.T) {
 		t.Fatalf("unexpected summary: %s", raw)
 	}
 }
+
+func TestUpcomingOutflowsSplitByMonth(t *testing.T) {
+	totals := upcomingOutflows([]mcpDeadline{
+		{Date: "2026-12-19", Kind: "recurring_estimate", Amount: 10000000},
+		{Date: "2026-12-21", Kind: "recurring_estimate", Amount: 2566000},
+		{Date: "2026-12-22", Kind: "scheduled_payable", Amount: 1100000},
+		{Date: "2026-12-26", Kind: "recurring_estimate", Amount: 3000000},
+		{Date: "2027-01-01", Kind: "scheduled_payable", Amount: 8000000},
+		{Date: "2026-12-22", Kind: "card_bank_minimum_check", Amount: 100000},
+		{Date: "2026-12-22", Kind: "scheduled_receivable", Amount: 200000},
+		{Date: "2026-12-22", Kind: "rollover", Amount: 300000},
+	})
+	if len(totals) != 2 || totals["2026-12"] != 16666000 || totals["2027-01"] != 8000000 {
+		t.Fatal(totals)
+	}
+}

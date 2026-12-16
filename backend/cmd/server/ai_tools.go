@@ -88,6 +88,18 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 	response(w, 200, result)
 }
 
+// Totals cover only the tool's 30-day window, split by calendar month.
+func upcomingOutflows(rows []mcpDeadline) map[string]float64 {
+	totals := map[string]float64{}
+	for _, row := range rows {
+		switch row.Kind {
+		case "scheduled_payable", "phuong_contribution", "card_rollover_fee", "card_minimum", "contractual_installment", "recurring_estimate":
+			totals[row.Date[:7]] += row.Amount
+		}
+	}
+	return totals
+}
+
 func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, summary string, call aiCall, emit func(string) error) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
@@ -129,6 +141,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			result["missingStatementCount"] = len(missing)
 		}
 		if rows, ok := result["deadlines"].([]mcpDeadline); ok {
+			result["outflowsByMonth"] = upcomingOutflows(rows)
+			if emit != nil {
+				summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong cửa sổ 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
+			}
 			if len(rows) > 60 {
 				rows = rows[:60]
 				result["truncated"] = true

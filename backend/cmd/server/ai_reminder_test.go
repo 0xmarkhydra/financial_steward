@@ -401,3 +401,21 @@ func TestEntryScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentIsDataOnly(t *testing.T) {
+	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["tools"] != nil {
+			t.Fatal("document exposed tools")
+		}
+		messages := body["messages"].([]any)
+		if len(messages) != 3 || !strings.Contains(messages[1].(map[string]any)["content"].(string), "chi 90k") {
+			t.Fatal("missing document")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"record_transaction","arguments":"{}"}}]}}]}`))}, nil
+	})}
+	_, err := requestAIConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "test", []aiMessage{{Role: "user", Content: "Tóm tắt"}}, "", "document", "chi 90k")
+	if err == nil {
+		t.Fatal("accepted unexpected write")
+	}
+}

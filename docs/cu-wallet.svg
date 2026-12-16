@@ -1,0 +1,40 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+<defs>
+<radialGradient id="bg" cx=".46" cy=".32" r=".75"><stop stop-color="#499bff"/><stop offset=".65" stop-color="#1748c0"/><stop offset="1" stop-color="#091e6a"/></radialGradient>
+<linearGradient id="feather" x2=".2" y2="1"><stop stop-color="white"/><stop offset=".55" stop-color="#fffaf0"/><stop offset="1" stop-color="#b4c2f1"/></linearGradient>
+<linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#fff59d"/><stop offset=".34" stop-color="#ffcf34"/><stop offset="1" stop-color="#ff9608"/></linearGradient>
+<linearGradient id="leather" x2=".3" y2="1"><stop stop-color="#24e2c4"/><stop offset=".56" stop-color="#00ac9d"/><stop offset="1" stop-color="#007a83"/></linearGradient>
+<g id="eye">
+<circle r="76" cy="5" fill="#c17a31"/>
+<circle r="76" fill="url(#gold)"/>
+<circle r="62" fill="#fff9eb"/>
+<path d="M-37 9Q0 -41 37 9" fill="none" stroke="#162452" stroke-width="17" stroke-linecap="round"/>
+<ellipse cx="-24" cy="32" rx="17" ry="7" fill="#ffbf94"/>
+</g>
+<g id="coin">
+<circle cy="6" r="83" fill="#b45809"/>
+<circle r="83" fill="url(#gold)" stroke="#fff4a7" stroke-width="5"/>
+<circle r="68" fill="url(#gold)" stroke="#dd8708" stroke-width="5"/>
+<g fill="none" stroke="#843a05" stroke-width="13" stroke-linecap="round"><circle cx="-5" cy="7" r="21"/><path d="M16 -42V28M-6 -28H32M-25 45H20" stroke-width="11"/></g>
+</g></defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<path d="M65 222Q59 159 98 114Q76 90 82 49Q119 79 177 67Q255 30 335 67Q393 79 430 49Q436 90 414 114Q453 159 447 222Q445 355 256 358Q67 355 65 222" fill="#081f70" opacity=".42" transform="translate(0 12)"/>
+<path d="M65 222Q59 159 98 114Q76 90 82 49Q119 79 177 67Q255 30 335 67Q393 79 430 49Q436 90 414 114Q453 159 447 222Q445 355 256 358Q67 355 65 222" fill="url(#feather)"/>
+<path d="M108 115Q186 77 256 148Q326 77 404 115Q310 57 256 119Q202 57 108 115" fill="#c7d7ff"/>
+<path d="M225 190Q256 160 287 190" stroke="#c9840e" fill="none" stroke-width="14"/>
+<use xlink:href="#eye" x="168" y="185"/><use xlink:href="#eye" transform="translate(344 185) scale(-1 1)"/>
+<path d="M234 228Q256 197 278 228L256 257Z" fill="#c36906"/><path d="M234 228Q256 197 278 228L256 238Z" fill="#ffbd1b"/>
+<g transform="rotate(-5 256 360)">
+<rect x="89" y="278" width="325" height="183" rx="40" fill="#08245f"/>
+<rect x="89" y="268" width="325" height="176" rx="36" fill="#045560"/>
+<path d="M122 290L332 246Q344 244 345 257L354 299Z" fill="#b3ffcf" stroke="#138965" stroke-width="6"/>
+<rect x="115" y="284" width="274" height="41" rx="17" fill="#fffcdb"/>
+<rect x="87" y="299" width="331" height="153" rx="35" fill="url(#leather)" stroke="#64f4db" stroke-width="4"/>
+<path d="M110 339V410Q110 431 133 431H310" stroke="#85f5d9" opacity=".7" stroke-width="4" stroke-dasharray="10 8" fill="none"/>
+<path d="M420 341H358A35 35 0 0 0 358 411H420Q432 411 432 399V353Q432 341 420 341" fill="#102d69" stroke="#67e6d3" stroke-width="4"/>
+<circle cx="359" cy="376" r="12" fill="url(#gold)"/>
+<use xlink:href="#coin" x="216" y="368"/>
+</g>
+<path id="wing" d="M74 251Q45 269 52 321Q57 366 83 368Q95 369 96 350Q124 358 121 327Q146 322 130 299Q116 276 74 251" fill="url(#feather)"/>
+<use xlink:href="#wing" transform="translate(512 0) scale(-1 1)"/>
+</svg>

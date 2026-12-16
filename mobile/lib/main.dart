@@ -1417,7 +1417,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       shape: BoxShape.circle,
       border: Border.all(color: const Color(0xffffda72), width: 2),
       image: const DecorationImage(
-        image: AssetImage('assets/owl.webp'),
+        image: AssetImage('assets/cu-wallet.webp'),
         fit: BoxFit.cover,
       ),
     ),

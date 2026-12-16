@@ -1055,13 +1055,16 @@ class Book {
     if (opening == null || iso(date).compareTo(opening['date']) < 0) {
       return null;
     }
+    final start = opening['date'] as String;
+    final month = start.substring(0, 7);
     return numOf(opening['amount']) +
         total(
           events
               .where(
                 (x) =>
                     (forecast || x.done) &&
-                    x.day.compareTo(opening['date']) >= 0 &&
+                    (x.day.compareTo(start) >= 0 ||
+                        (!x.done && x.value < 0 && x.day.startsWith(month))) &&
                     x.day.compareTo(iso(date)) <= 0,
               )
               .map((x) => x.value),

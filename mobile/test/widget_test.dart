@@ -4,6 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Đổi số dư giữa tháng không xóa khoản còn phải trả', () {
+    final b = Book()..sample();
+    b.data['cashOpening'] = {'date': '2026-12-16', 'amount': 8540000};
+    final events = [
+      Event('2026-12-04', 'Chưa trả', -2210450, false, 'debts', {}),
+      Event('2026-12-05', 'Đã trả', -8000000, true, 'payments', {}),
+      Event('2026-12-16', 'Đã chi', -40000, true, 'transactions', {}),
+      Event('2026-12-19', 'Sắp tới', -16666000, false, 'cashPlans', {}),
+    ];
+    expect(b.cash(DateTime(2026, 12, 16), events), 8500000);
+    expect(b.cash(DateTime(2026, 12, 31), events, forecast: true), -10376450);
+  });
+
   test('totals', () {
     final b = Book()..sample();
     final data = b.events(b.today);

@@ -147,6 +147,7 @@ extension Panels on Home {
     password.clear();
     mail.clear();
     message.clear();
+    clearEntry();
     chat.clear();
     resetAiConversation();
     restoreChat = false;
@@ -992,7 +993,6 @@ extension Panels on Home {
     Map<String, List<String>> options = const {},
     Future<void> Function(J)? custom,
     String submit = 'Lưu',
-    J? photo,
   }) {
     var chosen = start ?? day;
     final v = <String, dynamic>{
@@ -1086,8 +1086,6 @@ extension Panels on Home {
                     } else {
                       await b.edit((data) => apply(clean, chosen, data));
                       if (date) day = chosen;
-                      if (photo != null && pendingPhotos.contains(photo))
-                        await dismissPhoto(photo);
                     }
                   });
                 }),
@@ -1118,7 +1116,6 @@ extension Panels on Home {
     int value = 0,
     bool income = false,
     DateTime? date,
-    J? photo,
     Event? old,
   }) {
     final planned = old != null && !old.done;
@@ -1132,7 +1129,7 @@ extension Panels on Home {
         final target = old == null ? (plan ? 'cashPlans' : 'transactions') : k;
         final record = <String, dynamic>{
           ...?old?.raw,
-          'id': old?.raw['id'] ?? photo?['id'] ?? id(),
+          'id': old?.raw['id'] ?? id(),
           'amount': v['amount'],
           'note': v['note'],
           if (target == 'transactions') ...{
@@ -1147,12 +1144,9 @@ extension Panels on Home {
           },
         };
         final rows = data[target] ??= [];
-        if (photo != null && rows.any((x) => x['id'] == photo['id']))
-          throw 'Khoản này đã được ghi. Chọn Bỏ qua.';
         if (old != null) rows.removeWhere((x) => x['id'] == old.raw['id']);
         rows.add(record);
       },
-      photo: photo,
       initial: {
         'title': old?.name ?? name,
         'amount': old?.value.abs() ?? (value == 0 ? '' : value),

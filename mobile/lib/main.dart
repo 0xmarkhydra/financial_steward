@@ -743,7 +743,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 circle(Icons.notifications_none_rounded, reminders),
-                circle(Icons.add, () => entry(), white: true),
+                circle(Icons.add, () => startEntry(day), white: true),
               ],
             ),
           ),
@@ -1040,7 +1040,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
               if (week || wide) ...[
                 gap(7),
-                if (a.isEmpty) button('Thêm giao dịch', () => entry()),
+                if (a.isEmpty) button('Thêm giao dịch', () => startEntry(day)),
                 ...a.map(transaction),
                 gap(6),
                 row(
@@ -1305,7 +1305,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
             IconButton.filled(
               tooltip: 'Thêm giao dịch',
-              onPressed: () => entry(),
+              onPressed: () => startEntry(b.today),
               icon: const Icon(Icons.add_rounded),
             ),
           ],
@@ -1646,9 +1646,33 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  DateTime? entryDay;
+  J? entryPhoto;
+
+  void startEntry(DateTime date, {J? photo}) {
+    if (b.demo) return entry(date: date);
+    if (aiBusy) return;
+    if (tab != 2) go(2);
+    update(() {
+      if (entryPhoto == null) {
+        entryDay = date;
+        entryPhoto = photo;
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tab == 2) composerFocus.requestFocus();
+    });
+  }
+
+  void clearEntry() {
+    entryDay = null;
+    entryPhoto = null;
+  }
+
   void newChat() => update(() {
     chat.clear();
     message.clear();
+    clearEntry();
     resetAiConversation();
   });
 
@@ -1664,6 +1688,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     update(() {
       chat.clear();
       resetAiConversation();
+      if (id != 'latest') clearEntry();
       conversationId = data['conversationId'] as String;
       aiGeneration = generation;
       for (final item in messages) {
@@ -1870,9 +1895,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         itemCount:
                             chat.length +
                             (streaming == null ? 0 : 1) +
-                            (pendingPhotos.isEmpty ? 0 : 1),
+                            (pendingPhotos.isEmpty || entryDay != null || aiBusy
+                                ? 0
+                                : 1),
                         itemBuilder: (context, index) {
-                          if (pendingPhotos.isNotEmpty) {
+                          if (pendingPhotos.isNotEmpty &&
+                              entryDay == null &&
+                              !aiBusy) {
                             if (index == 0) return photoQuestion();
                             index--;
                           }
@@ -1960,6 +1989,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
+          if (entryDay != null)
+            InputChip(
+              label: Text(
+                entryPhoto == null
+                    ? 'Ghi thu chi · ${dm(entryDay!)}'
+                    : '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} · Gửi cùng tin nhắn',
+              ),
+              onDeleted: () => update(clearEntry),
+            ),
           Padding(
             key: const ValueKey('chat-composer'),
             padding: EdgeInsets.fromLTRB(14, 6, 14, compact ? 8 : 14),
@@ -2005,7 +2043,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             : () {
                               update(stopVoice);
                               composerFocus.unfocus();
-                              entry(date: b.today);
+                              startEntry(b.today);
                             },
                     icon: Icon(
                       dictating ? Icons.close_rounded : Icons.add_rounded,
@@ -2037,7 +2075,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
                         hintText:
-                            dictating ? 'Đang nghe…' : 'Nhắn cho Quản gia…',
+                            dictating
+                                ? 'Đang nghe…'
+                                : entryPhoto != null
+                                ? 'Thu hay chi, cho việc gì?'
+                                : entryDay != null
+                                ? 'Ví dụ: Ăn trưa 85k'
+                                : 'Nhắn cho Quản gia…',
                         hintStyle: TextStyle(
                           color: chatMuted,
                           fontSize: 16,
@@ -2110,6 +2154,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     int generation,
     String owner,
     int epoch,
+    J? photo,
   ) async {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
@@ -2163,6 +2208,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
+      if (photo != null &&
+          action['name'] == 'record_transaction' &&
+          args['amount'] == photo['amount'] &&
+          args['date'] == photo['date']) {
+        try {
+          await dismissPhoto(photo);
+        } catch (_) {
+          if (current()) {
+            update(
+              () => error = 'Đã ghi sổ. Hãy bỏ qua ảnh này để tránh ghi trùng.',
+            );
+          }
+        }
+        if (!current()) return;
+      }
       await b.reload();
       if (current()) update(() => chat.add('Đã ghi sổ.\n$detail'));
     } catch (e) {
@@ -2179,16 +2239,27 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void ask(String input) async {
+  void ask(String raw) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
+    final typed = raw == message.text;
+    final date = typed ? entryDay : null;
+    final photo = typed ? entryPhoto : null;
+    if (raw.trim().isEmpty) return;
+    final input =
+        date == null
+            ? raw
+            : 'Ghi giao dịch ngày ${iso(date)}${photo == null ? "" : ", ${photo['amount']} ₫"}: ${raw.trim()}';
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;
-    final typed = input == message.text;
+
     void consume() {
-      if (typed && message.text == input) message.clear();
+      if (typed && message.text == raw) {
+        message.clear();
+        clearEntry();
+      }
     }
 
     void replyLocally(String answer) {
@@ -2296,22 +2367,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       replyLocally('Không có gì, khi nào cần cứ gọi mình nhé.');
       return;
     }
-    final first = RegExp(
-      r'^(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)\s+([^?]+)$',
-    ).firstMatch(s);
-    final m = RegExp(
-      r'^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)?$',
-    ).firstMatch(first == null ? s : '${first[3]} ${first[1]}${first[2]}');
     final reminderIntent =
         s.contains('nhắc') || s.contains('nhac') || s.contains('remind');
-    final quickEntry =
-        m != null &&
-        !s.contains('?') &&
-        !RegExp(
-          r'(^|\s)(vay|nợ|trả|mai|qua|không|đủ|tháng|tuần|nên)(\s|$)',
-        ).hasMatch(s) &&
-        (first != null || s.startsWith('thu ') || s.startsWith('chi '));
-    if (reminderIntent || aiMessages.isNotEmpty || (!b.demo && !quickEntry)) {
+    if (!b.demo || reminderIntent || aiMessages.isNotEmpty) {
       if (!b.demo) {
         final generation = b.sessionGeneration,
             owner = b.userId,
@@ -2401,7 +2459,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (activeTool != null) usedTools[chat.length] = activeTool!;
           final action = proposal['action'];
           if (action != null) {
-            await confirmFinance(action as J, generation, owner, epoch);
+            await confirmFinance(action as J, generation, owner, epoch, photo);
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
@@ -2415,6 +2473,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
           if (title.isEmpty) {
+            if (photo != null) {
+              entryDay = date;
+              entryPhoto = photo;
+            }
             markdownReplies.add(chat.length);
             aiGeneration = generation;
             aiMessages.addAll([
@@ -2526,9 +2588,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
             } else {
               if (typed && message.text.isEmpty) {
+                entryDay = date;
+                entryPhoto = photo;
                 message.value = TextEditingValue(
-                  text: input,
-                  selection: TextSelection.collapsed(offset: input.length),
+                  text: raw,
+                  selection: TextSelection.collapsed(offset: raw.length),
                 );
               }
               final status = e is SessionApiError ? e.status : null;
@@ -2537,8 +2601,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   409 =>
                     'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',
                   429 => 'Đã hết lượt AI. Hãy thử lại sau.',
-                  503 =>
-                    'AI chưa sẵn sàng. Bạn vẫn có thể nhập trực tiếp bằng biểu mẫu.',
+                  503 => 'AI chưa sẵn sàng. Hãy thử gửi lại sau.',
                   502 ||
                   504 => 'AI chưa trả lời được. Bạn có thể gửi lại tin nhắn.',
                   _ when e is TimeoutException =>
@@ -2570,6 +2633,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
       return;
     }
+    final first = RegExp(
+      r'^(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)\s+([^?]+)$',
+    ).firstMatch(s);
+    final m = RegExp(
+      r'^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)?$',
+    ).firstMatch(first == null ? s : '${first[3]} ${first[1]}${first[2]}');
     consume();
     if (m != null) {
       final amount =

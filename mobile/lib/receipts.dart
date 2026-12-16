@@ -129,7 +129,7 @@ extension Receipts on Home {
 
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Cú chỉ đọc ảnh chụp màn hình mới khi mở ứng dụng. Ảnh và bản nháp ở trên iPhone. Chỉ giao dịch bạn bấm Lưu mới đồng bộ vào sổ.',
+      'Cú chỉ đọc ảnh chụp màn hình mới khi mở ứng dụng. Ảnh và bản nháp ở trên iPhone. Khi bấm Gửi, AI nhận ngày, số tiền và mô tả của bạn. Chỉ ghi sổ sau khi bạn xác nhận.',
       14,
       muted,
     ),
@@ -298,7 +298,7 @@ extension Receipts on Home {
           ),
           gap(6),
           txt(
-            'Chọn thu hoặc chi, ghi mục đích và kiểm tra số tiền trước khi lưu.',
+            'Cho Cú biết bạn thu hay chi, cho việc gì. Khi gửi, AI chỉ nhận ngày, số tiền và lời bạn viết.',
             14,
             muted,
           ),
@@ -306,15 +306,7 @@ extension Receipts on Home {
             spacing: 8,
             children: [
               FilledButton(
-                onPressed:
-                    busy
-                        ? null
-                        : () => entry(
-                          value: item['amount'],
-                          income: item['income'],
-                          date: date,
-                          photo: item,
-                        ),
+                onPressed: busy ? null : () => startEntry(date, photo: item),
                 child: const Text('Phân loại'),
               ),
               TextButton(

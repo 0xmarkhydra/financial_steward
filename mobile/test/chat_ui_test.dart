@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -135,6 +136,8 @@ void main() {
     expect(calls, 0);
   });
   testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final sent = <String>[];
     var writes = 0;
     final action = {
       'name': 'record_transaction',
@@ -151,6 +154,7 @@ void main() {
         return http.Response('{"saved":true}', 200);
       }
       expect(body['mode'], 'chat');
+      sent.add(body['messages'].last['content']);
       return http.Response(jsonEncode({'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }));
     await t.pumpWidget(AIChatApp(book));
@@ -160,8 +164,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
-    for (final choice in ['Hủy', 'Xác nhận lưu']) {
-      await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Ghi giúp ăn trưa 85k hôm nay');
+    for (final choice in ['Hủy', 'Hủy', 'Xác nhận lưu']) {
+      if (sent.isNotEmpty) {
+        await t.tap(find.text('Phân loại'));
+        await t.pumpAndSettle();
+        expect(home.pendingPhotos, hasLength(1));
+      }
+      await t.enterText(find.byKey(const ValueKey('assistant-input')), sent.isEmpty ? 'Chi ăn trưa 85k' : 'Chi ăn trưa');
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
@@ -169,7 +178,16 @@ void main() {
       expect(writes, 0);
       await t.tap(find.text(choice));
       await t.pumpAndSettle();
+      if (sent.length == 1) {
+        home.update(() => home.receipts = {'pending': [
+          {'id': 'private', 'key': 'secret', 'amount': 85000, 'date': '2026-12-16'}
+        ]});
+        await t.pumpAndSettle();
+      }
     }
+    expect(sent.first, 'Chi ăn trưa 85k');
+    expect(sent.skip(1), everyElement('Ghi giao dịch ngày 2026-12-16, 85000 ₫: Chi ăn trưa'));
+    expect(home.pendingPhotos, isEmpty);
     expect(writes, 1);
     expect(book.revision, 2);
     expect(home.chat.last, contains('Đã ghi sổ'));

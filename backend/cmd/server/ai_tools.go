@@ -101,7 +101,7 @@ var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ gi�
 
 // Only a standalone present-tense balance declaration can change the book.
 // Never parse an assistant reply, a question, or a hypothetical as a write.
-var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(?:([0-9]{1,6})[,.]([0-9]{1,2}) *(?:tr|triệu)|([0-9]{1,6}) *(?:tr|triệu)([0-9]{0,3})|([0-9]{1,3}(?:[. ][0-9]{3})+|[0-9]{4,12}|0) *(?:đ|₫|vnd)?)(?: thôi)?$`)
+var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(?:([0-9]{1,6})[,.]([0-9]{1,2}) *(?:tr|triệu)|([0-9]{1,6}) *(?:tr|triệu)([0-9]{0,3})|([0-9]{1,3}(?:[. ][0-9]{3})+|[0-9]{4,12}|0)) *(?:đồng|đ|₫|vnd)?(?: thôi)?$`)
 
 func normalizedQuestion(s string) string {
 	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(s), " ")), "?!. ")

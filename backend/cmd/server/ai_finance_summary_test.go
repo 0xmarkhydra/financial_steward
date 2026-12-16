@@ -107,12 +107,12 @@ func TestMonthlyRemainingAndCashFollowUp(t *testing.T) {
 }
 
 func TestDeclaredCash(t *testing.T) {
-	for _, q := range []string{"Tôi còn 8tr5", "Số dư hiện tại là 8.500.000 ₫", "số tiền còn lại của tôi còn lại khoảng 8tr5", "Mình còn 8,5 triệu"} {
+	for _, q := range []string{"Tôi còn 8tr5", "Số dư hiện tại là 8.500.000 ₫", "số tiền còn lại của tôi còn lại khoảng 8tr5", "Mình còn 8,5 triệu", "Số tiền còn lại của tôi là 8.500.000 đồng", "Tôi còn 8,5 triệu đồng"} {
 		if n, ok := declaredCash(q); !ok || n != 8500000 {
 			t.Fatal(q, n, ok)
 		}
 	}
-	for _, q := range []string{"nếu tôi còn 8tr5", "Tôi còn 8tr5?", "Tôi còn nợ 8tr5", "tôi còn 8tr5 phải trả", "hôm qua tôi còn 8tr5", "8tr5", "Tôi còn 85"} {
+	for _, q := range []string{"nếu tôi còn 8tr5", "Tôi còn 8tr5?", "Tôi còn nợ 8tr5", "tôi còn 8tr5 phải trả", "hôm qua tôi còn 8tr5", "8tr5", "Tôi còn 85", "Tôi còn 8.500.000 đồng?", "Tôi còn 8.500.000 đồng phải trả"} {
 		if _, ok := declaredCash(q); ok {
 			t.Fatal(q)
 		}

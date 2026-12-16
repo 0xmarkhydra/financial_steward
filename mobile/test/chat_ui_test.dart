@@ -93,16 +93,18 @@ void main() {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final deleted = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'delete');
+      expectSync(call.method, 'delete');
       deleted.addAll(List<String>.from(call.arguments));
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final sent = Completer<void>();
     var attempts = 0;
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client:MockClient((req) async {
         expect(req.method,'PUT');
         expect(req.body,isNot(contains('private-asset')));
+        if(attempts == 1) sent.complete();
         return ++attempts == 1 ? http.Response('{}',503) : http.Response('{"revision":2}',200);
       }));
     await t.pumpWidget(AIChatApp(book));
@@ -119,7 +121,18 @@ void main() {
     await home.recordPhotos();
     expect(deleted,isEmpty);
     expect(home.pendingPhotos,hasLength(2));
-    await home.recordPhotos();
+    final saving = home.recordPhotos();
+    await sent.future;
+    await t.pumpAndSettle();
+    expect(deleted,isEmpty);
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    await saving;
+    final keeping = home.confirmPhotoDeletion(['keep']);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Giữ ảnh'));
+    await t.pumpAndSettle();
+    expect(await keeping, false);
     expect(deleted,['private-asset']);
     expect(home.pendingPhotos.single['id'],'b');
     expect(home.chat.last,contains('Đã chuyển 1 ảnh'));
@@ -212,6 +225,36 @@ void main() {
     expect(home.chat.last, contains('chưa ghi'));
     expect(home.aiMessages, isEmpty);
     expect(calls, 0);
+  });
+  testWidgets('Trả nợ với Cú giữ bản nháp, chọn đúng khoản và hủy không ghi', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final requests = <Map>[];
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client: MockClient((r) async {
+        requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response(jsonEncode({'proposal': {
+          'message':'Check','title':'','dueAt':'','timeZone':'',
+          'action':{'name':'record_debt_payment','arguments':{'debtId':'abc','principal':200000,'interest':5000,'fee':0}},
+        }}),200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='test-user'; });
+    home.message.text='Trả gốc 200k, lãi 5k, không phí';
+    home.startTool('record_debt_payment',{'id':'abc','name':'Vay xe'});
+    await t.pumpAndSettle();
+    expect(home.message.text,startsWith('Trả gốc'));
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(requests.single['targetId'],'abc');
+    expect(requests.single['entryTool'],'record_debt_payment');
+    expect(requests.single['messages'].toString(),isNot(contains('Vay xe')));
+    expect(find.text('205.000 ₫'),findsOneWidget);
+    expect(find.textContaining('Vay xe'),findsOneWidget);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    expect(requests,hasLength(1));
   });
   testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

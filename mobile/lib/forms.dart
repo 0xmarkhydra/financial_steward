@@ -759,8 +759,15 @@ extension Panels on Home {
             Icons.sync,
             () => confirmPendingReminder(pending),
           ),
-        if (b.nativeSession && pending == null)
+        if (b.nativeSession && pending == null) ...[
+          if (!b.demo)
+            action(
+              'Nhắc với Cú',
+              Icons.auto_awesome,
+              () => startTool('reminder'),
+            ),
           action('Thêm lời nhắc', Icons.add, reminderForm),
+        ],
         if (reminders.isEmpty) txt('Chưa có lời nhắc nào.'),
         for (final item in reminders.cast<J>())
           action(
@@ -1652,10 +1659,40 @@ extension Panels on Home {
         for (final x in rows) record(k, x),
       ],
       gap(),
-      button('Thêm mới', () {
-        close();
-        create(k);
-      }),
+      if (!b.demo)
+        button('Thêm với Cú', () {
+          close();
+          if (k == 'rollovers') {
+            sheet('Chọn khoản nợ', [
+              for (final x in b.items('debts'))
+                action(
+                  x['name'],
+                  Icons.credit_card,
+                  () => startTool('create_rollover', x),
+                ),
+              if (b.items('debts').isEmpty)
+                action(
+                  'Thêm khoản nợ trước',
+                  Icons.add,
+                  () => startTool('record_debt'),
+                ),
+            ]);
+            return;
+          }
+          startTool(switch (k) {
+            'debts' => 'record_debt',
+            'receivables' => 'record_loan_given',
+            'phuongGroups' => 'create_phuong_group',
+            _ => 'set_budget',
+          });
+        }),
+      if (!b.demo)
+        action('Nhập thủ công', Icons.edit_outlined, () => create(k))
+      else
+        button('Thêm mới', () {
+          close();
+          create(k);
+        }),
     ]);
   }
 
@@ -1738,7 +1775,22 @@ extension Panels on Home {
       ),
       onTap: () {
         close();
-        manage(k, x);
+        if (!b.demo && k != 'rollovers' && x['kind'] != 'card') {
+          sheet(name, [
+            action(
+              'Ghi với Cú',
+              Icons.auto_awesome,
+              () => startTool(switch (k) {
+                'debts' => 'record_debt_payment',
+                'receivables' => 'record_loan_repayment',
+                _ => 'record_phuong_entry',
+              }, x),
+            ),
+            action('Nhập thủ công', Icons.edit_outlined, () => manage(k, x)),
+          ]);
+        } else {
+          manage(k, x);
+        }
       },
     );
   }
@@ -2024,6 +2076,12 @@ extension Panels on Home {
           }),
       ],
       gap(),
+      if (!b.demo)
+        action(
+          'Thêm sao kê với Cú',
+          Icons.auto_awesome,
+          () => startTool('set_card_statement', x),
+        ),
       button('Thêm kỳ sao kê', () {
         close();
         editCardStatement(x);

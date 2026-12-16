@@ -89,6 +89,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (chatDay != null && today != chatDay && !aiBusy) {
       update(() {
         chat.clear();
+        clearEntry();
         resetAiConversation();
       });
     }
@@ -2080,7 +2081,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
-      _ => 'Kiểm tra đề xuất',
+      _ => toolLabels[tool] ?? 'Kiểm tra đề xuất',
     };
     final color = running ? green : incomeColor;
     return Align(
@@ -2293,6 +2294,40 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  static const toolLabels = {
+    'record_debt': 'Thêm khoản nợ',
+    'record_loan_given': 'Cho vay',
+    'create_rollover': 'Lịch đáo hạn',
+    'create_phuong_group': 'Tạo dây phường',
+    'set_budget': 'Đặt ngân sách tháng',
+    'set_card_statement': 'Sao kê thẻ',
+    'record_debt_payment': 'Trả nợ',
+    'record_loan_repayment': 'Thu hồi khoản vay',
+    'record_phuong_entry': 'Ghi kỳ phường',
+    'reminder': 'Tạo lời nhắc',
+  };
+  ({String tool, String? id, String? name})? entryScope;
+  void startTool(String tool, [J? target]) {
+    if (aiBusy) {
+      go(2);
+      return;
+    }
+    if (tab != 2) go(2);
+    update(() {
+      if (entryPhoto == null) {
+        clearEntry();
+        entryScope = (
+          tool: tool,
+          id: target?['id'] as String?,
+          name: (target?['name'] ?? target?['borrower']) as String?,
+        );
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tab == 2) composerFocus.requestFocus();
+    });
+  }
+
   DateTime? entryDay;
   J? entryPhoto;
 
@@ -2302,6 +2337,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (tab != 2) go(2);
     update(() {
       if (entryPhoto == null) {
+        entryScope = null;
         entryDay = date;
         entryPhoto = photo;
       }
@@ -2312,6 +2348,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void clearEntry() {
+    entryScope = null;
     entryDay = null;
     entryPhoto = null;
   }
@@ -2578,7 +2615,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final compact = constraints.maxHeight < 420 || keyboard;
       final hasReply = streaming != null || decision != null;
       final showPhoto =
-          pendingPhotos.isNotEmpty && !scanning && entryDay == null && !aiBusy;
+          pendingPhotos.isNotEmpty &&
+          !scanning &&
+          entryDay == null &&
+          entryScope == null &&
+          !aiBusy;
       return Column(
         children: [
           Padding(
@@ -2667,12 +2708,40 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
-          if (entryDay != null)
+          if (entryScope case final scope?)
             InputChip(
               label: Text(
-                entryPhoto == null
-                    ? 'Ghi thu chi · ${dm(entryDay!)}'
-                    : '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} · Gửi cùng tin nhắn',
+                [
+                  toolLabels[scope.tool]!,
+                  if (scope.name != null) scope.name!,
+                ].join(' · '),
+                overflow: TextOverflow.ellipsis,
+              ),
+              onDeleted: () => update(clearEntry),
+            ),
+          if (entryDay != null && entryPhoto == null)
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                InputChip(
+                  label: Text('Ghi thu chi · ${dm(entryDay!)}'),
+                  onDeleted: () => update(clearEntry),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final date = entryDay;
+                    update(clearEntry);
+                    composerFocus.unfocus();
+                    entry(date: date);
+                  },
+                  child: const Text('Nhập thủ công'),
+                ),
+              ],
+            )
+          else if (entryPhoto != null)
+            InputChip(
+              label: Text(
+                '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} · Gửi cùng tin nhắn',
               ),
               onDeleted: () => update(clearEntry),
             ),
@@ -2765,6 +2834,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ? 'Thu hay chi, cho việc gì?'
                                 : entryDay != null
                                 ? 'Ví dụ: Ăn trưa 85k'
+                                : entryScope != null
+                                ? 'Nhập hoặc giữ Cú để nói…'
                                 : 'Nhắn cho Quản gia…',
                         hintStyle: TextStyle(
                           color: chatMuted,
@@ -2978,6 +3049,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String owner,
     int epoch,
     J? photo,
+    String? targetName,
   ) async {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
@@ -2989,13 +3061,107 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'set_budget' => 'Đặt ngân sách tháng',
       'create_cash_plan' =>
         args['direction'] == 'in' ? 'Dự kiến thu' : 'Dự kiến chi',
-      _ => throw 'Đề xuất không hợp lệ.',
+      _ => toolLabels[action['name']] ?? (throw 'Đề xuất không hợp lệ.'),
     };
-    final when = DateTime.tryParse(args['date'] ?? args['dueDate'] ?? '');
+    final when = DateTime.tryParse(
+      args['date'] ?? args['dueDate'] ?? args['startDate'] ?? '',
+    );
     final date = when == null ? '' : '${dm(when)}/${when.year}';
-    final title =
-        (args['category'] ?? args['borrower'] ?? args['title']) as String;
-    final amount = args['amount'] as int;
+    const fields = {
+      'lender': 'Bên cho vay',
+      'kind': 'Loại',
+      'dueDay': 'Hạn ngày',
+      'apr': 'Lãi suất (%/năm)',
+      'origin': 'Nguồn',
+      'repaymentType': 'Trả nợ',
+      'organizer': 'Chủ phường',
+      'role': 'Vai trò',
+      'cycle': 'Chu kỳ',
+      'intervalDays': 'Cách ngày',
+      'intervalMonths': 'Cách tháng',
+      'monthlyDays': 'Ngày trong tháng',
+      'status': 'Trạng thái',
+      'rounds': 'Số kỳ',
+      'round': 'Kỳ',
+      'anchorRound': 'Kỳ mốc',
+      'payoutRound': 'Kỳ lĩnh',
+      'shareCount': 'Số phần',
+      'shareIndex': 'Phần',
+      'coversRound': 'Đã góp đủ kỳ',
+      'period': 'Kỳ',
+      'method': 'Cách trả',
+      'cardMethod': 'Cách trả',
+      'overdueDate': 'Quá hạn',
+      'funding': 'Nguồn tiền',
+    };
+    const values = {
+      'bank': 'Ngân hàng',
+      'card': 'Thẻ',
+      'personal': 'Cá nhân',
+      'installment': 'Trả góp',
+      'other': 'Khác',
+      'loan': 'Khoản vay',
+      'interest_only': 'Chỉ lãi',
+      'flexible': 'Linh hoạt',
+      'new_cash': 'Vay mới nhận tiền',
+      'opening_spent': 'Nợ cũ đã chi',
+      'opening_remaining': 'Nợ cũ còn tiền',
+      'non_cash': 'Không nhận tiền',
+      'member': 'Thành viên',
+      'organizer': 'Chủ phường',
+      'daily': 'Ngày',
+      'weekly': 'Tuần',
+      'monthly': 'Tháng',
+      'draft': 'Nháp',
+      'active': 'Đang chạy',
+      'contribution': 'Góp',
+      'payout': 'Lĩnh',
+      'fee': 'Phí',
+      'minimum': 'Tối thiểu',
+      'rollover': 'Đáo hạn',
+      'own': 'Tiền tự có',
+      'bank_transfer': 'Chuyển khoản',
+      'refinance': 'Vay lại',
+      true: 'Có',
+      false: 'Không',
+    };
+    const sums = {
+      'minimum': 'Tối thiểu',
+      'cashReceived': 'Thực nhận',
+      'minimumDue': 'Tối thiểu',
+      'rolloverFee': 'Phí đáo',
+      'principal': 'Gốc',
+      'interest': 'Lãi',
+      'fee': 'Phí',
+      'payoutExpected': 'Dự lĩnh',
+      'postPayoutIncrement': 'Tăng sau lĩnh',
+      'withheldContribution': 'Đã khấu trừ',
+    };
+    final title = [
+      (targetName ??
+              args['category'] ??
+              args['borrower'] ??
+              args['title'] ??
+              args['name'])
+          as String,
+      if (args['date'] != null && args['dueDate'] != null)
+        'Hạn ${args["dueDate"]}',
+      for (final e in fields.entries)
+        if (args[e.key] != null)
+          '${e.value}: ${values[args[e.key]] ?? args[e.key]}',
+      for (final e in sums.entries)
+        if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
+    ].join(' · ');
+    final amount =
+        action['name'] == 'record_debt_payment'
+            ? numOf(args['principal']) +
+                numOf(args['interest']) +
+                numOf(args['fee'])
+            : numOf(
+              args['amount'] ??
+                  args['statementBalance'] ??
+                  args['contribution'],
+            );
     final item = (label: label, title: title, date: date, amount: amount);
     final detail = [
       label,
@@ -3094,9 +3260,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
+    final scope = entryScope;
     final typed = raw == message.text;
     final replyToPhoto =
         typed &&
+        scope == null &&
         entryDay == null &&
         pendingPhotos.isNotEmpty &&
         !scanning &&
@@ -3122,7 +3290,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : null;
     if (raw.trim().isEmpty) return;
     final input =
-        date == null
+        scope != null
+            ? '${toolLabels[scope.tool]}: ${raw.trim()}'
+            : date == null
             ? raw
             : 'Ghi giao dịch ngày ${iso(date)}${photo == null ? "" : ", ${photo['amount']} ₫"}: ${raw.trim()}';
     final s = input.trim().toLowerCase();
@@ -3130,6 +3300,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiGeneration = b.sessionGeneration;
 
     void consume() {
+      if (scope != null) entryScope = null;
       if (typed && message.text == raw) {
         message.clear();
         clearEntry();
@@ -3167,7 +3338,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         !RegExp(
           r'\d|(^| )(nếu|giả sử|mai|tuần|năm|nhắc|thêm|nên|có thể|ghi giúp|dự kiến|so với|thu|ngân sách|còn lại)( |$)',
         ).hasMatch(query);
-    lastWasSpending = followUp || (period != null && spending);
+    lastWasSpending =
+        scope == null && (followUp || (period != null && spending));
     if (lastWasSpending) {
       final today = b.today;
       final monthly = period!.startsWith('tháng');
@@ -3305,6 +3477,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'mode': 'chat',
               'conversationId': conversationId,
               'toolEvents': true,
+              if (scope != null && scope.tool != 'reminder')
+                'entryTool': scope.tool,
+              if (scope?.id != null) 'targetId': scope!.id,
               'revision': b.revision,
               'owner': owner,
               'messages': [
@@ -3352,7 +3527,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (activeTool != null) usedTools[chat.length] = activeTool!;
           final action = proposal['action'];
           if (action != null) {
-            await confirmFinance(action as J, generation, owner, epoch, photo);
+            await confirmFinance(
+              action as J,
+              generation,
+              owner,
+              epoch,
+              photo,
+              scope?.name,
+            );
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
@@ -3367,6 +3549,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
           if (title.isEmpty) {
+            if (scope != null && reply.contains('?')) entryScope = scope;
             if (photo != null) {
               entryDay = date;
               entryPhoto = photo;
@@ -3483,6 +3666,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
             } else {
               if (typed && message.text.isEmpty) {
+                entryScope = scope;
                 entryDay = date;
                 entryPhoto = photo;
                 message.value = TextEditingValue(

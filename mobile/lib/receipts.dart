@@ -248,6 +248,46 @@ extension Receipts on Home {
     await deleteRecorded(done);
   }
 
+  Future<bool> confirmPhotoDeletion(
+    Iterable<String> assets, {
+    bool recorded = false,
+  }) async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    final ids = assets.toSet();
+    bool safe() =>
+        mounted &&
+        !deviceLocked &&
+        !obscured &&
+        b.isReminderSession(generation, owner) &&
+        !pendingPhotos.any((e) => ids.contains(e['asset']));
+    if (ids.isEmpty || !safe()) return false;
+    final ok = await showDialog<bool>(
+      context: page,
+      builder:
+          (context) => AlertDialog(
+            title: Text('Xóa ${ids.length} ảnh khỏi thư viện?'),
+            content: Text(
+              '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Ảnh sẽ chuyển vào “Đã xóa gần đây”. Nếu dùng Ảnh iCloud, ảnh cũng bị xóa trên các thiết bị đồng bộ.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Giữ ảnh'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text(
+                  'Xóa ảnh',
+                  style: TextStyle(color: Colors.red),
+                ),
+              ),
+            ],
+          ),
+    );
+    if (ok != true || !safe()) return false;
+    return await _photos.invokeMethod<bool>('delete', ids.toList()) == true;
+  }
+
   Future<void> deleteRecorded(List items) async {
     final ids = items.map((e) => e['asset']).whereType<String>().toList();
     if (ids.isEmpty) return;
@@ -255,7 +295,7 @@ extension Receipts on Home {
     var deleted = false;
     if (!deviceLocked && !obscured) {
       try {
-        deleted = await _photos.invokeMethod<bool>('delete', ids) == true;
+        deleted = await confirmPhotoDeletion(ids, recorded: true);
       } on PlatformException {
         // Photos can reject deletion independently of ledger sync.
       }
@@ -278,7 +318,7 @@ extension Receipts on Home {
 
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. iOS có thể hỏi xác nhận. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
+      'Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),
@@ -415,17 +455,7 @@ extension Receipts on Home {
                       }
                       close();
                       try {
-                        final ok = await _photos.invokeMethod<bool>(
-                          'delete',
-                          selected
-                              .difference(
-                                pendingPhotos
-                                    .map((e) => e['asset'])
-                                    .whereType<String>()
-                                    .toSet(),
-                              )
-                              .toList(),
-                        );
+                        final ok = await confirmPhotoDeletion(selected);
                         if (mounted && b.isReminderSession(generation, owner)) {
                           ScaffoldMessenger.of(page).showSnackBar(
                             SnackBar(

@@ -640,11 +640,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 320);
-    const icons = [
-      Icons.calendar_month_outlined,
-      Icons.chat_bubble_outline_rounded,
-      Icons.account_balance_wallet_outlined,
-    ];
+    Widget menuIcon(int index, {bool raised = false}) {
+      if (index == 1) {
+        final size = raised ? 42.0 : 32.0;
+        return Image.asset(
+          'assets/cu-fly.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          excludeFromSemantics: true,
+        );
+      }
+      return Icon(
+        index == 0
+            ? Icons.calendar_month_outlined
+            : Icons.account_balance_wallet_outlined,
+        color: raised ? Colors.white : null,
+        size: raised ? 23 : null,
+      );
+    }
+
     const labels = ['Lịch tài chính', 'Trợ lý', 'Thu chi'];
     const tabs = [0, 2, 1];
     final selected = tabs.indexOf(tab);
@@ -694,10 +709,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ),
                                   ],
                                 ),
-                                child: Icon(
-                                  icons[position.round()],
-                                  color: Colors.white,
-                                  size: 23,
+                                child: Center(
+                                  child: menuIcon(
+                                    position.round(),
+                                    raised: true,
+                                  ),
                                 ),
                               ),
                             ),
@@ -725,7 +741,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   icon: Badge(
                     isLabelVisible: tabs[i] == 2 && pendingPhotos.isNotEmpty,
                     label: Text(pendingPhotos.length.toString()),
-                    child: Icon(icons[i]),
+                    child: menuIcon(i),
                   ),
                   selectedIcon: const SizedBox.square(dimension: 23),
                   label: label,

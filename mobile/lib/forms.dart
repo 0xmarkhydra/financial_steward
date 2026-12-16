@@ -15,67 +15,128 @@ extension Panels on Home {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TweenAnimationBuilder<double>(
-              duration:
-                  MediaQuery.disableAnimationsOf(page)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 580),
-              curve: Curves.easeOutCubic,
-              tween: Tween(begin: 0, end: 1),
-              builder:
-                  (_, v, child) => Opacity(
-                    opacity: v,
-                    child: Transform.translate(
-                      offset: Offset(0, 18 * (1 - v)),
-                      child: child,
-                    ),
-                  ),
-              child: Column(
-                children: [
-                  Container(
-                    height: MediaQuery.sizeOf(page).height < 700 ? 148 : 204,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(32),
-                      color: const Color(0xff112962),
-                      image: const DecorationImage(
-                        image: AssetImage('assets/owl.webp'),
-                        fit: BoxFit.cover,
-                        alignment: Alignment(0, -.2),
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x28264ac1),
-                          blurRadius: 24,
-                          offset: Offset(0, 10),
+            if (MediaQuery.viewInsetsOf(page).bottom == 0) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: ColoredBox(
+                  color: const Color(0xff09192e),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height:
+                            MediaQuery.sizeOf(page).height < 700 ? 210 : 252,
+                        child: TweenAnimationBuilder<double>(
+                          duration:
+                              MediaQuery.disableAnimationsOf(page)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 1250),
+                          curve: Curves.easeOutCubic,
+                          tween: Tween(begin: 1.12, end: 1),
+                          builder:
+                              (_, scale, child) => Transform.scale(
+                                scale: scale,
+                                alignment: Alignment.centerRight,
+                                child: child,
+                              ),
+                          child: Image.asset(
+                            'assets/bay1.png',
+                            fit: BoxFit.cover,
+                            alignment: Alignment.centerRight,
+                            excludeFromSemantics: true,
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height:
+                            MediaQuery.sizeOf(page).height < 700 ? 210 : 252,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Color(0x00081930),
+                                Color(0xff09192e),
+                              ],
+                              stops: [0, .48, .93],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.asset(
+                                    'assets/cu-wallet.webp',
+                                    width: 34,
+                                    height: 34,
+                                    excludeFromSemantics: true,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Cú Quản Gia Thu Chi',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            gap(
+                              MediaQuery.sizeOf(page).height < 700 ? 74 : 110,
+                            ),
+                            Text.rich(
+                              const TextSpan(
+                                text: 'Làm chủ tiền hôm nay.\n',
+                                children: [
+                                  TextSpan(
+                                    text: 'Tự do chọn ngày mai.',
+                                    style: TextStyle(color: Color(0xffffd481)),
+                                  ),
+                                ],
+                              ),
+                              style: TextStyle(
+                                fontSize:
+                                    MediaQuery.sizeOf(page).width < 360
+                                        ? 21
+                                        : 26,
+                                height: 1.22,
+                                letterSpacing: -.7,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  gap(26),
-                  fit('Cú Quản Gia Thu Chi', 26, ink),
-                  gap(7),
-                  AnimatedSwitcher(
-                    duration:
-                        MediaQuery.disableAnimationsOf(page)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 200),
-                    child: Text(
-                      register
-                          ? 'Tạo tài khoản để bắt đầu.'
-                          : 'Đăng nhập để mở sổ thu chi của bạn.',
-                      key: ValueKey(register),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 14, color: muted),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            gap(24),
+              gap(24),
+            ],
             TextField(
               controller: mail,
               autofillHints: const [AutofillHints.email],
               keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Email',
                 prefixIcon: Icon(Icons.mail_outline),

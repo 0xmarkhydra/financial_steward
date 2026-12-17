@@ -106,7 +106,9 @@ extension Attachments on Home {
               .trim();
       if (!current()) return;
       if (content.isEmpty)
-        throw 'Không đọc được chữ. Thử PDF văn bản không khóa, tối đa 100 trang.';
+        throw !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? 'PDF cần Android 15 trở lên và có văn bản. Bạn có thể gửi ảnh từng trang.'
+            : 'Không đọc được chữ. Thử PDF văn bản không khóa, tối đa 100 trang.';
       final file = (
         name: name,
         text: String.fromCharCodes(content.runes.take(24000)),

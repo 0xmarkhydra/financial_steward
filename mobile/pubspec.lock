@@ -874,14 +874,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.3.1"
-  vnlunar:
-    dependency: "direct main"
-    description:
-      name: vnlunar
-      sha256: "3e5561f3f71de4395638230350f30beba2288c3fbf19ee344c3ea80025e570eb"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.2.0"
   web:
     dependency: transitive
     description:

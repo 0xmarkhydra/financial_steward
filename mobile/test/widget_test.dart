@@ -4,13 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Âm lịch Việt Nam: Tết, tháng nhuận, rằm và múi giờ UTC+7', () {
-    expect(lunarLabel(DateTime(2026, 2, 17)), '1/1');
-    expect(lunarLabel(DateTime(2023, 3, 22), full: true), 'Âm lịch · 1/2/2023 nhuận');
-    expect(lunarLabel(DateTime(2026, 12, 23)), '15');
-    expect(lunarLabel(DateTime(2007, 2, 17)), '1/1');
-  });
-
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,
   ) async {
@@ -107,7 +100,7 @@ void main() {
     expect(b.cash(DateTime(2026, 12, 31), data, forecast: true), 28765000);
     expect(short(-3085000), '−3,085tr');
   });
-  testWidgets('Lịch thấp: chạm được ngày cuối tháng và mở số tiền trong tuần', (t) async {
+  testWidgets('Lịch thấp: hiện cả thu và chi trong ngày, chạm được cuối tháng', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 580);
     addTearDown(t.view.resetPhysicalSize);
@@ -121,7 +114,10 @@ void main() {
     await t.tap(find.text('Lịch tài chính'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-2026-12-31')).hitTestable(), findsOneWidget);
-    expect(find.text('+3tr'), findsNothing);
+    final cell = find.byKey(const ValueKey('day-2026-12-12'));
+    for (final amount in ['−3,085tr', '+3tr']) {
+      expect(find.descendant(of: cell, matching: find.text(amount)), findsOneWidget);
+    }
     await t.tap(find.byKey(const ValueKey('day-2026-12-12')));
     await t.pumpAndSettle();
     expect(find.text('+3tr'), findsOneWidget);

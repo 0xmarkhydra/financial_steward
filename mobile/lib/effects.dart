@@ -1,74 +1,89 @@
 part of 'main.dart';
 
 extension OwlEffects on Home {
-  Widget owlPulse(bool working) {
+  Widget owlPulse(bool working, Widget status) {
     final still = MediaQuery.disableAnimationsOf(page);
-    const shades = [
-      Color(0xff8254ff),
-      Color(0xff19c5dd),
-      Color(0xffffb632),
-      Color(0xffff72ab),
-      Color(0xff8254ff),
-    ];
-    return ExcludeSemantics(
-      child: RepaintBoundary(
-        child: TweenAnimationBuilder<double>(
-          // The streaming request times out at 48 seconds.
-          duration: still ? Duration.zero : const Duration(seconds: 48),
-          tween: Tween(begin: 0, end: still ? 0 : math.pi * 32),
-          child: Image.asset('assets/cu-fly.png', width: 36, height: 36),
-          builder: (_, phase, owl) {
-            final wave = math.sin(phase);
-            return SizedBox.square(
-              dimension: 54,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Transform.rotate(
-                    angle: phase * (working ? 1.5 : 1),
-                    child: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const SweepGradient(colors: shades),
-                        boxShadow: [
-                          BoxShadow(
-                            color: shades[working ? 1 : 0].withAlpha(64),
-                            blurRadius: 8 + 3 * wave,
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 41,
-                          height: 41,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: chatPaper,
+    return RepaintBoundary(
+      child: TweenAnimationBuilder<double>(
+        duration: still ? Duration.zero : const Duration(seconds: 48),
+        tween: Tween(begin: 0, end: still ? 0 : math.pi * 32),
+        child: status,
+        builder: (_, phase, label) {
+          final wave = math.sin(phase);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color:
+                      Color.lerp(
+                        const Color(0x426f39fe),
+                        const Color(0x422cbbff),
+                        .5 + .5 * wave,
+                      )!,
+                  blurRadius: 16,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: CustomPaint(
+                painter: _OwlSky(phase, working),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 14, 18),
+                  child: Row(
+                    children: [
+                      ExcludeSemantics(
+                        child: SizedBox.square(
+                          dimension: 62,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: SweepGradient(
+                                    colors: _OwlSky.colors,
+                                    transform: GradientRotation(phase),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xff9f76ff),
+                                      blurRadius: 10 + 3 * wave,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const CircleAvatar(
+                                radius: 24,
+                                backgroundColor: Color(0xfff1f5ff),
+                              ),
+                              Transform.translate(
+                                offset: Offset(0, 2.5 * wave),
+                                child: Transform.rotate(
+                                  angle: .08 * wave,
+                                  child: Image.asset(
+                                    'assets/cu-fly.png',
+                                    width: 46,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(child: label!),
+                    ],
                   ),
-                  Transform.translate(offset: Offset(0, 2 * wave), child: owl),
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Transform.scale(
-                      scale: 1 + .2 * wave,
-                      child: const Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 15,
-                        color: Color(0xffffa627),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -221,4 +236,87 @@ extension OwlEffects on Home {
       ),
     ),
   );
+}
+
+class _OwlSky extends CustomPainter {
+  final double phase;
+  final bool working;
+  const _OwlSky(this.phase, this.working);
+  static const colors = [
+    Color(0xff57faff),
+    Color(0xffae85ff),
+    Color(0xffff77c9),
+    Color(0xffffcf59),
+    Color(0xff57faff),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final paint =
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors:
+                working
+                    ? const [
+                      Color(0xff312187),
+                      Color(0xff183d80),
+                      Color(0xff006376),
+                    ]
+                    : const [
+                      Color(0xff252067),
+                      Color(0xff5527a8),
+                      Color(0xff942664),
+                    ],
+            stops: [0, .52 + .13 * math.sin(phase), 1],
+          ).createShader(bounds);
+    canvas.drawRect(bounds, paint);
+    paint.shader = null;
+    for (var i = 0; i < 10; i++) {
+      final t = phase + i * 2.4;
+      final x = i < 2 ? 13.0 + i * 55 : size.width * (i - 1) / 9;
+      final y = (i.isEven ? 10.0 : size.height - 19) + math.sin(t) * 3;
+      final r = (i % 3 == 0 ? 3.5 : 1.6) + math.cos(t);
+      paint.color = colors[i % 4];
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y - r * 1.5)
+          ..lineTo(x + r * .28, y - r * .25)
+          ..lineTo(x + r, y)
+          ..lineTo(x + r * .28, y + r * .25)
+          ..lineTo(x, y + r * 1.5)
+          ..lineTo(x - r * .28, y + r * .25)
+          ..lineTo(x - r, y)
+          ..lineTo(x - r * .28, y - r * .25)
+          ..close(),
+        paint,
+      );
+    }
+    paint.shader = const LinearGradient(colors: colors).createShader(bounds);
+    for (var i = 0; i < 3; i++) {
+      final path = Path();
+      for (double x = 0; x <= size.width + 4; x += 4) {
+        final y =
+            size.height -
+            6 +
+            6 * math.sin(x * .032 + phase * (working ? 2 : 1) + i * 1.3);
+        if (x == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = i == 0 ? 2 : 1
+        ..color = Colors.white.withAlpha(235 - i * 65);
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OwlSky old) =>
+      phase != old.phase || working != old.working;
 }

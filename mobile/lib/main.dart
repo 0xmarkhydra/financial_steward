@@ -2138,7 +2138,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
       _ => toolLabels[tool] ?? 'Kiểm tra đề xuất',
     };
-    final color = running ? green : incomeColor;
+    final color = running ? Colors.white : incomeColor;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -2148,7 +2148,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 : const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: color.withAlpha(19),
+          color: color.withAlpha(running ? 36 : 19),
           borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
@@ -2189,47 +2189,28 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : 'Đang suy nghĩ…';
     return Semantics(
       liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(
-            colors: [
-              const Color(0xff7752ff).withAlpha(dark ? 55 : 24),
-              const Color(0xff34bde5).withAlpha(dark ? 42 : 22),
-              const Color(0xffffbf57).withAlpha(dark ? 32 : 20),
-            ],
-          ),
-        ),
-        child: Row(
+      child: owlPulse(
+        tool != null,
+        Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            owlPulse(tool != null),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedSwitcher(
-                    duration:
-                        MediaQuery.disableAnimationsOf(page)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 220),
-                    child: Text(
-                      label,
-                      key: ValueKey(label),
-                      style: TextStyle(
-                        color: chatInk,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (tool != null) toolLine(tool, running: true),
-                ],
+            AnimatedSwitcher(
+              duration:
+                  MediaQuery.disableAnimationsOf(page)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+              child: Text(
+                label,
+                key: ValueKey(label),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+            if (tool != null) toolLine(tool, running: true),
           ],
         ),
       ),

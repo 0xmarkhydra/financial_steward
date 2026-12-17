@@ -1,15 +1,84 @@
 part of 'main.dart';
 
-final _googleReady = GoogleSignIn.instance.initialize();
+const _webClient = '592917972162-tvdjgdio1iebqag3u5clpi4uuea6su27.apps.googleusercontent.com';
+final _googleReady = GoogleSignIn.instance.initialize(
+  clientId: kIsWeb ? _webClient : null,
+  serverClientId: !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? _webClient : null,
+);
 
-Future<J?> socialProof(String provider) async {
+class _WebGoogle extends StatefulWidget {
+  const _WebGoogle(this.onToken);
+  final ValueChanged<String> onToken;
+  @override
+  State<_WebGoogle> createState() => _WebGoogleState();
+}
+
+class _WebGoogleState extends State<_WebGoogle> {
+  StreamSubscription<GoogleSignInAuthenticationEvent>? events;
+  @override
+  void initState() {
+    super.initState();
+    events = GoogleSignIn.instance.authenticationEvents.listen((event) {
+      if (event is GoogleSignInAuthenticationEventSignIn && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        final token = event.user.authentication.idToken;
+        if (token != null) widget.onToken(token);
+      }
+    }, onError: (Object _) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Google không xác thực được. Vui lòng thử lại.')));
+    });
+  }
+  @override
+  void dispose() {
+    events?.cancel();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: FutureBuilder<void>(
+      future: _googleReady,
+      builder: (_, snapshot) {
+        if (snapshot.hasError) return const Center(child: Text('Không tải được đăng nhập Google.'));
+        if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        return Center(child: googleWeb.renderButton());
+      },
+    ),
+  );
+}
+
+Future<J?> socialProof(BuildContext context, String provider) async {
   String? token;
   try {
     if (provider == 'apple') {
+      final browser = kIsWeb || defaultTargetPlatform == TargetPlatform.android;
+      final random = math.Random.secure();
+      final state = base64UrlEncode(List.generate(32, (_) => random.nextInt(256))).replaceAll('=', '');
       final result = await SignInWithApple.getAppleIDCredential(
+        state: state,
+        nonce: state,
+        webAuthenticationOptions: browser ? WebAuthenticationOptions(
+          clientId: 'cloud.financialsteward.web',
+          redirectUri: Uri.parse(kIsWeb ? 'https://quan-gia.codelocal.cloud/' : 'https://api-quan-gia.codelocal.cloud/api/v1/auth/apple/android'),
+        ) : null,
         scopes: [AppleIDAuthorizationScopes.email],
       );
       token = result.identityToken;
+      if (browser && token != null) {
+        final parts = token.split('.');
+        if (result.state != state || parts.length != 3 ||
+            jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))['nonce'] != state) {
+          throw 'Phiên xác thực Apple không khớp.';
+        }
+      }
+    } else if (kIsWeb) {
+      token = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Xác nhận tài khoản Google'),
+          content: _WebGoogle((value) => Navigator.pop(dialog, value)),
+        ),
+      );
+      if (token == null) return null;
     } else {
       await _googleReady;
       await GoogleSignIn.instance.signOut();
@@ -44,8 +113,8 @@ extension Panels on Home {
           wide
               ? 340.0
               : compact
-              ? 155.0
-              : (size.maxHeight * .29).clamp(200.0, 280.0);
+              ? 98.0
+              : (size.maxHeight * .21).clamp(136.0, 245.0);
       final story = Column(
         children: [
           gap(
@@ -167,8 +236,11 @@ extension Panels on Home {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!kIsWeb && Theme.of(context).platform == TargetPlatform.iOS) ...[
+            if (kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) ...[
               for (final apple in [true, false]) ...[
+                if (!apple && kIsWeb)
+                  _WebGoogle((token) => auth(false, 'google', token))
+                else
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     backgroundColor: apple ? Colors.black : Colors.white,
@@ -182,8 +254,7 @@ extension Panels on Home {
                 ),
                 gap(10),
               ],
-              const Center(child: Text('hoặc dùng email')),
-              gap(12),
+              if (!compact) ...[const Center(child: Text('hoặc dùng email')), gap(12)],
             ],
             TextField(
               controller: mail,
@@ -241,18 +312,6 @@ extension Panels on Home {
               ),
             ),
             gap(6),
-            TextButton(
-              onPressed:
-                  () => update(() {
-                    showPassword = false;
-                    register = !register;
-                    error = '';
-                  }),
-              child: Text(
-                register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới',
-              ),
-            ),
-
             TextButton.icon(
               onPressed: () {
                 password.clear();
@@ -270,6 +329,18 @@ extension Panels on Home {
             Center(
               child: txt('Dữ liệu mẫu chỉ tồn tại trong phiên này.', 12, muted),
             ),
+            TextButton(
+              onPressed:
+                  () => update(() {
+                    showPassword = false;
+                    register = !register;
+                    error = '';
+                  }),
+              child: Text(
+                register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới',
+              ),
+            ),
+
             if (kIsWeb) ...[
               gap(),
               TextButton.icon(
@@ -302,8 +373,10 @@ extension Panels on Home {
       );
     },
   );
-  void auth(bool create, [String? provider]) => run(() async {
-    final proof = provider == null ? null : await socialProof(provider);
+  void auth(bool create, [String? provider, String? googleToken]) => run(() async {
+    final proof = googleToken != null
+        ? {'provider': 'google', 'idToken': googleToken}
+        : provider == null ? null : await socialProof(page, provider);
     if (!mounted || (provider != null && proof == null)) return;
     if (proof == null && (!mail.text.contains('@') || password.text.isEmpty)) {
       throw 'Kiểm tra email và mật khẩu.';
@@ -632,9 +705,10 @@ extension Panels on Home {
           custom: (v) async {
             final owner = b.userId, generation = b.sessionGeneration;
             if (b.provider.isNotEmpty) {
-              final proof = await socialProof(b.provider);
+              final proof = await socialProof(page, b.provider);
               if (proof == null) throw 'Đã hủy xác nhận xóa tài khoản.';
               v.addAll(proof);
+              if (!kIsWeb) v['device'] = defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android';
             }
             final lease = b.supportsNotifications ? b.notificationLease : null;
             if (lease != null) {

@@ -5,18 +5,24 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5/pgconn"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"financialsteward/backend/internal/finance"
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func verifier(issuer, keys, audience string) *oidc.IDTokenVerifier {
 	return oidc.NewVerifier(issuer, oidc.NewRemoteKeySet(context.Background(), keys), &oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{oidc.RS256}})
+}
+
+var browserVerifiers = map[string]*oidc.IDTokenVerifier{
+	"apple":  verifier("https://appleid.apple.com", "https://appleid.apple.com/auth/keys", "cloud.financialsteward.web"),
+	"google": verifier("https://accounts.google.com", "https://www.googleapis.com/oauth2/v3/certs", "592917972162-tvdjgdio1iebqag3u5clpi4uuea6su27.apps.googleusercontent.com"),
 }
 
 var socialVerifiers = map[string]*oidc.IDTokenVerifier{
@@ -25,12 +31,16 @@ var socialVerifiers = map[string]*oidc.IDTokenVerifier{
 }
 
 type socialInput struct {
+	Device   string `json:"device"`
 	Provider string `json:"provider"`
 	Token    string `json:"idToken"`
 }
 
 func (a *server) verifyIdentity(w http.ResponseWriter, r *http.Request, in socialInput) (string, string, bool) {
 	v := socialVerifiers[in.Provider]
+	if in.Device != "iOS" {
+		v = browserVerifiers[in.Provider]
+	}
 	if v == nil || len(in.Token) > 16384 || strings.Count(in.Token, ".") != 2 {
 		fail(w, 400, "Thông tin đăng nhập không hợp lệ.")
 		return "", "", false
@@ -71,18 +81,19 @@ func (a *server) verifyIdentity(w http.ResponseWriter, r *http.Request, in socia
 }
 
 func (a *server) social(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		socialInput
-		Device string `json:"device"`
+	web, ok := a.webAuthMode(w, r)
+	if !ok {
+		return
 	}
+	var in socialInput
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Device != "iOS" || r.Header.Get(webAuthHeader) != "" {
+	if (web && in.Device != "") || (!web && in.Device != "iOS" && in.Device != "Android") {
 		fail(w, 400, "Thiết bị không hợp lệ.")
 		return
 	}
-	sub, email, ok := a.verifyIdentity(w, r, in.socialInput)
+	sub, email, ok := a.verifyIdentity(w, r, in)
 	if !ok {
 		return
 	}
@@ -119,10 +130,29 @@ func (a *server) social(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Không thể mở tài khoản.")
 		return
 	}
-	auth, err := createSession(ctx, tx, u, false, in.Device)
+	auth, err := createSession(ctx, tx, u, web, in.Device)
 	if err != nil || tx.Commit() != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
 	}
-	a.authReply(w, 200, auth, false)
+	a.authReply(w, 200, auth, web)
+}
+
+// Apple posts the Android browser result here. Only the signed token and
+// correlation fields go back to the fixed package, never a supplied URL.
+func appleAndroid(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	r.Body = http.MaxBytesReader(w, r.Body, 32768)
+	if r.Header.Get("Origin") != "https://appleid.apple.com" || r.ParseForm() != nil || len(r.PostForm.Get("state")) != 43 {
+		fail(w, 400, "Phản hồi Apple không hợp lệ.")
+		return
+	}
+	values := url.Values{}
+	for _, key := range []string{"code", "id_token", "state", "error"} {
+		if value := r.PostForm.Get(key); value != "" {
+			values.Set(key, value)
+		}
+	}
+	w.Header().Set("Location", "intent://callback?"+values.Encode()+"#Intent;package=cloud.financialsteward.app;scheme=signinwithapple;end")
+	w.WriteHeader(http.StatusSeeOther)
 }

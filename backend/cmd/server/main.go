@@ -116,6 +116,7 @@ func run() error {
 		response(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("POST /api/v1/auth/register", a.register)
+	mux.HandleFunc("POST /api/v1/auth/apple/android", appleAndroid)
 	mux.HandleFunc("POST /api/v1/auth/social", a.social)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/refresh", a.refreshMobile)
@@ -241,6 +242,8 @@ func (a *server) middleware(next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		if origin != "" {
 			switch {
+			case origin == "https://appleid.apple.com" && r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/apple/android":
+			// Browser form POST only; no credentialed CORS.
 			case a.origins[origin]:
 				// Only configured first-party web origins receive CORS access.
 				w.Header().Set("Access-Control-Allow-Origin", origin)

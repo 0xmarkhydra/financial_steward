@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -34,6 +35,12 @@ func TestSocialLogin(t *testing.T) {
 	old := socialVerifiers["apple"]
 	defer func() { socialVerifiers["apple"] = old }()
 	socialVerifiers["apple"] = oidc.NewVerifier("https://appleid.apple.com", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "test"})
+	oldBrowser := browserVerifiers["apple"]
+	defer func() { browserVerifiers["apple"] = oldBrowser }()
+	browserVerifiers["apple"] = oidc.NewVerifier("https://appleid.apple.com", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "browser"})
+	const origin = "https://quan-gia.codelocal.cloud"
+	a.origins = map[string]bool{origin: true}
+	device := "iOS"
 	now := time.Now().Unix()
 	login := func(sub, aud, email, nonce string, status int) string {
 		claims, _ := json.Marshal(map[string]any{"iss": "https://appleid.apple.com", "sub": sub, "aud": aud, "email": email, "email_verified": "true", "iat": now, "exp": now + 600, "nonce": nonce})
@@ -42,7 +49,11 @@ func TestSocialLogin(t *testing.T) {
 			t.Fatal(e)
 		}
 		raw, _ := signed.CompactSerialize()
-		req := httptest.NewRequest("POST", "/api/v1/auth/social", strings.NewReader(`{"provider":"apple","device":"iOS","idToken":"`+raw+`"}`))
+		req := httptest.NewRequest("POST", "/api/v1/auth/social", strings.NewReader(`{"provider":"apple","device":"`+device+`","idToken":"`+raw+`"}`))
+		if device == "" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set(webAuthHeader, "1")
+		}
 		w := httptest.NewRecorder()
 		a.social(w, req)
 		if w.Code != status {
@@ -52,8 +63,14 @@ func TestSocialLogin(t *testing.T) {
 			return ""
 		}
 		var auth authResponse
-		if json.Unmarshal(w.Body.Bytes(), &auth) != nil || auth.Refresh == "" || auth.User.ID == "" {
+		if json.Unmarshal(w.Body.Bytes(), &auth) != nil || auth.User.ID == "" || (device != "" && auth.Refresh == "") {
 			t.Fatal("missing mobile session")
+		}
+		if device == "" {
+			cookies := w.Result().Cookies()
+			if auth.Token != "" || auth.Refresh != "" || len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure {
+				t.Fatal("web session must use only a secure HttpOnly cookie")
+			}
 		}
 		return auth.User.ID
 	}
@@ -64,5 +81,33 @@ func TestSocialLogin(t *testing.T) {
 	login("two", "test", mail, "c", 409)
 	if login("one", "test", "", "d", 200) != uid {
 		t.Fatal("Apple login without repeated email lost account")
+	}
+	device = "Android"
+	login("one", "test", "", "e", 403)
+	if login("one", "browser", "", "f", 200) != uid {
+		t.Fatal("Android lost identity")
+	}
+	device = ""
+	if login("one", "browser", "", "g", 200) != uid {
+		t.Fatal("browser lost identity")
+	}
+}
+
+func TestAndroidAppleCallback(t *testing.T) {
+	a := server{}
+	for _, origin := range []string{"https://appleid.apple.com", "https://example.org"} {
+		r := httptest.NewRequest("POST", "/api/v1/auth/apple/android", strings.NewReader("state="+strings.Repeat("x", 43)+"&code=abc&id_token=test&redirect=external"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		a.middleware(http.HandlerFunc(appleAndroid)).ServeHTTP(w, r)
+		loc := w.Header().Get("Location")
+		if origin == "https://appleid.apple.com" {
+			if w.Code != 303 || !strings.HasSuffix(loc, "#Intent;package=cloud.financialsteward.app;scheme=signinwithapple;end") || strings.Contains(loc, "external") || w.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Fatal("invalid callback")
+			}
+		} else if w.Code != 403 || loc != "" {
+			t.Fatal("accepted untrusted callback")
+		}
 	}
 }

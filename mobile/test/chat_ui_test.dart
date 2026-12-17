@@ -49,6 +49,44 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Cho phép xóa chỉ ghi sổ sau khi xác nhận đúng khoản', (t) async {
+    var writes = 0;
+    final b=Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
+      client:MockClient((r) async {
+        expect(r.method,'PUT');
+        expect(r.url.path,'/api/v1/state');
+        expect(jsonDecode(r.body)['data']['transactions'].single['id'],'b');
+        writes++;
+        return http.Response('{"revision":2}',200);
+      }));
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active=true;
+      b.token='test';
+      b.userId='user';
+      b.data['transactions']=[
+        for(final id in ['a','b']) {'id':id,'type':'expense','category':id=='a'?'Bim bim':'Trà','amount':20000,'date':iso(b.today)}
+      ];
+    });
+    h.ask('Xoá khoản 20k');
+    await t.pumpAndSettle();
+    expect(find.text('Chọn giao dịch cần xóa'),findsOneWidget);
+    h.close();
+    await t.pumpAndSettle();
+    b.data['transactions'][1]['amount']=30000;
+    h.chat.add('Mình chưa thể xoá trực tiếp khoản **20.000 ₫**.');
+    h.ask('Tôi cho phép xóa');
+    await t.pumpAndSettle();
+    expect(find.text('Xác nhận xóa'),findsOneWidget);
+    expect(writes,0);
+    await t.tap(find.text('Xóa'));
+    await t.pumpAndSettle();
+    expect(writes,1);
+    expect(b.items('transactions').single['id'],'b');
+  });
+
   testWidgets('Gửi giọng nói bị giới hạn không điền lại, xóa cần xác nhận riêng', (t) async {
     var calls = 0;
     final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),

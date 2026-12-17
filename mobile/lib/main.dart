@@ -154,6 +154,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     streaming = null;
     activeTool = null;
     if (chat.isEmpty) {
+      expandedReply = null;
       markdownReplies.clear();
       usedTools.clear();
     }
@@ -2153,18 +2154,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  int? expandedReply;
+
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
     final style = TextStyle(
       fontSize: 16,
-      height: mine ? 1.4 : 1.55,
+      height: mine ? 1.35 : 1.48,
       color: chatInk,
     );
     final text =
         markdown
             ? MarkdownBody(
               data: value,
+              softLineBreak: true,
               selectable: index != null,
               imageBuilder: (_, _, alt) => Text(alt ?? ''),
               styleSheet: MarkdownStyleSheet(
@@ -2206,7 +2210,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               style: style,
             );
     return Padding(
-      padding: EdgeInsets.only(bottom: mine ? 20 : 14),
+      padding: EdgeInsets.only(bottom: mine ? 14 : 9),
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child:
@@ -2218,8 +2222,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       color:
                           dark
                               ? const Color(0xff263b61)
-                              : const Color(0xffeef1ff),
-                      borderRadius: BorderRadius.circular(22),
+                              : const Color(0xffedf2ff),
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(20),
+                      ).copyWith(bottomRight: const Radius.circular(6)),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -2233,7 +2239,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    text,
+                    if (index != null && index != chat.length - 1)
+                      GestureDetector(
+                        onTap:
+                            () => update(
+                              () =>
+                                  expandedReply =
+                                      expandedReply == index ? null : index,
+                            ),
+                        child: text,
+                      )
+                    else
+                      text,
                     if (index == null)
                       SizedBox(
                         height: 48,
@@ -2249,10 +2266,36 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           ],
                         ),
                       )
-                    else
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                    else if (index == chat.length - 1 ||
+                        reading == index ||
+                        expandedReply == index)
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (index == chat.length - 1 &&
+                              !aiBusy &&
+                              chatFiles.isEmpty &&
+                              RegExp(
+                                r'(xóa|xoá)',
+                                caseSensitive: false,
+                              ).hasMatch(value) &&
+                              RegExp(
+                                r'khoản|giao dịch|₫|\d\s*đ',
+                                caseSensitive: false,
+                              ).hasMatch(value))
+                            TextButton.icon(
+                              onPressed: () {
+                                composerFocus.unfocus();
+                                chooseDeletion(
+                                  value.toLowerCase().replaceAll('**', ''),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.receipt_long_outlined,
+                                size: 17,
+                              ),
+                              label: const Text('Xem khoản cần xóa'),
+                            ),
                           IconButton(
                             tooltip:
                                 reading == index
@@ -2770,18 +2813,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       color:
                           dark
                               ? const Color(0xff192a4b)
-                              : const Color(0xfff6f8fc),
+                              : Colors.white,
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
                         color:
                             composerFocus.hasFocus
                                 ? const Color(0xff759deb)
-                                : Colors.transparent,
+                                : chatLine,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withAlpha(7),
-                          blurRadius: 14,
+                          color: const Color(0xff25458e).withAlpha(20),
+                          blurRadius: 18,
                           offset: const Offset(0, 3),
                         ),
                       ],
@@ -3361,17 +3404,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
     }
 
-    if (file == null && scope == null && photo == null &&
-        RegExp(r'^(?:(?:tôi|mình|em) )?(?:đồng ý |muốn |hãy |giúp tôi )?(?:xóa|xoá|xoa)(?: |$)').hasMatch(s)) {
-      consume();
-      chooseDeletion(s);
-      return;
-    }
-
     if (input.trim().runes.length > 2000) {
       update(
         () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 2.000 ký tự nhé.'),
       );
+      return;
+    }
+    if (file == null &&
+        scope == null &&
+        photo == null &&
+        date == null &&
+        RegExp(
+          r'^(?:(?:tôi|mình|em|anh|chị|bạn|cú)\s+)?(?:(?:đồng ý|cho phép|xác nhận|muốn|hãy|giúp tôi)\s+)?(?:xóa|xoá|xoa)(?:[\s,.!?:]|$)',
+        ).hasMatch(s)) {
+      consume();
+      composerFocus.unfocus();
+      chooseDeletion(s);
       return;
     }
     followChat.value = true;

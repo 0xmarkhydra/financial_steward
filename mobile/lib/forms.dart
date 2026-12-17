@@ -1559,32 +1559,107 @@ extension Panels on Home {
 
   void chooseDeletion(String query) {
     final generation = b.sessionGeneration, revision = b.revision;
-    final linked = b.items('cashPlans').map((x) => x['linkedTransactionId']).toSet();
-    final rows = b.items('transactions').where((x) => x['id'] != null && !linked.contains(x['id'])).toList()
-      ..sort((a,b) => (b['date'] as String).compareTo(a['date']));
-    final matches = rows.where((x) => [x['category'], x['note']].any((v) =>
-      v is String && v.trim().isNotEmpty && query.contains(v.trim().toLowerCase()))).toList();
-    final choices = matches.isEmpty ? rows : matches;
+    final linked =
+        b.items('cashPlans').map((x) => x['linkedTransactionId']).toSet();
+    final rows =
+        b
+            .items('transactions')
+            .where((x) => x['id'] != null && !linked.contains(x['id']))
+            .toList()
+          ..sort((a, b) => (b['date'] as String).compareTo(a['date']));
+    final moneyPattern = RegExp(
+      r'(?:^|[^0-9.,])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(nghìn|ngàn|triệu|tr|k|đồng|vnd|đ|₫)?(?![a-z0-9])',
+    );
+    final previous = chat.isEmpty ? '' : chat.last.toLowerCase();
+    final consent = RegExp(
+      r'^(?:(?:tôi|em|mình|anh|chị) )?(?:cho phép|đồng ý|xác nhận) (?:xóa|xoá|xoa)[.! ]*$',
+    ).hasMatch(query);
+    if (consent &&
+        !previous.startsWith('bạn · ') &&
+        RegExp('xóa|xoá').hasMatch(previous)) {
+      query = previous.replaceAll('**', '');
+    }
+    final amounts = <int>{};
+    for (final match in moneyPattern.allMatches(query)) {
+      final n = int.tryParse(match[1]!.replaceAll(RegExp('[.,]'), ''));
+      if (n == null || (match[2] == null && n < 1000)) continue;
+      final scale = switch (match[2]) {
+        'ngàn' || 'nghìn' || 'k' => 1000,
+        'tr' || 'triệu' => 1000000,
+        _ => 1,
+      };
+      amounts.add(n * scale);
+    }
+    final candidates =
+        rows
+            .where(
+              (x) => amounts.isEmpty || amounts.contains(numOf(x['amount'])),
+            )
+            .toList();
+    final named =
+        candidates
+            .where(
+              (x) => [x['category'], x['note']].any(
+                (v) =>
+                    v is String &&
+                    v.trim().isNotEmpty &&
+                    query.contains(v.trim().toLowerCase()),
+              ),
+            )
+            .toList();
+    final choices = named.isEmpty ? candidates : named;
+    Event transaction(J x) => Event(
+      x['date'],
+      x['category'],
+      numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1),
+      true,
+      'transactions',
+      x,
+    );
+    if (choices.length == 1 && (named.isNotEmpty || amounts.length == 1)) {
+      confirmDeletion(transaction(choices.single));
+      return;
+    }
     sheet('Chọn giao dịch cần xóa', [
-      txt(choices.isEmpty ? 'Không có giao dịch có thể xóa.' : 'Chưa xóa khoản nào. Chọn một khoản để xác nhận.', 14, muted),
+      txt(
+        choices.isEmpty
+            ? 'Không có giao dịch có thể xóa.'
+            : 'Chưa xóa khoản nào. Chọn một khoản để xác nhận.',
+        14,
+        muted,
+      ),
       if (choices.isNotEmpty)
         ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .55),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(page).height * .55,
+          ),
           child: ListView.builder(
             shrinkWrap: true,
             itemCount: choices.length,
             itemBuilder: (_, i) {
               final x = choices[i];
-              final amount = numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1);
+              final amount =
+                  numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1);
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(x['category']),
-                subtitle: Text([localDate(x['date']), if ((x['note'] ?? '') != '') x['note']].join(' · ')),
-                trailing: txt(signed(amount), 14, amount > 0 ? incomeColor : red),
+                subtitle: Text(
+                  [
+                    localDate(x['date']),
+                    if ((x['note'] ?? '') != '') x['note'],
+                  ].join(' · '),
+                ),
+                trailing: txt(
+                  signed(amount),
+                  14,
+                  amount > 0 ? incomeColor : red,
+                ),
                 onTap: () {
                   close();
-                  if (generation != b.sessionGeneration || revision != b.revision) return;
-                  confirmDeletion(Event(x['date'],x['category'],amount,true,'transactions',x));
+                  if (generation != b.sessionGeneration ||
+                      revision != b.revision)
+                    return;
+                  confirmDeletion(transaction(x));
                 },
               );
             },
@@ -1596,27 +1671,71 @@ extension Panels on Home {
   void confirmDeletion(Event e) {
     final generation = b.sessionGeneration, revision = b.revision;
     sheet('Xác nhận xóa', [
-      title(e.name),
-      txt('${signed(e.value)} · ${localDate(e.day)}', 16, red),
-      if ((e.raw['note'] ?? '') != '') txt(e.raw['note']),
+      box(
+        Row(
+          children: [
+            transactionIcon(e),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title(e.name),
+                  txt(localDate(e.day), 13, muted),
+                  if ((e.raw['note'] ?? '') != '')
+                    txt(e.raw['note'], 13, muted),
+                ],
+              ),
+            ),
+            Flexible(
+              child: fit(signed(e.value), 18, e.value < 0 ? red : incomeColor),
+            ),
+          ],
+        ),
+        color: bg,
+      ),
       gap(),
-      button('Xóa', () {
-        close();
-        if (generation != b.sessionGeneration) return;
-        run(() async {
-          if (revision != b.revision) throw 'Sổ đã thay đổi. Hãy chọn lại giao dịch.';
-          await b.edit((data) {
-            final rows = data[e.kind] as List;
-            final index = rows.indexWhere((x) => x['id'] == e.raw['id']);
-            if (index < 0 || jsonEncode(rows[index]) != jsonEncode(e.raw)) throw 'Giao dịch đã thay đổi.';
-            rows.removeAt(index);
-          });
-          if (mounted && generation == b.sessionGeneration) {
-            ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Đã xóa giao dịch.')));
-          }
-        });
-      }),
-      TextButton(onPressed: close, child: const Text('Hủy')),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(onPressed: close, child: const Text('Hủy')),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffbd3146),
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              label: const Text('Xóa'),
+              onPressed: () {
+                close();
+                if (generation != b.sessionGeneration) return;
+                run(() async {
+                  if (revision != b.revision)
+                    throw 'Sổ đã thay đổi. Hãy chọn lại giao dịch.';
+                  await b.edit((data) {
+                    final rows = data[e.kind] as List;
+                    final index = rows.indexWhere(
+                      (x) => x['id'] == e.raw['id'],
+                    );
+                    if (index < 0 ||
+                        jsonEncode(rows[index]) != jsonEncode(e.raw))
+                      throw 'Giao dịch đã thay đổi.';
+                    rows.removeAt(index);
+                  });
+                  if (mounted && generation == b.sessionGeneration) {
+                    ScaffoldMessenger.of(page).showSnackBar(
+                      const SnackBar(content: Text('Đã xóa giao dịch.')),
+                    );
+                  }
+                });
+              },
+            ),
+          ),
+        ],
+      ),
     ]);
   }
 

@@ -867,170 +867,212 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         onPressed: fn,
         style: IconButton.styleFrom(
           backgroundColor:
-              white ? const Color(0xffffd052) : Colors.white.withAlpha(40),
+              white ? const Color(0xffffd052) : const Color(0xaa112b49),
           foregroundColor: white ? const Color(0xff132e6e) : Colors.white,
         ),
         icon: Icon(icon, size: 22),
       );
-  Widget hero() {
+  Widget hero(bool compact) {
     final due = month.where((x) => !x.done);
     final end = DateTime(day.year, day.month + 1, 0);
+    final balance = b.cash(b.today, events);
+    final forecast = b.cash(end, events, forecast: true);
     Widget metric(int sign) => Expanded(
       child: tap(
-        Row(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              radius: 15,
-              backgroundColor: Colors.white12,
-              child: Icon(
-                sign > 0 ? Icons.south_west : Icons.north_east,
-                color:
-                    sign > 0
-                        ? const Color(0xff97fddc)
-                        : const Color(0xffffc29a),
-                size: 17,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  txt(
+            Row(
+              children: [
+                Icon(
+                  sign > 0
+                      ? Icons.south_west_rounded
+                      : Icons.north_east_rounded,
+                  size: 15,
+                  color:
+                      sign > 0
+                          ? const Color(0xff77efd0)
+                          : const Color(0xffffb68c),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
                     sign > 0 ? 'Còn phải thu' : 'Còn phải trả',
-                    12,
-                    Colors.white,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xffc9d6ea),
+                    ),
                   ),
-                  fit(cash(sum(due, sign).abs()), 15, Colors.white),
-                ],
-              ),
+                ),
+              ],
             ),
+            gap(3),
+            fit(cash(sum(due, sign).abs()), 16, Colors.white),
           ],
         ),
         () => go(1, sign > 0 ? 1 : 2),
       ),
     );
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+      margin: EdgeInsets.fromLTRB(12, compact ? 2 : 6, 12, compact ? 6 : 14),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        color: const Color(0xff092a3c),
-        image: DecorationImage(
-          image: AssetImage(dark ? 'assets/bay1.png' : 'assets/bay0.png'),
-          fit: BoxFit.cover,
-          alignment: Alignment.centerRight,
-          colorFilter: const ColorFilter.mode(
-            Color(0x33011e36),
-            BlendMode.darken,
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xff102865).withAlpha(32),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(23),
+        color: const Color(0xff102743),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.start,
         children: [
-          row(
-            tap(
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+          Container(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              compact ? 4 : 10,
+              8,
+              compact ? 6 : 16,
+            ),
+            decoration: BoxDecoration(
+              image: DecorationImage(
+                image: AssetImage(dark ? 'assets/bay1.png' : 'assets/bay0.png'),
+                fit: BoxFit.cover,
+                alignment: Alignment.centerRight,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    assistantAvatar(size: 34),
-                    const SizedBox(width: 7),
-                    txt('Cú Quản Gia', 16, Colors.white, FontWeight.w600),
-                    const Icon(
-                      Icons.keyboard_arrow_down,
-                      color: Colors.white,
-                      size: 18,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: settings,
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            foregroundColor: Colors.white,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              assistantAvatar(size: 29),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: fit(
+                                  compact ? 'Số dư hiện tại' : 'Cú Quản Gia',
+                                  compact ? 13 : 15,
+                                  Colors.white,
+                                ),
+                              ),
+                              const Icon(Icons.expand_more_rounded, size: 18),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
+                    if (compact)
+                      IconButton(
+                        tooltip: hide ? 'Hiện số dư' : 'Ẩn số dư',
+                        onPressed: () => update(() => hide = !hide),
+                        icon: Icon(
+                          hide
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 19,
+                          color: Colors.white,
+                        ),
+                      ),
+                    circle(Icons.notifications_none_rounded, reminders),
+                    circle(Icons.add, () => startEntry(day), white: true),
                   ],
                 ),
-              ),
-              settings,
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                circle(Icons.notifications_none_rounded, reminders),
-                circle(Icons.add, () => startEntry(day), white: true),
-              ],
-            ),
-          ),
-          gap(5),
-          tap(
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                txt('Số dư hiện tại  ', 13, Colors.white),
-                Icon(
-                  hide
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  size: 16,
-                  color: Colors.white,
+                if (!compact) gap(10),
+                FractionallySizedBox(
+                  widthFactor: .69,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      tap(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!compact)
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: txt(
+                                      'Số dư hiện tại',
+                                      13,
+                                      const Color(0xffe1edf9),
+                                      FontWeight.w400,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Icon(
+                                    hide
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    size: 17,
+                                    color: Colors.white,
+                                  ),
+                                ],
+                              ),
+                            fit(cash(balance), compact ? 27 : 32, Colors.white),
+                          ],
+                        ),
+                        () => update(() => hide = !hide),
+                      ),
+                      if (balance == null && !hide)
+                        TextButton(
+                          onPressed: openingBalance,
+                          child: const Text(
+                            'Thiết lập số dư',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        )
+                      else
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              txt(
+                                'Cuối tháng  ',
+                                12,
+                                const Color(0xffd1e0f3),
+                                FontWeight.w400,
+                              ),
+                              txt(
+                                cash(forecast),
+                                13,
+                                !hide && (forecast ?? 0) < 0
+                                    ? const Color(0xffffbc9b)
+                                    : Colors.white,
+                                FontWeight.w600,
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
-            () => update(() => hide = !hide),
           ),
-          FractionallySizedBox(
-            widthFactor: 1,
-            alignment: Alignment.centerLeft,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: fit(cash(b.cash(b.today, events)), 32, Colors.white),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: compact ? 6 : 12,
             ),
-          ),
-          if (b.cash(b.today, events) == null && !hide)
-            TextButton.icon(
-              onPressed: openingBalance,
-              icon: const Icon(
-                Icons.add_circle_outline,
-                size: 16,
-                color: Colors.white,
-              ),
-              label: const Text(
-                'Thiết lập số dư',
-                style: TextStyle(color: Colors.white),
-              ),
-            )
-          else
-            FractionallySizedBox(
-              widthFactor: 1,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: fit(
-                  'Dự kiến cuối tháng  ${cash(b.cash(end, events, forecast: true))}',
-                  12,
-                  Colors.white,
-                ),
-              ),
-            ),
-          gap(10),
-          box(
-            Row(
+            child: Row(
               children: [
                 metric(1),
                 Container(
-                  height: 30,
                   width: 1,
+                  height: 30,
                   color: Colors.white24,
-                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  margin: const EdgeInsets.symmetric(horizontal: 14),
                 ),
                 metric(-1),
               ],
             ),
-            pad: 9,
-            color: const Color(0x66091d35),
           ),
         ],
       ),
@@ -1041,7 +1083,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (c, size) {
       final wide = size.maxWidth >= 720;
       final width = wide ? size.maxWidth * .53 : size.maxWidth;
-      final height = ((size.maxHeight - 430) / 5).clamp(70.0, 76.0);
+      final compact = !week && size.maxHeight < 660;
+      final height = compact ? 48.0 : 72.0;
       final first = week ? day : DateTime(day.year, day.month);
       final start = DateTime(
         first.year,
@@ -1059,10 +1102,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   7;
       final panel = Column(
         children: [
-          hero(),
+          hero(compact),
           Container(
             margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+            padding: EdgeInsets.fromLTRB(8, compact ? 2 : 8, 8, 4),
             decoration: BoxDecoration(
               color: card,
               borderRadius: BorderRadius.circular(24),
@@ -1071,30 +1114,31 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               children: [
                 Row(
                   children: [
-                    IconButton(
-                      tooltip: week ? 'Cả tháng' : 'Xem tuần',
-                      icon: Icon(week ? Icons.calendar_month_outlined : Icons.view_week_outlined, color: green, size: 21),
-                      onPressed: () => update(() => week = !week),
-                    ),
+                    Expanded(child: monthButton()),
                     IconButton(
                       tooltip: 'Kỳ trước',
                       onPressed: () => movePeriod(-1),
                       icon: const Icon(Icons.chevron_left),
                     ),
-                    Expanded(child: monthButton()),
                     IconButton(
                       tooltip: 'Kỳ sau',
                       onPressed: () => movePeriod(1),
                       icon: const Icon(Icons.chevron_right),
                     ),
                     IconButton(
-                      tooltip: 'Về hôm nay',
-                      icon: Icon(Icons.today_rounded, color: green, size: 21),
-                      onPressed: () => update(() => day = b.today),
+                      tooltip: week ? 'Cả tháng' : 'Xem tuần',
+                      icon: Icon(
+                        week
+                            ? Icons.calendar_month_outlined
+                            : Icons.view_week_outlined,
+                        color: green,
+                        size: 21,
+                      ),
+                      onPressed: () => update(() => week = !week),
                     ),
                   ],
                 ),
-                gap(6),
+                gap(compact ? 0 : 8),
                 Row(
                   children: [
                     for (final wd in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'])
@@ -1139,6 +1183,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                       start.month,
                                       start.day + r + i,
                                     ),
+                                    compact,
                                   ),
                                 ),
                             ],
@@ -1146,6 +1191,27 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         ),
                     ],
                   ),
+                ),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (compact)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 8),
+                          Icon(Icons.circle, size: 6, color: incomeColor),
+                          txt('  Thu    ', 12, muted),
+                          Icon(Icons.circle, size: 6, color: red),
+                          txt('  Chi', 12, muted),
+                        ],
+                      ),
+                    TextButton(
+                      onPressed: () => update(() => day = b.today),
+                      child: Text('Hôm nay · ${dm(b.today)}'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1212,7 +1278,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
-  Widget tile(DateTime d) {
+  Widget tile(DateTime d, bool compact) {
     final selected = DateUtils.isSameDay(day, d);
     final today = DateUtils.isSameDay(b.today, d);
     final past = DateUtils.dateOnly(d).isBefore(DateUtils.dateOnly(b.today));
@@ -1245,7 +1311,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ),
     );
     return Semantics(
-      label: '${dm(d)}, $status, ${lunarLabel(d, full: true)}',
+      label:
+          '${dm(d)}, $status, ${lunarLabel(d, full: true)}${compact && income != 0 ? ', thu ${cash(income)}' : ''}${compact && expense != 0 ? ', chi ${cash(-expense)}' : ''}',
       selected: selected,
       child: tap(
         AnimatedContainer(
@@ -1307,21 +1374,48 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              SizedBox(
-                height: 26,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (income != 0)
-                      amount(
-                        income,
-                        selected ? const Color(0xffb2ffdf) : incomeColor,
-                      ),
-                    if (expense != 0)
-                      amount(expense, selected ? const Color(0xffffe2d0) : red),
-                  ],
+              if (compact)
+                SizedBox(
+                  height: 6,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (income != 0)
+                        Icon(
+                          Icons.circle,
+                          size: 5,
+                          color:
+                              selected ? const Color(0xff97ffdc) : incomeColor,
+                        ),
+                      if (income != 0 && expense != 0) const SizedBox(width: 3),
+                      if (expense != 0)
+                        Icon(
+                          Icons.circle,
+                          size: 5,
+                          color: selected ? const Color(0xffffc29a) : red,
+                        ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 26,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (income != 0)
+                        amount(
+                          income,
+                          selected ? const Color(0xffb2ffdf) : incomeColor,
+                        ),
+                      if (expense != 0)
+                        amount(
+                          expense,
+                          selected ? const Color(0xffffe2d0) : red,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1345,7 +1439,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget monthButton() => TextButton(
-    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.only(left: 8),
+      alignment: Alignment.centerLeft,
+    ),
     onPressed: chooseMonth,
     child: AnimatedSwitcher(
       duration:
@@ -1356,6 +1453,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       child: KeyedSubtree(
         key: ValueKey(iso(day)),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             fit('Tháng ${day.month} · ${day.year}', 18),
             if (lunarLabel(day).isNotEmpty)

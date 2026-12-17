@@ -107,6 +107,27 @@ void main() {
     expect(b.cash(DateTime(2026, 12, 31), data, forecast: true), 28765000);
     expect(short(-3085000), '−3,085tr');
   });
+  testWidgets('Lịch thấp: chạm được ngày cuối tháng và mở số tiền trong tuần', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 580);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lịch tài chính'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-2026-12-31')).hitTestable(), findsOneWidget);
+    expect(find.text('+3tr'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('day-2026-12-12')));
+    await t.pumpAndSettle();
+    expect(find.text('+3tr'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   for (final width in [320, 393, 430, 1024]) {
     testWidgets('calendar $width', (t) async {
       t.view.devicePixelRatio = 1;

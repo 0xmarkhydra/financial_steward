@@ -289,6 +289,7 @@ class Book {
   void dispose() => _client.close();
   J data = {};
   int revision = 0;
+  String provider = '';
   String token = '', email = '', userId = '';
   String? _refreshToken, _savedRecord;
   DateTime? _renewAt;
@@ -443,7 +444,7 @@ class Book {
     void Function(String)? onTool,
   }) async {
     final generation = _sessionGeneration;
-    final auth = path == 'auth/register' || path == 'auth/login';
+    final auth = path == 'auth/register' || path == 'auth/login' || path == 'auth/social';
     final renewable = !auth && nativeSession && _refreshToken != null;
     if (renewable && (_renewal != null || !_renewAt!.isAfter(DateTime.now()))) {
       await _renew(generation, token);
@@ -722,16 +723,15 @@ class Book {
     }
   }
 
-  Future<void> signIn(String mail, String password, bool create) async {
+  Future<void> signIn(String mail, String password, bool create, {J? social}) async {
     final generation = ++_sessionGeneration;
     _resetTokens();
     userId = '';
     final response = await api(
-      create ? 'auth/register' : 'auth/login',
+      social != null ? 'auth/social' : create ? 'auth/register' : 'auth/login',
       method: 'POST',
       body: {
-        'email': mail,
-        'password': password,
+        if (social != null) ...social else ...{'email': mail, 'password': password},
         if (nativeSession)
           'device':
               defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android',
@@ -753,6 +753,7 @@ class Book {
       }
       await reload();
       final user = response['user'] as J;
+      provider = social?['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
       _webSignedIn = web;
@@ -852,6 +853,7 @@ class Book {
           return null;
         }
       }
+      provider = me['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
       if (savedLease != null) {

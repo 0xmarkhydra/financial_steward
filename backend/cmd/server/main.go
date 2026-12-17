@@ -116,6 +116,7 @@ func run() error {
 		response(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("POST /api/v1/auth/register", a.register)
+	mux.HandleFunc("POST /api/v1/auth/social", a.social)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/refresh", a.refreshMobile)
 	mux.HandleFunc("GET /api/v1/auth/devices", a.withAuth(a.mobileDevices))
@@ -158,7 +159,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -498,7 +499,12 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 	}
 }
 func (a *server) me(w http.ResponseWriter, r *http.Request, s session) {
-	response(w, 200, map[string]any{"user": s.user})
+	var provider string
+	if err := a.db.QueryRowContext(r.Context(), "SELECT coalesce(provider,'') FROM users WHERE id=$1", s.user.ID).Scan(&provider); err != nil {
+		fail(w, 500, "Không đọc được tài khoản.")
+		return
+	}
+	response(w, 200, map[string]any{"user": s.user, "provider": provider})
 }
 func (a *server) logout(w http.ResponseWriter, r *http.Request, s session) {
 	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", s.hash); err != nil {
@@ -512,14 +518,32 @@ func (a *server) logout(w http.ResponseWriter, r *http.Request, s session) {
 }
 func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session) {
 	var in struct {
+		socialInput
 		Password string `json:"password"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	var hash string
-	err := a.db.QueryRowContext(r.Context(), "SELECT password_hash FROM users WHERE id=$1", s.user.ID).Scan(&hash)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	var hash, provider, subject string
+	err := a.db.QueryRowContext(r.Context(), "SELECT password_hash,coalesce(provider,''),coalesce(subject,'') FROM users WHERE id=$1", s.user.ID).Scan(&hash, &provider, &subject)
+	if err != nil {
+		fail(w, 500, "Không đọc được tài khoản.")
+		return
+	}
+	if provider != "" {
+		if in.Provider != provider {
+			fail(w, 403, "Hãy xác thực bằng tài khoản ban đầu.")
+			return
+		}
+		sub, _, ok := a.verifyIdentity(w, r, in.socialInput)
+		if !ok {
+			return
+		}
+		if sub != subject {
+			fail(w, 403, "Tài khoản xác nhận không khớp.")
+			return
+		}
+	} else if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		fail(w, 403, "Mật khẩu xác nhận không chính xác.")
 		return
 	}

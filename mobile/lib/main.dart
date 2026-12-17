@@ -1,3 +1,5 @@
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';

@@ -1,5 +1,32 @@
 part of 'main.dart';
 
+final _googleReady = GoogleSignIn.instance.initialize();
+
+Future<J?> socialProof(String provider) async {
+  String? token;
+  try {
+    if (provider == 'apple') {
+      final result = await SignInWithApple.getAppleIDCredential(
+        scopes: [AppleIDAuthorizationScopes.email],
+      );
+      token = result.identityToken;
+    } else {
+      await _googleReady;
+      await GoogleSignIn.instance.signOut();
+      final account = await GoogleSignIn.instance.authenticate();
+      token = account.authentication.idToken;
+    }
+  } on SignInWithAppleAuthorizationException catch (e) {
+    if (e.code == AuthorizationErrorCode.canceled) return null;
+    throw 'Apple không xác thực được. Vui lòng thử lại.';
+  } on GoogleSignInException catch (e) {
+    if (e.code == GoogleSignInExceptionCode.canceled) return null;
+    throw 'Google không xác thực được. Vui lòng thử lại.';
+  }
+  if (token == null || token.isEmpty) throw 'Không nhận được mã đăng nhập.';
+  return {'provider': provider, 'idToken': token};
+}
+
 extension Panels on Home {
   Future<DateTime?> pick(DateTime d) => showDatePicker(
     context: page,
@@ -140,6 +167,24 @@ extension Panels on Home {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!kIsWeb && Theme.of(context).platform == TargetPlatform.iOS) ...[
+              for (final apple in [true, false]) ...[
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: apple ? Colors.black : Colors.white,
+                    foregroundColor: apple ? Colors.white : Colors.black,
+                    minimumSize: const Size(44, 50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  onPressed: busy ? null : () => auth(false, apple ? 'apple' : 'google'),
+                  icon: apple ? const Icon(Icons.apple, size: 24) : Image.asset('assets/google_g.png', width: 20, height: 20),
+                  label: Text(apple ? 'Tiếp tục với Apple' : 'Tiếp tục với Google'),
+                ),
+                gap(10),
+              ],
+              const Center(child: Text('hoặc dùng email')),
+              gap(12),
+            ],
             TextField(
               controller: mail,
               autofillHints: const [AutofillHints.email],
@@ -257,11 +302,13 @@ extension Panels on Home {
       );
     },
   );
-  void auth(bool create) => run(() async {
-    if (!mail.text.contains('@') || password.text.isEmpty) {
+  void auth(bool create, [String? provider]) => run(() async {
+    final proof = provider == null ? null : await socialProof(provider);
+    if (!mounted || (provider != null && proof == null)) return;
+    if (proof == null && (!mail.text.contains('@') || password.text.isEmpty)) {
       throw 'Kiểm tra email và mật khẩu.';
     }
-    await b.signIn(mail.text.trim(), password.text, create);
+    await b.signIn(mail.text.trim(), password.text, create, social: proof);
 
     password.clear();
     if (b.nativeSession && !b.remembered) {
@@ -579,11 +626,16 @@ extension Panels on Home {
         Icons.delete_outline,
         () => form(
           'Xóa vĩnh viễn tài khoản',
-          {'password': 'Nhập mật khẩu để xác nhận'},
+          b.provider.isEmpty ? {'password': 'Nhập mật khẩu để xác nhận'} : {},
           (v, d, data) {},
           date: false,
           custom: (v) async {
             final owner = b.userId, generation = b.sessionGeneration;
+            if (b.provider.isNotEmpty) {
+              final proof = await socialProof(b.provider);
+              if (proof == null) throw 'Đã hủy xác nhận xóa tài khoản.';
+              v.addAll(proof);
+            }
             final lease = b.supportsNotifications ? b.notificationLease : null;
             if (lease != null) {
               try {

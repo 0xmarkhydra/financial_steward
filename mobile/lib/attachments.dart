@@ -226,112 +226,224 @@ extension Attachments on Home {
       clearEntry();
       chatFiles.addAll(files);
     });
-    composerFocus.requestFocus();
+    composerFocus.unfocus();
   }
 
-  Widget documentWelcome() => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          assistantAvatar(size: 58),
-          gap(),
-          txt(
-            chatFiles.length == 1
-                ? 'Bạn muốn tìm hiểu gì trong tệp?'
-                : 'Bạn muốn so sánh các tệp thế nào?',
-            20,
-            chatInk,
-            FontWeight.w700,
-          ),
-          gap(8),
-          txt(
-            'Cú chỉ phân tích, không ghi giao dịch. Mỗi lần gửi, AI sẽ nhận phần chữ của các tệp đang chọn. Chạm tên tệp để xem hoặc sửa.',
-            14,
-            chatMuted,
-          ),
-          gap(16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final suggestion in [
-                'Tóm tắt ý chính',
-                'Tìm điểm bất thường',
-                if (chatFiles.length > 1)
-                  'So sánh các tệp'
-                else
-                  'Lập bảng số liệu',
-              ])
-                ActionChip(
-                  label: Text(suggestion),
-                  onPressed: () {
-                    final draft = message.text.trim();
-                    message.value = TextEditingValue(
-                      text: draft.isEmpty ? suggestion : '$draft · $suggestion',
-                      selection: TextSelection.collapsed(
-                        offset:
-                            draft.isEmpty
-                                ? suggestion.length
-                                : draft.length + 3 + suggestion.length,
-                      ),
-                    );
-                    composerFocus.requestFocus();
-                  },
+  Widget documentWelcome() => LayoutBuilder(
+    builder: (context, size) {
+      final multiple = chatFiles.length > 1;
+      final compact = size.maxHeight < 390;
+      Widget suggestions({bool inSheet = false}) => box(
+        Column(
+          children: [
+            for (final (i, (icon, label))
+                in [
+                  (Icons.notes_rounded, 'Tóm tắt ý chính'),
+                  (Icons.manage_search_rounded, 'Tìm điểm bất thường'),
+                  multiple
+                      ? (Icons.compare_arrows_rounded, 'So sánh các tệp')
+                      : (Icons.table_chart_outlined, 'Lập bảng số liệu'),
+                ].indexed) ...[
+              if (i > 0) Divider(height: 1, color: chatLine, indent: 50),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                minTileHeight: compact ? 48 : 52,
+                horizontalTitleGap: 12,
+                minLeadingWidth: 22,
+                leading: Icon(icon, size: 22, color: green),
+                title: txt(label, 15, chatInk, FontWeight.w500),
+                trailing: Icon(
+                  Icons.north_west_rounded,
+                  size: 17,
+                  color: chatMuted,
                 ),
+                onTap: () {
+                  if (inSheet) close();
+                  final draft = message.text.trim();
+                  final text = draft.isEmpty ? label : '$draft · $label';
+                  message.value = TextEditingValue(
+                    text: text,
+                    selection: TextSelection.collapsed(offset: text.length),
+                  );
+                  composerFocus.requestFocus();
+                },
+              ),
             ],
+          ],
+        ),
+        pad: 0,
+      );
+      if (size.maxHeight < 215) {
+        return Center(
+          child: TextButton.icon(
+            icon: const Icon(Icons.lightbulb_outline),
+            onPressed: () {
+              composerFocus.unfocus();
+              sheet('Gợi ý phân tích', [suggestions(inSheet: true)]);
+            },
+            label: const Text('Xem gợi ý phân tích'),
           ),
-        ],
-      ),
-    ),
+        );
+      }
+      return Center(
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!compact) ...[
+                  Image.asset(
+                    'assets/cu-fly.png',
+                    height: (size.maxHeight * .20).clamp(84, 128),
+                    excludeFromSemantics: true,
+                  ),
+                  gap(12),
+                ],
+                Text(
+                  multiple
+                      ? 'Cùng Cú so sánh tài liệu'
+                      : 'Cùng Cú đọc tài liệu',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.6,
+                    color: chatInk,
+                  ),
+                ),
+                if (!compact) ...[
+                  gap(6),
+                  Text(
+                    'Chọn gợi ý hoặc đặt câu hỏi của bạn.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: chatMuted, fontSize: 14),
+                  ),
+                ],
+                gap(compact ? 8 : 24),
+                suggestions(),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
   );
 
-  Widget fileStrip() {
+  Widget fileRow(int i, {bool inSheet = false}) {
+    final count = chatFiles.length;
+    final f = chatFiles[i];
+    final ext = f.name.split('.').last.toLowerCase();
+    final (icon, color) = switch (ext) {
+      'xlsx' || 'csv' || 'tsv' => (Icons.table_chart_rounded, incomeColor),
+      'pdf' => (Icons.picture_as_pdf_rounded, red),
+      _ => (f.image ? Icons.image_outlined : Icons.description_rounded, green),
+    };
+    return Row(
+      children: [
+        Expanded(
+          child: TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.only(left: 14),
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed:
+                aiBusy
+                    ? null
+                    : () {
+                      if (inSheet) close();
+                      reviewFile(f, index: i);
+                    },
+            child: Row(
+              children: [
+                Icon(icon, size: 21, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${count > 1 ? "${i + 1}. " : ""}${f.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: chatInk),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Ngừng phân tích tệp',
+          icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+          onPressed:
+              aiBusy
+                  ? null
+                  : () {
+                    if (inSheet) close();
+                    selectFiles(chatFiles.toList()..removeAt(i));
+                  },
+        ),
+      ],
+    );
+  }
+
+  Widget fileStrip(bool compact) {
     if (loadingFile)
       return const LinearProgressIndicator(
         semanticsLabel: 'Đang đọc tệp trên máy',
       );
     if (chatFiles.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 54,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+    final count = chatFiles.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Column(
         children: [
-          for (final (i, f) in chatFiles.indexed)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: InputChip(
-                avatar: Icon(
-                  f.image ? Icons.image_outlined : Icons.description_outlined,
-                  size: 18,
-                ),
-                label: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: math.min(
-                      190,
-                      MediaQuery.sizeOf(page).width * .48,
-                    ),
-                  ),
-                  child: Text(
-                    '${chatFiles.length > 1 ? "${i + 1}. " : ""}${f.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                onPressed: aiBusy ? null : () => reviewFile(f, index: i),
-                deleteButtonTooltipMessage: 'Ngừng phân tích tệp',
-                onDeleted:
-                    aiBusy
-                        ? null
-                        : () => selectFiles(chatFiles.toList()..removeAt(i)),
-              ),
+          if (!compact) ...[
+            Text(
+              'Mỗi câu hỏi gửi kèm phần chữ trong tệp. Cú không ghi sổ.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
             ),
-          IconButton(
-            tooltip: 'Thêm tệp để so sánh',
-            icon: const Icon(Icons.note_add_outlined),
-            onPressed: aiBusy ? null : () => readFile(),
+            gap(8),
+          ],
+          box(
+            Row(
+              children: [
+                Expanded(
+                  child:
+                      count > (compact ? 1 : 2)
+                          ? TextButton.icon(
+                            onPressed:
+                                aiBusy
+                                    ? null
+                                    : () {
+                                      composerFocus.unfocus();
+                                      sheet('Tệp đang phân tích', [
+                                        for (var i = 0; i < count; i++)
+                                          fileRow(i, inSheet: true),
+                                      ]);
+                                    },
+                            icon: const Icon(Icons.file_copy_outlined),
+                            label: Text('$count tệp đang chọn'),
+                          )
+                          : Column(
+                            children: [
+                              for (var i = 0; i < count; i++) fileRow(i),
+                            ],
+                          ),
+                ),
+                SizedBox(
+                  height: 28,
+                  child: VerticalDivider(width: 1, color: chatLine),
+                ),
+                IconButton(
+                  tooltip: 'Thêm tệp để so sánh',
+                  icon: Icon(Icons.note_add_outlined, color: green, size: 21),
+                  onPressed: aiBusy ? null : () => readFile(),
+                ),
+              ],
+            ),
+            pad: 0,
           ),
         ],
       ),

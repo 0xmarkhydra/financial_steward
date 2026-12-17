@@ -2017,10 +2017,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                     ),
                     gap(24),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: Row(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           for (final (i, (icon, label, prompt))
                               in [
@@ -2064,13 +2066,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                       child: child,
                                     ),
                                   ),
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ActionChip(
-                                  avatar: Icon(icon, size: 17, color: green),
-                                  side: BorderSide(color: chatLine),
-                                  backgroundColor: chatPaper,
-                                  shape: const StadiumBorder(),
+                              child: SizedBox(
+                                width:
+                                    size.maxWidth < 640
+                                        ? (size.maxWidth - 36) / 2
+                                        : 142,
+                                child: OutlinedButton.icon(
+                                  icon: Icon(icon, size: 17, color: green),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 44),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    side: BorderSide(color: chatLine),
+                                    backgroundColor: chatPaper,
+                                    shape: const StadiumBorder(),
+                                  ),
                                   label: Text(
                                     label,
                                     style: TextStyle(
@@ -2738,13 +2749,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
-          if (chatFiles.isNotEmpty && chat.isNotEmpty && !compact)
-            txt(
-              'Đang phân tích tệp · Mỗi câu hỏi gửi kèm phần chữ đã chọn',
-              12,
-              chatMuted,
-            ),
-          fileStrip(),
+          fileStrip(compact),
           if (entryScope case final scope?)
             InputChip(
               label: Text(

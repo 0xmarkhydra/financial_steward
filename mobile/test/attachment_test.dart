@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'dart:typed_data';
 import 'package:app/main.dart';
 import 'package:app/book.dart';
@@ -114,4 +115,42 @@ void main() {
       expect(h.fileMessages, isEmpty);
     },
   );
+
+  testWidgets('Màn hẹp: gợi ý không bị tệp che, bàn phím mở vẫn đổi được tệp', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 580);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetViewInsets);
+    final fonts = FontLoader('Roboto');
+    for (final weight in ['Regular', 'Medium', 'Bold']) {
+      fonts.addFont(rootBundle.load('assets/Roboto-$weight.ttf'));
+    }
+    await fonts.load();
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.update(() => h.active = true);
+    h.go(2);
+    h.selectFiles([
+      for (final name in ['Tháng 1.xlsx', 'Tháng 2.xlsx'])
+        (name: name, text: '100', image: false),
+    ]);
+    await t.pumpAndSettle();
+    expect(
+      t.getBottomLeft(find.text('So sánh các tệp')).dy,
+      lessThan(t.getTopLeft(find.textContaining('Mỗi câu hỏi')).dy),
+    );
+    expect(find.text('2. Tháng 2.xlsx').hitTestable(), findsOneWidget);
+    t.view.viewInsets = const FakeViewPadding(bottom: 275);
+    await t.pumpAndSettle();
+    await t.tap(find.text('2 tệp đang chọn'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Ngừng phân tích tệp').last);
+    await t.pumpAndSettle();
+    expect(h.chatFiles.single.name, 'Tháng 1.xlsx');
+    expect(t.takeException(), isNull);
+  });
 }

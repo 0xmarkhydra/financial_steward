@@ -211,6 +211,18 @@ void main() {
     expect(home.error, isEmpty);
   });
 
+  testWidgets('Quay lại nhanh giữ phiên, đủ 5 phút không thao tác thì khóa', (tester) async {
+    final (home, _, _) = await signedIn(tester, status: 200);
+    home.b.remembered = true;
+    home.trackActivity();
+    home.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(home.obscured, true);
+    home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(home.deviceLocked, false);
+    await tester.pump(const Duration(minutes: 5));
+    expect(home.deviceLocked, true);
+  });
+
   testWidgets('Face ID trả kết quả trước resumed vẫn mở khóa và giữ phiên', (tester) async {
     final (home, _, _) = await signedIn(tester, status: 200);
     home.b.remembered = true;

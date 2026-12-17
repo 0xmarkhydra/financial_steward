@@ -273,6 +273,8 @@ extension Panels on Home {
     if (!create) await openChat('latest');
   });
   void exitAccount() {
+    idleLock?.cancel();
+    lockAt = null;
     receipts = {};
     password.clear();
     showPassword = false;
@@ -385,6 +387,81 @@ extension Panels on Home {
             : DateTime.parse(b.data['cashOpening']['date']),
   );
 
+  void mobileDevices() => run(() async {
+    final generation = b.sessionGeneration, owner = b.userId;
+    final devices = (await b.api('auth/devices'))['devices'] as List;
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final local = MaterialLocalizations.of(page);
+    String stamp(J d) {
+      final time = DateTime.parse(d['createdAt']).toLocal();
+      return '${local.formatShortDate(time)} · ${local.formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: true)}';
+    }
+
+    sheet('Thiết bị đăng nhập', [
+      txt(
+        'Chỉ hiển thị phiên từ ứng dụng di động có hỗ trợ gia hạn.',
+        13,
+        muted,
+      ),
+      if (devices.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('Chưa có phiên di động.'),
+        ),
+      for (final d in devices.cast<J>())
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.smartphone_rounded, color: green),
+          title: Text(d['current'] ? "${d['device']} · Máy này" : d['device']),
+          subtitle: Text(stamp(d)),
+          trailing:
+              d['current']
+                  ? Icon(Icons.check_circle, color: green)
+                  : IconButton(
+                    tooltip: 'Đăng xuất thiết bị',
+                    icon: Icon(Icons.logout, color: red),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: page,
+                        builder:
+                            (c) => AlertDialog(
+                              title: const Text('Đăng xuất thiết bị?'),
+                              content: Text(
+                                "Phiên ${d['device']} đăng nhập lúc ${stamp(d)} sẽ bị thu hồi.",
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(c),
+                                  child: const Text('Hủy'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(c, true),
+                                  child: const Text('Đăng xuất'),
+                                ),
+                              ],
+                            ),
+                      );
+                      if (ok != true ||
+                          !mounted ||
+                          !b.isReminderSession(generation, owner))
+                        return;
+                      close();
+                      await run(() async {
+                        await b.api(
+                          "auth/devices/${d['id']}",
+                          method: 'DELETE',
+                        );
+                      });
+                      if (mounted &&
+                          error.isEmpty &&
+                          b.isReminderSession(generation, owner))
+                        mobileDevices();
+                    },
+                  ),
+        ),
+    ]);
+  });
+
   void settings() => sheet('Cú Quản Gia Thu Chi', [
     box(
       Row(
@@ -456,7 +533,7 @@ extension Panels on Home {
           }
         }),
         b.remembered
-            ? 'Mở khóa khi quay lại ứng dụng'
+            ? 'Khóa sau 5 phút không thao tác'
             : 'Lưu phiên an toàn trên thiết bị',
       ),
     if (b.supportsNotifications && !b.demo)
@@ -473,6 +550,7 @@ extension Panels on Home {
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
+    if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(
       'Hỗ trợ và quyền riêng tư',

@@ -289,6 +289,88 @@ class Book {
   J data = {};
   int revision = 0;
   String token = '', email = '', userId = '';
+  String? _refreshToken, _savedRecord;
+  DateTime? _renewAt;
+  Future<void>? _renewal;
+  void _resetTokens() {
+    token = '';
+    _refreshToken = null;
+    _renewAt = null;
+    remembered = false;
+    _renewal = null;
+    _savedRecord = null;
+  }
+
+  String _record(
+    String access,
+    String refresh,
+    String owner,
+    String lease,
+    DateTime renewAt,
+  ) => jsonEncode({
+    'token': access,
+    'refreshToken': refresh,
+    'owner': owner,
+    'lease': lease,
+    'renewAt': renewAt.toIso8601String(),
+  });
+
+  DateTime _renewTime(J response) {
+    if (response['expiresIn'] != 900 ||
+        response['token'] is! String ||
+        response['refreshToken'] is! String ||
+        (response['token'] as String).length != 43 ||
+        (response['refreshToken'] as String).length != 43) {
+      throw const FormatException('Phiên đăng nhập không hợp lệ.');
+    }
+    return DateTime.now().toUtc().add(const Duration(minutes: 14));
+  }
+
+  Future<void> _renew(int generation, String used) {
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    if (token != used) return Future.value();
+    final pending = _renewal;
+    if (pending != null) return pending;
+    final secret = _refreshToken!;
+    return _renewal = _withSessionStorage(() async {
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      final saved = _savedRecord;
+      if (remembered && (saved == null || await device.read(apiUrl) != saved))
+        throw 'Phiên đã thay đổi.';
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      final result = await _send(
+        'auth/refresh',
+        method: 'POST',
+        body: {'refreshToken': secret},
+      );
+      if (generation != _sessionGeneration || token != used)
+        throw 'Phiên đã thay đổi.';
+      final renewAt = _renewTime(result);
+      final access = result['token'] as String,
+          refresh = result['refreshToken'] as String;
+      final record = remembered ? jsonDecode(saved!) as J : null;
+      final owner = record?['owner'] ?? userId;
+      if (result['user']?['id'] != owner) throw 'Tài khoản đã thay đổi.';
+      token = access;
+      _refreshToken = refresh;
+      _renewAt = renewAt;
+      if (record != null) {
+        final updated = _record(
+          access,
+          refresh,
+          owner,
+          record['lease'],
+          renewAt,
+        );
+        await device.write(apiUrl, updated);
+        if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+        _savedRecord = updated;
+      }
+    }).whenComplete(() {
+      if (generation == _sessionGeneration) _renewal = null;
+    });
+  }
+
   static const url = String.fromEnvironment('API_URL');
   bool get demo => token.isEmpty && !_webSignedIn;
   DateTime get today =>
@@ -301,7 +383,7 @@ class Book {
   void sample() {
     _sessionGeneration++;
     userId = '';
-    token = '';
+    _resetTokens();
     _webSignedIn = false;
     remembered = false;
     revision = 0;
@@ -348,9 +430,45 @@ class Book {
     }
   }
 
-  Future<J> api(String path, {
+  Future<J> api(
+    String path, {
     String method = 'GET',
     J? body,
+    void Function(String)? onDelta,
+    void Function(String)? onTool,
+  }) async {
+    final generation = _sessionGeneration;
+    final auth = path == 'auth/register' || path == 'auth/login';
+    final renewable = !auth && nativeSession && _refreshToken != null;
+    if (renewable && (_renewal != null || !_renewAt!.isAfter(DateTime.now()))) {
+      await _renew(generation, token);
+    }
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    final used = token;
+    Future<J> send() => _send(
+      path,
+      method: method,
+      body: body,
+      onDelta: onDelta,
+      onTool: onTool,
+      bearer: auth ? '' : token,
+    );
+    try {
+      return await send();
+    } on SessionApiError catch (e) {
+      if (!renewable || e.status != 401 || generation != _sessionGeneration)
+        rethrow;
+      await _renew(generation, used);
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      return send();
+    }
+  }
+
+  Future<J> _send(
+    String path, {
+    required String method,
+    J? body,
+    String bearer = '',
     void Function(String)? onDelta,
     void Function(String)? onTool,
   }) async {
@@ -362,8 +480,8 @@ class Book {
     req.headers['Content-Type'] = 'application/json';
     if (web) {
       req.headers['X-Steward-Web'] = '1';
-    } else if (token.isNotEmpty) {
-      req.headers['Authorization'] = 'Bearer $token';
+    } else if (bearer.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $bearer';
     }
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
     if (onDelta != null) req.headers['Accept'] = 'application/x-ndjson';
@@ -593,11 +711,18 @@ class Book {
 
   Future<void> signIn(String mail, String password, bool create) async {
     final generation = ++_sessionGeneration;
+    _resetTokens();
     userId = '';
     final response = await api(
       create ? 'auth/register' : 'auth/login',
       method: 'POST',
-      body: {'email': mail, 'password': password},
+      body: {
+        'email': mail,
+        'password': password,
+        if (nativeSession)
+          'device':
+              defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android',
+      },
     );
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
     if (nativeSession) {
@@ -609,6 +734,11 @@ class Book {
     remembered = false;
     token = web ? '' : response['token'] as String;
     try {
+      if (nativeSession && response['refreshToken'] != null) {
+        userId = response['user']['id'] as String;
+        _renewAt = _renewTime(response);
+        _refreshToken = response['refreshToken'] as String;
+      }
       await reload();
       final user = response['user'] as J;
       email = user['email'] as String;
@@ -616,7 +746,7 @@ class Book {
       _webSignedIn = web;
     } catch (_) {
       if (generation == _sessionGeneration) {
-        token = '';
+        _resetTokens();
         userId = '';
         _webSignedIn = false;
       }
@@ -627,7 +757,8 @@ class Book {
   // The browser owns the HttpOnly cookie. No session secret is stored in Dart or JS.
   Future<bool?> restoreSession() async {
     final generation = ++_sessionGeneration;
-    String? savedOwner, savedLease, savedRecord;
+    _resetTokens();
+    String? savedOwner, savedLease;
     userId = '';
     if (!canRestore) return false;
     try {
@@ -635,7 +766,7 @@ class Book {
         final saved = await _withSessionStorage(() => device.read(apiUrl));
         if (generation != _sessionGeneration) return null;
         if (saved == null || saved.isEmpty) return false;
-        savedRecord = saved;
+        _savedRecord = saved;
         if (!await device.authenticate()) {
           throw 'Xác thực thiết bị chưa thành công.';
         }
@@ -652,6 +783,10 @@ class Book {
           token = record['token'] as String;
           savedOwner = record['owner'] as String;
           savedLease = record['lease'] as String;
+          if(record['refreshToken']!=null){
+            _refreshToken=record['refreshToken'] as String;
+            _renewAt=DateTime.parse(record['renewAt'] as String);
+          }
         } else {
           token = saved;
         }
@@ -659,20 +794,20 @@ class Book {
       }
       final me = await api('me');
       if (generation != _sessionGeneration) return null;
-      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != savedRecord) {
+      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
         if (generation == _sessionGeneration) sample();
         return null;
       }
       if (generation != _sessionGeneration) return null;
       final user = me['user'] as J;
       if (savedOwner != null && user['id'] != savedOwner) {
-        token = '';
+        _resetTokens();
         remembered = false;
         throw 'Tài khoản phiên lưu không khớp. Hãy đăng nhập lại.';
       }
       await reload();
       if (generation != _sessionGeneration) return null;
-      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != savedRecord) {
+      if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
         if (generation == _sessionGeneration) sample();
         return null;
       }
@@ -680,7 +815,7 @@ class Book {
       if (supportsNotifications && savedOwner == null && user['id'] is String &&
           RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(user['id'] as String)) {
         final migrated = await _withSessionStorage(() async {
-          if (generation != _sessionGeneration || await device.read(apiUrl) != savedRecord) return false;
+          if (generation != _sessionGeneration || await device.read(apiUrl) != _savedRecord) return false;
           await device.write(apiUrl, jsonEncode({
             'token': token, 'owner': user['id'], 'lease': notificationLease,
           }));
@@ -706,12 +841,12 @@ class Book {
           final cleared = nativeSession
               ? await _withSessionStorage(() async {
                   if (generation != _sessionGeneration ||
-                      await device.read(apiUrl) != savedRecord) return false;
+                      await device.read(apiUrl) != _savedRecord) return false;
                   if (supportsNotifications && savedOwner == null) {
                     throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt iPhone trước khi đăng nhập lại.';
                   }
                   if (savedOwner != null && savedLease != null) {
-                    await clearNotifications(savedOwner!, lease: savedLease);
+                    await clearNotifications(savedOwner, lease: savedLease);
                   }
                   if (generation != _sessionGeneration) return false;
                   await device.clear(apiUrl);
@@ -742,13 +877,31 @@ class Book {
     }
     if (!await device.authenticate()) return false;
     return _withSessionStorage(() async {
-      if (generation != _sessionGeneration || token != sessionToken) return false;
-      final uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
-      final saved = supportsNotifications && uuid.hasMatch(userId)
-          ? jsonEncode({'token': sessionToken, 'owner': userId, 'lease': notificationLease})
-          : sessionToken;
+      if (generation != _sessionGeneration || token != sessionToken)
+        return false;
+      final uuid = RegExp(
+        r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+      );
+      final saved =
+          _refreshToken != null
+              ? _record(
+                sessionToken,
+                _refreshToken!,
+                userId,
+                notificationLease,
+                _renewAt!,
+              )
+              : supportsNotifications && uuid.hasMatch(userId)
+              ? jsonEncode({
+                'token': sessionToken,
+                'owner': userId,
+                'lease': notificationLease,
+              })
+              : sessionToken;
       await device.write(apiUrl, saved);
-      if (generation != _sessionGeneration || token != sessionToken) return false;
+      if (generation != _sessionGeneration || token != sessionToken)
+        return false;
+      _savedRecord = saved;
       remembered = true;
       return true;
     });
@@ -759,7 +912,13 @@ class Book {
     try {
       if (nativeSession) {
         await _withSessionStorage(() async {
-          if (generation == _sessionGeneration) await device.clear(apiUrl);
+          if (generation == _sessionGeneration) {
+            await device.clear(apiUrl);
+            if(generation==_sessionGeneration){
+              _savedRecord=null;
+              remembered=false;
+            }
+          }
         });
       }
       if (generation == _sessionGeneration) remembered = false;

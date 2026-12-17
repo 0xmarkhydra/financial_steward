@@ -62,6 +62,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool register = false, restoring = false, restoreFailed = false;
   int _restoreAttempt = 0;
   bool active = const bool.fromEnvironment('DEMO');
+  Timer? idleLock;
+  DateTime? lockAt;
+  void trackActivity() {
+    idleLock?.cancel();
+    lockAt = null;
+    if (!active || !b.remembered || deviceLocked || obscured) return;
+    const timeout = Duration(minutes: 5);
+    lockAt = DateTime.now().add(timeout);
+    idleLock = Timer(timeout, () {
+      if (!mounted || !active || !b.remembered || deviceLocked) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      update(() => deviceLocked = true);
+    });
+  }
+
   bool deviceLocked = false, authenticating = false, obscured = false;
   bool unlockOnResume = false;
   AppLifecycleState lifecycle = AppLifecycleState.resumed;
@@ -202,6 +217,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    idleLock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
@@ -237,6 +253,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if ((state == AppLifecycleState.paused ||
               state == AppLifecycleState.hidden) &&
           b.remembered) {
+        if (deviceLocked && !unlockOnResume) lockAt = null;
         deviceLocked = true;
         unlockOnResume = !authenticating;
       }
@@ -244,7 +261,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       if (deviceLocked && unlockOnResume) {
         unlockOnResume = false;
-        unawaited(unlockDevice());
+        if (lockAt?.isAfter(DateTime.now()) == true && idleLock?.isActive == true) {
+          update(() => deviceLocked = false);
+        } else {
+          unawaited(unlockDevice());
+        }
       }
       unawaited(refreshNotifications());
       unawaited(scanPhotos());
@@ -316,6 +337,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
       }
     });
+    if (!deviceLocked) trackActivity();
     if (!deviceLocked && !obscured) unawaited(scanPhotos());
   }
 
@@ -547,6 +569,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (active && b.remembered && !deviceLocked && !obscured && lockAt == null) trackActivity();
     events = b.events(day);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -563,7 +586,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   excluding: obscured || deviceLocked,
                   child: AbsorbPointer(
                     absorbing: obscured || deviceLocked,
-                    child: child,
+                    child: Listener(onPointerDown: (_) => trackActivity(), child: child),
                   ),
                 ),
               if (spark > 0 && active) sparkle(),
@@ -2819,7 +2842,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         ),
                       ],
                     ),
-                    child: child,
+                    child: Listener(onPointerDown: (_) => trackActivity(), child: child),
                   ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,

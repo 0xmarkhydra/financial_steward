@@ -50,12 +50,15 @@ type user struct {
 	Email string `json:"email"`
 }
 type authInput struct {
+	Device   string `json:"device"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 type authResponse struct {
-	Token string `json:"token"`
-	User  user   `json:"user"`
+	Refresh   string `json:"refreshToken,omitempty"`
+	ExpiresIn int    `json:"expiresIn,omitempty"`
+	Token     string `json:"token"`
+	User      user   `json:"user"`
 }
 type stateResponse struct {
 	Revision int64        `json:"revision"`
@@ -114,6 +117,9 @@ func run() error {
 	})
 	mux.HandleFunc("POST /api/v1/auth/register", a.register)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	mux.HandleFunc("POST /api/v1/auth/refresh", a.refreshMobile)
+	mux.HandleFunc("GET /api/v1/auth/devices", a.withAuth(a.mobileDevices))
+	mux.HandleFunc("DELETE /api/v1/auth/devices/{id}", a.withAuth(a.revokeMobile))
 	mux.HandleFunc("POST /api/v1/auth/logout", a.withAuth(a.logout))
 	mux.HandleFunc("GET /api/v1/me", a.withAuth(a.me))
 	mux.HandleFunc("POST /api/v1/push/devices", a.withAuth(a.registerPushDevice))
@@ -152,7 +158,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -329,20 +335,6 @@ func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) 
 	}
 	return true
 }
-func (a *server) issueSession(ctx context.Context, user user) (authResponse, error) {
-	return a.issueSessionForMode(ctx, user, false)
-}
-func (a *server) issueSessionForMode(ctx context.Context, user user, web bool) (authResponse, error) {
-	raw, hash, err := token()
-	if err != nil {
-		return authResponse{}, err
-	}
-	if web {
-		hash = webTokenHash(raw)
-	}
-	_, err = a.db.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '30 days')", hash, user.ID)
-	return authResponse{Token: raw, User: user}, err
-}
 func (a *server) register(w http.ResponseWriter, r *http.Request) {
 	web, ok := a.webAuthMode(w, r)
 	if !ok {
@@ -350,6 +342,10 @@ func (a *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	var in authInput
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Device != "" && (web || (in.Device != "iOS" && in.Device != "Android")) {
+		fail(w, 400, "Thiết bị không hợp lệ.")
 		return
 	}
 	in.Email = normalizedEmail(in.Email)
@@ -387,15 +383,8 @@ func (a *server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Không thể khởi tạo dữ liệu.")
 		return
 	}
-	raw, hashToken, err := token()
+	auth, err := createSession(ctx, tx, user{ID: userID, Email: in.Email}, web, in.Device)
 	if err != nil {
-		fail(w, 500, "Không thể tạo phiên đăng nhập.")
-		return
-	}
-	if web {
-		hashToken = webTokenHash(raw)
-	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')", hashToken, userID); err != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
 	}
@@ -403,7 +392,7 @@ func (a *server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Không thể lưu tài khoản.")
 		return
 	}
-	a.authReply(w, 201, authResponse{Token: raw, User: user{ID: userID, Email: in.Email}}, web)
+	a.authReply(w, 201, auth, web)
 }
 func (a *server) login(w http.ResponseWriter, r *http.Request) {
 	web, ok := a.webAuthMode(w, r)
@@ -412,6 +401,10 @@ func (a *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var in authInput
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Device != "" && (web || (in.Device != "iOS" && in.Device != "Android")) {
+		fail(w, 400, "Thiết bị không hợp lệ.")
 		return
 	}
 	in.Email = normalizedEmail(in.Email)
@@ -427,7 +420,7 @@ func (a *server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Email hoặc mật khẩu không chính xác.")
 		return
 	}
-	auth, err := a.issueSessionForMode(ctx, u, web)
+	auth, err := createSession(ctx, a.db, u, web, in.Device)
 	if err != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
@@ -483,7 +476,7 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 				setWebCookie(w, raw, expiry)
 			}
 		} else {
-			err = a.db.QueryRowContext(ctx, "SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hash).Scan(&u.ID, &u.Email)
+			err = a.db.QueryRowContext(ctx, bearerSessionSQL, hash).Scan(&u.ID, &u.Email, &hash)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			if web {

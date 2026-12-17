@@ -207,8 +207,7 @@ func (a *server) mcpWithAuth(next func(http.ResponseWriter, *http.Request, sessi
 		// First-party fallback for existing mobile/web integrations. Never use
 		// an OAuth access token to authenticate unrelated REST routes.
 		var existing user
-		err = a.db.QueryRowContext(ctx, `SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id
-   WHERE s.token_hash=$1 AND s.expires_at>now()`, h).Scan(&existing.ID, &existing.Email)
+		err = a.db.QueryRowContext(ctx, bearerSessionSQL, h).Scan(&existing.ID, &existing.Email, &h)
 		if err != nil {
 			oauthChallenge(w)
 			return

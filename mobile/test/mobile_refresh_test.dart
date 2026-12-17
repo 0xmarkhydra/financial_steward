@@ -57,13 +57,26 @@ void main() {
       );
       final b = open();
       await b.signIn(user['email']!, 'password', false);
-      expect(await b.enableRememberedSession(), isTrue);
+      expect(b.remembered, isTrue);
+      expect(b.lockEnabled, isFalse);
+      expect(device.saved, isNot(contains('password')));
+      device.unlocked = false;
+      expect(await open().restoreSession(), isTrue);
+      expect(await b.setDeviceLock(true), isFalse);
+      device.unlocked = true;
+      expect(await b.setDeviceLock(true), isTrue);
       final lease = b.notificationLease;
       expired = true;
       await Future.wait([b.api('me'), b.api('state')]);
       expect(count, 1);
       final saved = jsonDecode(device.saved!);
       expect(saved['refreshToken'], refresh());
+      expect(saved['locked'], isTrue);
+      device.unlocked = false;
+      await expectLater(open().restoreSession(), throwsA(isA<String>()));
+      expect(await b.setDeviceLock(false), isFalse);
+      expect(jsonDecode(device.saved!)['locked'], isTrue);
+      device.unlocked = true;
       saved['renewAt'] = '2000-01-01T00:00:00Z';
       device.saved = jsonEncode(saved);
       offline = true;
@@ -77,6 +90,19 @@ void main() {
       expect(await restored.restoreSession(), true);
       expect(count, 2);
       expect(restored.notificationLease, lease);
+      expect(restored.lockEnabled, isTrue);
+      expect(await restored.setDeviceLock(false), isTrue);
+      device.unlocked = false;
+      final reopened = open();
+      expect(await reopened.restoreSession(), isTrue);
+      expect(reopened.lockEnabled, isFalse);
+      expect(reopened.notificationLease, lease);
+      expired = true;
+      await reopened.api('me');
+      expect(count, 3);
+      expect(await open().restoreSession(), isTrue);
+      await reopened.clearDeviceSession();
+      expect(await open().restoreSession(), isFalse);
     },
   );
 }

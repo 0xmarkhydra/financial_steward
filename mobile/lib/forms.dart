@@ -264,6 +264,9 @@ extension Panels on Home {
     await b.signIn(mail.text.trim(), password.text, create);
 
     password.clear();
+    if (b.nativeSession && !b.remembered) {
+      error = 'Chưa lưu được phiên trên máy. Bạn có thể tiếp tục dùng Cú, nhưng cần đăng nhập lại sau khi đóng ứng dụng.';
+    }
     active = true;
     day = b.today;
     tab = 2;
@@ -523,18 +526,17 @@ extension Panels on Home {
       ),
     if (b.nativeSession && !b.demo)
       action(
-        b.remembered ? 'Tắt ghi nhớ đăng nhập' : 'Bật Face ID / vân tay',
+        b.lockEnabled ? 'Tắt khóa ứng dụng' : 'Bật Face ID / vân tay',
         Icons.fingerprint,
         () => run(() async {
-          if (b.remembered) {
-            await b.clearDeviceSession();
-          } else if (!await b.enableRememberedSession()) {
-            throw 'Chưa thể xác thực thiết bị. Kiểm tra Face ID, vân tay hoặc mã khóa.';
+          if (!await b.setDeviceLock(!b.lockEnabled)) {
+            throw 'Chưa thay đổi khóa ứng dụng. Xác thực bằng Face ID, vân tay hoặc mã khóa.';
           }
+          trackActivity();
         }),
-        b.remembered
-            ? 'Khóa sau 5 phút không thao tác'
-            : 'Lưu phiên an toàn trên thiết bị',
+        b.lockEnabled
+            ? 'Khóa khi mở lại hoặc sau 5 phút không thao tác'
+            : b.remembered ? 'Đã ghi nhớ đăng nhập trên máy này' : 'Bảo vệ phiên đăng nhập trên thiết bị',
       ),
     if (b.supportsNotifications && !b.demo)
       action(

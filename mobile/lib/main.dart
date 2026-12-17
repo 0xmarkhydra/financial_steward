@@ -68,11 +68,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void trackActivity() {
     idleLock?.cancel();
     lockAt = null;
-    if (!active || !b.remembered || deviceLocked || obscured) return;
+    if (!active || !b.lockEnabled || deviceLocked || obscured) return;
     const timeout = Duration(minutes: 5);
     lockAt = DateTime.now().add(timeout);
     idleLock = Timer(timeout, () {
-      if (!mounted || !active || !b.remembered || deviceLocked) return;
+      if (!mounted || !active || !b.lockEnabled || deviceLocked) return;
       FocusManager.instance.primaryFocus?.unfocus();
       update(() => deviceLocked = true);
     });
@@ -254,7 +254,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       obscured = state != AppLifecycleState.resumed;
       if ((state == AppLifecycleState.paused ||
               state == AppLifecycleState.hidden) &&
-          b.remembered) {
+          b.lockEnabled) {
         if (deviceLocked && !unlockOnResume) lockAt = null;
         deviceLocked = true;
         unlockOnResume = !authenticating;
@@ -571,7 +571,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (active && b.remembered && !deviceLocked && !obscured && lockAt == null) trackActivity();
+    if (active && b.lockEnabled && !deviceLocked && !obscured && lockAt == null) trackActivity();
     events = b.events(day);
     return MaterialApp(
       debugShowCheckedModeBanner: false,

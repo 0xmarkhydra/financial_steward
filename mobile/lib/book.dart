@@ -97,6 +97,7 @@ class Book {
   final http.Client _client;
   final DeviceSession device;
   bool remembered = false;
+  bool lockEnabled = false;
   bool get nativeSession =>
       !web && device.supported && apiUrl.startsWith('https://');
   final bool web;
@@ -296,6 +297,7 @@ class Book {
     token = '';
     _refreshToken = null;
     _renewAt = null;
+    lockEnabled = false;
     remembered = false;
     _renewal = null;
     _savedRecord = null;
@@ -307,7 +309,9 @@ class Book {
     String owner,
     String lease,
     DateTime renewAt,
+    bool locked,
   ) => jsonEncode({
+    'locked': locked,
     'token': access,
     'refreshToken': refresh,
     'owner': owner,
@@ -361,6 +365,7 @@ class Book {
           owner,
           record['lease'],
           renewAt,
+          lockEnabled,
         );
         await device.write(apiUrl, updated);
         if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
@@ -739,7 +744,6 @@ class Book {
       });
     }
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
-    remembered = false;
     token = web ? '' : response['token'] as String;
     try {
       if (nativeSession && response['refreshToken'] != null) {
@@ -752,6 +756,14 @@ class Book {
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
       _webSignedIn = web;
+      if (_refreshToken != null) {
+        try {
+          if (!await _saveSession(generation, false)) throw 'Phiên đã thay đổi.';
+        } on PlatformException {
+          if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+          // Keep this login usable even if secure storage is temporarily unavailable.
+        }
+      }
     } catch (_) {
       if (generation == _sessionGeneration) {
         _resetTokens();
@@ -775,12 +787,15 @@ class Book {
         if (generation != _sessionGeneration) return null;
         if (saved == null || saved.isEmpty) return false;
         _savedRecord = saved;
-        if (!await device.authenticate()) {
-          throw 'Xác thực thiết bị chưa thành công.';
+        final dynamic record = saved.startsWith('{') ? jsonDecode(saved) : null;
+        // Older records were stored only after enabling device authentication.
+        final locked = record is! Map || record['locked'] != false;
+        if (locked && !await device.authenticate()) {
+          throw 'Chưa mở khóa. Thử lại bằng Face ID, vân tay hoặc mã khóa thiết bị.';
         }
         if (generation != _sessionGeneration) return null;
+        lockEnabled = locked;
         if (saved.startsWith('{')) {
-          final dynamic record = jsonDecode(saved);
           final uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
           if (record is! Map || record['token'] is! String ||
               (record['token'] as String).isEmpty || record['owner'] is! String ||
@@ -824,10 +839,13 @@ class Book {
           RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$').hasMatch(user['id'] as String)) {
         final migrated = await _withSessionStorage(() async {
           if (generation != _sessionGeneration || await device.read(apiUrl) != _savedRecord) return false;
-          await device.write(apiUrl, jsonEncode({
+          final updated = jsonEncode({
             'token': token, 'owner': user['id'], 'lease': notificationLease,
-          }));
-          return generation == _sessionGeneration;
+          });
+          await device.write(apiUrl, updated);
+          if (generation != _sessionGeneration) return false;
+          _savedRecord = updated;
+          return true;
         });
         if (!migrated) {
           if (generation == _sessionGeneration) sample();
@@ -878,18 +896,25 @@ class Book {
     }
   }
 
-  Future<bool> enableRememberedSession() async {
-    final generation = _sessionGeneration, sessionToken = token;
-    if (!nativeSession || demo || token.isEmpty || !await device.available()) {
-      return false;
-    }
-    if (!await device.authenticate()) return false;
-    return _withSessionStorage(() async {
-      if (generation != _sessionGeneration || token != sessionToken)
-        return false;
+  Future<bool> enableRememberedSession() => setDeviceLock(true);
+
+  Future<bool> setDeviceLock(bool enabled) async {
+    final generation = _sessionGeneration;
+    if (!nativeSession || demo || token.isEmpty || !await device.available()) return false;
+    if (generation != _sessionGeneration || !await device.authenticate()) return false;
+    return _saveSession(generation, enabled);
+  }
+
+  Future<bool> _saveSession(int generation, bool locked) =>
+    _withSessionStorage(() async {
+      if (generation != _sessionGeneration) return false;
+      if (remembered && await device.read(apiUrl) != _savedRecord) return false;
+      if (generation != _sessionGeneration) return false;
+      final sessionToken = token;
       final uuid = RegExp(
         r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
       );
+      if (!locked && !uuid.hasMatch(userId)) return false;
       final saved =
           _refreshToken != null
               ? _record(
@@ -898,9 +923,11 @@ class Book {
                 userId,
                 notificationLease,
                 _renewAt!,
+                locked,
               )
-              : supportsNotifications && uuid.hasMatch(userId)
+              : (!locked || supportsNotifications) && uuid.hasMatch(userId)
               ? jsonEncode({
+                if (!locked) 'locked': false,
                 'token': sessionToken,
                 'owner': userId,
                 'lease': notificationLease,
@@ -911,9 +938,9 @@ class Book {
         return false;
       _savedRecord = saved;
       remembered = true;
+      lockEnabled = locked;
       return true;
     });
-  }
 
   Future<void> clearDeviceSession() async {
     final generation = _sessionGeneration;
@@ -922,9 +949,10 @@ class Book {
         await _withSessionStorage(() async {
           if (generation == _sessionGeneration) {
             await device.clear(apiUrl);
-            if(generation==_sessionGeneration){
-              _savedRecord=null;
-              remembered=false;
+            if (generation == _sessionGeneration) {
+              _savedRecord = null;
+              remembered = false;
+              lockEnabled = false;
             }
           }
         });

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,43 +62,47 @@ func (a *server) configureAI() {
 	a.aiClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, error) {
+const dailyAIRequests = 500
+
+func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time.Time, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
 	defer tx.Rollback()
-	var count int
+	var reset time.Time
 	err = tx.QueryRowContext(ctx, `INSERT INTO ai_global_quota(id, requests, reset_at)
 		VALUES (1, 1, now() + interval '24 hours')
 		ON CONFLICT (id) DO UPDATE SET
 		requests = CASE WHEN ai_global_quota.reset_at <= now() THEN 1 ELSE ai_global_quota.requests + 1 END,
 		reset_at = CASE WHEN ai_global_quota.reset_at <= now() THEN now() + interval '24 hours' ELSE ai_global_quota.reset_at END
 		WHERE ai_global_quota.reset_at <= now() OR ai_global_quota.requests < 1000
-		RETURNING requests`).Scan(&count)
+		RETURNING reset_at`).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		err = tx.QueryRowContext(ctx, `SELECT reset_at FROM ai_global_quota WHERE id=1`).Scan(&reset)
+		return false, reset, err
 	}
 	if err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO ai_request_quota(user_id, requests, reset_at)
 		VALUES ($1, 1, now() + interval '24 hours')
 		ON CONFLICT (user_id) DO UPDATE SET
 		requests = CASE WHEN ai_request_quota.reset_at <= now() THEN 1 ELSE ai_request_quota.requests + 1 END,
 		reset_at = CASE WHEN ai_request_quota.reset_at <= now() THEN now() + interval '24 hours' ELSE ai_request_quota.reset_at END
-		WHERE ai_request_quota.reset_at <= now() OR ai_request_quota.requests < 20
-		RETURNING requests`, owner).Scan(&count)
+		WHERE ai_request_quota.reset_at <= now() OR ai_request_quota.requests < $2
+		RETURNING reset_at`, owner, dailyAIRequests).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		err = tx.QueryRowContext(ctx, `SELECT reset_at FROM ai_request_quota WHERE user_id=$1`, owner).Scan(&reset)
+		return false, reset, err
 	}
 	if err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
 	if err = tx.Commit(); err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
-	return true, nil
+	return true, reset, nil
 }
 
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
@@ -254,15 +259,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		finish(reply, true)
 		return
 	}
-	allowed, err := reserveAIRequest(r.Context(), a.db, s.user.ID)
-	if err != nil {
-		fail(w, http.StatusServiceUnavailable, "Không thể kiểm tra giới hạn AI.")
-		return
-	}
-	if !allowed {
-		fail(w, http.StatusTooManyRequests, "Đã hết lượt sử dụng AI. Hãy thử lại sau.")
-		return
-	}
 	var emit func(string) error
 	var event func(string, string) error
 	started := false
@@ -282,6 +278,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		emit = func(delta string) error { return event("delta", delta) }
 	}
+	var err error
+	completed := false
 	var proposal aiProposal
 	var memory string
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
@@ -305,6 +303,36 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
+		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID)
+		if errQuota != nil {
+			fail(w, 503, "Không thể kiểm tra giới hạn AI.")
+			return
+		}
+		if !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(reset).Seconds())+1)))
+			fail(w, 429, "Có thể dùng AI lại lúc "+reset.In(time.FixedZone("ICT", 7*3600)).Format("15:04 ngày 02/01")+".")
+			return
+		}
+		// Keep the global upstream cost cap even on failures.
+		defer func() {
+			if completed {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			tx, e := a.db.BeginTx(ctx, nil)
+			if e != nil {
+				return
+			}
+			defer tx.Rollback()
+			if _, e = tx.ExecContext(ctx, `DELETE FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2 AND requests=1`, s.user.ID, reset); e != nil {
+				return
+			}
+			if _, e = tx.ExecContext(ctx, `UPDATE ai_request_quota SET requests=requests-1 WHERE user_id=$1 AND reset_at=$2 AND requests>1`, s.user.ID, reset); e == nil {
+				_ = tx.Commit()
+			}
+		}()
+
 		proposal, err = aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, memory, financeContext...)
 	}
 	if document && (proposal.call != nil || proposal.Title != "") {
@@ -340,6 +368,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal, err = a.runAITool(r, s, d, input.Messages, financeContext[0], *proposal.call, emit, memory)
 		}
 	}
+	completed = err == nil
 	result := map[string]any{"proposal": proposal}
 	if err == nil && input.Conversation != nil {
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, proposal, sentAt)

@@ -45,12 +45,15 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	}
 	defer db.Close()
 	var wg sync.WaitGroup
+	if _, err = db.Exec("INSERT INTO ai_request_quota VALUES ($1,$2,now()+interval '1 hour')", account.ID, dailyAIRequests-20); err != nil {
+		t.Fatal(err)
+	}
 	results := make(chan bool, 30)
 	for i := 0; i < 30; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ok, err := reserveAIRequest(context.Background(), db, account.ID)
+			ok, _, err := reserveAIRequest(context.Background(), db, account.ID)
 			if err != nil {
 				t.Error(err)
 			}
@@ -88,12 +91,12 @@ func TestAIQuotaLimitsTotalAcrossAccounts(t *testing.T) {
 		}
 	}
 	for i := 0; i < 1000; i++ {
-		ok, err := reserveAIRequest(context.Background(), db, owners[i/20])
+		ok, _, err := reserveAIRequest(context.Background(), db, owners[i/20])
 		if err != nil || !ok {
 			t.Fatalf("request %d: allowed=%v error=%v", i, ok, err)
 		}
 	}
-	if ok, err := reserveAIRequest(context.Background(), db, owners[50]); err != nil || ok {
+	if ok, _, err := reserveAIRequest(context.Background(), db, owners[50]); err != nil || ok {
 		t.Fatalf("request beyond total: allowed=%v error=%v", ok, err)
 	}
 }
@@ -113,25 +116,35 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if calls == 1 {
+			w.WriteHeader(502)
+			return
+		}
 		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Khi nào?\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`)
 	}))
 	defer upstream.Close()
 	a := &server{db: db, aiKey: "test-only-key", aiModel: "test-model", aiEndpoint: upstream.URL, aiClient: upstream.Client()}
-	for i := 0; i < 21; i++ {
+	for i := -1; i <= dailyAIRequests; i++ {
 		req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
 		req.Header.Set("Authorization", "Bearer "+token)
 		out := httptest.NewRecorder()
 		a.withAuth(a.aiReminderProposal)(out, req)
 		want := http.StatusOK
-		if i == 20 {
+		if i == -1 {
+			want = 502
+		}
+		if i == dailyAIRequests {
+			if out.Header().Get("Retry-After") == "" {
+				t.Fatal("missing reset time")
+			}
 			want = http.StatusTooManyRequests
 		}
 		if out.Code != want {
 			t.Fatalf("request %d status = %d, want %d", i, out.Code, want)
 		}
 	}
-	if calls != 20 {
-		t.Fatalf("upstream calls = %d, want 20", calls)
+	if calls != dailyAIRequests+1 {
+		t.Fatalf("upstream calls = %d, wrong daily cap", calls)
 	}
 }
 

@@ -243,6 +243,7 @@ func (a *server) middleware(next http.Handler) http.Handler {
 			case a.origins[origin]:
 				// Only configured first-party web origins receive CORS access.
 				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Expose-Headers", "Retry-After")
 				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Steward-Web")
 				if strings.HasPrefix(r.URL.Path, "/api/v1/") && strings.HasPrefix(origin, "https://") {

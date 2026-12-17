@@ -713,10 +713,14 @@ void main() {
     final home = t.state<Home>(find.byType(Steward));
     await t.tap(find.text('Thu chi'));
     await t.pumpAndSettle();
+    home.message.text = 'Nội dung cũ';
+    home.dictatedText = home.message.text;
     final pointer = await t.startGesture(t.getCenter(find.byKey(const ValueKey('owl-hold'))));
     await t.pump(const Duration(milliseconds: 600));
     await t.pump(const Duration(milliseconds: 350));
     expect(home.dictating, isTrue);
+    expect(home.message.text, isEmpty);
+    expect(home.dictatedText, isNull);
     await notify('notifyStatus','listening');
     await words(0, 'Nhầm');
     await pointer.moveBy(const Offset(0,-90));
@@ -726,6 +730,7 @@ void main() {
     await t.pumpAndSettle();
     expect(home.chat, isEmpty);
     expect(home.message.text, isEmpty);
+    home.message.text = 'Không gửi phần này';
     final owl = await t.startGesture(t.getCenter(find.bySemanticsLabel('Chào Cú')));
     await t.pump(const Duration(milliseconds: 600));
     await notify('notifyStatus','listening');

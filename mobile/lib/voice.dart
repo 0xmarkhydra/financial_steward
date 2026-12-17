@@ -18,10 +18,6 @@ extension ChatVoice on Home {
       onTap: tap,
       onLongPressStart: (_) {
         if (dictating || aiBusy || busy) return;
-        if (message.text.isNotEmpty) {
-          voiceError('Gửi hoặc xóa bản nháp trước khi giữ Cú để nói.');
-          return;
-        }
         if (tab != 2) go(2);
         dictate(hold: true);
       },
@@ -204,10 +200,12 @@ extension ChatVoice on Home {
       }
       return;
     }
-    if (message.text.trim().isNotEmpty || aiBusy) return;
+    if (aiBusy || busy || loadingFile) return;
     composerFocus.unfocus();
     update(() {
       stopVoice();
+      message.clear();
+      dictatedText = null;
       if (hold) holdResult = Completer<String>();
       cancelHold = released = micReady = false;
       voiceLevel.value = 0;

@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-typedef ChatFile = ({String name, String text, bool image});
+typedef ChatFile = ({String name, String text, Uint8List? image});
 
 extension Attachments on Home {
   void fileMenu() {
@@ -79,41 +79,45 @@ extension Attachments on Home {
       }
       if (bytes.isEmpty || bytes.length > maxSize)
         throw 'Chọn tệp có dữ liệu, tối đa 10 MB.';
-      final image = images.contains(ext);
+      if (images.contains(ext)) {
+        final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
+        if (selected.length >= 4) throw 'Mỗi lượt gửi tối đa 4 ảnh.';
+        final remaining =
+            2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
+        final png = await chatPng(bytes, remaining);
+        if (!current()) return;
+        final files = [
+          ...chatFiles,
+          (name: name, text: '[Ảnh đính kèm]', image: png),
+        ];
+        if (documentText(files).runes.length > 24000)
+          throw 'Hãy rút gọn tài liệu trước khi thêm ảnh.';
+        selectFiles(files);
+        return;
+      }
       final content =
-          (image || ext == 'pdf'
+          (ext == 'pdf'
                   ? await extractLocal(
                     bytes,
-                    !image,
+                    true,
                   ).timeout(const Duration(seconds: 45))
                   : await compute(readOffice, (ext, bytes)))
               .replaceAll('\x00', '')
               .trim();
       if (!current()) return;
       if (content.isEmpty)
-        throw 'Không đọc được chữ. Thử ảnh rõ hơn hoặc PDF văn bản không khóa, tối đa 100 trang.';
-      final receipt =
-          image
-              ? transferDraft(content, b.today, useFallbackDate: false)
-              : null;
-      final text =
-          image
-              ? (receipt == null
-                  ? ''
-                  : 'Giao dịch${receipt["date"] == null ? "" : " ngày ${localDate(receipt["date"])}"} · ${money(receipt["amount"])}')
-              : String.fromCharCodes(content.runes.take(24000));
-      final file = (name: name, text: text, image: image);
-      if (!image &&
-          content.runes.length <= 24000 &&
+        throw 'Không đọc được chữ. Thử PDF văn bản không khóa, tối đa 100 trang.';
+      final file = (
+        name: name,
+        text: String.fromCharCodes(content.runes.take(24000)),
+        image: null,
+      );
+      if (content.runes.length <= 24000 &&
           documentText([...chatFiles, file]).runes.length <= 24000) {
         selectFiles([...chatFiles, file]);
         return;
       }
-      await reviewFile(
-        file,
-        local: image ? content : null,
-        cut: !image && content.runes.length > 24000,
-      );
+      await reviewFile(file, cut: content.runes.length > 24000);
     } catch (e) {
       if (current())
         ScaffoldMessenger.of(page).showSnackBar(
@@ -132,12 +136,38 @@ extension Attachments on Home {
     }
   }
 
-  Future<void> reviewFile(
-    ChatFile file, {
-    int? index,
-    String? local,
-    bool cut = false,
-  }) async {
+  Future<Uint8List> chatPng(Uint8List bytes, int remaining) async {
+    for (final edge in [1600, 1120, 800]) {
+      final codec = await ui.instantiateImageCodecWithSize(
+        await ui.ImmutableBuffer.fromUint8List(bytes),
+        getTargetSize: (w, h) {
+          if (w * h > 50000000) throw 'Ảnh quá lớn. Hãy cắt bớt ảnh.';
+          final scale = math.min(1.0, edge / math.max(w, h));
+          return ui.TargetImageSize(
+            width: math.max(1, (w * scale).round()),
+            height: math.max(1, (h * scale).round()),
+          );
+        },
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final data = await frame.image.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (data != null && data.lengthInBytes <= remaining)
+            return Uint8List.sublistView(data);
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    }
+    throw 'Tổng dung lượng ảnh quá lớn. Hãy gửi từng ảnh.';
+  }
+
+  Future<void> reviewFile(ChatFile file, {int? index, bool cut = false}) async {
     final epoch = aiEpoch, generation = b.sessionGeneration;
     var edited = file.text;
     List<ChatFile> selection() {
@@ -153,15 +183,6 @@ extension Attachments on Home {
 
     composerFocus.unfocus();
     await sheet(file.name, [
-      if (local != null) ...[
-        txt('Chữ nhận diện trên máy · không gửi tự động', 13, muted),
-        gap(6),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 105),
-          child: SingleChildScrollView(child: SelectableText(local)),
-        ),
-        gap(),
-      ],
       txt(
         'Chỉ phần bên dưới được gửi cho AI khi bạn gửi tin nhắn. Tệp gốc ở lại trên máy.',
         14,
@@ -190,7 +211,7 @@ extension Attachments on Home {
                     documentText(selection()).runes.length > 24000)
                   txt(
                     edited.trim().isEmpty
-                        ? 'Chọn phần chữ ở trên rồi dán vào ô này.'
+                        ? 'Nhập nội dung để gửi.'
                         : 'Tổng nội dung các tệp tối đa 24.000 ký tự.',
                     13,
                     muted,
@@ -339,7 +360,7 @@ extension Attachments on Home {
     final (icon, color) = switch (ext) {
       'xlsx' || 'csv' || 'tsv' => (Icons.table_chart_rounded, incomeColor),
       'pdf' => (Icons.picture_as_pdf_rounded, red),
-      _ => (f.image ? Icons.image_outlined : Icons.description_rounded, green),
+      _ => (Icons.description_rounded, green),
     };
     return Row(
       children: [
@@ -354,11 +375,28 @@ extension Attachments on Home {
                     ? null
                     : () {
                       if (inSheet) close();
-                      reviewFile(f, index: i);
+                      if (f.image != null) {
+                        sheet(f.name, [
+                          InteractiveViewer(child: Image.memory(f.image!)),
+                        ]);
+                      } else {
+                        reviewFile(f, index: i);
+                      }
                     },
             child: Row(
               children: [
-                Icon(icon, size: 21, color: color),
+                if (f.image != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      f.image!,
+                      width: 36,
+                      height: 36,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  Icon(icon, size: 21, color: color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -398,9 +436,9 @@ extension Attachments on Home {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
         children: [
-          if (!compact) ...[
+          if (!compact || chatFiles.any((f) => f.image != null)) ...[
             Text(
-              'Mỗi câu hỏi gửi kèm phần chữ trong tệp. Cú không ghi sổ.',
+              'Mỗi câu hỏi gửi kèm ảnh và chữ đã chọn cho AI.',
               textAlign: TextAlign.center,
               style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
             ),

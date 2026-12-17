@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -430,5 +431,41 @@ func TestDocumentIsDataOnly(t *testing.T) {
 	_, err := requestAIConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "test", []aiMessage{{Role: "user", Content: "[Tài liệu] Tóm tắt"}, {Role: "assistant", Content: "90k"}, {Role: "user", Content: "[Tài liệu] Khoản đó là gì?"}}, "", "document", "chi 90k")
 	if err == nil {
 		t.Fatal("accepted unexpected write")
+	}
+}
+
+func TestChatImages(t *testing.T) {
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	data, _ := base64.StdEncoding.DecodeString(pixel)
+	if !validChatImages([][]byte{data}) || validChatImages([][]byte{data[:35]}) || validChatImages([][]byte{data, data, data, data, data}) {
+		t.Fatal("invalid PNG validation")
+	}
+	for _, chat := range []bool{true, false} {
+		path, key := "/responses", "input"
+		if chat {
+			path, key = "/chat/completions", "messages"
+		}
+		called := false
+		client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			called = true
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["tools"] != nil {
+				t.Fatal("unexpected tools")
+			}
+			turns := body[key].([]any)
+			parts := turns[len(turns)-1].(map[string]any)["content"].([]any)
+			url := parts[1].(map[string]any)["image_url"]
+			if chat {
+				url = url.(map[string]any)["url"]
+			}
+			if url != "data:image/png;base64,"+pixel || parts[0].(map[string]any)["text"] != "Describe" {
+				t.Fatal("missing image or question")
+			}
+			return nil, io.EOF
+		})}
+		aiConversation(context.Background(), client, "https://example.invalid"+path, "test", "test", []aiMessage{{Role: "user", Content: "Describe"}}, nil, "", [][]byte{data}, "", "document", "Ảnh")
+		if !called {
+			t.Fatal("no request")
+		}
 	}
 }

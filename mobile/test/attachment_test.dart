@@ -44,77 +44,92 @@ void main() {
     );
   });
 
-  testWidgets(
-    'Chỉ gửi phần chữ đã duyệt, không gửi tên tệp hoặc OCR riêng tư',
-    (t) async {
-      final calls = <String>[];
-      final b = Book(
-        web: false,
-        apiUrl: 'https://example.invalid',
-        deviceSession: NoDevice(),
-        client: MockClient((r) async {
-          calls.add(utf8.decode(r.bodyBytes));
-          return http.Response(
-            '{"proposal":{"message":"OK","title":"","timeZone":"","dueAt":""}}',
-            200,
-          );
-        }),
-      );
-      await t.pumpWidget(AIChatApp(b));
-      await t.pumpAndSettle();
-      final h = t.state<AIChatHome>(find.byType(AIChatApp));
-      h.update(() {
-        h.active = true;
-        b.token = 'test';
-        b.userId = 'test';
-      });
-      h.go(2);
-      await t.pumpAndSettle();
-      final preview = h.reviewFile((
-        name: 'private.png',
-        text: '125000',
-        image: true,
-      ), local: 'secret account');
-      await t.pumpAndSettle();
-      await t.enterText(find.byType(TextFormField), '120000');
-      await t.pump();
-      await t.tap(find.text('Dùng để phân tích'));
-      await t.pumpAndSettle();
-      await preview;
-      expect(calls, isEmpty);
-      await t.tap(find.byTooltip('Gửi tin nhắn'));
-      await t.pumpAndSettle();
-      expect(jsonDecode(calls.single)['document'], '120000');
-      expect(calls.single, isNot(contains('secret')));
-      expect(calls.single, isNot(contains('private')));
-      expect(h.chatFiles, hasLength(1));
-      await t.enterText(
-        find.byKey(const ValueKey('assistant-input')),
-        'Khoản này là gì?',
-      );
-      await t.pump();
-      await t.tap(find.byTooltip('Gửi tin nhắn'));
-      await t.pumpAndSettle();
-      final second = jsonDecode(calls.last);
-      expect(second['document'], '120000');
-      expect(second['messages'], hasLength(3));
-      expect(second['messages'][1]['content'], 'OK');
-      h.selectFiles([
-        ...h.chatFiles,
-        (name: 'other.csv', text: '456', image: false),
-      ]);
-      await t.pumpAndSettle();
-      h.ask('So sánh hai tệp');
-      await t.pumpAndSettle();
-      final third = jsonDecode(calls.last);
-      expect(third['document'], 'Tệp 1:\n120000\n\nTệp 2:\n456');
-      expect(third['messages'], hasLength(1));
-      h.newChat();
-      await t.pumpAndSettle();
-      expect(h.chatFiles, isEmpty);
-      expect(h.fileMessages, isEmpty);
-    },
-  );
+  testWidgets('Chỉ gửi phần chữ đã duyệt, không gửi tên tệp hoặc chữ đã bỏ', (
+    t,
+  ) async {
+    final calls = <String>[];
+    final b = Book(
+      web: false,
+      apiUrl: 'https://example.invalid',
+      deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        calls.add(utf8.decode(r.bodyBytes));
+        return http.Response(
+          '{"proposal":{"message":"OK","title":"","timeZone":"","dueAt":""}}',
+          200,
+        );
+      }),
+    );
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      b.token = 'test';
+      b.userId = 'test';
+    });
+    h.go(2);
+    await t.pumpAndSettle();
+    final preview = h.reviewFile((
+      name: 'private.txt',
+      text: 'secret account',
+      image: null,
+    ));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '120000');
+    await t.pump();
+    await t.tap(find.text('Dùng để phân tích'));
+    await t.pumpAndSettle();
+    await preview;
+    expect(calls, isEmpty);
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(jsonDecode(calls.single)['document'], '120000');
+    expect(calls.single, isNot(contains('secret')));
+    expect(calls.single, isNot(contains('private')));
+    expect(h.chatFiles, hasLength(1));
+    await t.enterText(
+      find.byKey(const ValueKey('assistant-input')),
+      'Khoản này là gì?',
+    );
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    final second = jsonDecode(calls.last);
+    expect(second['document'], '120000');
+    expect(second['messages'], hasLength(3));
+    expect(second['messages'][1]['content'], 'OK');
+    h.selectFiles([
+      ...h.chatFiles,
+      (name: 'other.csv', text: '456', image: null),
+    ]);
+    await t.pumpAndSettle();
+    h.ask('So sánh hai tệp');
+    await t.pumpAndSettle();
+    final third = jsonDecode(calls.last);
+    expect(third['document'], 'Tệp 1:\n120000\n\nTệp 2:\n456');
+    expect(third['messages'], hasLength(1));
+    final before = calls.length;
+    await t.runAsync(
+      () => h.readFile(
+        () async => base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(calls, hasLength(before));
+    expect(h.chatFiles.last.image, isNotNull);
+    h.ask('Ảnh này có gì?');
+    await t.pumpAndSettle();
+    final mixed = jsonDecode(calls.last);
+    expect(mixed['images'], [base64Encode(h.chatFiles.last.image!)]);
+    expect(mixed['document'], contains('456'));
+    h.newChat();
+    await t.pumpAndSettle();
+    expect(h.chatFiles, isEmpty);
+    expect(h.fileMessages, isEmpty);
+  });
 
   testWidgets('Màn hẹp: gợi ý không bị tệp che, bàn phím mở vẫn đổi được tệp', (
     t,
@@ -136,7 +151,7 @@ void main() {
     h.go(2);
     h.selectFiles([
       for (final name in ['Tháng 1.xlsx', 'Tháng 2.xlsx'])
-        (name: name, text: '100', image: false),
+        (name: name, text: '100', image: null),
     ]);
     await t.pumpAndSettle();
     expect(

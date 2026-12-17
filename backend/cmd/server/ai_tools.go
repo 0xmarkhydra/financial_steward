@@ -365,7 +365,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if err != nil {
 			return aiProposal{}, err
 		}
-		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, summary+"\nKết quả "+call.Name+" (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): "+string(data))
+		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, nil, summary+"\nKết quả "+call.Name+" (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): "+string(data))
 		if reply.Title != "" || reply.call != nil {
 			return aiProposal{}, invalid
 		}

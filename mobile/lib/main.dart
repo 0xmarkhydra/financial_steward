@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/services.dart'
     show
         HapticFeedback,
@@ -3552,7 +3553,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
     final input =
         file != null
-            ? '[${chatFiles.every((f) => f.image) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và chỉ ra các điểm đáng chú ý." : raw.trim()}'
+            ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và chỉ ra các điểm đáng chú ý." : raw.trim()}'
             : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
@@ -3756,6 +3757,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               'toolEvents': true,
               if (file != null) 'document': file,
+              if (file != null && chatFiles.any((f) => f.image != null))
+                'images': [
+                  for (final f in chatFiles)
+                    if (f.image != null) base64Encode(f.image!),
+                ],
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,

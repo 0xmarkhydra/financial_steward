@@ -977,39 +977,47 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      tap(
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (!compact)
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: txt(
-                                      'Số dư hiện tại',
-                                      13,
-                                      const Color(0xffe1edf9),
-                                      FontWeight.w400,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Icon(
-                                    hide
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    size: 17,
-                                    color: Colors.white,
-                                  ),
-                                ],
+                      if (!compact)
+                        tap(
+                          Row(
+                            children: [
+                              Flexible(
+                                child: txt(
+                                  'Số dư hiện tại',
+                                  13,
+                                  const Color(0xffe1edf9),
+                                  FontWeight.w400,
+                                ),
                               ),
-                            fit(cash(balance), compact ? 27 : 32, Colors.white),
-                          ],
+                              const SizedBox(width: 7),
+                              Icon(
+                                hide
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ],
+                          ),
+                          () => update(() => hide = !hide),
                         ),
-                        () => update(() => hide = !hide),
+                      Tooltip(
+                        message:
+                            hide
+                                ? 'Hiện số dư'
+                                : b.demo
+                                ? 'Ẩn số dư'
+                                : 'Cập nhật số dư qua chat',
+                        child: tap(
+                          fit(cash(balance), compact ? 27 : 32, Colors.white),
+                          hide || b.demo
+                              ? () => update(() => hide = !hide)
+                              : chatBalance,
+                        ),
                       ),
                       if (balance == null && !hide)
                         TextButton(
-                          onPressed: openingBalance,
+                          onPressed: b.demo ? openingBalance : chatBalance,
                           child: const Text(
                             'Thiết lập số dư',
                             style: TextStyle(color: Colors.white),
@@ -2134,7 +2142,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin:
+            running
+                ? const EdgeInsets.only(top: 4)
+                : const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
           color: color.withAlpha(19),
@@ -2158,43 +2169,70 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget pendingReply(String value) {
     final tool = activeTool;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (tool != null) toolLine(tool, running: value.isEmpty),
-        if (value.isNotEmpty)
-          assistantBubble(value, markdown: true)
-        else
-          Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                if (!MediaQuery.disableAnimationsOf(page)) ...[
-                  Image.asset(
-                    "assets/cu-fly.png",
-                    width: 38,
-                    excludeFromSemantics: true,
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.7,
-                      color: chatMuted,
+    if (value.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (tool != null) toolLine(tool),
+          assistantBubble(value, markdown: true),
+        ],
+      );
+    }
+    final prompt = chat.lastOrNull ?? '';
+    final label =
+        tool != null
+            ? 'Đang tổng hợp…'
+            : chatFiles.isNotEmpty
+            ? 'Đang phân tích tài liệu…'
+            : prompt.toLowerCase().contains('số dư')
+            ? 'Đang kiểm tra số dư…'
+            : 'Đang suy nghĩ…';
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: LinearGradient(
+            colors: [
+              const Color(0xff7752ff).withAlpha(dark ? 55 : 24),
+              const Color(0xff34bde5).withAlpha(dark ? 42 : 22),
+              const Color(0xffffbf57).withAlpha(dark ? 32 : 20),
+            ],
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            owlPulse(tool != null),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedSwitcher(
+                    duration:
+                        MediaQuery.disableAnimationsOf(page)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                    child: Text(
+                      label,
+                      key: ValueKey(label),
+                      style: TextStyle(
+                        color: chatInk,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  if (tool != null) toolLine(tool, running: true),
                 ],
-                txt(
-                  tool == null ? 'Đang suy nghĩ…' : 'Đang tổng hợp…',
-                  14,
-                  chatMuted,
-                  FontWeight.w400,
-                ),
-              ],
+              ),
             ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -2300,11 +2338,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         height: 48,
                         child: Row(
                           children: [
-                            Image.asset(
-                              'assets/cu-fly.png',
-                              width: 30,
-                              excludeFromSemantics: true,
-                            ),
+                            const Icon(Icons.auto_awesome_rounded, color: Color(0xff9870fa), size: 17),
                             const SizedBox(width: 4),
                             txt('Đang viết…', 12, chatMuted),
                           ],
@@ -2419,6 +2453,34 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   DateTime? entryDay;
   J? entryPhoto;
+
+  void chatBalance() {
+    go(2);
+    if (aiBusy ||
+        loadingFile ||
+        message.text.isNotEmpty ||
+        chatFiles.isNotEmpty ||
+        entryPhoto != null ||
+        entryDay != null ||
+        entryScope != null) {
+      ScaffoldMessenger.of(page).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Khi sẵn sàng, nhắn Cú: “Số dư hiện tại là 8,5 triệu”.',
+          ),
+        ),
+      );
+      return;
+    }
+    const prompt = 'Số dư hiện tại là ';
+    message.value = const TextEditingValue(
+      text: prompt,
+      selection: TextSelection.collapsed(offset: prompt.length),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tab == 2) composerFocus.requestFocus();
+    });
+  }
 
   void startEntry(DateTime date, {J? photo}) {
     if (b.demo) return entry(date: date);

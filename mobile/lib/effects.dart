@@ -1,6 +1,78 @@
 part of 'main.dart';
 
 extension OwlEffects on Home {
+  Widget owlPulse(bool working) {
+    final still = MediaQuery.disableAnimationsOf(page);
+    const shades = [
+      Color(0xff8254ff),
+      Color(0xff19c5dd),
+      Color(0xffffb632),
+      Color(0xffff72ab),
+      Color(0xff8254ff),
+    ];
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: TweenAnimationBuilder<double>(
+          // The streaming request times out at 48 seconds.
+          duration: still ? Duration.zero : const Duration(seconds: 48),
+          tween: Tween(begin: 0, end: still ? 0 : math.pi * 32),
+          child: Image.asset('assets/cu-fly.png', width: 36, height: 36),
+          builder: (_, phase, owl) {
+            final wave = math.sin(phase);
+            return SizedBox.square(
+              dimension: 54,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.rotate(
+                    angle: phase * (working ? 1.5 : 1),
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const SweepGradient(colors: shades),
+                        boxShadow: [
+                          BoxShadow(
+                            color: shades[working ? 1 : 0].withAlpha(64),
+                            blurRadius: 8 + 3 * wave,
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 41,
+                          height: 41,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: chatPaper,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.translate(offset: Offset(0, 2 * wave), child: owl),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: Transform.scale(
+                      scale: 1 + .2 * wave,
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 15,
+                        color: Color(0xffffa627),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> loadSounds() async {
     try {
       final prefs = await SharedPreferences.getInstance();

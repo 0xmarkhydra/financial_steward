@@ -49,6 +49,44 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Chạm số dư mở chat, không tự gửi hay ghi đè nháp', (t) async {
+    final b = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+        client: MockClient((r) async => http.Response('{}', 200)));
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      b.token = 'test';
+      b.userId = 'user';
+      b.data['cashOpening'] = {'date': iso(b.today), 'amount': 8500000};
+    });
+    h.go(0);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Cập nhật số dư qua chat'));
+    await t.pumpAndSettle();
+    expect(h.tab, 2);
+    expect(h.message.text, 'Số dư hiện tại là ');
+    expect(h.chat, isEmpty);
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    h.update(() {
+      h.chat.add('Bạn · Số dư hiện tại là 8,5 triệu');
+      h.streaming = ValueNotifier('');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Đang kiểm tra số dư…'), findsOneWidget);
+    expect(t.binding.hasScheduledFrame, isFalse);
+    h.update(() => h.streaming = null);
+    h.message.text = 'Bản nháp';
+    h.go(0);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Cập nhật số dư qua chat'));
+    await t.pumpAndSettle();
+    expect(h.message.text, 'Bản nháp');
+  });
+
   testWidgets('Cho phép xóa chỉ ghi sổ sau khi xác nhận đúng khoản', (t) async {
     var writes = 0;
     final b=Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),

@@ -849,13 +849,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  Widget circle(IconData icon, VoidCallback fn, {bool white = false}) =>
+  Widget circle(IconData icon, VoidCallback fn, {bool primary = false}) =>
       IconButton.filled(
+        tooltip: primary ? 'Thêm giao dịch' : 'Nhắc hạn',
         onPressed: fn,
         style: IconButton.styleFrom(
           backgroundColor:
-              white ? const Color(0xffffd052) : const Color(0xaa112b49),
-          foregroundColor: white ? const Color(0xff132e6e) : Colors.white,
+              primary ? const Color(0xff6342da) : card.withAlpha(180),
+          foregroundColor: primary ? Colors.white : ink,
         ),
         icon: Icon(icon, size: 22),
       );
@@ -876,25 +877,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ? Icons.south_west_rounded
                       : Icons.north_east_rounded,
                   size: 15,
-                  color:
-                      sign > 0
-                          ? const Color(0xff77efd0)
-                          : const Color(0xffffb68c),
+                  color: sign > 0 ? incomeColor : red,
                 ),
                 const SizedBox(width: 5),
                 Flexible(
                   child: Text(
                     sign > 0 ? 'Còn phải thu' : 'Còn phải trả',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xffc9d6ea),
-                    ),
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ),
               ],
             ),
             gap(3),
-            fit(cash(sum(due, sign).abs()), 16, Colors.white),
+            fit(cash(sum(due, sign).abs()), 16, ink),
           ],
         ),
         () => go(1, sign > 0 ? 1 : 2),
@@ -905,23 +900,31 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(23),
-        color: const Color(0xff102743),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors:
+              dark
+                  ? const [
+                    Color(0xff252050),
+                    Color(0xff393374),
+                    Color(0xff643b66),
+                  ]
+                  : const [
+                    Color(0xffe1e8ff),
+                    Color(0xffeee5ff),
+                    Color(0xffffdfeb),
+                  ],
+        ),
       ),
       child: Column(
         children: [
           Container(
             padding: EdgeInsets.fromLTRB(
               16,
-              compact ? 4 : 10,
+              compact ? 1 : 6,
               8,
-              compact ? 6 : 16,
-            ),
-            decoration: BoxDecoration(
-              image: DecorationImage(
-                image: AssetImage(dark ? 'assets/bay1.png' : 'assets/bay0.png'),
-                fit: BoxFit.cover,
-                alignment: Alignment.centerRight,
-              ),
+              compact ? 4 : 10,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -935,18 +938,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           onPressed: settings,
                           style: TextButton.styleFrom(
                             padding: EdgeInsets.zero,
-                            foregroundColor: Colors.white,
+                            foregroundColor: ink,
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              assistantAvatar(size: 29),
-                              const SizedBox(width: 8),
                               Flexible(
                                 child: fit(
                                   compact ? 'Số dư hiện tại' : 'Cú Quản Gia',
                                   compact ? 13 : 15,
-                                  Colors.white,
+                                  ink,
                                 ),
                               ),
                               const Icon(Icons.expand_more_rounded, size: 18),
@@ -964,97 +965,125 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               ? Icons.visibility_off_outlined
                               : Icons.visibility_outlined,
                           size: 19,
-                          color: Colors.white,
+                          color: ink,
                         ),
                       ),
                     circle(Icons.notifications_none_rounded, reminders),
-                    circle(Icons.add, () => startEntry(day), white: true),
+                    circle(Icons.add, () => startEntry(day), primary: true),
                   ],
                 ),
-                if (!compact) gap(10),
-                FractionallySizedBox(
-                  widthFactor: .69,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!compact)
-                        tap(
-                          Row(
-                            children: [
-                              Flexible(
-                                child: txt(
-                                  'Số dư hiện tại',
-                                  13,
-                                  const Color(0xffe1edf9),
-                                  FontWeight.w400,
-                                ),
+
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 65,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!compact)
+                            tap(
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: txt(
+                                      'Số dư hiện tại',
+                                      13,
+                                      muted,
+                                      FontWeight.w400,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Icon(
+                                    hide
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    size: 17,
+                                    color: ink,
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 7),
-                              Icon(
+                              () => update(() => hide = !hide),
+                            ),
+                          Tooltip(
+                            message:
                                 hide
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                size: 17,
-                                color: Colors.white,
+                                    ? 'Hiện số dư'
+                                    : b.demo
+                                    ? 'Ẩn số dư'
+                                    : 'Cập nhật số dư qua chat',
+                            child: tap(
+                              fit(
+                                cash(balance),
+                                compact ? 27 : 32,
+                                dark ? ink : const Color(0xff382079),
                               ),
-                            ],
+                              hide || b.demo
+                                  ? () => update(() => hide = !hide)
+                                  : chatBalance,
+                            ),
                           ),
-                          () => update(() => hide = !hide),
-                        ),
-                      Tooltip(
-                        message:
-                            hide
-                                ? 'Hiện số dư'
-                                : b.demo
-                                ? 'Ẩn số dư'
-                                : 'Cập nhật số dư qua chat',
-                        child: tap(
-                          fit(cash(balance), compact ? 27 : 32, Colors.white),
-                          hide || b.demo
-                              ? () => update(() => hide = !hide)
-                              : chatBalance,
+                          if (balance == null && !hide)
+                            TextButton(
+                              onPressed: b.demo ? openingBalance : chatBalance,
+                              child: Text(
+                                'Thiết lập số dư',
+                                style: TextStyle(color: ink),
+                              ),
+                            )
+                          else
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                children: [
+                                  txt(
+                                    'Cuối tháng  ',
+                                    12,
+                                    muted,
+                                    FontWeight.w400,
+                                  ),
+                                  txt(
+                                    cash(forecast),
+                                    13,
+                                    !hide && (forecast ?? 0) < 0 ? red : ink,
+                                    FontWeight.w600,
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 35,
+                      child: Semantics(
+                        label: 'Trò chuyện với Cú',
+                        button: true,
+                        child: holdOwl(
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: SizedBox(
+                              width: compact ? 158 : 142,
+                              child: owlFlight(compact ? 66 : 106),
+                            ),
+                          ),
+                          () => go(2),
                         ),
                       ),
-                      if (balance == null && !hide)
-                        TextButton(
-                          onPressed: b.demo ? openingBalance : chatBalance,
-                          child: const Text(
-                            'Thiết lập số dư',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        )
-                      else
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            children: [
-                              txt(
-                                'Cuối tháng  ',
-                                12,
-                                const Color(0xffd1e0f3),
-                                FontWeight.w400,
-                              ),
-                              txt(
-                                cash(forecast),
-                                13,
-                                !hide && (forecast ?? 0) < 0
-                                    ? const Color(0xffffbc9b)
-                                    : Colors.white,
-                                FontWeight.w600,
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          Padding(
+          Container(
+            margin: EdgeInsets.fromLTRB(8, 0, 8, compact ? 4 : 8),
             padding: EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: compact ? 6 : 12,
+              horizontal: 12,
+              vertical: compact ? 4 : 10,
+            ),
+            decoration: BoxDecoration(
+              color: card.withAlpha(dark ? 164 : 190),
+              borderRadius: BorderRadius.circular(17),
             ),
             child: Row(
               children: [
@@ -1062,7 +1091,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 Container(
                   width: 1,
                   height: 30,
-                  color: Colors.white24,
+                  color: line,
                   margin: const EdgeInsets.symmetric(horizontal: 14),
                 ),
                 metric(-1),

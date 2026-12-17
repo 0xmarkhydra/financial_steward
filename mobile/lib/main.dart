@@ -2315,14 +2315,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     else
                       text,
                     if (index == null)
-                      SizedBox(
-                        height: 48,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.auto_awesome_rounded, color: Color(0xff9870fa), size: 17),
-                            const SizedBox(width: 4),
-                            txt('Đang viết…', 12, chatMuted),
-                          ],
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: SizedBox(
+                          width: 170,
+                          child: owlPulse(
+                            false,
+                            txt('Đang viết…', 13, Colors.white, FontWeight.w600),
+                            writing: true,
+                          ),
                         ),
                       )
                     else if (index == chat.length - 1 ||

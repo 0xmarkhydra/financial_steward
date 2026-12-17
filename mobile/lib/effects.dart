@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 extension OwlEffects on Home {
-  Widget owlPulse(bool working, Widget status) {
+  Widget owlPulse(bool working, Widget status, {bool writing = false}) {
     final still = MediaQuery.disableAnimationsOf(page);
     return RepaintBoundary(
       child: TweenAnimationBuilder<double>(
@@ -21,7 +21,7 @@ extension OwlEffects on Home {
                         const Color(0x422cbbff),
                         .5 + .5 * wave,
                       )!,
-                  blurRadius: 16,
+                  blurRadius: writing ? 8 : 16,
                   offset: const Offset(0, 5),
                 ),
               ],
@@ -31,51 +31,59 @@ extension OwlEffects on Home {
               child: CustomPaint(
                 painter: _OwlSky(phase, working),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 14, 18),
+                  padding:
+                      writing
+                          ? const EdgeInsets.fromLTRB(6, 3, 8, 9)
+                          : const EdgeInsets.fromLTRB(10, 10, 14, 18),
                   child: Row(
                     children: [
                       ExcludeSemantics(
                         child: SizedBox.square(
-                          dimension: 62,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: SweepGradient(
-                                    colors: _OwlSky.colors,
-                                    transform: GradientRotation(phase),
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xff9f76ff),
-                                      blurRadius: 10 + 3 * wave,
+                          dimension: writing ? 36 : 62,
+                          child: FittedBox(
+                            child: SizedBox.square(
+                              dimension: 62,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Container(
+                                    width: 52,
+                                    height: 52,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: SweepGradient(
+                                        colors: _OwlSky.colors,
+                                        transform: GradientRotation(phase),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xff9f76ff),
+                                          blurRadius: 10 + 3 * wave,
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                              const CircleAvatar(
-                                radius: 24,
-                                backgroundColor: Color(0xfff1f5ff),
-                              ),
-                              Transform.translate(
-                                offset: Offset(0, 2.5 * wave),
-                                child: Transform.rotate(
-                                  angle: .08 * wave,
-                                  child: Image.asset(
-                                    'assets/cu-fly.png',
-                                    width: 46,
                                   ),
-                                ),
+                                  const CircleAvatar(
+                                    radius: 24,
+                                    backgroundColor: Color(0xfff1f5ff),
+                                  ),
+                                  Transform.translate(
+                                    offset: Offset(0, 2.5 * wave),
+                                    child: Transform.rotate(
+                                      angle: .08 * wave,
+                                      child: Image.asset(
+                                        'assets/cu-fly.png',
+                                        width: 46,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(child: label!),
                     ],
                   ),
@@ -274,10 +282,16 @@ class _OwlSky extends CustomPainter {
           ).createShader(bounds);
     canvas.drawRect(bounds, paint);
     paint.shader = null;
-    for (var i = 0; i < 10; i++) {
+    final small = size.height < 65;
+    for (var i = 0; i < (small ? 4 : 10); i++) {
       final t = phase + i * 2.4;
-      final x = i < 2 ? 13.0 + i * 55 : size.width * (i - 1) / 9;
-      final y = (i.isEven ? 10.0 : size.height - 19) + math.sin(t) * 3;
+      final x =
+          small
+              ? (i < 2 ? 7.0 : size.width - 10 - i * 4)
+              : i < 2
+              ? 13.0 + i * 55
+              : size.width * (i - 1) / 9;
+      final y = (i.isEven ? 8.0 : size.height - 15) + math.sin(t) * 2;
       final r = (i % 3 == 0 ? 3.5 : 1.6) + math.cos(t);
       paint.color = colors[i % 4];
       canvas.drawPath(
@@ -300,8 +314,13 @@ class _OwlSky extends CustomPainter {
       for (double x = 0; x <= size.width + 4; x += 4) {
         final y =
             size.height -
-            6 +
-            6 * math.sin(x * .032 + phase * (working ? 2 : 1) + i * 1.3);
+            (small ? 4 : 6) +
+            (small ? 3 : 6) *
+                math.sin(
+                  x * (small ? .06 : .032) +
+                      phase * (working ? 2 : 1) +
+                      i * 1.3,
+                );
         if (x == 0) {
           path.moveTo(x, y);
         } else {

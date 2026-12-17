@@ -277,9 +277,13 @@ void main() {
     for (final byte in utf8.encode('{"delta":"**Chào**"}\n')) {
       chunks.add([byte]);
     }
-    await t.pumpAndSettle();
+    // Inspect the live stream before the animation and HTTP timeout finish.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 120));
     expect(t.widget<MarkdownBody>(find.byType(MarkdownBody)).data, '**Chào**');
     expect(home.aiMessages, isEmpty);
+    expect(find.text('Đang viết…'), findsOneWidget);
+    expect(find.text('Đang tổng hợp…'), findsNothing);
     chunks.add(utf8.encode('{"delta":" bạn"}\n{"proposal":{"message":"**Chào** bạn","title":"","dueAt":"","timeZone":""}}\n'));
     unawaited(chunks.close());
     await t.pump();
@@ -287,6 +291,7 @@ void main() {
     expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
     expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
     expect(home.aiMessages.length, 2);
+    expect(find.text('Đang viết…'), findsNothing);
     expect(find.byType(MarkdownBody), findsOneWidget);
     home.message.text = 'Tin nhắn đang viết';
     home.chatDay = book.today.subtract(const Duration(days: 1));

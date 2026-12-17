@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Âm lịch Việt Nam: Tết, tháng nhuận, rằm và múi giờ UTC+7', () {
+    expect(lunarLabel(DateTime(2026, 2, 17)), '1/1');
+    expect(lunarLabel(DateTime(2023, 3, 22), full: true), 'Âm lịch · 1/2/2023 nhuận');
+    expect(lunarLabel(DateTime(2026, 12, 23)), '15');
+    expect(lunarLabel(DateTime(2007, 2, 17)), '1/1');
+  });
+
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,
   ) async {

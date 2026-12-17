@@ -24,12 +24,25 @@ import 'package:flutter/foundation.dart' show kIsWeb, compute;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
+import 'package:vnlunar/vnlunar.dart' show convertSolar2Lunar;
 import 'design.dart';
 part 'forms.dart';
 part 'attachments.dart';
 part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
+
+String lunarLabel(DateTime d, {bool full = false}) {
+  if (d.year < 1800 || d.year > 2199) return '';
+  final [date, month, year, leap] = convertSolar2Lunar(
+    d.day,
+    d.month,
+    d.year,
+    7,
+  );
+  if (full) return 'Âm lịch · $date/$month/$year${leap == 1 ? ' nhuận' : ''}';
+  return date == 1 ? '1/$month${leap == 1 ? 'N' : ''}' : '$date';
+}
 
 void main() => runApp(const Steward());
 
@@ -930,9 +943,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    assistantAvatar(size: 42),
+                    assistantAvatar(size: 34),
                     const SizedBox(width: 7),
-                    txt('Cú Quản Gia', 17, Colors.white, FontWeight.w600),
+                    txt('Cú Quản Gia', 16, Colors.white, FontWeight.w600),
                     const Icon(
                       Icons.keyboard_arrow_down,
                       color: Colors.white,
@@ -951,7 +964,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ],
             ),
           ),
-          gap(12),
+          gap(5),
           tap(
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -1001,7 +1014,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          gap(14),
+          gap(10),
           box(
             Row(
               children: [
@@ -1015,8 +1028,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 metric(-1),
               ],
             ),
-            pad: 11,
-            color: const Color(0x99091d35),
+            pad: 9,
+            color: const Color(0x66091d35),
           ),
         ],
       ),
@@ -1027,7 +1040,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     builder: (c, size) {
       final wide = size.maxWidth >= 720;
       final width = wide ? size.maxWidth * .53 : size.maxWidth;
-      final height = ((size.maxHeight - 430) / 5).clamp(62.0, 76.0);
+      final height = ((size.maxHeight - 430) / 5).clamp(70.0, 76.0);
       final first = week ? day : DateTime(day.year, day.month);
       final start = DateTime(
         first.year,
@@ -1058,6 +1071,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 Row(
                   children: [
                     IconButton(
+                      tooltip: week ? 'Cả tháng' : 'Xem tuần',
+                      icon: Icon(week ? Icons.calendar_month_outlined : Icons.view_week_outlined, color: green, size: 21),
+                      onPressed: () => update(() => week = !week),
+                    ),
+                    IconButton(
                       tooltip: 'Kỳ trước',
                       onPressed: () => movePeriod(-1),
                       icon: const Icon(Icons.chevron_left),
@@ -1068,33 +1086,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       onPressed: () => movePeriod(1),
                       icon: const Icon(Icons.chevron_right),
                     ),
+                    IconButton(
+                      tooltip: 'Về hôm nay',
+                      icon: Icon(Icons.today_rounded, color: green, size: 21),
+                      onPressed: () => update(() => day = b.today),
+                    ),
                   ],
                 ),
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      side: BorderSide.none,
-                      backgroundColor: Colors.transparent,
-                      selectedBackgroundColor: card,
-                      foregroundColor: muted,
-                      selectedForegroundColor: green,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('Tháng')),
-                      ButtonSegment(value: true, label: Text('Tuần')),
-                    ],
-                    selected: {week},
-                    onSelectionChanged: (v) => update(() => week = v.first),
-                  ),
-                ),
-                gap(12),
+                gap(6),
                 Row(
                   children: [
                     for (final wd in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'])
@@ -1117,6 +1116,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       for (int r = 0; r < cells; r += 7)
                         Container(
                           height: height,
+                          decoration:
+                              r == 0
+                                  ? null
+                                  : BoxDecoration(
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: line.withAlpha(90),
+                                        width: .5,
+                                      ),
+                                    ),
+                                  ),
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Row(
                             children: [
@@ -1134,83 +1144,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           ),
                         ),
                     ],
-                  ),
-                ),
-                if (!week)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: muted.withAlpha(25),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            txt('Đã qua', 11, muted),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                border: Border.all(color: green, width: 1.5),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            txt('Hôm nay', 11, green),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: const Color(0xff2055ce),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            txt('Đang chọn', 11, muted),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: row(
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          txt('+ Thu   ', 12, incomeColor),
-                          txt('− Chi    ', 12, red),
-                          txt('k = nghìn · tr = triệu', 10, muted),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => update(() => day = b.today),
-                      child: Text('Về hôm nay · ${dm(b.today)}'),
-                    ),
                   ),
                 ),
               ],
@@ -1300,12 +1233,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : past
             ? 'Đã qua'
             : 'Sắp tới';
+    final lunar = lunarLabel(d);
+    final income = ghost ? 0 : sum(a, 1), expense = ghost ? 0 : sum(a, -1);
+    final special = lunar.startsWith('1/') || lunar == '15';
     Widget amount(int n, Color color) => SizedBox(
-      height: 16,
-      child: n == 0 ? null : fit(hide ? '•••' : short(n), 12, color),
+      height: 13,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: txt(hide ? '•••' : short(n), 11, color, FontWeight.w600),
+      ),
     );
     return Semantics(
-      label: '${dm(d)}, $status',
+      label: '${dm(d)}, $status, ${lunarLabel(d, full: true)}',
       selected: selected,
       child: tap(
         AnimatedContainer(
@@ -1332,7 +1271,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 selected
                     ? const Color(0xff2055ce)
                     : !ghost && past
-                    ? muted.withAlpha(dark ? 19 : 13)
+                    ? Colors.transparent
                     : !ghost && today
                     ? green.withAlpha(22)
                     : null,
@@ -1348,42 +1287,39 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              SizedBox(height: 20, child: fit('${d.day}', 15, dateColor)),
               SizedBox(
-                height: 20,
-                child: Center(
-                  child:
-                      today && !ghost
-                          ? FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                txt('${d.day}', 14, dateColor, FontWeight.w700),
-                                const SizedBox(width: 3),
-                                Container(
-                                  width: 5,
-                                  height: 5,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        selected
-                                            ? const Color(0xffb2ffdf)
-                                            : green,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                          : txt('${d.day}', 14, dateColor, FontWeight.w600),
+                height: 14,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: txt(
+                    lunar,
+                    11,
+                    selected
+                        ? Colors.white
+                        : ghost
+                        ? muted.withAlpha(135)
+                        : special
+                        ? green
+                        : muted,
+                    special ? FontWeight.w700 : FontWeight.w400,
+                  ),
                 ),
               ),
-              amount(
-                ghost ? 0 : sum(a, 1),
-                selected ? const Color(0xffb2ffdf) : incomeColor,
-              ),
-              amount(
-                ghost ? 0 : sum(a, -1),
-                selected ? const Color(0xffffd3b2) : red,
+              SizedBox(
+                height: 26,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (income != 0)
+                      amount(
+                        income,
+                        selected ? const Color(0xffb2ffdf) : incomeColor,
+                      ),
+                    if (expense != 0)
+                      amount(expense, selected ? const Color(0xffffe2d0) : red),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1408,6 +1344,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget monthButton() => TextButton(
+    style: TextButton.styleFrom(padding: EdgeInsets.zero),
     onPressed: chooseMonth,
     child: AnimatedSwitcher(
       duration:
@@ -1416,8 +1353,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               : const Duration(milliseconds: 220),
       transitionBuilder: StewardDesign.transition,
       child: KeyedSubtree(
-        key: ValueKey((day.month, day.year)),
-        child: fit('Tháng ${day.month}  ${day.year}', 18),
+        key: ValueKey(iso(day)),
+        child: Column(
+          children: [
+            fit('Tháng ${day.month} · ${day.year}', 18),
+            if (lunarLabel(day).isNotEmpty)
+              fit(lunarLabel(day, full: true), 12, muted),
+          ],
+        ),
       ),
     ),
   );

@@ -1,7 +1,7 @@
 name: app
 description: Quản gia tài chính
 publish_to: none
-version: 1.0.0+28
+version: 1.0.0+29
 environment:
   sdk: ^3.7.0
 dependencies:
@@ -21,6 +21,7 @@ dependencies:
   file_selector: ^1.1.0
   archive: ^4.7.1
   xml: ^6.6.1
+  vnlunar: 1.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

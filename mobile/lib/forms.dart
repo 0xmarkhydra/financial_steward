@@ -1557,6 +1557,69 @@ extension Panels on Home {
     );
   }
 
+  void chooseDeletion(String query) {
+    final generation = b.sessionGeneration, revision = b.revision;
+    final linked = b.items('cashPlans').map((x) => x['linkedTransactionId']).toSet();
+    final rows = b.items('transactions').where((x) => x['id'] != null && !linked.contains(x['id'])).toList()
+      ..sort((a,b) => (b['date'] as String).compareTo(a['date']));
+    final matches = rows.where((x) => [x['category'], x['note']].any((v) =>
+      v is String && v.trim().isNotEmpty && query.contains(v.trim().toLowerCase()))).toList();
+    final choices = matches.isEmpty ? rows : matches;
+    sheet('Chọn giao dịch cần xóa', [
+      txt(choices.isEmpty ? 'Không có giao dịch có thể xóa.' : 'Chưa xóa khoản nào. Chọn một khoản để xác nhận.', 14, muted),
+      if (choices.isNotEmpty)
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .55),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: choices.length,
+            itemBuilder: (_, i) {
+              final x = choices[i];
+              final amount = numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1);
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(x['category']),
+                subtitle: Text([localDate(x['date']), if ((x['note'] ?? '') != '') x['note']].join(' · ')),
+                trailing: txt(signed(amount), 14, amount > 0 ? incomeColor : red),
+                onTap: () {
+                  close();
+                  if (generation != b.sessionGeneration || revision != b.revision) return;
+                  confirmDeletion(Event(x['date'],x['category'],amount,true,'transactions',x));
+                },
+              );
+            },
+          ),
+        ),
+    ]);
+  }
+
+  void confirmDeletion(Event e) {
+    final generation = b.sessionGeneration, revision = b.revision;
+    sheet('Xác nhận xóa', [
+      title(e.name),
+      txt('${signed(e.value)} · ${localDate(e.day)}', 16, red),
+      if ((e.raw['note'] ?? '') != '') txt(e.raw['note']),
+      gap(),
+      button('Xóa', () {
+        close();
+        if (generation != b.sessionGeneration) return;
+        run(() async {
+          if (revision != b.revision) throw 'Sổ đã thay đổi. Hãy chọn lại giao dịch.';
+          await b.edit((data) {
+            final rows = data[e.kind] as List;
+            final index = rows.indexWhere((x) => x['id'] == e.raw['id']);
+            if (index < 0 || jsonEncode(rows[index]) != jsonEncode(e.raw)) throw 'Giao dịch đã thay đổi.';
+            rows.removeAt(index);
+          });
+          if (mounted && generation == b.sessionGeneration) {
+            ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Đã xóa giao dịch.')));
+          }
+        });
+      }),
+      TextButton(onPressed: close, child: const Text('Hủy')),
+    ]);
+  }
+
   void showEvent(Event e) {
     if (Navigator.canPop(page)) close();
     final editable =
@@ -1625,19 +1688,7 @@ extension Panels on Home {
         action(
           'Xóa giao dịch',
           Icons.delete_outline,
-          () => sheet('Xác nhận xóa', [
-            txt(e.name),
-            gap(),
-            button('Xóa', () {
-              close();
-              run(
-                () => b.edit(
-                  (data) =>
-                      data[e.kind].removeWhere((x) => x['id'] == e.raw['id']),
-                ),
-              );
-            }),
-          ]),
+          () => confirmDeletion(e),
         ),
       if (modulesMap.containsKey(e.kind))
         action('Quản lý', Icons.folder_outlined, () => module(e.kind)),

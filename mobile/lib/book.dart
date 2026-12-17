@@ -521,6 +521,14 @@ class Book {
     if (response.statusCode == 409 && onTool == null) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }
+    if (response.statusCode == 429 && req.url.path.endsWith('/ai/chat')) {
+      final seconds = int.tryParse(response.headers['retry-after'] ?? '');
+      final retry = seconds == null || seconds < 1 || seconds > 86401
+          ? null : DateTime.now().toUtc().add(Duration(hours: 7, seconds: seconds));
+      throw SessionApiError(429, retry == null
+          ? 'Cú đang tạm giới hạn lượt hỏi. Thử lại sau nhé.'
+          : 'Bạn có thể hỏi lại lúc ${retry.hour}:${retry.minute.toString().padLeft(2, '0')} ngày ${dm(retry)} (giờ Việt Nam).');
+    }
     if (response.statusCode >= 300) {
       throw SessionApiError(
         response.statusCode,

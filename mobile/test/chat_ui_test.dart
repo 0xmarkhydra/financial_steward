@@ -49,6 +49,39 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Gửi giọng nói bị giới hạn không điền lại, xóa cần xác nhận riêng', (t) async {
+    var calls = 0;
+    final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
+      client:MockClient((r) async {
+        calls++;
+        return http.Response('{}',429,headers:{'retry-after':'90'});
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active=true;
+      book.token='test';
+      book.userId='user';
+      book.data['transactions']=[{'id':'a','type':'expense','category':'Bim bim','amount':10000,'date':iso(book.today)}];
+    });
+    h.message.text='Xin chào';
+    h.ask(h.message.text,voice:true);
+    await t.pumpAndSettle();
+    expect(h.message.text,isEmpty);
+    expect(h.chat,isEmpty);
+    expect(find.textContaining('giờ Việt Nam'), findsOneWidget);
+    h.ask('Tôi đồng ý xóa');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bim bim').last);
+    await t.pumpAndSettle();
+    expect(find.text('Xác nhận xóa'),findsOneWidget);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    expect(book.items('transactions'),hasLength(1));
+    expect(calls,1);
+  });
+
   testWidgets('một lần mở quét 50 ảnh qua ba đợt và giữ ngày chụp', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));

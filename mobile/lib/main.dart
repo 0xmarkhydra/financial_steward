@@ -45,6 +45,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool scanning = false;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
+  String? dictatedText;
   bool dictating = false,
       cancelHold = false,
       released = false,
@@ -3347,7 +3348,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void ask(String raw) async {
+  void ask(String raw, {bool voice = false}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
@@ -3361,7 +3362,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final scope = entryScope;
-    final typed = raw == message.text;
+    final typed = voice || raw == message.text;
+    voice = voice || (typed && raw == dictatedText);
     final replyToPhoto =
         typed &&
         file == null &&
@@ -3404,7 +3406,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
     void consume() {
       if (scope != null) entryScope = null;
-      if (typed && message.text == raw) {
+      if (typed && (voice || message.text == raw)) {
+        dictatedText = null;
         message.clear();
         if (file == null) clearEntry();
       }
@@ -3413,6 +3416,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     void replyLocally(String answer) {
       consume();
       update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
+    }
+
+    if (file == null && scope == null && photo == null &&
+        RegExp(r'^(?:(?:tôi|mình|em) )?(?:đồng ý |muốn |hãy |giúp tôi )?(?:xóa|xoá|xoa)(?: |$)').hasMatch(s)) {
+      consume();
+      chooseDeletion(s);
+      return;
     }
 
     if (input.trim().runes.length > 2000) {
@@ -3771,7 +3781,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           cause is SessionApiError ? cause.message : '$cause',
                 );
             } else {
-              if (typed && message.text.isEmpty) {
+              if (typed && !voice && message.text.isEmpty) {
                 entryScope = scope;
                 entryDay = date;
                 entryPhoto = photo;
@@ -3780,12 +3790,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   selection: TextSelection.collapsed(offset: raw.length),
                 );
               }
+              if (e is SessionApiError && e.status == 429) {
+                if (chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
+                  update(() => chat.removeLast());
+                }
+                ScaffoldMessenger.of(page)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text(e.message)));
+                return;
+              }
               final status = e is SessionApiError ? e.status : null;
               update(
                 () => chat.add(switch (status) {
                   409 =>
                     'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',
-                  429 => 'Đã hết lượt AI. Hãy thử lại sau.',
+
                   503 => 'AI chưa sẵn sàng. Hãy thử gửi lại sau.',
                   502 ||
                   504 => 'AI chưa trả lời được. Bạn có thể gửi lại tin nhắn.',

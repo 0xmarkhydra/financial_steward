@@ -74,7 +74,7 @@ extension ChatVoice on Home {
         return;
       }
       HapticFeedback.lightImpact();
-      ask(words);
+      ask(words, voice: true);
     } catch (_) {
       if (mounted && holdResult == pending) {
         voiceError('Chưa nhận được lời nói. Giữ Cú để thử lại.');
@@ -278,6 +278,7 @@ extension ChatVoice on Home {
           if (!current()) return;
           final words = result.recognizedWords.trim();
           if (words.isNotEmpty) {
+            dictatedText = words;
             message.value = TextEditingValue(
               text: words,
               selection: TextSelection.collapsed(offset: words.length),

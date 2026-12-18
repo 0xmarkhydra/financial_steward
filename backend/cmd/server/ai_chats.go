@@ -155,7 +155,8 @@ func (a *server) finishChatAction(ctx context.Context, owner string, act aiActio
 	}
 	_, err := a.db.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
-			jsonb_build_object('role','assistant','content',$3::text) ELSE m END ORDER BY n)
+			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',$3::text,
+                'transactionIds',(SELECT result->'transactionIds' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2))) ELSE m END ORDER BY n)
 		FROM jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n))
 		WHERE user_id=$1 AND messages @> jsonb_build_array(jsonb_build_object('pendingKey',$2::text))`, owner, key, text)
 	return err

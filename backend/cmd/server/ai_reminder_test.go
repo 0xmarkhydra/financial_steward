@@ -391,6 +391,24 @@ func TestChatMCPConfirm(t *testing.T) {
 	if err := db.QueryRow("SELECT data->'transactions'->0->>'id' FROM financial_states WHERE user_id=$1", owner.ID).Scan(&txid); err != nil {
 		t.Fatal(err)
 	}
+	var revision int64
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"correct_transaction","arguments":"{\"amount\":65000,\"reason\":\"wrong amount\"}"}]}`))}, nil
+	})}
+	edit := fmt.Sprintf(`{"mode":"chat","consent":true,"owner":"%s","entryTool":"correct_transaction","targetId":"%s","revision":%d,"messages":[{"role":"user","content":"Sửa thành 65k"}]}`, owner.ID, txid, revision)
+	got.Proposal = aiProposal{}
+	if json.Unmarshal(post("chat", edit, 200), &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Args["transactionId"] != txid || got.Proposal.Action.Revision == nil {
+		t.Fatal("missing selected target")
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", strings.Replace(string(payload), txid, "other", 1), 400)
+	if !bytes.Contains(post("confirm", string(payload), 200), []byte(`"transactionIds":["`+txid+`"]`)) {
+		t.Fatal("missing card")
+	}
+	count(1)
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(r.Body)
 		name, args := "list_financial_records", map[string]any{"kind": "transaction"}
@@ -439,7 +457,7 @@ func TestEntryScopes(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt"} {
+	for _, name := range []string{"void_financial_record", "remove_duplicate_debt", "update_debt"} {
 		if allowedEntry(name) {
 			t.Fatal(name)
 		}

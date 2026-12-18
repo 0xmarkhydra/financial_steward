@@ -92,6 +92,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final chat = <String>[];
   bool aiBusy = false;
   Completer<bool>? decision;
+  final transactionCards = <int, List<String>>{};
   final financeCards =
       <int?, ({String label, String title, String date, int amount})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
@@ -171,6 +172,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     financeCards.clear();
+    transactionCards.clear();
     checkInPrompt = null;
     viewingHistory = false;
     conversationId = '';
@@ -2660,6 +2662,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (item['role'] == 'user') {
           chat.add('Bạn · $content');
         } else {
+          linkTransactions(item);
           markdownReplies.add(chat.length);
           chat.add(content);
         }
@@ -2820,6 +2823,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 itemCount: count,
                 itemBuilder: (context, i) {
                   if (showPhoto && i >= chat.length) return photoQuestion(i - chat.length);
+                  if (transactionCards[i] case final ids?) {
+                    return Column(children: [for (final id in ids) savedTransaction(id)]);
+                  }
                   if (financeCards.containsKey(i)) return financeCard(i);
                   if (i == chat.length) {
                     if (decision != null) return financeCard(null);
@@ -3221,14 +3227,101 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
+  void linkTransactions(J result) {
+    final ids = (result['transactionIds'] as List?)?.whereType<String>().toList();
+    if (ids != null && ids.isNotEmpty) transactionCards[chat.length] = ids;
+  }
+
+  Widget savedTransaction(String id) {
+    final row = b.items('transactions').where((x) => x['id'] == id).firstOrNull;
+    if (row == null) {
+      return Align(alignment: Alignment.centerLeft, child: txt('Giao dịch không còn trong sổ', 13, muted));
+    }
+    final e = transactionEvent(row);
+    final color = e.value > 0 ? incomeColor : red;
+    final linked = b.items('cashPlans').any((p) => p['linkedTransactionId'] == id);
+    final generation = b.sessionGeneration, revision = b.revision;
+    bool current() => mounted && !busy && !aiBusy && !deviceLocked && !obscured &&
+        generation == b.sessionGeneration && revision == b.revision;
+    void options() {
+      if (!current()) return;
+      composerFocus.unfocus();
+      sheet('${e.name} · ${signed(e.value)}', [
+        action('Sửa bằng AI', Icons.auto_awesome_rounded, () {
+          if (!current()) return;
+          if (entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
+            ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Hoàn tất ảnh hoặc tệp đang chọn trước khi sửa.')));
+            return;
+          }
+          startTool('correct_transaction', {'id': id, 'name': '${e.name} · ${signed(e.value)}'});
+        }, 'Ví dụ: “Đổi thành 65k”'),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.delete_outline_rounded, color: red),
+          title: Text('Xóa giao dịch', style: TextStyle(color: red)),
+          onTap: () {
+            close();
+            if (current()) confirmDeletion(e);
+          },
+        ),
+      ]);
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: dark ? Colors.white10 : const Color(0xfff5f7fa),
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: linked || aiBusy || busy ? null : options,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                Icon(Icons.check_circle_rounded, size: 19, color: incomeColor),
+                const SizedBox(width: 9),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  txt('Đã ghi · ${localDate(e.day)}', 11, muted),
+                ])),
+                const SizedBox(width: 6),
+                Flexible(child: fit(signed(e.value), 15, color)),
+                if (!linked) Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget financeCard(int? index) {
     final item = financeCards[index]!;
     final pending = index == null ? decision : null;
+    if (pending == null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          Icon(Icons.check_circle_rounded, size: 19, color: incomeColor),
+          const SizedBox(width: 8),
+          Expanded(child: Text(
+            [item.label, if (item.title.isNotEmpty) item.title, item.date]
+                .where((part) => part.isNotEmpty).join(' · '),
+            maxLines: 2, overflow: TextOverflow.ellipsis,
+          )),
+          if (item.amount >= 0) Flexible(child: fit(cash(item.amount), 15, chatInk)),
+        ]),
+      );
+    }
     final income = item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
     final deleting = item.label.startsWith('Xóa');
     final accent = deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
     void choose(bool save) {
-      if (pending != null && !pending.isCompleted) pending.complete(save);
+      if (!pending.isCompleted) pending.complete(save);
     }
 
     return Align(
@@ -3260,9 +3353,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   radius: 21,
                   backgroundColor: dark ? Colors.white12 : Colors.white,
                   child: Icon(
-                    pending == null
-                        ? Icons.check_rounded
-                        : item.title == 'Ăn uống'
+                    item.title == 'Ăn uống'
                         ? Icons.restaurant_rounded
                         : income
                         ? Icons.south_west_rounded
@@ -3270,8 +3361,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     color:
                         dark
                             ? Colors.white
-                            : pending == null
-                            ? const Color(0xff09865f)
                             : accent,
                   ),
                 ),
@@ -3290,7 +3379,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                       Text(
                         [
-                          if (pending == null) 'Đã ghi sổ',
                           item.label,
                           if (item.date.isNotEmpty) item.date,
                         ].join(' · '),
@@ -3316,7 +3404,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            if (pending != null) ...[
+            ...[
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -3477,6 +3565,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               args['title'] ??
               args['name'])
           as String,
+      if (targetName != null && args['category'] != null)
+        'Danh mục mới: ${args["category"]}',
       for (final row in (args['items'] as List? ?? []))
         "${row['date']} · ${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
       for (final row in (args['installments'] as List? ?? []))
@@ -3606,7 +3696,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       await b.reload();
       if (current())
         update(() {
-          financeCards[chat.length] = item;
+          linkTransactions(result);
+          if (!transactionCards.containsKey(chat.length)) {
+            financeCards[chat.length] = item;
+          }
           chat.add('Đã ghi sổ.\n$detail');
         });
     } catch (e) {

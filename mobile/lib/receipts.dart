@@ -309,6 +309,7 @@ extension Receipts on Home {
     if (!current()) return;
     update(() {
       for (final e in done) {
+        transactionCards[chat.length] = [e['id'] as String];
         chat.add(
           'Đã ghi chi ${cash(e["amount"])} · ${e["category"]} · ${e["date"]} từ ảnh chuyển khoản.',
         );

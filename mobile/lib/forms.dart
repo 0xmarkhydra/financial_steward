@@ -1727,6 +1727,15 @@ extension Panels on Home {
     return amounts;
   }
 
+  Event transactionEvent(J x) => Event(
+      x['date'],
+      x['category'],
+      numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1),
+      true,
+      'transactions',
+      x,
+    );
+
   void chooseDeletion(String query) {
     final generation = b.sessionGeneration, revision = b.revision;
     final linked =
@@ -1765,16 +1774,8 @@ extension Panels on Home {
             )
             .toList();
     final choices = named.isEmpty ? candidates : named;
-    Event transaction(J x) => Event(
-      x['date'],
-      x['category'],
-      numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1),
-      true,
-      'transactions',
-      x,
-    );
     if (choices.length == 1 && (named.isNotEmpty || amounts.length == 1)) {
-      confirmDeletion(transaction(choices.single));
+      confirmDeletion(transactionEvent(choices.single));
       return;
     }
     sheet('Chọn giao dịch cần xóa', [
@@ -1816,7 +1817,7 @@ extension Panels on Home {
                   if (generation != b.sessionGeneration ||
                       revision != b.revision)
                     return;
-                  confirmDeletion(transaction(x));
+                  confirmDeletion(transactionEvent(x));
                 },
               );
             },

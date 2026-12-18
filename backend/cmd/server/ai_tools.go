@@ -44,7 +44,8 @@ func aiWritable(name string) bool {
 }
 
 var entryTargets = map[string]string{
-	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
+	"correct_transaction": "transactionId",
+	"record_debt":         "", "create_phuong_group": "", "record_debt_payment": "debtId",
 	"set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
 }
 
@@ -319,8 +320,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	now := time.Now().In(time.FixedZone("ICT", 7*3600))
 	if allowedEntry(call.Name) || (call.revision != nil && agentWrite(call.Name)) {
-		if call.revision == nil {
-			for _, k := range []string{"debtId", "loanId", "groupId"} {
+		if call.revision == nil || call.target != "" {
+			for _, k := range []string{"debtId", "loanId", "groupId", "transactionId"} {
 				if _, ok := args[k]; ok {
 					return aiProposal{}, invalid
 				}

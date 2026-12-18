@@ -430,12 +430,14 @@ void main() {
     };
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
       final path = request.url.path;
-      if (path.endsWith('/state')) return http.Response('{"revision":2,"data":{}}', 200);
+      if (path.endsWith('/state')) return http.Response(jsonEncode({'revision':2,'data':{'transactions':[
+        for (final id in ['other', 'chosen']) {'id':id, ...action['arguments'] as Map},
+      ]}}), 200, headers: {'content-type':'application/json; charset=utf-8'});
       final body = jsonDecode(utf8.decode(request.bodyBytes));
       if (path.endsWith('/confirm')) {
         expect(body, {'confirmed': true, 'action': action});
         writes++;
-        return http.Response('{"saved":true}', 200);
+        return http.Response('{"saved":true,"transactionIds":["chosen"]}', 200);
       }
       expect(body['mode'], 'chat');
       sent.add(body['messages'].last['content']);
@@ -460,6 +462,22 @@ void main() {
     await say('Chi ăn trưa 85k');
     expect(writes, 1);
     expect(home.chat.last, contains('Đã ghi sổ'));
+    final card = find.textContaining('Đã ghi ·');
+    await t.tap(card);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa giao dịch'));
+    await t.pumpAndSettle();
+    expect(find.text('Xác nhận xóa'), findsOneWidget);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    await t.tap(card);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sửa bằng AI'));
+    await t.pumpAndSettle();
+    expect(home.entryScope?.tool, 'correct_transaction');
+    expect(home.entryScope?.id, 'chosen');
+    home.update(home.clearEntry);
+    book.data['transactions'] = [];
     home.update(() => home.receipts = {'pending': [
       {'id': 'private', 'key': 'secret', 'amount': 85000, 'date': '2026-12-16', 'time':'12:10','outgoing':true},
       {'id': 'other', 'amount': 35000, 'date': '2026-12-16', 'time':'14:20'},

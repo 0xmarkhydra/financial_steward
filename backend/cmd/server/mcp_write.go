@@ -890,6 +890,18 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 		record = map[string]any{"affectedRecord": record, "reason": args["reason"], "operation": name}
 	}
 	result := map[string]any{"saved": true, "revision": revision, "record": record, "currency": "VND", "note": "Recorded only; no money transferred"}
+	switch name {
+	case "record_transaction":
+		result["transactionIds"] = []string{record.(finance.Transaction).ID}
+	case "record_transactions":
+		var ids []string
+		for _, row := range record.([]any) {
+			ids = append(ids, row.(finance.Transaction).ID)
+		}
+		result["transactionIds"] = ids
+	case "correct_transaction":
+		result["transactionIds"] = []any{args["transactionId"]}
+	}
 	raw, err = json.Marshal(result)
 	if err != nil {
 		return nil, fmt.Errorf("cannot serialize receipt")

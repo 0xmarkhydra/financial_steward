@@ -282,8 +282,8 @@ func amount(n float64) bool {
 	return !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 && n <= maxAmount && math.Trunc(n) == n
 }
 func validDate(s string) bool {
-	d, e := time.Parse("2006-01-02", s)
-	return e == nil && d.Format("2006-01-02") == s
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
 }
 func unique(m map[string]bool, id string) bool {
 	if id == "" || len(id) > 100 || m[id] {
@@ -342,7 +342,7 @@ func (d Data) Validate() error {
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
 	}
-	ids := map[string]bool{}
+	ids := make(map[string]bool, len(d.Debts)+len(d.Transactions)+len(d.Payments))
 	totals := map[string]float64{}
 	for _, v := range d.Debts {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||

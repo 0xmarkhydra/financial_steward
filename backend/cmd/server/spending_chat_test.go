@@ -133,6 +133,25 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	refund := send(token, "record_refund", args)
 	send(token, "record_refund", args)
 	ask(token, 130000)
+	t.Run("read committed totals while a write is pending", func(t *testing.T) {
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err = tx.ExecContext(ctx, "UPDATE financial_states SET revision=revision+1 WHERE user_id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM spend_items WHERE user_id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		short, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_, card, err := a.spendReply(short, owner, spendCommand{"query", "day", "ăn uống", 0}, now)
+		if err != nil || card == nil || card.Amount == nil || *card.Amount != 130000 {
+			t.Fatal(card, err)
+		}
+	})
 	if text, _, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "day", key: "ăn uống"}, now); err != nil || !strings.Contains(text, "3 khoản chi · Đã hoàn 40.000") {
 		t.Fatal(text, err)
 	}

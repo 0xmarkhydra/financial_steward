@@ -211,14 +211,37 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 	if cmd.op == "help" {
 		return "Chưa đổi hạn mức. Bạn có thể nói “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày” hoặc “Tắt nhắc ăn uống mỗi ngày”.", nil, nil
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", nil, err
+	// Totals, rules and breakdown must see the same committed revision.
+	// Only rebuilds and rule changes need to serialize with financial writes.
+	var tx *sql.Tx
+	var err error
+	if cmd.op == "query" || cmd.op == "list" {
+		tx, err = a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return "", nil, err
+		}
+		var ready bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM financial_states s
+ JOIN spend_index i USING(user_id) WHERE s.user_id=$1 AND i.revision=s.revision AND i.path_version=1)`, owner).Scan(&ready)
+		if err != nil || !ready {
+			tx.Rollback()
+			if err != nil {
+				return "", nil, err
+			}
+			tx = nil
+		}
+	}
+	if tx == nil {
+		tx, err = a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return "", nil, err
+		}
+		if err = ensureSpendIndex(ctx, tx, owner); err != nil {
+			tx.Rollback()
+			return "", nil, err
+		}
 	}
 	defer tx.Rollback()
-	if err = ensureSpendIndex(ctx, tx, owner); err != nil {
-		return "", nil, err
-	}
 	message, card, err := cmd.execute(ctx, tx, owner, now)
 	if err != nil {
 		return "", nil, err

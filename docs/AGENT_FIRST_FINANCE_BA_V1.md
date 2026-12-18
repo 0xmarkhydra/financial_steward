@@ -104,3 +104,17 @@ Trong `backend`: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/s
 |100.000|1.276|1.026|60,94|629,83|263,63|
 
 Chỉ record_transaction và record_transactions cập nhật theo dòng mới. Vẫn khóa sổ, kiểm tra toàn bộ dữ liệu và ghi cùng giao dịch SQL. Mốc thiếu hoặc lệch phải đọc lại lịch sử. JSONB vẫn phải ghi lại bên trong PostgreSQL. Số đo chưa bao gồm HTTP, LLM, tải đồng thời hay môi trường triển khai. Lần đầu ở 100.000 dòng vẫn vượt mục tiêu. Không suy rộng kết quả sang sửa, xóa, các loại ghi khác hoặc tìm kiếm lịch sử.
+
+### Đọc, ghi và gửi lặp đồng thời · 19/12/2026
+
+Cùng lệnh TestSpendingLoad ở trên, nhánh mixed. PostgreSQL tạm, pool tối đa 15 kết nối. Mỗi cỡ có thêm hai tài khoản với số tiền khác nhau, cùng chuỗi requestKey, đã lập chỉ mục. Mỗi tài khoản có một luồng đọc tổng tháng theo nhánh và hai luồng gửi cùng 20 giao dịch. Một trong hai yêu cầu cùng khóa ghi trước; không giả định luồng nào thắng. Kiểm tra tổng không lùi, đúng bước tiền và phạm vi, số revision và biên nhận, tổng cuối theo tài khoản, toàn bộ bút toán. p95 ms trên 40 mẫu/luồng gộp hai tài khoản:
+
+| Dòng/tài khoản | Đọc trước | Đọc sau | Ghi A trước | Ghi A sau | Ghi B trước | Ghi B sau |
+|---:|---:|---:|---:|---:|---:|---:|
+|100|2,66|0,74|3,80|1,88|2,67|1,93|
+|10.000|369,77|6,75|370,67|27,82|370,42|27,82|
+|100.000|4.753,18|74,37|4.771,22|322,56|4.772,69|322,49|
+
+Báo cáo chỉ đọc dùng một snapshot REPEATABLE READ khi phiên bản chỉ mục khớp sổ. Nếu thiếu hoặc lệch, khóa sổ rồi đọc lại phiên bản chỉ mục trước khi dựng. Yêu cầu lặp kiểm tra biên nhận sau khi khóa, trước khi tải JSONB. Bản ghi theo lô kiểm tra cả sổ một lần sau khi kiểm từng dòng.
+
+100.000 dòng: p95 ghi tuần tự 261,84 ms, đồng thời vẫn trên 300 ms. Đọc đầu 1.397 ms, ghi đầu 1.090 ms. Đây là số đo cục bộ, không gồm HTTP hay mô hình; chưa chứng minh SLO staging, tìm kiếm lịch sử hoặc tải nhiều người dùng thực.

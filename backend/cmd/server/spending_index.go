@@ -143,8 +143,12 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	var rev int64
 	var indexed sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT s.revision,CASE WHEN i.path_version=1 THEN i.revision END FROM financial_states s LEFT JOIN spend_index i USING(user_id)
- WHERE s.user_id=$1 FOR UPDATE OF s`, owner).Scan(&rev, &indexed)
+	// A join started before a concurrent writer committed can return the new
+	// locked revision but the old index. Read the index after taking the lock.
+	if err := tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1 FOR UPDATE", owner).Scan(&rev); err != nil {
+		return err
+	}
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT revision FROM spend_index WHERE user_id=$1 AND path_version=1)", owner).Scan(&indexed)
 	if err != nil || indexed.Valid && indexed.Int64 == rev {
 		return err
 	}

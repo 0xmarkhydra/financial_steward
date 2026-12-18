@@ -8,6 +8,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -394,8 +395,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			return nil, fmt.Errorf("invalid batch")
 		}
 		// Stage the entire batch before committing a single revision and receipt.
-		next := *d
-		next.Transactions = append([]finance.Transaction(nil), d.Transactions...)
+		batch := finance.Empty()
 		var entries []any
 		for i, v := range rows {
 			item, ok := v.(map[string]any)
@@ -410,11 +410,17 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			if e != nil {
 				return nil, e
 			}
-			entry, e := applyMCPWrite(&next, "record_transaction", row, rid, today)
+			entry, e := applyMCPWrite(&batch, "record_transaction", row, rid, today)
 			if e != nil {
 				return nil, fmt.Errorf("transaction %d: %w", i+1, e)
 			}
 			entries = append(entries, entry)
+		}
+		// Check cross-record constraints once against the full book.
+		next := *d
+		next.Transactions = append(slices.Clip(d.Transactions), batch.Transactions...)
+		if err := next.Validate(); err != nil {
+			return nil, err
 		}
 		*d = next
 		return entries, nil
@@ -1205,7 +1211,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	}
 	var raw []byte
 	var revision int64
-	if err = tx.QueryRowContext(ctx, "SELECT revision,data FROM financial_states WHERE user_id=$1 FOR UPDATE", userID).Scan(&revision, &raw); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1 FOR UPDATE", userID).Scan(&revision); err != nil {
 		return nil, fmt.Errorf("cannot load financial state")
 	}
 	var storedFingerprint string
@@ -1222,6 +1228,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	}
 	if expected != nil && revision != *expected {
 		return nil, fmt.Errorf("state changed")
+	}
+	// Do not transfer the entire book for a retry or a stale proposal.
+	if err = tx.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", userID).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("cannot load financial state")
 	}
 	previous, err := finance.Decode(raw)
 	if err != nil {

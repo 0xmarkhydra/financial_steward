@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -109,7 +110,7 @@ var sheetName = regexp.MustCompile(`^sheet[0-9]+$`)
 
 func parseStatement(doc string) (statement, bool) {
 	var result statement
-	doc = strings.TrimSpace(strings.TrimPrefix(doc, "\ufeff"))
+	doc = strings.Trim(strings.TrimPrefix(doc, "\ufeff"), " \r\n")
 	first, _, _ := strings.Cut(doc, "\n")
 	excel := sheetName.MatchString(strings.TrimSpace(first))
 	var table []map[string]string
@@ -143,6 +144,11 @@ func parseStatement(doc string) (statement, bool) {
 			fields, err := r.Read()
 			if err == io.EOF {
 				break
+			}
+			// Mobile clients trim trailing whitespace, including the last empty TSV cells.
+			if r.Comma == '\t' && errors.Is(err, csv.ErrFieldCount) && r.InputOffset() == int64(len(doc)) && len(fields) >= 2 && len(fields) < r.FieldsPerRecord {
+				fields = append(fields, make([]string, r.FieldsPerRecord-len(fields))...)
+				err = nil
 			}
 			if err != nil || len(fields) < 2 || len(fields) > 128 {
 				return result, false
@@ -436,7 +442,7 @@ func (s statement) preflight(doc string, d finance.Data) string {
 		return ""
 	}
 	if len(s.rows) > 12 {
-		return "Chưa ghi sổ. Bạn chia bảng thành các phần tối đa 12 giao dịch, mỗi phần giữ dòng tiêu đề nhé."
+		return "Chưa ghi sổ. Chọn “Ghi mới” để xử lý từng nhóm tối đa 12 giao dịch, không cần chia tệp."
 	}
 	seen := s.candidates(d, true)
 	all := cashCandidates(d, false)
@@ -566,7 +572,7 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 		}
 	}
 	review := slices.Clone(s.invalid)
-	matched := 0
+	matched, remaining := 0, 0
 	for i, m := range s.rows {
 		ref := s.ref(i)
 		id, known := s.linked[ref]
@@ -577,6 +583,10 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 			continue
 		case known, m.day > today, unknown[m] > 0, ref == "" && all[m] > 0, counts[m] > 1 && untagged[m]:
 		default:
+			if len(next.rows) == 12 {
+				remaining++
+				continue
+			}
 			next.rows = append(next.rows, m)
 			next.lines = append(next.lines, s.lines[i])
 			if len(s.refs) > 0 {
@@ -600,6 +610,9 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 			numbers = append(numbers, "…")
 		}
 		parts = append(parts, fmt.Sprintf("%d dòng cần kiểm tra: %s", len(review), strings.Join(numbers, ", ")))
+	}
+	if remaining > 0 {
+		parts = append(parts, fmt.Sprintf("Còn %d dòng mới chưa ghi. Gửi lại cùng tệp và chọn “Ghi mới” để tiếp tục.", remaining))
 	}
 	return next, strings.Join(parts, " · ")
 }

@@ -77,7 +77,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Dùng Ngày + Ghi nợ/Ghi có hoặc Ngày + Loại (thu/chi) + Số tiền. Ngày ISO hoặc ngày/tháng/năm. Excel đọc ô ngày theo hệ 1900 hoặc 1904. Không coi số dương không dấu, không có chiều là tiền vào.
 - Khớp sơ bộ theo ngày, chiều, số tiền trên tất cả ví. Nhiều dòng cùng khóa ở một bên thì cần phân biệt. Không kết luận khớp ngân hàng, không trừ tiền hai lần cho gốc/lãi/phí của cùng lần trả. Không dùng sao kê thẻ tín dụng như sao kê tiền mặt.
 - **Ghi mới**: máy chủ nhận bảng, chỉ gửi dòng mới đủ rõ cho AI. Bỏ qua dòng đã có, liệt kê số dòng cần kiểm tra (mã trùng, đã sửa/xóa, có thể trùng, sai dữ liệu hoặc ngày tương lai). Đánh số sau tiêu đề. Gửi lại cùng bảng không ghi trùng.
-- Khi yêu cầu ghi toàn bộ bảng đã đọc được, đề xuất phải khớp đủ ngày, chiều và số tiền, không được bỏ dòng hay ghi trùng. Thử sai chiều, sai số tiền, lặp một dòng và trùng giao dịch đã ghi: không tạo đề xuất. Giới hạn ghi 12 dòng/lần. Đối chiếu chỉ xét các dòng tệp đã gửi, không suy ra các dòng sổ ngoài phạm vi tệp.
+- Khi yêu cầu ghi toàn bộ bảng đã đọc được, đề xuất phải khớp đủ ngày, chiều và số tiền, không được bỏ dòng hay ghi trùng. Thử sai chiều, sai số tiền, lặp một dòng và trùng giao dịch đã ghi: không tạo đề xuất. Giới hạn ghi 12 dòng/lần. Với “Ghi mới”, kiểm tra mã trùng và dòng mơ hồ trên toàn bảng trước khi chọn 12 dòng đủ rõ đầu tiên. Nếu còn dòng mới, báo số lượng để gửi lại cùng tệp và chọn “Ghi mới”; không cần chia tệp thủ công. Không tự ghi một phần khi người dùng yêu cầu ghi toàn bộ. Đối chiếu chỉ xét các dòng tệp đã gửi, không suy ra các dòng sổ ngoài phạm vi tệp.
 
 #### Mã tham chiếu sao kê (migration 022)
 

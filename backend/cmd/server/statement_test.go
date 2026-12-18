@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -213,5 +214,42 @@ func TestEmailStatement(t *testing.T) {
 		if strings.Contains(model, "GD123456") || strings.Contains(model, "Mã giao dịch") || !strings.Contains(model, "Cà phê") {
 			t.Fatal(model)
 		}
+	}
+}
+
+func TestNewStatementBatches(t *testing.T) {
+	const day = "2026-12-19"
+	doc := "Ngày\tMã GD\tGhi nợ\tGhi có"
+	for i := 1; i <= 15; i++ {
+		doc += fmt.Sprintf("\n%s\tREF%03d\t50000\t", day, i)
+	}
+	doc = strings.Replace(doc, "REF015", "REF001", 1)
+	for _, raw := range []string{doc, strings.TrimSpace(doc)} {
+		s, ok := parseStatement(raw)
+		if !ok || len(s.rows) != 15 || len(s.invalid) != 0 {
+			t.Fatal(s)
+		}
+		d := finance.Empty()
+		if s.preflight(raw, d) == "" {
+			t.Fatal("partial import without new-only request")
+		}
+		batch, note := s.newRows(d, day)
+		if len(batch.rows) != 12 || batch.ref(0) != "REF002" || batch.ref(11) != "REF013" || !strings.Contains(note, "1, 15") || !strings.Contains(note, "Còn 1 dòng mới") {
+			t.Fatal(note, batch.refs)
+		}
+		s.linked = map[string]string{}
+		s.tagged = map[string]bool{}
+		for _, ref := range batch.refs {
+			s.linked[ref] = ref
+			s.tagged[ref] = true
+			d.Transactions = append(d.Transactions, finance.Transaction{ID: ref, Date: day, Type: "expense", Amount: 50000})
+		}
+		last, summary := s.newRows(d, day)
+		if len(last.rows) != 1 || last.ref(0) != "REF014" || !strings.Contains(summary, "12 dòng đã có") || last.preflight(raw, d) != "" {
+			t.Fatal(summary, last.refs)
+		}
+	}
+	if _, ok := parseStatement(strings.Replace(doc, "50000\t\n", "50000\n", 1)); ok {
+		t.Fatal("accepted malformed interior row")
 	}
 }

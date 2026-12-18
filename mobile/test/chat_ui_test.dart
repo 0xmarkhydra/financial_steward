@@ -326,6 +326,15 @@ void main() {
     }
     expect(transferDraft('Payment unsuccessful VND 250,000', day), isNull);
     expect(item['outgoing'], true);
+    for (final label in ['Số dư khả dụng', 'Phí giao dịch', 'Hạn mức', 'Balance']) {
+      final head = 'Chuyển khoản thành công\n$label: 1.234.000 VND';
+      expect(transferDraft(head, day), isNull);
+      final d = transferDraft('$head\nSố tiền chuyển\n86.400 VND', day);
+      expect(d?['amount'], 86400);
+      expect(d?['outgoing'], isNull);
+    }
+    expect(transferDraft('$receipt\n123.000 VND', day), isNull);
+    expect(transferDraft(receipt.replaceFirst('16/12', '18/12'), day), isNull);
     expect(transferDraft('$receipt\nPhí 1.000 VND',day)!['outgoing'], isNull);
     expect(transferDraft(receipt.replaceFirst('Chuyển khoản', 'Nhận tiền'),day)!['outgoing'],isNull);
     expect(item['date'], '2026-12-16');
@@ -371,6 +380,25 @@ void main() {
     expect(attempts,0);
     expect(home.possibleDuplicate({...row,'amount':82000}),isTrue);
     book.data['transfers'] = [];
+    book.data['transactions'] = [{...row,'id':'bill','type':'expense','amount':200000}];
+    book.data['receivables'] = [
+      for (final id in ['b1','b2'])
+        {'billId':'bill','id':id,'amount':200000,'date':row['date'],
+         if (id == 'b1') 'receipts':[{'date':row['date'],'amount':50000}]},
+    ];
+    book.data['payments'] = [{'date':row['date'],'principal':80000,'interest':4000,'fee':1000}];
+    for (final amount in [600000,50000,85000]) {
+      expect(home.possibleDuplicate({...row,'amount':amount}),isTrue);
+    }
+    await home.recordPhotos();
+    book.data['transactions'] = [{...row,'type':'expense','amount':90000}];
+    book.data['payments'] = [];
+    await home.recordPhotos();
+    book.data['transactions'] = [];
+    home.pendingPhotos.add({...row,'id':'d'}..remove('category'));
+    await home.recordPhotos();
+    home.pendingPhotos.removeLast();
+    expect(attempts,0);
     await home.recordPhotos();
     expect(deleted,isEmpty);
     expect(home.pendingPhotos,hasLength(2));

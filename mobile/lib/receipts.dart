@@ -52,15 +52,30 @@ J? transferDraft(
   final amounts = RegExp(
     r'(?:^|[ :+-])(\d{1,3}(?:[., ]\d{3})+|\d{1,12})\s*(?:vnd|₫|d)(?![a-z])',
   ).allMatches(normalized);
-  final m = amounts.firstOrNull;
-  if (m == null) return null;
+  final labelled = RegExp(
+    r'(?:so tien(?: giao dich| chuyen(?: khoan)?| thanh toan| nhan)?|transaction amount|amount)\s*[:\-]?\s*$',
+  );
+  final other = RegExp(
+    r'(?:so du|phi|han muc|so tai khoan|stk|balance|fee|limit|account)(?: [a-z]+){0,4}\s*[:\-]?\s*$',
+  );
+  final primary = <RegExpMatch>[], unknown = <RegExpMatch>[];
+  var start = 0;
+  for (final match in amounts) {
+    final prefix = normalized.substring(start, match.start).trim();
+    start = match.end;
+    if (other.hasMatch(prefix)) continue;
+    (labelled.hasMatch(prefix) ? primary : unknown).add(match);
+  }
+  final candidates = primary.isEmpty ? unknown : primary;
+  if (candidates.length != 1) return null;
+  final m = candidates.single;
   final amount = int.tryParse(m[1]!.replaceAll(RegExp(r'\D'), ''));
   if (amount == null || amount < 1 || amount > 999999999999) return null;
   var date = today;
   final d = RegExp(r'(\d{1,2})[/-](\d{1,2})[/-](20\d\d)').firstMatch(s);
   if (d != null) {
     date = DateTime(int.parse(d[3]!), int.parse(d[2]!), int.parse(d[1]!));
-    if (date.month != int.parse(d[2]!) || date.day != int.parse(d[1]!)) {
+    if (date.isAfter(today) || date.month != int.parse(d[2]!) || date.day != int.parse(d[1]!)) {
       return null;
     }
   }
@@ -74,7 +89,6 @@ J? transferDraft(
     if (d != null || useFallbackDate) 'date': iso(date),
     if (standard && normalized == s && ref != null &&
         d != null &&
-        !date.isAfter(today) &&
         amounts.length == 1 &&
         RegExp(
           r'(chuyen (tien|khoan)|thanh toan|transfer) (thanh cong|successful)',
@@ -234,7 +248,7 @@ extension Receipts on Home {
               'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
               '${scanned - unmatched - unreadable - duplicate} giao dịch mới',
               if (duplicate > 0) '$duplicate đã thấy',
-              if (unmatched > 0) '$unmatched chưa nhận ra giao dịch',
+              if (unmatched > 0) '$unmatched chưa nhận ra giao dịch hoặc chưa rõ số tiền, ngày',
               if (unreadable > 0) '$unreadable không đọc được trên máy',
             ].join(' · '),
           'seen': seen.reversed.take(500).toList().reversed.toList(),
@@ -287,25 +301,29 @@ extension Receipts on Home {
         b.isReminderSession(generation, owner);
     final ready = pendingPhotos.where((e) => e['category'] != null).toList();
     if (ready.isEmpty || !current()) return;
-    final rows = b.items('transactions');
-    final fresh =
-        ready
-            .where(
-              (e) =>
-                  !possibleDuplicate(e) &&
-                  !rows.any((x) => x['id'] == e['id']) &&
-                  ready
-                          .where(
-                            (x) =>
-                                x['date'] == e['date'] &&
-                                x['amount'] == e['amount'],
-                          )
-                          .length ==
-                      1,
-            )
-            .toList();
-    final done =
-        ready.where((e) => rows.any((x) => x['id'] == e['id'])).toList();
+    final counts = <(String, int), int>{};
+    for (final e in pendingPhotos) {
+      if (e['date'] == null) continue;
+      final key = (e['date'] as String, numOf(e['amount']));
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    final existing = photoMatches(ready);
+    final ids = ready.map((e) => e['id']).toSet();
+    final saved = {for (final t in b.items('transactions'))
+      if (ids.contains(t['id'])) t['id']: t};
+    final fresh = <J>[], done = <J>[];
+    for (final e in ready) {
+      final row = saved[e['id']];
+      final key = (e['date'] as String, numOf(e['amount']));
+      if (row != null) {
+        if (row['type'] == 'expense' && row['date'] == e['date'] &&
+            row['amount'] == e['amount'] && row['category'] == e['category']) {
+          done.add(e);
+        }
+      } else if (counts[key] == 1 && !existing.contains(key)) {
+        fresh.add(e);
+      }
+    }
     if (fresh.isNotEmpty) {
       try {
         await b.edit((data) {
@@ -666,10 +684,47 @@ extension Receipts on Home {
     return !RegExp(r'^(ok|ừ|có|vâng|đúng|chào|hi|hello|cảm ơn|chi|thu)[.! ]*$').hasMatch(reply);
   }
 
-  bool possibleDuplicate(J item) => b.items('transactions').any((t) =>
-      t['type'] == 'expense' && t['date'] == item['date'] && t['amount'] == item['amount']) ||
-      b.items('transfers').any((t) => t['date'] == item['date'] &&
-          (t['amount'] == item['amount'] || numOf(t['amount']) + numOf(t['fee']) == item['amount']));
+  Set<(String, int)> photoMatches(Iterable photos) {
+    final days = photos.map((e) => e['date']).toSet();
+    final found = <(String, int)>{};
+    final shares = <String, int>{};
+    void check(J row, int amount, [String field = 'date']) {
+      if (amount > 0 && days.contains(row[field])) found.add((row[field], amount));
+    }
+    for (final r in b.items('receivables')) {
+      final amount = numOf(r['amount']);
+      check(r, amount);
+      final bill = r['billId'];
+      if (bill is String && days.contains(r['date'])) {
+        shares[bill] = (shares[bill] ?? 0) + amount;
+      }
+      for (final payment in list(r, 'receipts')) {
+        check(payment, numOf(payment['amount']) + numOf(payment['interest']));
+      }
+    }
+    for (final t in b.items('transactions')) {
+      final amount = numOf(t['amount']);
+      check(t, amount);
+      if (shares.containsKey(t['id'])) check(t, amount + shares[t['id']]!);
+    }
+    for (final t in b.items('transfers')) {
+      check(t, numOf(t['amount']));
+      check(t, numOf(t['amount']) + numOf(t['fee']));
+    }
+    for (final p in b.items('payments')) {
+      check(p, numOf(p['principal']) + numOf(p['interest']) + numOf(p['fee']));
+    }
+    for (final p in b.items('phuongEntries')) {
+      check(p, numOf(p['amount']));
+    }
+    for (final d in b.items('debts')) {
+      if (d['origin'] == 'new_cash') check(d, numOf(d['cashReceived']), 'createdAt');
+    }
+    return found;
+  }
+
+  bool possibleDuplicate(J item) =>
+      photoMatches([item]).contains((item['date'], item['amount']));
 
   String receiptQuestion(J item) {
     final time = item['time'];

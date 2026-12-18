@@ -3818,7 +3818,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     pendingExpenses = null;
-    if ((onlyExpenses || action['name'] == 'record_transfer' || action['name'] == 'record_shared_expense') && matchesPhoto && possibleDuplicate(photo) &&
+    if (matchesPhoto && possibleDuplicate(photo) &&
         !text.contains('khoản mới')) {
       update(() {
         entryDay = DateTime.parse(photo['date']);

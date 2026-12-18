@@ -6,7 +6,7 @@ Mục tiêu: nhìn số dư trong một nhịp, thêm một khoản bằng một
 | --- | --- | --- |
 | 1 · Nhận diện | Biểu tượng, đăng nhập, trang chủ | Cú trắng trên nền xanh đêm, tiêu đề tương phản, nút chính vàng. Ẩn được tiền; số dư chưa có chỉ hiện một nút thiết lập. |
 | 2 · Dùng hằng ngày | Lịch, Thu chi, chat | Ngày chọn xanh lam, ngày hiện tại viền riêng, thu và chi có dấu, nút và tab phản hồi khi chạm. Chat nền thoáng, mic tạo nháp. Không che ô nhập khi mở bàn phím. |
-| 3 · Ảnh và cài đặt | Ảnh trên iPhone, phân loại, biểu mẫu, chế độ tối | Bật theo từng tài khoản. Chỉ quét khi app hoạt động, tối đa 20 ảnh chụp mới mỗi lượt. Bản nháp trong chat lưu riêng trên máy. Xem lại số tiền, ngày, thu/chi và đặt tên trước khi lưu vào sổ đồng bộ. Dọn ảnh là thao tác riêng; không chọn sẵn, không tự xóa. |
+| 3 · Ảnh và cài đặt | Ảnh trên iPhone, phân loại, biểu mẫu, chế độ tối | Bật theo từng tài khoản. Chỉ quét khi app hoạt động, đọc liên tiếp từng đợt 20 ảnh mới. OCR và phân loại trên máy. Tự ghi khoản chi rõ ràng, có danh mục, không trùng. Ảnh thiếu thông tin hoặc nghi trùng chờ hỏi trong chat; quét lại hôm nay chỉ tạo nháp. Không dùng số dư hay phí làm số tiền giao dịch. Dọn ảnh cần xác nhận, bảo vệ ảnh đang chờ. |
 | 4 · Kiểm tra trên máy thật | iPhone, iPad và Android | Xác minh quyền Ảnh giới hạn, ảnh mờ, trùng, từ chối xóa, khóa màn hình, đọc bằng VoiceOver, chữ lớn, giảm chuyển động; đo độ mượt khi lịch dày. |
 | 5 · Hoàn thiện | Công nợ, cho vay, đáo hạn, phường, ngân sách, nhắc hạn | Thiết kế từng trạng thái rỗng và quá hạn, hiển thị hạn gần nhất trước, thêm lối sửa nhanh. Kiểm tra số liệu trước và sau khi chỉnh sửa, không dùng màu làm tín hiệu duy nhất. |
 

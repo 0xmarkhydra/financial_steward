@@ -340,7 +340,7 @@ extension Attachments on Home {
                 if (!compact) ...[
                   gap(6),
                   Text(
-                    'Chọn gợi ý hoặc đặt câu hỏi của bạn.',
+                    'Để nhập thu chi, nhắn “Ghi sổ”. Cú sẽ hỏi trước khi lưu.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: chatMuted, fontSize: 14),
                   ),

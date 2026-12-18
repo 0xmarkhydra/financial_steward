@@ -230,6 +230,34 @@ func supersedePhuongPlan(d *finance.Data, g finance.PhuongGroup, planID string, 
 	return nil, fmt.Errorf("cash plan not found")
 }
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
+	if name == "record_transactions" {
+		rows, ok := args["items"].([]any)
+		if !ok || len(rows) < 2 || len(rows) > 12 || len(args) != 2 {
+			return nil, fmt.Errorf("invalid batch")
+		}
+		// Stage the entire batch before committing a single revision and receipt.
+		next := *d
+		next.Transactions = append([]finance.Transaction(nil), d.Transactions...)
+		var entries []any
+		for i, v := range rows {
+			item, ok := v.(map[string]any)
+			if !ok || len(item) != 4 || item["date"] == nil || item["requestKey"] != nil {
+				return nil, fmt.Errorf("invalid transaction")
+			}
+			row := map[string]any{"type": item["type"], "category": item["category"], "amount": item["amount"], "date": item["date"], "requestKey": args["requestKey"]}
+			rid, e := id()
+			if e != nil {
+				return nil, e
+			}
+			entry, e := applyMCPWrite(&next, "record_transaction", row, rid, today)
+			if e != nil {
+				return nil, fmt.Errorf("transaction %d: %w", i+1, e)
+			}
+			entries = append(entries, entry)
+		}
+		*d = next
+		return entries, nil
+	}
 	if err := validateExtra(name, args); err != nil {
 		return nil, err
 	}
@@ -791,58 +819,7 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		if err != nil {
 			return nil, err
 		}
-		if name == "get_phuong_projection" {
-			for _, g := range d.PhuongGroups {
-				if g.ID == args["groupId"] {
-					round := int(args["round"].(float64))
-					if round < 1 || round > 520 || (g.Rounds > 0 && round > g.Rounds) || g.StartDate == "" {
-						return nil, fmt.Errorf("unknown round or anchor")
-					}
-					day, err := phuongDate(g, round, time.FixedZone("ICT", 7*3600))
-					if err != nil {
-						return nil, err
-					}
-					return map[string]any{"groupId": g.ID, "round": round, "date": day.Format("2006-01-02"), "status": g.Status, "projection": phuongProjectRound(g, d.PhuongEntries, round)}, nil
-				}
-			}
-			return nil, fmt.Errorf("phuong group not found")
-		}
-		if name == "estimate_debt_payoff" {
-			for _, debt := range d.Debts {
-				if debt.ID == args["debtId"] {
-					return finance.EstimatePayoff(debt, args), nil
-				}
-			}
-			return nil, fmt.Errorf("debt not found")
-		}
-		var records any
-		switch args["kind"] {
-		case "debt":
-			records = d.Debts
-		case "receivable":
-			records = d.Receivables
-		case "transaction":
-			if len(d.Transactions) > 100 {
-				records = d.Transactions[len(d.Transactions)-100:]
-			} else {
-				records = d.Transactions
-			}
-		case "cash_plan":
-			records = d.CashPlans
-		case "phuong_group":
-			records = d.PhuongGroups
-		case "rollover":
-			records = d.Rollovers
-		case "payment":
-			records = d.Payments
-		case "phuong_entry":
-			records = d.PhuongEntries
-		case "preferences":
-			records = d.Preferences
-		case "budget":
-			records = d.Budgets
-		}
-		return map[string]any{"records": records, "currency": "VND", "note": "Recorded data only; transaction list limited to last 100 stored entries"}, nil
+		return readMCPRecords(d, name, args)
 	}
 	return a.writeMCP(ctx, userID, name, args, nil)
 }
@@ -924,4 +901,59 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 		return nil, fmt.Errorf("commit uncertain; retry with same requestKey")
 	}
 	return result, nil
+}
+
+func readMCPRecords(d finance.Data, name string, args map[string]any) (any, error) {
+	if name == "get_phuong_projection" {
+		for _, g := range d.PhuongGroups {
+			if g.ID == args["groupId"] {
+				round := int(args["round"].(float64))
+				if round < 1 || round > 520 || (g.Rounds > 0 && round > g.Rounds) || g.StartDate == "" {
+					return nil, fmt.Errorf("unknown round or anchor")
+				}
+				day, err := phuongDate(g, round, time.FixedZone("ICT", 7*3600))
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"groupId": g.ID, "round": round, "date": day.Format("2006-01-02"), "status": g.Status, "projection": phuongProjectRound(g, d.PhuongEntries, round)}, nil
+			}
+		}
+		return nil, fmt.Errorf("phuong group not found")
+	}
+	if name == "estimate_debt_payoff" {
+		for _, debt := range d.Debts {
+			if debt.ID == args["debtId"] {
+				return finance.EstimatePayoff(debt, args), nil
+			}
+		}
+		return nil, fmt.Errorf("debt not found")
+	}
+	var records any
+	switch args["kind"] {
+	case "debt":
+		records = d.Debts
+	case "receivable":
+		records = d.Receivables
+	case "transaction":
+		if len(d.Transactions) > 100 {
+			records = d.Transactions[len(d.Transactions)-100:]
+		} else {
+			records = d.Transactions
+		}
+	case "cash_plan":
+		records = d.CashPlans
+	case "phuong_group":
+		records = d.PhuongGroups
+	case "rollover":
+		records = d.Rollovers
+	case "payment":
+		records = d.Payments
+	case "phuong_entry":
+		records = d.PhuongEntries
+	case "preferences":
+		records = d.Preferences
+	case "budget":
+		records = d.Budgets
+	}
+	return map[string]any{"records": records, "currency": "VND", "note": "Recorded data only; transaction list limited to last 100 stored entries"}, nil
 }

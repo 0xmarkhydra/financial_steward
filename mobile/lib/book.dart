@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'device_session.dart';
@@ -244,6 +245,21 @@ class Book {
     }
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
+    // Never displace a personal reminder. Schedule only generic evening prompts.
+    final prefs = await checkInPreferences();
+    if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+    if (epoch != _reminderEpoch) return retry();
+    if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
+      final now = DateTime.now().toUtc();
+      final vn = now.add(const Duration(hours: 7));
+      for (var i = 0; i < 7 && reminders.length < 50; i++) {
+        final at = DateTime.utc(vn.year, vn.month, vn.day + i, 13);
+        if (!at.isAfter(now) || reminders.any((r) =>
+            (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
+        reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
+          'dueAtMs': at.millisecondsSinceEpoch});
+      }
+    }
     final result = await _notifications.invokeMethod<dynamic>('replace', {
       'owner': owner,
       'session': lease,
@@ -1247,6 +1263,50 @@ class Book {
     }
     out.sort((a, b) => a.day.compareTo(b.day));
     return out;
+  }
+
+  Future<SharedPreferences?> checkInPreferences() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  String? checkIn(DateTime now) {
+    if (now.hour < 8 || now.hour >= 22) return null;
+    final date = iso(now);
+    final tomorrow = iso(now.add(const Duration(days: 1)));
+    final rows = events(now);
+    final due = rows.where((e) => !e.done && e.value < 0 &&
+        (e.day == date || e.day == tomorrow)).firstOrNull;
+    if (now.hour < 12 && due != null) {
+      final when = due.day == date ? 'hôm nay' : 'ngày mai';
+      return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';
+    }
+    if (now.hour < 12 && data['cashOpening'] == null) {
+      return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';
+    }
+    final expenses = items('transactions').where((t) =>
+        t['type'] == 'expense' && t['date'] != null &&
+        (t['date'] as String).startsWith(date.substring(0, 7)) &&
+        (t['date'] as String).compareTo(date) <= 0);
+    final spent = total(expenses.where((t) => t['date'] == date).map((t) => numOf(t['amount'])));
+    if (now.hour < 18) {
+      for (final budget in items('budgets')) {
+        final limit = numOf(budget['limit']);
+        final used = total(expenses.where((t) => t['category'] == budget['category']).map((t) => numOf(t['amount'])));
+        if (limit > 0 && used >= limit * .8) {
+          return 'Tháng này, ${budget['category']} đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
+        }
+      }
+      return now.hour < 12
+          ? 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?'
+          : spent == 0 ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?' : null;
+    }
+    return spent == 0
+        ? 'Hôm nay sổ chưa có khoản chi. Có khoản nào bạn muốn ghi trước khi kết ngày không?'
+        : 'Hôm nay mình đã ghi ${money(spent)} tiền chi. Còn khoản nào chưa vào sổ không?';
   }
 
   int? cash(DateTime date, List<Event> events, {bool forecast = false}) {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"financialsteward/backend/internal/finance"
 	"fmt"
 	"io"
 	"net/http"
@@ -384,6 +385,35 @@ func TestChatMCPConfirm(t *testing.T) {
 	if !bytes.Contains(post("reminder-proposal", strings.Replace(input, "Ăn trưa 85k", "Ngân sách?", 1), 200), []byte("Budget")) {
 		t.Fatal("missing budget")
 	}
+	// An extended client must look up the target, then present a signed proposal.
+	a.aiEndpoint = "https://example.invalid/responses"
+	var txid string
+	if err := db.QueryRow("SELECT data->'transactions'->0->>'id' FROM financial_states WHERE user_id=$1", owner.ID).Scan(&txid); err != nil {
+		t.Fatal(err)
+	}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		name, args := "list_financial_records", map[string]any{"kind": "transaction"}
+		if bytes.Contains(body, []byte(txid)) {
+			name = "void_financial_record"
+			args = map[string]any{"kind": "transaction", "recordId": txid, "reason": "nhập sai"}
+		}
+		arguments, _ := json.Marshal(args)
+		reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": name, "arguments": string(arguments)}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(reply))}, nil
+	})}
+	got.Proposal = aiProposal{}
+	query := strings.NewReplacer(`"mode":"mcp"`, `"mode":"chat","agent":true`, "Ăn trưa 85k", "Xóa khoản Lunch đã nhập sai").Replace(input)
+	if json.Unmarshal(post("chat", query, 200), &got) != nil || got.Proposal.Action == nil || len(got.Proposal.Action.Preview) != 1 {
+		t.Fatal("missing delete preview")
+	}
+	count(1)
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", strings.Replace(string(payload), "Lunch", "Other", 1), 400)
+	count(1)
+	post("confirm", string(payload), 200)
+	count(0)
+
 }
 
 func TestEntryScopes(t *testing.T) {
@@ -466,6 +496,63 @@ func TestChatImages(t *testing.T) {
 		aiConversation(context.Background(), client, "https://example.invalid"+path, "test", "test", []aiMessage{{Role: "user", Content: "Describe"}}, nil, "", [][]byte{data}, "", "document", "Ảnh")
 		if !called {
 			t.Fatal("no request")
+		}
+	}
+}
+
+func TestAgentConfirmedBatchAndLookup(t *testing.T) {
+	d := finance.Empty()
+	var args map[string]any
+	json.Unmarshal([]byte(`{"requestKey":"batch-1234","items":[{"amount":40000,"category":"Phở","type":"expense","date":"2026-12-18"},{"amount":25000,"category":"Cà phê","type":"expense","date":"2026-12-19"}]}`), &args)
+	if _, err := applyMCPWrite(&d, "record_transactions", args, "batch", "2026-12-18"); err == nil || len(d.Transactions) != 0 {
+		t.Fatal("partial write")
+	}
+	if _, err := applyMCPWrite(&d, "record_transactions", args, "batch", "2026-12-19"); err != nil || len(d.Transactions) != 2 {
+		t.Fatal(err)
+	}
+	d.Transactions[0].Note = "private note"
+	records, _ := readMCPRecords(d, "list_financial_records", map[string]any{"kind": "transaction"})
+	seen := map[string]string{}
+	if strings.Contains(agentRecords(records, seen), "private note") {
+		t.Fatal("leaked note")
+	}
+	if _, ok := agentTargets(map[string]any{"recordId": "unknown"}, seen); ok {
+		t.Fatal("accepted guessed target")
+	}
+	if preview, ok := agentTargets(map[string]any{"recordId": d.Transactions[0].ID}, seen); !ok || !strings.Contains(preview[0], "Phở") {
+		t.Fatal(preview)
+	}
+	for _, item := range aiTools(false, "agent") {
+		tool := item.(map[string]any)
+		props := tool["parameters"].(map[string]any)["properties"].(map[string]any)
+		if props["confirmed"] != nil || props["requestKey"] != nil {
+			t.Fatal(tool["name"])
+		}
+	}
+}
+
+func TestImportRequiresExplicitRequest(t *testing.T) {
+	d := finance.Empty()
+	call := aiCall{Name: "record_transaction", Arguments: `{"date":"2026-12-12","type":"expense","amount":50000,"category":"Ăn uống"}`}
+	if !validImport(call, d) {
+		t.Fatal("new transaction")
+	}
+	d.Transactions = []finance.Transaction{{Date: "2026-12-12", Type: "expense", Amount: 50000}}
+	if validImport(call, d) {
+		t.Fatal("duplicate import")
+	}
+
+	if importRequest("[Ảnh] Tóm tắt nội dung") || importRequest("[Tài liệu] Không ghi sổ") || !importRequest("[Tài liệu] Ghi sổ") {
+		t.Fatal("wrong import intent")
+	}
+	tools := aiTools(false, "import")
+	if len(tools) != 2 {
+		t.Fatal("expected only individual and batch proposals")
+	}
+	for _, raw := range tools {
+		name := raw.(map[string]any)["name"]
+		if name != "record_transaction" && name != "record_transactions" {
+			t.Fatal(name)
 		}
 	}
 }

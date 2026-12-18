@@ -455,8 +455,9 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
                                                     from: Date(timeIntervalSince1970: ceil(ms / 1000)))
           components.timeZone = calendar.timeZone
           let content = UNMutableNotificationContent()
-          content.title = "Nhắc nhở"
-          content.body = "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
+          let checkIn = id.hasPrefix("c0ffee00-0000-4000-8000-")
+          content.title = checkIn ? "Cú Quản Gia" : "Nhắc nhở"
+          content.body = checkIn ? "Mình cùng xem lại ngày hôm nay nhé?" : "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
           content.sound = .default
           let request = UNNotificationRequest(identifier: batchPrefix + id, content: content,
                                               trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))

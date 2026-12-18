@@ -394,6 +394,7 @@ extension Panels on Home {
     unawaited(refreshNotifications());
     unawaited(scanPhotos());
     if (!create) await openChat('latest');
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(offerCheckIn()); });
   });
   void exitAccount() {
     idleLock?.cancel();
@@ -406,6 +407,8 @@ extension Panels on Home {
     clearEntry();
     chat.clear();
     resetAiConversation();
+    checkInTimer?.cancel();
+    checkInTimer = null;
     midnight?.cancel();
     chatDay = null;
     b.sample();
@@ -672,6 +675,24 @@ extension Panels on Home {
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
+    if (!b.demo) action('Cú chủ động hỏi', Icons.chat_bubble_outline, () => run(() async {
+      final owner = b.userId;
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || b.userId != owner) return;
+      final key = 'cu.checkIn.$owner';
+      final enabled = prefs.getBool(key) ?? true;
+      final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
+        title: Text(enabled ? 'Tắt câu hỏi chủ động?' : 'Bật câu hỏi chủ động?'),
+        content: const Text('Cú hỏi tối đa 3 lần/ngày trong chat. Nếu đã bật thông báo iPhone, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Quay lại')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(enabled ? 'Tắt' : 'Bật')),
+        ],
+      ));
+      if (ok != true || !mounted || b.userId != owner) return;
+      await prefs.setBool(key, !enabled);
+      if (mounted && b.userId == owner) await refreshNotifications();
+    }), 'Hỏi theo lịch thanh toán, ngân sách và chi tiêu'),
     if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(

@@ -20,6 +20,7 @@ import (
 )
 
 type aiCall struct {
+	revision  *int64
 	target    string
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
@@ -29,6 +30,8 @@ type aiAction struct {
 	Name      string         `json:"name"`
 	Args      map[string]any `json:"arguments"`
 	Expires   int64          `json:"expires"`
+	Preview   []string       `json:"preview,omitempty"`
+	Revision  *int64         `json:"revision,omitempty"`
 	Signature string         `json:"signature"`
 }
 
@@ -51,16 +54,20 @@ func allowedEntry(name string) bool {
 }
 
 func aiTools(chat bool, scope string) []any {
+	extended := scope == "agent"
+	if extended {
+		scope = ""
+	}
 	var tools []any
 	for _, raw := range append(mcpReadTools(), mcpExtraTools()...) {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
-		if scope != "" && name != scope {
+		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
 			continue
 		}
 		if tool["annotations"] != nil {
-			if !aiWritable(name) && scope != name {
+			if !extended && !aiWritable(name) && scope != name {
 				continue
 			}
 			props := schema["properties"].(map[string]any)
@@ -68,7 +75,10 @@ func aiTools(chat bool, scope string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
-			delete(props, entryTargets[name])
+			if !extended {
+				delete(props, entryTargets[name])
+			}
+			delete(props, "confirmed")
 			filtered := []string{}
 			for _, k := range required {
 				if props[k] != nil {
@@ -76,6 +86,15 @@ func aiTools(chat bool, scope string) []any {
 				}
 			}
 			schema["required"] = filtered
+		}
+		if (extended || scope == "import") && name == "record_transaction" {
+			batch := map[string]any{"name": "record_transactions", "description": "Record 2–12 actual income or expense entries from one message. Preserve each item separately.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": schema}}, "required": []string{"items"}}, "strict": false}
+			if chat {
+				tools = append(tools, map[string]any{"type": "function", "function": batch})
+			} else {
+				batch["type"] = "function"
+				tools = append(tools, batch)
+			}
 		}
 		f := map[string]any{"name": name, "description": tool["description"], "parameters": schema, "strict": false}
 		if chat {
@@ -104,11 +123,11 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 		return
 	}
 	act := in.Action
-	if !in.Confirmed || a.aiKey == "" || !allowedEntry(act.Name) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
+	if !in.Confirmed || a.aiKey == "" || !(allowedEntry(act.Name) || (act.Revision != nil && agentWrite(act.Name))) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
 		fail(w, 400, "Đề xuất không hợp lệ hoặc đã hết hạn.")
 		return
 	}
-	result, err := a.mcpExtra(r.Context(), s.user.ID, act.Name, act.Args)
+	result, err := a.writeMCP(r.Context(), s.user.ID, act.Name, act.Args, act.Revision)
 	if err != nil {
 		fail(w, 409, "Không thể xác nhận ghi sổ. Hãy kiểm tra lại dữ liệu.")
 		return
@@ -299,19 +318,21 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return aiProposal{}, invalid
 	}
 	now := time.Now().In(time.FixedZone("ICT", 7*3600))
-	if allowedEntry(call.Name) {
-		for _, k := range []string{"debtId", "loanId", "groupId"} {
-			if _, ok := args[k]; ok {
-				return aiProposal{}, invalid
+	if allowedEntry(call.Name) || (call.revision != nil && agentWrite(call.Name)) {
+		if call.revision == nil {
+			for _, k := range []string{"debtId", "loanId", "groupId"} {
+				if _, ok := args[k]; ok {
+					return aiProposal{}, invalid
+				}
+			}
+			if field := entryTargets[call.Name]; field != "" {
+				if call.target == "" {
+					return aiProposal{}, invalid
+				}
+				args[field] = call.target
 			}
 		}
-		if field := entryTargets[call.Name]; field != "" {
-			if call.target == "" {
-				return aiProposal{}, invalid
-			}
-			args[field] = call.target
-		}
-		for _, key := range []string{"requestKey", "trigger", "need", "note"} {
+		for _, key := range []string{"requestKey", "trigger", "need", "note", "confirmed"} {
 			if _, ok := args[key]; ok {
 				return aiProposal{}, invalid
 			}
@@ -321,14 +342,26 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		args["requestKey"] = key
+		switch call.Name {
+		case "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
+			args["confirmed"] = true
+		}
 		today := now.Format("2006-01-02")
 		if (call.Name == "record_transaction" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
+		if call.Name == "record_transactions" {
+			rows, _ := args["items"].([]any)
+			for _, v := range rows {
+				if m, ok := v.(map[string]any); ok && m["date"] == nil {
+					m["date"] = today
+				}
+			}
+		}
 		if _, err := applyMCPWrite(&d, call.Name, args, key, today); err != nil {
 			return aiProposal{}, err
 		}
-		action := aiAction{Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}
@@ -372,4 +405,107 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return reply, err
 	}
 	return aiProposal{}, invalid
+}
+
+func agentWrite(name string) bool {
+	if name == "record_transactions" {
+		return true
+	}
+	for _, raw := range mcpExtraTools() {
+		t := raw.(map[string]any)
+		if t["name"] == name {
+			return t["annotations"].(map[string]any)["readOnlyHint"] == false
+		}
+	}
+	return false
+}
+
+// Keep free-form notes and user instructions out of tool results. Only IDs
+// actually returned in this turn may be referenced by a later operation.
+func agentRecords(result any, seen map[string]string) string {
+	raw, _ := json.Marshal(result)
+	var obj any
+	json.Unmarshal(raw, &obj)
+	var clean func(any)
+	clean = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, row := range x {
+				clean(row)
+			}
+		case map[string]any:
+			for _, k := range []string{"note", "trigger", "need", "organizer", "installments", "cardStatements"} {
+				delete(x, k)
+			}
+			for _, v := range x {
+				clean(v)
+			}
+		}
+	}
+	clean(obj)
+	raw, _ = json.Marshal(obj)
+	if len(raw) > 48000 {
+		return "Dữ liệu quá lớn, không suy đoán hoặc thao tác."
+	}
+	var collect func(any)
+	collect = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, row := range x {
+				collect(row)
+			}
+		case map[string]any:
+			if id, ok := x["id"].(string); ok && id != "" {
+				var parts []string
+				for _, k := range []string{"name", "borrower", "title", "category", "date", "dueDate", "amount", "balance", "principal", "interest", "fee"} {
+					switch val := x[k].(type) {
+					case string:
+						if val != "" {
+							parts = append(parts, val)
+						}
+					case float64:
+						parts = append(parts, vnd(val))
+					}
+				}
+				parts = append(parts, "#"+id[max(0, len(id)-6):])
+				seen[id] = strings.Join(parts, " · ")
+			}
+			for _, v := range x {
+				collect(v)
+			}
+		}
+	}
+	collect(obj)
+	return string(raw)
+}
+
+func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) {
+	var preview []string
+	for _, key := range []string{"debtId", "loanId", "groupId", "transactionId", "recordId", "duplicateDebtId", "keepDebtId", "planId", "rolloverId"} {
+		if val, ok := args[key]; ok {
+			id, _ := val.(string)
+			label, found := seen[id]
+			if !found {
+				return nil, false
+			}
+			if key == "keepDebtId" {
+				label = "Giữ lại: " + label
+			}
+			if key == "duplicateDebtId" {
+				label = "Xóa: " + label
+			}
+			preview = append(preview, label)
+		}
+	}
+	if rows, ok := args["legacyPlanLinks"].([]any); ok {
+		for _, row := range rows {
+			m, _ := row.(map[string]any)
+			labels, ok := agentTargets(m, seen)
+			if !ok {
+				return nil, false
+			}
+			preview = append(preview, labels...)
+		}
+	}
+	return preview, true
 }

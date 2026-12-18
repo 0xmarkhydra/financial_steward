@@ -108,7 +108,36 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int aiEpoch = 0;
   String conversationId = '';
   DateTime? chatDay;
-  Timer? midnight;
+  Timer? midnight, checkInTimer;
+  String? checkInPrompt;
+  bool viewingHistory = false;
+
+  Future<void> offerCheckIn() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    if (owner.isEmpty || b.demo) return;
+    final prefs = await b.checkInPreferences();
+    if (prefs == null) return;
+    final key = 'cu.checkIn.$owner';
+    if (!mounted || !active || !b.isReminderSession(generation, owner) ||
+        prefs.getBool(key) == false || lifecycle != AppLifecycleState.resumed ||
+        busy || aiBusy || deviceLocked || obscured || hide || viewingHistory ||
+        tab != 2 || dictating || message.text.isNotEmpty || entryScope != null ||
+        entryDay != null || chatFiles.isNotEmpty || pendingPhotos.isNotEmpty ||
+        composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true) return;
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
+    if (prefs.getString('$key.slot') == slot ||
+        now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
+    final prompt = b.checkIn(now);
+    if (prompt == null || chat.lastOrNull == prompt) return;
+    update(() {
+      checkInPrompt = prompt;
+      chat.add(prompt);
+    });
+    await prefs.setString('$key.slot', slot);
+    await prefs.setInt('$key.last', now.millisecondsSinceEpoch);
+  }
+
 
   void checkChatDay() {
     midnight?.cancel();
@@ -122,6 +151,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
     }
     if (!aiBusy) chatDay = today;
+    checkInTimer ??= Timer.periodic(const Duration(minutes: 5), (_) => offerCheckIn());
     final next = DateTime.utc(
       today.year,
       today.month,
@@ -141,6 +171,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     financeCards.clear();
+    checkInPrompt = null;
+    viewingHistory = false;
     conversationId = '';
     streaming = null;
     activeTool = null;
@@ -203,7 +235,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       if (restored) {
         checkChatDay();
-        unawaited(run(() => openChat("latest")));
+        unawaited(run(() => openChat("latest")).then((_) => offerCheckIn()));
         unawaited(refreshNotifications());
         unawaited(scanPhotos());
       }
@@ -226,6 +258,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     idleLock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
+    checkInTimer?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
     soundEpoch++;
@@ -275,6 +308,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
       unawaited(refreshNotifications());
       unawaited(scanPhotos());
+      unawaited(offerCheckIn());
     }
   }
 
@@ -343,7 +377,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
       }
     });
-    if (!deviceLocked) trackActivity();
+    if (!deviceLocked) { trackActivity(); unawaited(offerCheckIn()); }
     if (!deviceLocked && !obscured) unawaited(scanPhotos());
   }
 
@@ -486,6 +520,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (i == 2 && tab != 2) {
       followChat.value = true;
       beforeChat = tab;
+      unawaited(offerCheckIn());
       checkChatDay();
     }
     tab = i;
@@ -2488,6 +2523,27 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   static const toolLabels = {
+    'record_transactions': 'Ghi nhiều giao dịch',
+    'record_transaction': 'Ghi thu chi',
+    'create_cash_plan': 'Lập kế hoạch',
+    'list_financial_records': 'Tra cứu sổ',
+    'estimate_debt_payoff': 'Ước tính tất toán',
+    'get_phuong_projection': 'Dự tính kỳ phường',
+    'update_debt': 'Sửa khoản nợ',
+    'set_cash_opening': 'Số dư đầu ngày',
+    'set_debt_installments': 'Lịch trả góp',
+    'set_debt_payoff_terms': 'Phí tất toán',
+    'activate_phuong_group': 'Kích hoạt dây phường',
+    'set_phuong_payout_plan': 'Kế hoạch lĩnh phường',
+    'link_phuong_cash_plan': 'Liên kết kỳ phường',
+    'update_rollover_status': 'Cập nhật đáo hạn',
+    'settle_cash_plan': 'Hoàn tất kế hoạch',
+    'cancel_cash_plan': 'Hủy kế hoạch',
+    'set_loan_due_date': 'Hạn thu hồi nợ',
+    'update_financial_preferences': 'Thiết lập ngân sách',
+    'correct_transaction': 'Sửa giao dịch',
+    'remove_duplicate_debt': 'Xóa khoản nợ trùng',
+    'void_financial_record': 'Xóa bản ghi',
     'record_debt': 'Thêm khoản nợ',
     'record_loan_given': 'Cho vay',
     'create_rollover': 'Lịch đáo hạn',
@@ -2595,7 +2651,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     update(() {
       chat.clear();
       resetAiConversation();
-      if (id != 'latest') clearEntry();
+      viewingHistory = id != 'latest';
+      if (viewingHistory) clearEntry();
       conversationId = data['conversationId'] as String;
       aiGeneration = generation;
       for (final item in messages) {
@@ -3162,7 +3219,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final item = financeCards[index]!;
     final pending = index == null ? decision : null;
     final income = item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
-    final accent = income ? const Color(0xff09865f) : const Color(0xff2359ca);
+    final deleting = item.label.startsWith('Xóa');
+    final accent = deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
     void choose(bool save) {
       if (pending != null && !pending.isCompleted) pending.complete(save);
     }
@@ -3243,7 +3301,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                cash(item.amount),
+                item.amount < 0 ? item.label : cash(item.amount),
                 style: TextStyle(
                   color: chatInk,
                   fontSize: 28,
@@ -3285,7 +3343,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         foregroundColor: Colors.white,
                         minimumSize: const Size(0, 48),
                       ),
-                      child: const Text('Xác nhận lưu'),
+                      child: Text(deleting ? 'Xác nhận xóa' : 'Xác nhận lưu'),
                     ),
                   ),
                 ],
@@ -3322,6 +3380,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
     final date = when == null ? '' : '${dm(when)}/${when.year}';
     const fields = {
+      'reason': 'Lý do',
+      'strategy': 'Chiến lược',
+      'source': 'Nguồn xác minh',
+      'verified': 'Đã xác minh',
+      'percent': 'Phí (%)',
       'lender': 'Bên cho vay',
       'kind': 'Loại',
       'dueDay': 'Hạn ngày',
@@ -3380,6 +3443,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       false: 'Không',
     };
     const sums = {
+      'expectedNet': 'Dự lĩnh ròng',
+      'expectedIncrement': 'Dự tăng',
+      'expectedWithheld': 'Dự khấu trừ',
+      'monthlyIncome': 'Thu nhập tháng',
+      'essentials': 'Thiết yếu',
+      'reserve': 'Dự phòng',
       'minimum': 'Tối thiểu',
       'cashReceived': 'Thực nhận',
       'minimumDue': 'Tối thiểu',
@@ -3392,12 +3461,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'withheldContribution': 'Đã khấu trừ',
     };
     final title = [
+      ...? (action['preview'] as List?)?.cast<String>(),
+      if (targetName != null || args['category'] != null || args['borrower'] != null || args['title'] != null || args['name'] != null)
       (targetName ??
               args['category'] ??
               args['borrower'] ??
               args['title'] ??
               args['name'])
           as String,
+      for (final row in (args['items'] as List? ?? []))
+        "${row['date']} · ${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
+      for (final row in (args['installments'] as List? ?? []))
+        "${row['date']} · Gốc ${money(numOf(row['principal']))} · Lãi ${money(numOf(row['interest']))} · Phí ${money(numOf(row['fee']))}",
       if (args['date'] != null && args['dueDate'] != null)
         'Hạn ${args["dueDate"]}',
       for (final e in fields.entries)
@@ -3414,12 +3489,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : numOf(
               args['amount'] ??
                   args['statementBalance'] ??
-                  args['contribution'],
+                  args['contribution'] ?? args['limit'] ?? -1,
             );
     final item = (label: label, title: title, date: date, amount: amount);
     final detail = [
       label,
-      money(amount),
+      if (amount >= 0) money(amount),
       title,
       if (date.isNotEmpty) date,
     ].join(' · ');
@@ -3758,7 +3833,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'consent': true,
               'mode': 'chat',
               'conversationId': conversationId,
+              if (file == null && scope == null && photo == null && checkInPrompt != null)
+                'checkIn': checkInPrompt,
               'toolEvents': true,
+              if (scope == null && photo == null) 'agent': true,
               if (file != null) 'document': file,
               if (file != null && chatFiles.any((f) => f.image != null))
                 'images': [
@@ -3813,6 +3891,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             celebrate();
           }
           if (activeTool != null) usedTools[chat.length] = activeTool!;
+          checkInPrompt = null;
           final action = proposal['action'];
           if (action != null) {
             await confirmFinance(
@@ -3820,15 +3899,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               generation,
               owner,
               epoch,
-              photo,
+              file == null ? photo : null,
               scope?.name,
             );
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
-              aiMessages.addAll([
+              turns.addAll([
                 {'role': 'user', 'content': input.trim()},
-                {'role': 'assistant', 'content': chat.last},
+                {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(2000))},
               ]);
             }
             return;

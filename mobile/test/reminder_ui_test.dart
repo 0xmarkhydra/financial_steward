@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:app/book.dart';
 import 'package:app/device_session.dart';
@@ -46,6 +47,7 @@ class ReminderTestHome extends Home {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   Future<List<Map<String, dynamic>>> openDstReminder(WidgetTester tester, String dueAt) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -619,7 +621,13 @@ void main() {
     final scheduled = calls.singleWhere((call) => call.method == 'replace');
     expect(scheduled.arguments['owner'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     expect(scheduled.arguments['session'], isA<String>());
-    expect(scheduled.arguments['reminders'], [
+    final scheduledRows = scheduled.arguments['reminders'] as List;
+    expect(scheduledRows.skip(1).length, inInclusiveRange(6, 7));
+    for (final row in scheduledRows.skip(1)) {
+      expect(row['id'], startsWith('c0ffee00-'));
+      expect(DateTime.fromMillisecondsSinceEpoch(row['dueAtMs'], isUtc:true).hour, 13);
+    }
+    expect(scheduledRows.take(1), [
         {
           'id': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
           'dueAtMs': DateTime.utc(2099, 1, 2, 2, 30).millisecondsSinceEpoch,

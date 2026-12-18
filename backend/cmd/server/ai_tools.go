@@ -90,6 +90,12 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
+			if name == "correct_transaction" {
+				tool["description"] = "Propose a correction to the selected or uniquely matched transaction. On an explicit edit request, call immediately with the changed fields only and a reason. This only prepares a preview; the app collects confirmation before saving. Do not ask for a second confirmation in text."
+			}
+			if extended && name == "void_financial_record" {
+				tool["description"] = "Prepare a deletion preview only for an explicit request and a unique verified record. For an entire split bill use kind=shared_bill and the personal transaction ID. The app requires explicit confirmation on the preview before deletion. Never delete a bill if scope is unclear."
+			}
 			if extended && name == "cancel_cash_plan" {
 				tool["description"] = "Propose cancellation using a looked-up open planId. The app displays the affected dates and asks for confirmation before saving. When scope is explicit call this tool directly, never request a second chat confirmation. following=true only for this and all later open periods of the same series."
 			}

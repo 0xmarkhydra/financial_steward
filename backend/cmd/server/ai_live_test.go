@@ -134,8 +134,35 @@ func TestLiveSteward(t *testing.T) {
 		{"sharedMissing", "", []string{"Tôi thanh toán bữa tối 600k, chia đều 3 người gồm tôi, hai bạn vẫn chưa trả."}},
 		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
 		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
+		{"oldCorrection", "correct_transaction", []string{"Sửa khoản chi Đồ uống ngày 03/09/2025 từ 86.400 đồng thành 82.000 đồng vì ghi nhầm."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var oldID string
+			if tc.name == "oldCorrection" {
+				book := readBook()
+				var rev int64
+				if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
+					t.Fatal(err)
+				}
+				for i := range 116 {
+					key, err := id()
+					if err != nil {
+						t.Fatal(err)
+					}
+					row := finance.Transaction{ID: key, Type: "expense", Category: "Taxi", Amount: 50000, Date: "2026-11-08"}
+					if i == 0 {
+						oldID = key
+						row.Category = "Đồ uống"
+						row.Amount = 86400
+						row.Date = "2025-09-03"
+					}
+					book.Transactions = append(book.Transactions, row)
+				}
+				body, _ := json.Marshal(map[string]any{"data": book, "revision": rev})
+				if code, _ := reminderRequest(t, base, "PUT", "/api/v1/state", token, string(body)); code != 200 {
+					t.Fatal("seed", code)
+				}
+			}
 			var msgs []aiMessage
 			for i, v := range tc.turns {
 				msgs = append(msgs, aiMessage{[]string{"user", "assistant"}[i%2], v})
@@ -234,6 +261,12 @@ func TestLiveSteward(t *testing.T) {
 			if t.Failed() || p.Action == nil {
 				return
 			}
+			if tc.name == "oldCorrection" {
+				d := readBook()
+				if p.Action.Args["transactionId"] != oldID || p.Action.Args["amount"] != float64(82000) || d.Transactions[len(d.Transactions)-116].Amount != 86400 {
+					t.Fatal("wrong correction preview")
+				}
+			}
 			if tc.name == "batch" {
 				rows, _ := p.Action.Args["items"].([]any)
 				if len(rows) != 3 {
@@ -252,6 +285,10 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "oldCorrection":
+				if row := d.Transactions[len(d.Transactions)-116]; row.ID != oldID || row.Amount != 82000 {
+					t.Fatal("wrong historical correction")
+				}
 			case "sharedCard":
 				if len(d.Transactions) == 0 || len(d.Receivables) == 0 {
 					t.Fatal("missing shares")

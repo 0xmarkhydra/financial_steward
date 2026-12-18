@@ -62,6 +62,9 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		card.Rows = []cardRow{{"Thu tháng này", out["monthIncomeRecorded"].(float64), ""}, {"Chi tháng này", out["monthExpenseRecorded"].(float64), ""}}
 	case "list_upcoming_payments":
 		card.Type, card.Title, card.Status = "deadlines", "Dự chi 30 ngày", "Theo lịch"
+		if month, ok := out["calendarMonth"].(string); ok && len(month) == 7 {
+			card.Title = "Dự chi tháng " + month[5:] + "/" + month[:4]
+		}
 		rows, _ := out["deadlines"].([]mcpDeadline)
 		var total float64
 		for _, n := range upcomingOutflows(rows) {

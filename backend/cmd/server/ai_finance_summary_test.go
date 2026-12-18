@@ -62,7 +62,7 @@ func TestUpcomingReply(t *testing.T) {
 		{Name: "private", Date: "2026-12-19", Kind: "scheduled_payable", Amount: 2450000},
 		{Date: "2027-01-02", Kind: "recurring_estimate", Amount: 300000},
 		{Date: "2027-01-02", Kind: "scheduled_receivable", Amount: 500000},
-	}, 1)
+	}, 1, "30 ngày tới")
 	for _, want := range []string{"2.750.000 ₫", "19/12", "02/01", "Đã lên lịch", "Ước tính", "thiếu sao kê"} {
 		if !strings.Contains(got, want) || strings.Contains(got, "private") {
 			t.Fatal(got)
@@ -137,5 +137,32 @@ func TestContextualCash(t *testing.T) {
 		if save || !ask {
 			t.Fatal("ambiguous reference", q)
 		}
+	}
+}
+
+func TestNextMonthPayments(t *testing.T) {
+	if !nextMonthQuestion.MatchString("tháng sau cần trả gì") || nextMonthQuestion.MatchString("tháng sau cần trả bao nhiêu tiền nhà") {
+		t.Fatal("scope")
+	}
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "bank", Balance: 10e6, Minimum: 2e6, DueDay: 31}, {ID: "card", Kind: "card", Balance: 3e6}}
+	d.Payments = []finance.Payment{{DebtID: "bank", Date: "2026-12-28", Period: "2027-01", Principal: 5e5}}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", DueDate: "2026-12-31", Amount: 1e6, Status: "planned"},
+		{Direction: "out", DueDate: "2027-01-01", Amount: 2e5, Status: "planned"},
+		{Direction: "in", DueDate: "2027-01-27", Amount: 3e6, Status: "planned"},
+		{Direction: "out", DueDate: "2027-02-01", Amount: 4e6, Status: "planned"},
+	}
+	d.Receivables = []finance.Receivable{{Amount: 1e6, DueDate: "2026-12-01"}}
+	data := nextMonthPayments(d, now)
+	card := reportCard("list_upcoming_payments", data, d)
+	if card.Title != "Dự chi tháng 01/2027" || *card.Amount != 1.7e6 || card.Status != "Thiếu 1 sao kê" || len(card.Rows) != 3 || !strings.HasPrefix(card.Rows[2].Detail, "2027-01-31") {
+		t.Fatal(card)
+	}
+	feb := nextMonthPayments(d, now.AddDate(0, 0, 31))
+	rows := feb["deadlines"].([]mcpDeadline)
+	if feb["plannedOutflow"] != 6e6 || len(rows) != 2 || rows[1].Date != "2027-02-28" {
+		t.Fatal(feb)
 	}
 }

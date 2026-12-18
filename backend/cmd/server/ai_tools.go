@@ -164,6 +164,8 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 // Only unqualified upcoming expense questions use the full 30-day window.
 var upcomingQuestion = regexp.MustCompile(`^(sắp tới|thời gian tới|30 ngày tới) (tôi |mình |em |anh )?((mất |cần |phải |sẽ )?(bao nhiêu|bao)( tiền)? (phải |cần )?chi|(cần |phải |sẽ )?chi bao( nhiêu)?( tiền)?|có (những )?khoản (nào (cần |phải )?chi|chi nào)( không| ko| k)?)$`)
 
+var nextMonthQuestion = regexp.MustCompile(`^tháng (sau|tới)(,)? (tôi |mình |em |anh |chị )?(cần |phải |sẽ |cần phải )?((chi|trả|thanh toán) (gì|những gì|bao nhiêu( tiền)?|khoản nào|những khoản nào)|có (những )?khoản nào (phải |cần )?(trả|chi))$`)
+
 var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ giờ đến cuối tháng )?(tôi |mình |em |anh )?(còn |còn phải |còn cần |phải |cần )(chi|tiêu|trả|thanh toán) (bao nhiêu|bao)( tiền)?( nữa)?( trong tháng này| tháng này| đến cuối tháng)?$`)
 
 // Only a standalone present-tense balance declaration can change the book.
@@ -341,7 +343,7 @@ func upcomingOutflows(rows []mcpDeadline) map[string]float64 {
 	return totals
 }
 
-func upcomingReply(rows []mcpDeadline, missing int) string {
+func upcomingReply(rows []mcpDeadline, missing int, period string) string {
 	totals := upcomingOutflows(rows)
 	var total float64
 	for _, amount := range totals {
@@ -351,9 +353,9 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 	money := func(amount float64) string { return p.Sprintf("%.0f ₫", amount) }
 	var answer strings.Builder
 	if len(totals) == 0 {
-		answer.WriteString("Chưa thấy khoản chi nào trong lịch 30 ngày tới.")
+		fmt.Fprintf(&answer, "Chưa thấy khoản chi nào trong lịch %s.", period)
 	} else {
-		fmt.Fprintf(&answer, "Trong 30 ngày tới, bạn dự kiến cần **%s**.", money(total))
+		fmt.Fprintf(&answer, "Trong %s, bạn dự kiến cần **%s**.", period, money(total))
 	}
 	month := ""
 	count := 0
@@ -815,11 +817,17 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}
 	for _, raw := range mcpReadTools() {
-		if raw.(map[string]any)["name"] != call.Name || len(args) != 0 {
+		next := call.Name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
+		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next) {
 			continue
 		}
 		summary := financeContext[0]
-		result := mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
+		var result map[string]any
+		if next {
+			result = nextMonthPayments(d, now)
+		} else {
+			result = mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
+		}
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
 			result["calendarRemainingPayable"] = upcomingOutflows(paymentSchedule(d, now, true))[now.Format("2006-01")]
 			summary += "\nCòn phải trả tháng này là calendarRemainingPayable, đã trừ thanh toán. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
@@ -833,7 +841,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if rows, ok := result["deadlines"].([]mcpDeadline); ok {
 			result["outflowsByMonth"] = upcomingOutflows(rows)
 			if emit != nil {
-				summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong cửa sổ 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
+				summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong calendarMonth nếu có, mặc định 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
 			}
 			if len(rows) > 60 {
 				rows = rows[:60]

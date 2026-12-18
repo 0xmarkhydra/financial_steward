@@ -40,6 +40,7 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 ## 2. Build iOS
 
 - [ ] macOS, Xcode 26.0+ (máy hiện có Xcode 26.3), Apple Developer Program hợp lệ.
+- [ ] Nếu build Shorebird với `--no-codesign`, chạy `bash scripts/export-ios.sh` từ gốc dự án. Không xuất trực tiếp archive chưa ký: Xcode có thể bỏ quyền đăng nhập Apple. Trước khi tải lên, kiểm tra chính IPA bằng `python3 scripts/check-ios-signature.py đường-dẫn.ipa`.
 - [ ] Điền bundle ID thật và bảo đảm đã đăng ký.
 - [ ] `shorebird release ios --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
 - [ ] Trong Xcode, thiết lập team, signing, iOS deployment target, app icon, launch image.

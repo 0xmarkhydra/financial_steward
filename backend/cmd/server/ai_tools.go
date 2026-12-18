@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +55,7 @@ func allowedEntry(name string) bool {
 	return ok || aiWritable(name)
 }
 
-func aiTools(chat bool, scope string) []any {
+func aiTools(chat bool, scope string, lookedUp ...string) []any {
 	extended := scope == "agent"
 	if extended {
 		scope = ""
@@ -64,6 +65,14 @@ func aiTools(chat bool, scope string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if extended && name == "list_financial_records" && len(lookedUp) > 0 {
+			kind := schema["properties"].(map[string]any)["kind"].(map[string]any)
+			remaining := slices.DeleteFunc(kind["enum"].([]string), func(k string) bool { return slices.Contains(lookedUp, k) })
+			if len(remaining) == 0 || slices.Contains(lookedUp, "stop") {
+				continue
+			}
+			kind["enum"] = remaining
+		}
 		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
 			continue
 		}
@@ -461,7 +470,7 @@ func agentRecords(result any, seen map[string]string) string {
 				clean(row)
 			}
 		case map[string]any:
-			for _, k := range []string{"note", "trigger", "need", "organizer", "installments", "cardStatements"} {
+			for _, k := range []string{"note", "trigger", "need", "organizer", "installments"} {
 				delete(x, k)
 			}
 			for _, v := range x {

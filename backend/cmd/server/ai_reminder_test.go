@@ -432,6 +432,35 @@ func TestChatMCPConfirm(t *testing.T) {
 	post("confirm", string(payload), 200)
 	count(0)
 
+	book := finance.Empty()
+	for _, bank := range []string{"Techcombank", "VPBank"} {
+		book.Debts = append(book.Debts, finance.Debt{ID: "card-" + bank, Name: bank, Kind: "card", Original: 1e8, Balance: 1e8, DueDay: 25, CreatedAt: "2026-12-01", CardStatements: []finance.CardStatement{{Period: "2026-11", DueDate: "2026-11-25", StatementBalance: 9e7, MinimumDue: 1e7, Method: "minimum"}}})
+	}
+	rawBook, _ := json.Marshal(book)
+	if _, err := db.Exec("UPDATE financial_states SET data=$1,revision=revision+1 WHERE user_id=$2", rawBook, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	turns := 0
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		turns++
+		body, _ := io.ReadAll(r.Body)
+		name, args := "list_financial_records", map[string]any{"kind": "debt"}
+		if turns > 1 {
+			if !bytes.Contains(body, []byte("card-VPBank")) || !bytes.Contains(body, []byte("2026-11-25")) || bytes.Contains(body, []byte(`"enum":["debt","receivable"`)) {
+				t.Fatal("missing statements or repeated lookup offered")
+			}
+			name = "set_card_statement"
+			args = map[string]any{"debtId": "card-VPBank", "period": "2026-12", "dueDate": "2026-12-25", "statementBalance": 1e8, "minimumDue": 2e7, "method": "minimum"}
+		}
+		arguments, _ := json.Marshal(args)
+		reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": name, "arguments": string(arguments)}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(reply))}, nil
+	})}
+	got.Proposal = aiProposal{}
+	cardQuery := fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"owner":"%s","messages":[{"role":"user","content":"Ghi sao kê VPBank, không phải Techcombank"},{"role":"assistant","content":"VPBank dư nợ 100 triệu, đóng tối thiểu 20 triệu ngày 25/12?"},{"role":"user","content":"Đúng rồi"}]}`, owner.ID)
+	if json.Unmarshal(post("chat", cardQuery, 200), &got) != nil || turns != 2 || got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank" || got.Proposal.Action.Name != "set_card_statement" {
+		t.Fatal(turns, got)
+	}
 }
 
 func TestEntryScopes(t *testing.T) {

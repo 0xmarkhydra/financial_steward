@@ -63,6 +63,8 @@ func TestLiveSteward(t *testing.T) {
 		{"csv", "record_transactions", []string{"[Tài liệu] Ghi sổ các khoản chi từ tệp"}},
 		{"photo", "", []string{"[Ảnh] Đọc số tiền và ngày thanh toán trên ảnh."}},
 		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
+		{"wallet", "set_wallet_balance", []string{"VCB còn 5 triệu"}},
+		{"purchase", "record_card_purchase", []string{"Hôm nay tôi đã mua sách 150k bằng thẻ tín dụng VPBank, ghi chi giúp tôi."}},
 		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
 		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
 	} {
@@ -152,6 +154,20 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "wallet":
+				if len(d.WalletOpenings) != 1 || !strings.EqualFold(d.WalletOpenings[0].Name, "VCB") || d.WalletOpenings[0].Amount != 5e6 || d.CashOpening != nil {
+					t.Fatal("wallet overwrote total or wrong opening")
+				}
+			case "purchase":
+				var n int
+				for _, row := range d.Transactions {
+					if row.CardID != "" && row.Amount == 150000 {
+						n++
+					}
+				}
+				if n != 1 || len(d.Debts) == 0 || d.Debts[len(d.Debts)-1].Balance != 100150000 {
+					t.Fatal("wrong card purchase or duplicate")
+				}
 			case "transfer":
 				if len(d.Transfers) != 1 || d.Transfers[0].Amount != 2000000 || d.Transfers[0].Fee != 3000 {
 					t.Fatal("wrong transfer or duplicate")

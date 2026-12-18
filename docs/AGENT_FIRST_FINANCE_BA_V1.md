@@ -55,7 +55,10 @@ Nguồn hiện tại: `financial_states`. Đăng ký mật khẩu và mạng xã
 
 | Nguồn thực tế | Ghi Nợ | Ghi Có |
 |---|---|---|
-| Transaction income / expense | Tiền / chi phí | Thu nhập / tiền |
+| Transaction income / expense không gắn thẻ | Tiền / chi phí | Thu nhập / tiền |
+| Transaction expense có cardId | Chi phí | Dư nợ thẻ |
+| Refund có cardId / không có cardId | Giảm dư nợ thẻ / tiền | Giảm chi phí gốc |
+| Transfer | Ví nhận và chi phí chuyển tiền | Ví nguồn bằng gốc cộng phí |
 | Debt new_cash | Tiền thực nhận; phần gốc chưa giải thích chờ đối soát | Nợ gốc ban đầu |
 | Debt cũ hoặc phi tiền mặt | Đối ứng đầu kỳ hoặc tài sản chờ xác định | Nợ gốc ban đầu |
 | Payment | Giảm nợ theo principal; chi phí interest và fee riêng | Tiền bằng tổng ba phần |
@@ -64,7 +67,7 @@ Nguồn hiện tại: `financial_states`. Đăng ký mật khẩu và mạng xã
 | PhuongEntry contribution / payout | Đối ứng dây phường / tiền thực lĩnh | Tiền / đối ứng dây phường |
 | PhuongEntry fee | Chi phí phường | Tiền |
 
-`CashOpening` là mốc đối chiếu đầu ngày, không phải thu nhập. Chưa có mốc thì số dư chưa xác định. Không cộng lại tiền góp đã khấu trừ vào số thực lĩnh. Không ghi tiền từ lịch trả góp, sao kê, đáo hạn, hạn mức hoặc dự kiến; khi hoàn thành CashPlan chỉ lấy Transaction được liên kết. Không cộng thêm thay đổi Balance nếu đã ghi Payment.
+`CashOpening` là mốc đối chiếu đầu ngày, không phải thu nhập. Chưa có mốc thì số dư chưa xác định. Không cộng lại tiền góp đã khấu trừ vào số thực lĩnh. Không ghi tiền từ lịch trả góp, sao kê, đáo hạn, hạn mức hoặc dự kiến; khi hoàn thành CashPlan chỉ lấy Transaction được liên kết. Không cộng thêm thay đổi Balance nếu đã ghi Payment. Thẻ: dư nợ hiện tại = dư đầu kỳ + mua thẻ − hoàn về thẻ − gốc đã trả. WalletOpenings chỉ đối chiếu từng ví, không thay thế CashOpening.
 
 Kiểm tra chuyển đổi: tổng Nợ bằng tổng Có từng sự kiện và tiền tệ; đối chiếu tiền theo ngày với `CashMovement`, dư gốc sau trả và phải thu sau thu. Sửa bằng đảo sự kiện cũ và ghi bản thay thế, xóa đã xác nhận chỉ đảo một lần. Không tự gán ví, phí hoặc lãi cho dữ liệu cũ còn thiếu.
 

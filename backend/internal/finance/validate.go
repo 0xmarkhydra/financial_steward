@@ -26,6 +26,7 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
+	InterestFree     bool            `json:"interestFree,omitempty"`
 	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
 	Origin           string          `json:"origin,omitempty"`
 	CashReceived     float64         `json:"cashReceived,omitempty"`
@@ -229,7 +230,10 @@ func (d Data) Validate() error {
 	totals := map[string]float64{}
 	for _, v := range d.Debts {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||
-			!amount(v.Original) || !amount(v.Balance) || v.Balance > v.Original || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 1 || v.DueDay > 31 || (v.InterestDueDay != 0 && (v.InterestDueDay < 1 || v.InterestDueDay > 31)) || !amount(v.InterestExpected) {
+			!amount(v.Original) || !amount(v.Balance) || v.Balance > v.Original || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 0 || v.DueDay > 31 ||
+			(v.DueDay == 0 && (v.RepaymentType != "flexible" || v.Minimum != 0 || v.Kind == "card" || v.Kind == "installment" || len(v.Installments) > 0)) ||
+			(v.InterestFree && (v.APR != 0 || v.InterestExpected != 0 || v.InterestDueDay != 0 || v.RepaymentType == "interest_only")) ||
+			(v.InterestDueDay != 0 && (v.InterestDueDay < 1 || v.InterestDueDay > 31)) || !amount(v.InterestExpected) {
 			return fmt.Errorf("invalid debt record")
 		}
 		switch v.Origin {

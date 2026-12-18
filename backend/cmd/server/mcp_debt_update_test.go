@@ -148,3 +148,33 @@ func TestFinanceFollowUps(t *testing.T) {
 		}
 	}
 }
+
+func TestInterestFreeCorrection(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "brother", Name: "Anh trai", Kind: "personal", Original: 100e6, Balance: 100e6, Minimum: 3e6, InterestExpected: 3e6, APR: 36, DueDay: 5, InterestDueDay: 5, RepaymentType: "interest_only", CreatedAt: "2026-01-01"}}
+	rev := int64(1)
+	a := server{aiKey: "test"}
+	call := aiCall{Name: "update_debt", revision: &rev, Arguments: `{"debtId":"brother","reason":"Không có lãi gì cả","interestExpected":0,"repaymentType":"flexible"}`}
+	reply, err := a.runAITool(nil, session{}, d, nil, nil, call, nil, "")
+	if err != nil || reply.Action == nil {
+		t.Fatal(err, reply)
+	}
+	call.Arguments = `{"debtId":"brother","reason":"Trả linh hoạt","repaymentType":"flexible"}`
+	reply, err = a.runAITool(nil, session{}, d, []aiMessage{{Role: "user", Content: "Không có lãi gì cả"}}, nil, call, nil, "")
+	if err != nil || reply.Action == nil || reply.Action.Args["interestExpected"] != float64(0) {
+		t.Fatal(err, reply)
+	}
+	if _, err = applyMCPWrite(&d, call.Name, reply.Action.Args, "unused", "2026-12-01"); err != nil {
+		t.Fatal(err)
+	}
+	v := d.Debts[0]
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if !v.InterestFree || v.Balance != 100e6 || v.Minimum != 0 || v.DueDay != 0 || v.APR != 0 || v.InterestExpected != 0 || v.InterestDueDay != 0 || len(paymentSchedule(d, now, true)) != 0 || strings.Contains(monthlyReply(d, now, nil), "?") || !strings.Contains(debtReceipt(v), "Không tính lãi") {
+		t.Fatal(v, monthlyReply(d, now, nil))
+	}
+	call.Arguments = `{"debtId":"brother","reason":"Có lãi","interestExpected":3000000}`
+	reply, err = a.runAITool(nil, session{}, d, nil, nil, call, nil, "")
+	if err != nil || !strings.Contains(reply.Message, "ngày nào") {
+		t.Fatal(err, reply)
+	}
+}

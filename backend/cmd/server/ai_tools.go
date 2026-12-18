@@ -297,7 +297,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			if !found {
 				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
 			}
-		} else if len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
+		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
 		}
 		if question != "" {
@@ -528,6 +528,16 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				return aiProposal{}, invalid
 			}
 		}
+		if call.Name == "update_debt" && args["repaymentType"] == "flexible" && len(messages) > 0 {
+			last := messages[len(messages)-1]
+			if last.Role == "user" && !strings.Contains(last.Content, "?") {
+				switch normalizedQuestion(last.Content) {
+				case "không có lãi gì cả", "không có lãi", "không tính lãi", "không lãi", "ko có lãi", "ko lãi", "đã bảo không có lãi rồi mà":
+					args["interestExpected"] = float64(0)
+					delete(args, "dueDay")
+				}
+			}
+		}
 		if call.Name == "record_debt" {
 			if question := clarifyDebt(args); question != "" {
 				return aiProposal{Message: question}, nil
@@ -743,7 +753,7 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
-	if tool == "update_debt" && args["interestExpected"] != nil && args["dueDay"] == nil {
+	if interest, ok := args["interestExpected"].(float64); tool == "update_debt" && ok && interest > 0 && args["dueDay"] == nil {
 		return "Bạn trả lãi vào ngày nào hằng tháng?"
 	}
 	field, ok := strings.CutPrefix(err.Error(), "missing ")

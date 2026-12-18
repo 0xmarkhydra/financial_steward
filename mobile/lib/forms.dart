@@ -2091,7 +2091,7 @@ extension Panels on Home {
       ? numOf(x['interestExpected'])
       : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
 
-  bool missingSchedule(J x) => x['kind'] != 'card' && numOf(x['balance']) > 0 &&
+  bool missingSchedule(J x) => x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
       (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
 
@@ -2112,7 +2112,9 @@ extension Panels on Home {
         borderRadius: BorderRadius.circular(20),
       ),
       child: txt(
-        apr(x) <= 0
+        x['interestFree'] == true && apr(x) == 0
+            ? 'Không tính lãi'
+            : apr(x) <= 0
             ? 'Chưa rõ lãi suất'
             : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm',
         12,

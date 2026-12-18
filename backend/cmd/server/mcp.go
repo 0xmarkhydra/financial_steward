@@ -257,7 +257,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				phuongOut += entry.Amount
 			}
 		}
-		loanOut, loanIn, receivable := 0.0, 0.0, 0.0
+		var loanOut, loanIn, receivable, loanInterest float64
 		for _, l := range d.Receivables {
 			receivable += l.Amount
 			if len(l.Date) >= 7 && l.Date[:7] == month {
@@ -267,13 +267,15 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				receivable -= p.Amount
 				if len(p.Date) >= 7 && p.Date[:7] == month {
 					loanIn += p.Amount
+					loanInterest += p.Interest
+					income += p.Interest
 				}
 			}
 		}
 		borrowed := finance.CashMovement(d, month+"-01", month+"-31").Borrowed
 		return map[string]any{
 			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": borrowed,
-			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn,
+			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn, "monthLoanInterestReceived": loanInterest,
 			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,

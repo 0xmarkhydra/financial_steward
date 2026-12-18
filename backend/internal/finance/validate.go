@@ -150,9 +150,10 @@ type CashPlan struct {
 	LinkedTransactionID string  `json:"linkedTransactionId,omitempty"`
 }
 type LoanReceipt struct {
-	ID     string  `json:"id"`
-	Amount float64 `json:"amount"`
-	Date   string  `json:"date"`
+	Interest float64 `json:"interest,omitempty"`
+	ID       string  `json:"id"`
+	Amount   float64 `json:"amount"`
+	Date     string  `json:"date"`
 }
 type Receivable struct {
 	ID       string        `json:"id"`
@@ -454,7 +455,7 @@ func (d Data) Validate() error {
 		}
 		left := l.Amount
 		for _, p := range l.Receipts {
-			if !unique(receiptIDs, p.ID) || !amount(p.Amount) || p.Amount <= 0 || !validDate(p.Date) || p.Date < l.Date || p.Amount > left {
+			if !unique(receiptIDs, p.ID) || !amount(p.Amount) || !amount(p.Interest) || !amount(p.Amount+p.Interest) || p.Amount+p.Interest == 0 || !validDate(p.Date) || p.Date < l.Date || p.Amount > left {
 				return errors.New("invalid loan receipt")
 			}
 			left -= p.Amount

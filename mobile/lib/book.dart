@@ -1088,7 +1088,7 @@ class Book {
           'receipts',
           '${x["borrower"]} trả',
           r['date'],
-          numOf(r['amount']),
+          numOf(r['amount']) + numOf(r['interest']),
         );
         remaining -= numOf(r['amount']);
       }

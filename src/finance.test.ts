@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import { debtOrder,forecast,monthStats,dueDate,daysUntil } from './finance';
+import { currentCash,debtOrder,forecast,monthStats,dueDate,daysUntil } from './finance';
 import {parseData} from './storage';
 import { analyzeFinance } from './AgentPage';
 import { localISO } from './finance';
@@ -7,6 +7,16 @@ import type {Debt,FinanceData} from './types';
 import {EMPTY_DATA} from './types';
 const debt=(id:string,balance:number,apr:number,minimum=200000):Debt=>({id,name:id,lender:'',kind:'bank',original:balance,balance,apr,minimum,dueDay:31,createdAt:'2026-01-01',note:''});
 describe('financial accounting',()=>{
+ it('counts loan interest once and only principal against the loan',()=>{
+  const date='2026-10-01';
+  const data=parseData({...structuredClone(EMPTY_DATA),cashOpening:{date,amount:0},receivables:[
+   {id:'a',amount:3000000,date:'2026-09-01',borrower:'Tú',note:'',receipts:[
+    {id:'b',amount:1000000,interest:50000,date},{id:'c',amount:0,interest:10000,date}
+   ]}
+  ]},structuredClone(EMPTY_DATA));
+  expect(monthStats(data,'2026-10')).toMatchObject({income:60000,remaining:1060000,receivableBalance:2000000});
+  expect(currentCash(data,date)).toBe(1060000);
+ });
  it('separates debt repayments from living expenses',()=>{
  const data:FinanceData={...structuredClone(EMPTY_DATA),transactions:[{id:'t',type:'income',amount:10000000,category:'Lương',date:'2026-10-02',note:''},{id:'e',type:'expense',amount:2500000,category:'Ăn uống',date:'2026-10-03',note:''}],payments:[{id:'p',debtId:'d',date:'2026-10-04',principal:1800000,interest:200000,fee:0,note:''}]};
  expect(monthStats(data,'2026-10')).toMatchObject({income:10000000,expense:2500000,debtPaid:2000000,remaining:5500000,principalPaid:1800000,interestPaid:200000});

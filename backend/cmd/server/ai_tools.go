@@ -587,7 +587,8 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			for _, r := range l.Receipts {
 				left -= r.Amount
 			}
-			if left == 0 {
+			interest, _ := args["interest"].(float64)
+			if left == 0 && !(tool == "record_loan_repayment" && amount == 0 && interest > 0) {
 				return l.Borrower + " đã trả hết gốc khoản này. Bạn đang nói đến khoản khác hay tiền lãi?"
 			}
 			if tool == "set_loan_due_date" {

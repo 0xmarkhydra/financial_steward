@@ -73,12 +73,12 @@ function validCashPlan(v:unknown):v is CashPlan {
  return obj(v)&&id(v.id)&&str(v.title,140)&&Boolean(v.title.trim())&&['in','out'].includes(String(v.direction))&&num(v.amount)&&v.amount>0&&date(v.dueDate)&&['planned','completed','cancelled'].includes(String(v.status))&&str(v.note,2000)&&(v.completedAt===undefined||date(v.completedAt))&&(v.linkedTransactionId===undefined||id(v.linkedTransactionId));
 }
 function validReceivable(v:unknown):v is Receivable {
- return obj(v)&&id(v.id)&&str(v.borrower,140)&&!!v.borrower.trim()&&num(v.amount)&&v.amount>0&&date(v.date)&&str(v.note,2000)&&(v.dueDate===undefined||(date(v.dueDate)&&v.dueDate>=v.date))&&Array.isArray(v.receipts)&&v.receipts.length<=10000&&v.receipts.every(p=>obj(p)&&id(p.id)&&num(p.amount)&&p.amount>0&&date(p.date)&&p.date>=String(v.date))&&v.receipts.reduce((sum,p)=>sum+p.amount,0)<=v.amount;
+ return obj(v)&&id(v.id)&&str(v.borrower,140)&&!!v.borrower.trim()&&num(v.amount)&&v.amount>0&&date(v.date)&&str(v.note,2000)&&(v.dueDate===undefined||(date(v.dueDate)&&v.dueDate>=v.date))&&Array.isArray(v.receipts)&&v.receipts.length<=10000&&v.receipts.every(p=>obj(p)&&id(p.id)&&num(p.amount)&&Number.isInteger(p.amount)&&(p.interest===undefined||num(p.interest)&&Number.isInteger(p.interest))&&p.amount+(p.interest??0)>0&&date(p.date)&&p.date>=String(v.date))&&v.receipts.reduce((sum,p)=>sum+p.amount,0)<=v.amount;
 }
 // ponytail: this mirrors the v1 server schema; update it when server fields change.
 const backupFields:Record<string,string[]>={
   root:['version','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
-  cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','date'],
+  cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],

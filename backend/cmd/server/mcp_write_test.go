@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMCPWriteLoanAndRepayment(t *testing.T) {
@@ -23,6 +24,35 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted overpayment")
 	}
+}
+func TestLoanInterestAccounting(t *testing.T) {
+	d := finance.Empty()
+	day := "2026-12-12"
+	now, _ := time.Parse("2006-01-02", day)
+	d.Receivables = []finance.Receivable{{ID: "loan1", Borrower: "Tu", Date: "2026-11-01", Amount: 3000000}}
+	write := func(tool, id string, args map[string]any) {
+		args["requestKey"] = "request-" + id
+		if q := paymentQuestion(d, tool, args, day); q != "" {
+			t.Fatal(q)
+		}
+		if _, err := applyMCPWrite(&d, tool, args, id, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(principal, interest float64) {
+		t.Helper()
+		s := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+		if len(d.Transactions) != 0 || finance.CashMovement(d, day, day).Net != principal+interest || s["monthIncomeRecorded"] != interest || s["monthNetRecorded"] != principal+interest || s["receivableBalance"] != 3000000-principal {
+			t.Fatal(s)
+		}
+	}
+	write("record_loan_repayment", "receipt1", map[string]any{"loanId": "loan1", "amount": 1e6, "interest": 5e4})
+	check(1e6, 5e4)
+	write("void_financial_record", "void1", map[string]any{"kind": "loan_receipt", "recordId": "receipt1", "reason": "wrong loan", "confirmed": true})
+	check(0, 0)
+	write("record_loan_repayment", "receipt2", map[string]any{"loanId": "loan1", "amount": 3e6})
+	write("record_loan_repayment", "receipt3", map[string]any{"loanId": "loan1", "amount": 0.0, "interest": 5e4})
+	check(3e6, 5e4)
 }
 func TestMCPWriteDeniedForReadOnlySession(t *testing.T) {
 	t.Setenv("MCP_PUBLIC_ORIGIN", "https://api-quan-gia.codelocal.cloud")

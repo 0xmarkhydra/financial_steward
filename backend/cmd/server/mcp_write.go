@@ -41,7 +41,7 @@ func mcpExtraTools() []any {
 	add("list_financial_records", "List recorded debts, receivables, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("debt", "receivable", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
 	add("record_transaction", "Record actual income or expense only; never use for loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
-	add("record_loan_repayment", "Record actual principal received, including partial repayment. Resolve loan ID first.", map[string]any{"loanId": str, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
+	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
 	add("record_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "dueDate": date, "minimumDue": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind"}, true)
 	add("update_debt", "apr is the explicit contractual annual percentage, never an estimate. Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "apr": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000}, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
@@ -374,7 +374,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				continue
 			}
 			found = true
-			l.Receipts = append(l.Receipts, finance.LoanReceipt{ID: recordID, Amount: amount, Date: date})
+			l.Receipts = append(l.Receipts, finance.LoanReceipt{ID: recordID, Amount: amount, Interest: n("interest"), Date: date})
 			output = *l
 			break
 		}
@@ -1144,7 +1144,12 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 		text := "Đã ghi cho " + l.Borrower + " vay " + vnd(l.Amount) + " · " + l.Date
 		if name == "record_loan_repayment" {
-			text = "Đã thu gốc từ " + l.Borrower + ": " + vnd(args["amount"].(float64)) + " · Còn phải thu " + vnd(left)
+			r := l.Receipts[len(l.Receipts)-1]
+			text = "Đã thu gốc từ " + l.Borrower + ": " + vnd(r.Amount)
+			if r.Interest > 0 {
+				text = fmt.Sprintf("Đã thu từ %s: %s\nGốc %s · Lãi %s", l.Borrower, vnd(r.Amount+r.Interest), vnd(r.Amount), vnd(r.Interest))
+			}
+			text += " · Còn phải thu " + vnd(left)
 		}
 		if name == "set_loan_due_date" {
 			text = "Đã cập nhật khoản cho " + l.Borrower + " vay · Còn phải thu " + vnd(left)

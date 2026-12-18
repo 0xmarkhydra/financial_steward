@@ -4,6 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Lịch cộng cả lãi thực nhận, chỉ giảm gốc phải thu', () {
+    final book = Book();
+    book.data['receivables'] = [
+      {'id':'a', 'borrower':'Tú', 'amount':3000000, 'date':'2026-10-01',
+       'dueDate':'2026-10-30', 'receipts':[
+         {'id':'r', 'amount':1000000, 'interest':50000, 'date':'2026-10-10'},
+       ]},
+    ];
+    final events = book.events(DateTime(2026, 10));
+    expect(events.singleWhere((e) => e.kind == 'receipts').value, 1050000);
+    expect(events.singleWhere((e) => !e.done).value, 2000000);
+  });
+
   test('Trả một phần, kỳ cuối tháng 2 và ngừng sau kỳ cuối', () {
     final book = Book();
     final loan = <String, dynamic>{

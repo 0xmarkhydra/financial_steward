@@ -36,7 +36,7 @@ func CashMovement(d Data, from, to string) CashMovementResult {
 		}
 		for _, p := range l.Receipts {
 			if inRange(p.Date) {
-				out.Net += p.Amount
+				out.Net += p.Amount + p.Interest
 			}
 		}
 	}

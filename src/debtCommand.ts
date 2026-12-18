@@ -228,7 +228,8 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
   const expenses=data.transactions.filter(t=>t.type==='expense'&&monthKey(t.date)===month&&t.date<=asOf);
   const income=data.transactions.filter(t=>t.type==='income'&&monthKey(t.date)===month&&t.date<=asOf);
   const out:FinancialJudgement[]=[];
-  const monthlyIncome=total(income.map(t=>t.amount));
+  const monthlyIncome=total(income.map(t=>t.amount))+total((data.receivables??[]).flatMap(l=>l.receipts)
+    .filter(p=>monthKey(p.date)===month&&p.date<=asOf).map(p=>p.interest??0));
   const monthExpenses=total(expenses.map(t=>t.amount));
   const paid=monthStats(data,month).debtPaid;
   const active=data.debts.filter(d=>d.balance>0);

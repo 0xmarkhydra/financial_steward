@@ -3523,11 +3523,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       for (final e in fields.entries)
         if (args[e.key] != null && (e.key != 'apr' || (args[e.key] as num) > 0))
           '${e.value}: ${values[args[e.key]] ?? args[e.key]}',
+      if (action['name'] == 'record_loan_repayment')
+        'Gốc: ${cash(numOf(args["amount"]))}',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
     ].join(' · ');
-    final amount =
-        action['name'] == 'record_debt_payment'
+    final amount = action['name'] == 'record_loan_repayment'
+        ? numOf(args['amount']) + numOf(args['interest'])
+        : action['name'] == 'record_debt_payment'
             ? numOf(args['principal']) +
                 numOf(args['interest']) +
                 numOf(args['fee'])

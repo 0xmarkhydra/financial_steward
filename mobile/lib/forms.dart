@@ -1929,6 +1929,8 @@ extension Panels on Home {
               transactionIcon(e),
               gap(8),
               fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
+              if (e.kind == 'receipts' && numOf(e.raw['interest']) > 0)
+                fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
               txt(
                 '${localDate(e.day)} · ${e.done
@@ -2952,12 +2954,14 @@ extension Panels on Home {
       case 'receivables':
         form(
           'Thu từ ${x["borrower"]}',
-          {'amount': 'Số tiền thu'},
+          {'principal': 'Gốc thu về', 'interest': 'Lãi thực nhận'},
           (v, t, d) {
+            v['amount'] = v.remove('principal');
+            if (v['amount'] + v['interest'] == 0) throw 'Nhập tiền gốc hoặc lãi.';
             if (v['amount'] > left(x)) throw 'Vượt số còn phải thu.';
             item(d)['receipts'].add({...v, 'date': iso(t), 'id': id()});
           },
-          initial: {'amount': left(x)},
+          initial: {'principal': left(x), 'interest': 0},
         );
       case 'phuongGroups':
         form(

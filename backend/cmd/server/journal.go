@@ -75,7 +75,7 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 		left := l.Amount
 		for _, p := range l.Receipts {
 			left -= p.Amount
-			add("loan_receipt", p.ID, "Thu hồi khoản vay", p.Amount, p)
+			add("loan_receipt", p.ID, "Thu hồi khoản vay", p.Amount+p.Interest, p)
 		}
 		add("receivable", l.ID, "Khoản phải thu: "+l.Borrower, left, l)
 	}

@@ -1,5 +1,5 @@
 import type {FinanceData} from './types';
-import {debtPeriod,localISO,monthKey,total} from './finance';
+import {money,debtPeriod,localISO,monthKey,total} from './finance';
 import {phuongDate,phuongProjectRound,phuongCycleLabel} from './phuong';
 import {installmentRemaining} from './debtCommand';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -11,6 +11,7 @@ export interface CalendarEvent{
  date:string;
  title:string;
  amount:number;
+ interestReceived?:number;
  kind:CalendarCategory;
  source:CalendarSource;
  detail:string;
@@ -103,7 +104,7 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
   const remaining=l.amount-total(l.receipts.map(p=>p.amount));
   if(l.dueDate&&monthKey(l.dueDate)===month&&remaining>0)push({id:'loan:due:'+l.id,date:l.dueDate,title:'Thu hồi: '+l.borrower,amount:remaining,kind:'planned-in',source:'receivable',target:'calendar',addToExpected:true,detail:'Khoản phải thu còn lại.'});
   if(monthKey(l.date)===month)push({id:'loan:given:'+l.id,date:l.date,title:'Cho vay: '+l.borrower,amount:l.amount,kind:'actual-out',source:'receivable',target:'calendar',addToExpected:false,detail:l.note||'Tiền gốc cho vay, không phải chi sinh hoạt.'});
-  for(const p of l.receipts)if(monthKey(p.date)===month)push({id:'loan:receipt:'+p.id,date:p.date,title:'Thu hồi: '+l.borrower,amount:p.amount,kind:'actual-in',source:'receivable',target:'calendar',addToExpected:false,detail:'Thu hồi gốc, không phải thu nhập.'});
+  for(const p of l.receipts)if(monthKey(p.date)===month)push({id:'loan:receipt:'+p.id,date:p.date,title:'Thu hồi: '+l.borrower,amount:p.amount+(p.interest??0),interestReceived:p.interest,kind:'actual-in',source:'receivable',target:'calendar',addToExpected:false,detail:p.interest?'Gốc '+money(p.amount)+' · Lãi '+money(p.interest):'Thu hồi gốc, không phải thu nhập.'});
  }
  for(const t of data.transactions){
   if(monthKey(t.date)!==month)continue;
@@ -140,7 +141,7 @@ export function calendarTotals(events:CalendarEvent[]):DayCashSummary{
   if(e.kind==='actual-out')result.actualOut+=e.amount;
   if(e.kind==='actual-in')result.actualIn+=e.amount;
   if(e.source==='transaction'&&e.kind==='actual-out')result.livingExpense+=e.amount;
-  if(e.source==='transaction'&&e.kind==='actual-in')result.otherIncome+=e.amount;
+  if(e.kind==='actual-in')result.otherIncome+=e.source==='transaction'?e.amount:(e.interestReceived??0);
   if(e.source==='payment')result.debtPayments+=e.amount;
   if(e.source==='phuong-entry'&&e.kind==='actual-out')result.phuongExpense+=e.amount;
   if(e.source==='phuong-entry'&&e.kind==='actual-in')result.phuongIncome+=e.amount;

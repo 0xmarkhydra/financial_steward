@@ -626,7 +626,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	// Older clients omit unknown collections. Only an explicit [] clears them.
-	if data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
+	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
+		if data.Preferences.ExpenseAliases == nil {
+			data.Preferences.ExpenseAliases = previous.Preferences.ExpenseAliases
+		}
 		if data.SavingsGoals == nil {
 			data.SavingsGoals = previous.SavingsGoals
 		}

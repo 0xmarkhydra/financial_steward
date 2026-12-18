@@ -68,6 +68,26 @@ func TestDefaultWallet(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
+	rule := run("agent", pref, `{"expenseAlias":"Gong Cha","expenseGroup":"Trà sữa"}`)
+	if len(d.Preferences.ExpenseAliases) != 0 || rule.Args["confirmed"] != true {
+		t.Fatal(rule)
+	}
+	if _, err := applyMCPWrite(&d, pref, rule.Args, "id", "2026-12-19"); err != nil {
+		t.Fatal(err)
+	}
+	purchase := `{"amount":45000,"type":"expense","category":"Gong Cha"}`
+	if run("agent", tx, purchase).Args["category"] != "Trà sữa > Gong Cha" || run("import", tx, purchase).Args["category"] != "Gong Cha" || run("agent", tx, strings.Replace(purchase, "expense", "income", 1)).Args["category"] != "Gong Cha" {
+		t.Fatal("wrong expense scope")
+	}
+	drop := run("agent", pref, `{"expenseAlias":"gong cha","forgetAlias":true}`)
+	drop.Args["confirmed"] = false
+	if _, err := applyMCPWrite(&d, pref, drop.Args, "id", "2026-12-19"); err == nil || len(d.Preferences.ExpenseAliases) != 1 {
+		t.Fatal("unconfirmed deletion")
+	}
+	drop.Args["confirmed"] = true
+	if _, err := applyMCPWrite(&d, pref, drop.Args, "id", "2026-12-19"); err != nil || len(d.Preferences.ExpenseAliases) != 0 {
+		t.Fatal(err)
+	}
 	clear := run("agent", pref, `{"clearDefaultWallet":true}`)
 	if _, err := applyMCPWrite(&d, pref, clear.Args, "id", "2026-12-19"); err != nil || run("agent", tx, base+"}").Args["wallet"] != nil {
 		t.Fatal(err)

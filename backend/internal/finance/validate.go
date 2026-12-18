@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/text/unicode/norm"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -98,12 +100,17 @@ type Budget struct {
 	Category string  `json:"category"`
 	Limit    float64 `json:"limit"`
 }
+type ExpenseAlias struct {
+	Name  string `json:"name"`
+	Group string `json:"group"`
+}
 type Preferences struct {
-	DefaultWallet string  `json:"defaultWallet,omitempty"`
-	MonthlyIncome float64 `json:"monthlyIncome"`
-	Essentials    float64 `json:"essentials"`
-	Reserve       float64 `json:"reserve"`
-	Strategy      string  `json:"strategy"`
+	ExpenseAliases []ExpenseAlias `json:"expenseAliases,omitempty"`
+	DefaultWallet  string         `json:"defaultWallet,omitempty"`
+	MonthlyIncome  float64        `json:"monthlyIncome"`
+	Essentials     float64        `json:"essentials"`
+	Reserve        float64        `json:"reserve"`
+	Strategy       string         `json:"strategy"`
 }
 type Rollover struct {
 	ID          string  `json:"id"`
@@ -263,6 +270,9 @@ func unique(m map[string]bool, id string) bool {
 	m[id] = true
 	return true
 }
+
+var aliasLabel = regexp.MustCompile(`^[\p{L}][\p{L}\p{N} &/\-]{1,48}$`)
+
 func (d Data) Validate() error {
 	if d.Version != 1 {
 		return errors.New("unsupported data version")
@@ -288,6 +298,25 @@ func (d Data) Validate() error {
 		return err
 	}
 	p := d.Preferences
+	if len(p.ExpenseAliases) > 50 {
+		return errors.New("too many expense aliases")
+	}
+	names = map[string]bool{}
+	for _, rule := range p.ExpenseAliases {
+		key := strings.ToLower(norm.NFC.String(rule.Name))
+		if !aliasLabel.MatchString(rule.Name) || !ValidWallet(rule.Name) || names[key] || len(rule.Group+" > "+rule.Name) > 100 {
+			return errors.New("invalid expense alias")
+		}
+		names[key] = true
+		path := map[string]bool{key: true}
+		for _, part := range strings.Split(rule.Group, " > ") {
+			node := strings.ToLower(norm.NFC.String(part))
+			if !aliasLabel.MatchString(part) || !ValidWallet(part) || path[node] {
+				return errors.New("invalid expense group")
+			}
+			path[node] = true
+		}
+	}
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
 	}

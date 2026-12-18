@@ -678,6 +678,18 @@ extension Panels on Home {
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
+    if (!b.demo) action('Quy tắc phân loại', Icons.edit_outlined, () {
+      final rules = list(b.data['preferences'], 'expenseAliases');
+      sheet('Quy tắc phân loại', [
+        txt('Chỉ áp dụng cho khoản chi mới. Ví dụ: Nhớ Gong Cha thuộc Trà sữa.', 14, muted),
+        action('Thêm quy tắc với Cú', Icons.chat_bubble_outline, () => chatBalance('Nhớ ')),
+        for (final r in rules)
+          action(r['name'], Icons.edit_outlined, () => sheet(r['name'], [
+            action('Đổi nhóm', Icons.edit_outlined, () => chatBalance('Nhớ ${r["name"]} thuộc ')),
+            action('Bỏ quy tắc', Icons.chat_bubble_outline, () => chatBalance('Quên phân loại ${r["name"]}')),
+          ]), r['group']),
+      ]);
+    }),
     if (!b.demo) action('Cú chủ động hỏi', Icons.chat_bubble_outline, () => run(() async {
       final owner = b.userId;
       final prefs = await SharedPreferences.getInstance();
@@ -2396,6 +2408,11 @@ extension Panels on Home {
           }
           sheet(x['name'], [
             debtTile(x, next[x['id']], detail: true),
+            if (x['repaymentType'] == 'installment' && x['fixedPlan'] == null &&
+                x['interestFree'] != true && apr(x) == 0 && numOf(x['balance']) > 0)
+              action('Tính lãi và %/năm', Icons.chat_bubble_outline,
+                  () => chatBalance('Tính lãi và %/năm cho khoản ${x["name"]} đã lưu. Còn '),
+                  'Cho Cú biết số kỳ, tiền trả cố định và phí.'),
             action(
               'Ghi trả nợ với Cú',
               Icons.auto_awesome,

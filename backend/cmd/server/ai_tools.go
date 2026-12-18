@@ -116,6 +116,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, entryTargets[name])
 			}
 			delete(props, "confirmed")
+			if name == "update_financial_preferences" {
+				tool["description"] = strings.Replace(tool["description"].(string), "Both require explicit user confirmation (confirmed=true).", "Only on explicit request. The app asks for confirmation.", 1)
+			}
 			filtered := []string{}
 			for _, k := range required {
 				if props[k] != nil {
@@ -807,6 +810,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		args["requestKey"] = key
 		switch call.Name {
+		case "update_financial_preferences":
+			if args["expenseAlias"] != nil {
+				args["confirmed"] = true
+			}
 		case "manage_savings_goal":
 			if args["operation"] == "delete" {
 				args["confirmed"] = true
@@ -818,9 +825,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if (call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
-		defaultWallet := ""
+		var prefs finance.Preferences
 		if len(financeContext) >= 2 && financeContext[1] == "agent" {
-			defaultWallet = d.Preferences.DefaultWallet
+			prefs = d.Preferences
 		}
 		if call.Name == "record_transactions" {
 			rows, _ := args["items"].([]any)
@@ -829,14 +836,14 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 					if m["date"] == nil {
 						m["date"] = today
 					}
-					rows[i] = withDefaultWallet(defaultWallet, "record_transaction", m, today)
+					rows[i] = withExpenseDefaults(prefs, "record_transaction", m, today)
 					if date, _ := m["date"].(string); date > today {
 						return aiProposal{Message: "Có khoản ngày " + date + " chưa phát sinh. Mình chưa ghi khoản nào. Bạn muốn tách khoản dự kiến khỏi các khoản đã chi không?"}, nil
 					}
 				}
 			}
 		}
-		args = withDefaultWallet(defaultWallet, call.Name, args, today)
+		args = withExpenseDefaults(prefs, call.Name, args, today)
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
@@ -868,7 +875,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		if call.Name == "update_financial_preferences" {
-			if args["clearDefaultWallet"] == true {
+			if args["expenseAlias"] != nil {
+				action.Preview = []string{aliasSummary(args)}
+			} else if args["clearDefaultWallet"] == true {
 				action.Preview = []string{"Bỏ ví mặc định · Giữ nguyên giao dịch cũ"}
 			} else if args["defaultWallet"] != nil {
 				action.Preview = []string{"Ví mặc định: " + d.Preferences.DefaultWallet + "\nÁp dụng cho thu chi hôm nay khi bạn không nêu ví."}
@@ -1072,6 +1081,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if q, ok := strings.CutPrefix(err.Error(), "alias: "); ok {
+		return q
+	}
 	if q, ok := strings.CutPrefix(err.Error(), "schedule: "); ok {
 		return q
 	}

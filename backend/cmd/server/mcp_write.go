@@ -74,7 +74,7 @@ func mcpExtraTools() []any {
 	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str}, []string{"planId", "amount", "category"}, true)
 	add("cancel_cash_plan", "Cancel one open plan after confirmation. With following=true cancel this and later open plans of the same series only. No money movement.", map[string]any{"planId": str, "following": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}}, []string{"planId", "confirmed"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
-	add("update_financial_preferences", "Update only requested preferences. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
+	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
 	add("void_financial_record", "Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
@@ -339,7 +339,18 @@ func adjustCard(d *finance.Data, id string, delta float64) error {
 }
 
 // Resolve before signing in chat, or after the replay check for direct MCP.
-func withDefaultWallet(wallet, name string, args map[string]any, today string) map[string]any {
+func withExpenseDefaults(p finance.Preferences, name string, args map[string]any, today string) map[string]any {
+	if name == "record_card_purchase" || name == "record_transaction" && args["type"] == "expense" {
+		category, _ := args["category"].(string)
+		for _, rule := range p.ExpenseAliases {
+			if spendKey(category) == spendKey(rule.Name) {
+				args = maps.Clone(args)
+				args["category"] = rule.Group + " > " + rule.Name
+				break
+			}
+		}
+	}
+	wallet := p.DefaultWallet
 	if wallet == "" || name != "record_transaction" || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
 		return args
 	}
@@ -903,6 +914,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		}
 	case "update_financial_preferences":
 		p := &d.Preferences
+		if args["expenseAlias"] != nil || args["expenseGroup"] != nil || args["forgetAlias"] != nil || args["confirmed"] != nil {
+			return changeAlias(d, args)
+		}
 		if args["defaultWallet"] != nil || args["clearDefaultWallet"] != nil {
 			if len(args) != 2 || !(finance.ValidWallet(s("defaultWallet")) || args["clearDefaultWallet"] == true) {
 				return nil, fmt.Errorf("provide only a wallet nickname or clearDefaultWallet=true")
@@ -1190,7 +1204,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		record, err = turn.restore(ctx, tx, userID, &next)
 	} else {
 		if action == nil && turn == nil {
-			args = withDefaultWallet(next.Preferences.DefaultWallet, name, args, today)
+			args = withExpenseDefaults(next.Preferences, name, args, today)
 		}
 		record, err = applyMCPWrite(&next, name, args, recordID, today)
 	}
@@ -1307,7 +1321,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			result["debtReceipt"] = "Đã cập nhật mục tiêu " + g.Name + "\n" + goalProgress(g, today) + "\nSố dư không đổi."
 		}
 	case "update_financial_preferences":
-		if args["clearDefaultWallet"] == true {
+		if args["expenseAlias"] != nil {
+			result["debtReceipt"] = "Đã lưu · " + aliasSummary(args)
+		} else if args["clearDefaultWallet"] == true {
 			result["debtReceipt"] = "Đã bỏ ví mặc định. Giao dịch cũ giữ nguyên."
 		} else if args["defaultWallet"] != nil {
 			result["debtReceipt"] = "Ví mặc định: " + next.Preferences.DefaultWallet + ". Chỉ áp dụng cho thu chi hôm nay khi bạn không nêu ví."

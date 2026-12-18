@@ -3547,6 +3547,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final label = switch (action['name']) {
       'record_transaction' =>
         args['type'] == 'income' ? 'Khoản thu' : 'Khoản chi',
+      'update_financial_preferences' when args['expenseAlias'] != null =>
+        args['forgetAlias'] == true ? 'Xóa quy tắc phân loại' : 'Phân loại chi tiêu',
       'record_loan_given' => 'Cho vay',
       'manage_savings_goal' => switch (args['operation']) {
         'delete' => 'Xóa mục tiêu',

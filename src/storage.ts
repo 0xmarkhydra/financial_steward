@@ -92,7 +92,7 @@ const backupFields:Record<string,string[]>={
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
   transactions:['cardId','wallet','id','refundOf','type','amount','category','date','note','need','trigger'],payments:['wallet','id','debtId','date','period','principal','interest','fee','note','cardMethod'],
-  budgets:['category','limit'],preferences:['defaultWallet','monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
+  budgets:['category','limit'],expenseAliases:['name','group'],preferences:['expenseAliases','defaultWallet','monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
   phuongEntries:['wallet','id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
@@ -194,6 +194,8 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(goals!==undefined&&(!Array.isArray(goals)||goals.length>100||!goals.every(g=>obj(g)&&str(g.id,100)&&g.id&&str(g.name,100)&&g.name&&g.name.trim().split(/\s+/).join(' ')===g.name&&num(g.target)&&g.target>0&&Number.isSafeInteger(g.target)&&num(g.saved)&&Number.isSafeInteger(g.saved)&&(g.dueDate===undefined||date(g.dueDate)))||!uniques(goals.map(g=>g.id))||!uniques(goals.map(g=>g.name.toLowerCase()))||goals.reduce((n,g)=>n+g.saved,0)>9e15))throw new Error('Mục tiêu tiết kiệm không hợp lệ.');
   const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;
   const validWallet=(w:unknown):w is string=>str(w,140)&&/\p{L}/u.test(w)&&!/\p{Cc}/u.test(w)&&w.trim().split(/\s+/).join(' ')===w&&(w.match(/\p{Nd}/gu)?.length??0)<=4;
+  const aliases=input.preferences.expenseAliases;
+  if(aliases!==undefined&&(!Array.isArray(aliases)||aliases.length>50||aliases.some(a=>!obj(a)||!validWallet(a.name)||!str(a.group,100)||!a.group.trim())))throw new Error('Quy tắc phân loại không hợp lệ.');
   if(input.preferences.defaultWallet!==undefined&&!validWallet(input.preferences.defaultWallet))throw new Error('Ví mặc định không hợp lệ.');
   if(!Array.isArray(walletOpenings)||walletOpenings.length>100||!walletOpenings.every(w=>obj(w)&&validWallet(w.name)&&date(w.date)&&typeof w.amount==='number'&&Number.isSafeInteger(w.amount)&&Math.abs(w.amount)<=9e15)||!uniques(walletOpenings.map(w=>w.name.toLowerCase())))throw new Error('Số dư ví không hợp lệ.');
   const walletRows=[...transactions,...payments,...phuongEntries,...debts,...receivables,...receivables.flatMap(l=>l.receipts)];

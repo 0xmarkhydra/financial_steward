@@ -503,6 +503,13 @@ void main() {
     expect(find.text('Shinhan'), findsOneWidget);
     expect(find.text('50.000.000 ₫'), findsOneWidget);
     expect(find.text('Không tính lãi · 0%/năm'), findsOneWidget);
+    home.update(() {
+      book.data['debts'] = <J>[{'id': 'loan', 'original': 50000000, 'apr': 12.5}];
+      home.receiptCards.values.single['detail'] = 'Chưa rõ lãi suất (%/năm)';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Lãi suất hiện tại 12,5%/năm'), findsOneWidget);
+    expect(find.textContaining('Chưa rõ'), findsNothing);
   });
   for (final fixed in [false, true]) {
     testWidgets('Thẻ nợ hẹp (cố định: $fixed): không lặp tên, tách dư nợ, kỳ trả và lãi', (t) async {

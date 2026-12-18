@@ -528,13 +528,20 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				return aiProposal{}, invalid
 			}
 		}
-		if call.Name == "update_debt" && args["repaymentType"] == "flexible" && len(messages) > 0 {
+		if (call.Name == "update_debt" || call.Name == "record_debt") && len(messages) > 0 {
 			last := messages[len(messages)-1]
 			if last.Role == "user" && !strings.Contains(last.Content, "?") {
 				switch normalizedQuestion(last.Content) {
+				case "nào có thì trả", "khi nào có thì trả", "lúc nào có thì trả", "có tiền thì trả", "khi nào có tiền thì trả", "bao giờ có tiền thì trả":
+					if args["kind"] != "card" && args["kind"] != "installment" && args["repaymentType"] != "installment" {
+						args["repaymentType"] = "flexible"
+						delete(args, "dueDay")
+					}
 				case "không có lãi gì cả", "không có lãi", "không tính lãi", "không lãi", "ko có lãi", "ko lãi", "đã bảo không có lãi rồi mà":
-					args["interestExpected"] = float64(0)
-					delete(args, "dueDay")
+					if call.Name == "update_debt" && args["repaymentType"] == "flexible" {
+						args["interestExpected"] = float64(0)
+						delete(args, "dueDay")
+					}
 				}
 			}
 		}

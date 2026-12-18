@@ -178,3 +178,22 @@ func TestInterestFreeCorrection(t *testing.T) {
 		t.Fatal(err, reply)
 	}
 }
+
+func TestPayWhenAble(t *testing.T) {
+	a := server{aiKey: "test"}
+	for _, extra := range []string{"", `,"interestExpected":0`} {
+		call := aiCall{Name: "record_debt", Arguments: `{"name":"Anh trai","kind":"personal","amount":100000000,"dueDay":5` + extra + "}"}
+		d := finance.Empty()
+		reply, err := a.runAITool(nil, session{}, d, []aiMessage{{Role: "user", Content: "Nào có thì trả"}}, nil, call, nil, "")
+		if err != nil || reply.Action == nil {
+			t.Fatal(err, reply)
+		}
+		if _, err := applyMCPWrite(&d, call.Name, reply.Action.Args, "loan", "2026-12-01"); err != nil {
+			t.Fatal(err)
+		}
+		v := d.Debts[0]
+		if v.DueDay != 0 || v.RepaymentType != "flexible" || v.InterestFree != (extra != "") {
+			t.Fatal(v)
+		}
+	}
+}

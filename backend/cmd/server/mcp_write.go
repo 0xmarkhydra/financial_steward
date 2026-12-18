@@ -422,6 +422,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 					return nil, fmt.Errorf("existing contractual installments conflict with interest-only classification")
 				}
 				v.RepaymentType = s("repaymentType")
+				if v.RepaymentType == "flexible" && v.Minimum == 0 && v.InterestExpected == 0 && v.Kind != "card" && v.Kind != "installment" && len(v.Installments) == 0 {
+					v.DueDay = 0
+				}
 				changed = true
 			}
 			if _, ok := args["note"]; ok {

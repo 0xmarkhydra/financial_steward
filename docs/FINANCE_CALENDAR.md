@@ -36,3 +36,9 @@ Lịch hiển thị màu phân biệt các nhóm, có bộ lọc **Tất cả / 
 - `npm run test && npm run build`
 - `cd backend && go test ./... && go vet ./...`
 - `npm run smoke:staging`: đăng ký tài khoản giả, tạo hai khoản dự kiến, xác minh audit, xác nhận khoản phải thu tạo một giao dịch thực tế và dọn tài khoản sau kiểm thử.
+
+## Khoản vay trả góp theo tháng
+
+- Với kế hoạch cố định, kỳ đầu dùng ngày đã xác nhận. Nếu thiếu, đề xuất ngày đến hạn gần nhất từ ngày ghi vào sổ (giờ Việt Nam); khoản cũ chưa có mốc dùng ngày tạo. Ngày 29–31 được giới hạn theo từng tháng, không thay đổi ngày chuẩn tháng sau.
+- Trả một phần chỉ giảm nghĩa vụ đúng kỳ một lần. Ví dụ kỳ cuối 1,5 triệu gồm cả lãi, đã trả 500 nghìn: còn 1 triệu, dù dư gốc có thể chỉ còn 800 nghìn. Sau kỳ cuối không tạo thêm nghĩa vụ. Nếu còn gốc, Cú yêu cầu đối chiếu.
+- Với khoản không có lịch chi tiết, dư gốc đã trừ thanh toán nên phải cộng lại tiền gốc đã trả trong kỳ trước khi giới hạn mức đầu kỳ. Khoản chỉ trả lãi chỉ trừ số đã trả vào lãi. Không dùng khoản trả gốc để xóa nghĩa vụ lãi.

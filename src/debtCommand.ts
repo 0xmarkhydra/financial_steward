@@ -1,5 +1,5 @@
 import type { FinanceData, Debt, Installment } from './types';
-import { addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
+import { debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -54,18 +54,20 @@ export function installmentRemaining(data:FinanceData,d:Debt,row:Installment):nu
 }
 function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'interest'):FinanceReminder|null {
   const day=kind==='debt'?d.dueDay:d.interestDueDay;
-  const required=kind==='debt'?Math.min(d.balance,d.minimum):(d.interestExpected||0);
-  if(!day || required<=0 || d.balance<=0)return null;
+  if(!day || d.balance<=0)return null;
   const thisMonth=monthKey(asOf);
+  const left=(period:string)=>{
+    const {due,paid,interest}=debtPeriod(data,d,period);
+    return kind==='debt'?due-paid:(d.interestExpected||0)-interest;
+  };
   let date=monthDue(thisMonth,day);
-  let paid=debtPaymentRecords(data,d.id,thisMonth).reduce((sum,p)=>sum+(kind==='debt'?p.principal+p.interest+p.fee:p.interest),0);
-  let remaining=Math.max(0,required-paid);
-  // If the loan began after this month's date, or the month's obligation is recorded as met,
-  // the next item is a forecast for the following month.
+  let remaining=left(thisMonth);
   if(date<d.createdAt || remaining<=0){
-    date=monthDue(addMonths(thisMonth,1),day);
-    remaining=required;
+    const next=addMonths(thisMonth,1);
+    date=monthDue(next,day);
+    remaining=left(next);
   }
+  if(remaining<=0||date<d.createdAt)return null;
   const delta=daysUntil(date,asOf);
   if(delta>30)return null;
   const what=kind==='debt'?'Trả nợ / sao kê':'Đóng lãi';
@@ -112,11 +114,12 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
     if(d.balance<=0||d.installments?.length||d.cardStatements?.length)continue;
     for(const kind of ['debt','interest'] as const){
       const dueDay=kind==='debt'?d.dueDay:d.interestDueDay;
-      const amount=kind==='debt'?d.minimum:d.interestExpected;
+      const prior=debtPeriod(data,d,prevMonth);
+      const amount=kind==='debt'?prior.due:d.interestExpected;
       if(!dueDay || !amount)continue;
       const previousDate=monthDue(prevMonth,dueDay);
       if(previousDate<d.createdAt)continue;
-      const recorded=debtPaymentRecords(data,d.id,prevMonth).reduce((s,p)=>s+(kind==='debt'?p.principal+p.interest+p.fee:p.interest),0);
+      const recorded=kind==='debt'?prior.paid:prior.interest;
       if(recorded>=amount)continue;
       out.push({id:'reconcile:'+kind+':'+d.id+':'+prevMonth,kind,severity:'urgent',
         title:'Đối soát kỳ trước: '+d.name+(kind==='interest'?' (lãi)':''),date:previousDate,days:daysUntil(previousDate,asOf),target:'debts',
@@ -229,7 +232,7 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
   const monthExpenses=total(expenses.map(t=>t.amount));
   const paid=monthStats(data,month).debtPaid;
   const active=data.debts.filter(d=>d.balance>0);
-  const minimum=total(active.map(d=>Math.min(d.minimum,d.balance)));
+  const minimum=total(active.map(d=>debtPeriod(data,d,month).due));
   const plannedIncome=data.preferences.monthlyIncome;
   if(!expenses.length && !data.payments.length){
     return [{level:'insufficient',headline:'Chưa đủ dữ liệu để đánh giá quyết định',evidence:'Chưa có lịch sử chi tiêu hoặc thanh toán nợ để đối chiếu.',action:'Ghi đều đặn các khoản thu, chi, gốc, lãi và phí để nhận đánh giá có cơ sở.'}];

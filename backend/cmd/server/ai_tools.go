@@ -293,6 +293,8 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			if !found {
 				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
 			}
+		} else if v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months {
+			question = fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. Bạn đã trả hết hay có lịch trả mới?", v.Name, vnd(v.Balance))
 		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
 		}
@@ -531,7 +533,7 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 			return "Khoản " + label + ": mỗi kỳ bạn trả tổng cộng bao nhiêu, gồm cả gốc và lãi?"
 		}
 		if skip {
-			for _, key := range []string{"fixedPayment", "remainingPayments", "lastPayment", "includedFees"} {
+			for _, key := range []string{"fixedPayment", "remainingPayments", "lastPayment", "includedFees", "firstDueDate"} {
 				delete(args, key)
 			}
 		} else if hasInstallmentQuote(args) {
@@ -670,6 +672,16 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if question := clarifyDebt(args, messages); question != "" {
 				return aiProposal{Message: question}, nil
 			}
+			if hasInstallmentQuote(args) {
+				day, _ := args["dueDay"].(float64)
+				if first, ok := args["firstDueDate"].(string); ok {
+					if finance.FirstDueDate(first, int(day)) != first {
+						return aiProposal{Message: "Ngày kỳ đầu chưa khớp với ngày trả hằng tháng. Kỳ đầu còn lại đến hạn ngày nào?"}, nil
+					}
+				} else if first := finance.FirstDueDate(now.Format(time.DateOnly), int(day)); first != "" {
+					args["firstDueDate"] = first
+				}
+			}
 		}
 		key, err := id()
 		if err != nil {
@@ -708,7 +720,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
 		if call.Name == "record_debt" && hasInstallmentQuote(args) {
-			action.Preview = []string{installmentAnswer(args)}
+			action.Preview = []string{installmentAnswer(args), "Kỳ đầu dự kiến: " + args["firstDueDate"].(string)}
 		}
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil

@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { Bot, ShieldCheck, AlertTriangle, TrendingDown } from 'lucide-react';
 import type { FinanceData } from './types';
 import { analyzeSpending } from './spendingCoach';
-import { daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
+import { debtPeriod, daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
 type Finding={level:'high'|'medium'|'info';title:string;detail:string};
 export function analyzeFinance(data:FinanceData):Finding[]{
  const today=localISO(), month=thisMonth(), stats=monthStats(data,month);
  const active=data.debts.filter(d=>d.balance>0);
- const minimum=active.reduce((s,d)=>s+Math.min(d.minimum,d.balance),0);
+ const minimum=active.reduce((s,d)=>s+debtPeriod(data,d,month).due,0);
  const budget=Math.max(0,data.preferences.monthlyIncome-data.preferences.essentials-data.preferences.reserve);
  const findings:Finding[]=[];
  const coach=analyzeSpending(data,today);

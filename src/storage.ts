@@ -8,6 +8,20 @@ const id=(x:unknown)=>str(x,100)&&Boolean(x);
 const date=(x:unknown): x is string=>{if(!str(x,10)||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;const [y,m,d]=x.split('-').map(Number);const parsed=new Date(Date.UTC(y,m-1,d));return parsed.getUTCFullYear()===y&&parsed.getUTCMonth()===m-1&&parsed.getUTCDate()===d;};
 function validInstallments(d:Record<string,unknown>):boolean {
  const rows=d.installments;
+ const plan=d.fixedPlan;
+ if(d.interestFree!==undefined && (typeof d.interestFree!=='boolean'||(d.interestFree&&(d.apr!==0||d.interestExpected||d.interestDueDay||d.repaymentType==='interest_only'))))return false;
+ if(plan!==undefined){
+   if(!obj(plan)||rows!==undefined||d.kind==='card'||d.repaymentType!=='installment'||!num(d.original)||!d.original||!num(d.minimum)||!d.minimum||
+     !num(plan.months)||!Number.isInteger(plan.months)||plan.months<1||plan.months>600||!num(plan.lastPayment)||!plan.lastPayment||
+     !num(plan.fees)||!num(plan.estimatedAnnualRate)||!Number.isInteger(plan.lastPayment)||!Number.isInteger(plan.fees))return false;
+   const sum=(plan.months-1)*d.minimum+plan.lastPayment;
+   if(!Number.isSafeInteger(sum)||sum-plan.fees<d.original||(d.interestFree&&sum-plan.fees!==d.original))return false;
+   if(plan.firstDueDate!==undefined){
+     if(!date(plan.firstDueDate)||plan.firstDueDate<String(d.createdAt))return false;
+     const [year,month,day]=plan.firstDueDate.split('-').map(Number);
+     if(day!==Math.min(Number(d.dueDay),new Date(Date.UTC(year,month,0)).getUTCDate()))return false;
+   }
+ }
  if(rows!==undefined){
    if(!Array.isArray(rows)||rows.length<1||rows.length>600)return false;
    let prev=String(d.createdAt),sum=0;
@@ -33,7 +47,7 @@ function validCardStatements(d:Record<string,unknown>):boolean {
  return true;
 }
 function validDebt(d:unknown): d is Debt {
-  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&d.dueDay>=1&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&validCardStatements(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
+  return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&(d.dueDay>=1||(d.dueDay===0&&d.repaymentType==='flexible'&&d.minimum===0&&d.kind!=='card'&&d.kind!=='installment'&&!d.installments))&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&validCardStatements(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
 }
 function validTransaction(t:unknown):t is Transaction {
   return obj(t)&&id(t.id)&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
@@ -65,7 +79,8 @@ function validReceivable(v:unknown):v is Receivable {
 const backupFields:Record<string,string[]>={
   root:['version','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','date'],
-  debts:['id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
+  fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
+  debts:['fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
   transactions:['id','type','amount','category','date','note','need','trigger'],payments:['id','debtId','date','period','principal','interest','fee','note','cardMethod'],

@@ -4,6 +4,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Trả một phần, kỳ cuối tháng 2 và ngừng sau kỳ cuối', () {
+    final book = Book();
+    final loan = <String, dynamic>{
+      'id': 'loan', 'name': 'Shinhan', 'original': 3000000, 'balance': 800000,
+      'minimum': 2000000, 'dueDay': 31, 'createdAt': '2026-10-10',
+      'fixedPlan': {'months': 2, 'lastPayment': 1500000, 'firstDueDate': '2027-01-31'},
+    };
+    book.data['debts'] = [loan];
+    book.data['payments'] = [
+      {'debtId':'loan', 'date':'2027-01-31', 'principal':1800000, 'interest':200000, 'fee':0},
+      {'debtId':'loan', 'date':'2027-02-20', 'principal':400000, 'interest':100000, 'fee':0},
+    ];
+    final feb = DateTime(2027,2);
+    final last = book.events(feb).singleWhere((e) => !e.done);
+    expect(last.day, '2027-02-28');
+    expect(last.value, -1000000);
+    expect(book.events(DateTime(2027,3)).where((e) => !e.done), isEmpty);
+    loan.remove('fixedPlan');
+    loan['original'] = 1000000;
+    loan['balance'] = 400000;
+    book.data['payments'] = [
+      {'debtId':'loan', 'date':'2027-02-10', 'principal':600000, 'interest':0, 'fee':0},
+    ];
+    expect(book.events(feb).singleWhere((e) => !e.done).value, -400000);
+  });
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,
   ) async {
@@ -51,6 +76,7 @@ void main() {
     expect(h.b.items('debts').first['apr'], 19.5);
     expect(find.text('≈ 14,63%/năm'), findsOneWidget);
     expect(find.text('Lãi còn lại theo kế hoạch: 9.400.000 ₫'), findsOneWidget);
+    expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

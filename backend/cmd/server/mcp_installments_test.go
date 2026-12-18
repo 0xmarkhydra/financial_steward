@@ -65,3 +65,46 @@ func TestTwoInstallmentsInMonth(t *testing.T) {
 		t.Fatal("duplicate date accepted")
 	}
 }
+
+func TestFixedPlanLastMonthAndPartialPayments(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"requestKey": "plan-001", "name": "Shinhan", "kind": "bank", "amount": 3e6, "minimum": 2e6, "fixedPayment": 2e6, "lastPayment": 1.5e6, "remainingPayments": 2.0, "includedFees": 0.0, "repaymentType": "installment", "dueDay": 31.0, "date": "2026-10-10"}
+	if _, err := applyMCPWrite(&d, "record_debt", args, "loan", "2027-01-31"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Debts[0].FixedPlan.FirstDueDate != "2027-01-31" {
+		t.Fatal(d.Debts[0])
+	}
+	for _, p := range []struct {
+		period              string
+		principal, interest float64
+	}{{"2027-01", 1.8e6, 2e5}, {"2027-02", 4e5, 1e5}} {
+		_, err := applyMCPWrite(&d, "record_debt_payment", map[string]any{"debtId": "loan", "principal": p.principal, "interest": p.interest, "fee": 0.0, "period": p.period, "requestKey": "pay-" + p.period}, p.period, "2027-02-20")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	feb := time.Date(2027, 2, 20, 0, 0, 0, 0, time.UTC)
+	for _, calendar := range []bool{true, false} {
+		rows := paymentSchedule(d, feb, calendar)
+		if len(rows) != 1 || rows[0].Date != "2027-02-28" || rows[0].Amount != 1e6 {
+			t.Fatal(rows)
+		}
+	}
+	if rows := paymentSchedule(d, feb.AddDate(0, 1, 0), true); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	if got := monthlyReply(d, feb.AddDate(0, 1, 0), nil); !strings.Contains(got, "800.000 ₫ tiền gốc") || !strings.Contains(got, "lịch trả mới") {
+		t.Fatal(got)
+	}
+	if got := mcpFinanceOutputAt(d, "get_financial_summary", feb).(map[string]any)["monthlyDebtMinimum"]; got != 1.5e6 {
+		t.Fatal(got)
+	}
+	d.Debts[0].FixedPlan = nil
+	d.Debts[0].Balance = 4e5
+	d.Payments = []finance.Payment{{DebtID: "loan", Principal: 6e5, Date: "2027-02-10"}}
+	rows := paymentSchedule(d, feb, true)
+	if len(rows) != 1 || rows[0].Amount != 4e5 {
+		t.Fatal(rows)
+	}
+}

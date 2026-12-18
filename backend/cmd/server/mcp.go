@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -194,6 +195,12 @@ func mcpFinanceOutput(d finance.Data, tool string) any {
 // mcpFinanceOutputAt is intentionally pure so the date-sensitive rules can be tested.
 func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	today := now.Format("2006-01-02")
+	principalThisMonth := map[string]float64{}
+	for _, p := range d.Payments {
+		if p.Period == today[:7] || (p.Period == "" && strings.HasPrefix(p.Date, today[:7])) {
+			principalThisMonth[p.DebtID] += p.Principal
+		}
+	}
 	debtTotal, minTotal := 0.0, 0.0
 	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
 	missingCardStatements := []string{}
@@ -216,11 +223,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			}
 			continue
 		}
-		minimum := v.Minimum
-		if v.RepaymentType != "interest_only" && minimum > v.Balance {
-			minimum = v.Balance
-		}
-		minTotal += minimum
+		minTotal += v.MonthlyDue(now, principalThisMonth[v.ID])
 	}
 	if tool == "analyze_spending_behavior" {
 		return spendingBehaviorMCP(d, now, minTotal)
@@ -393,6 +396,7 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 	type paymentKey struct{ debt, period string }
 	paid := make(map[paymentKey]float64)
 	paidInterest := make(map[paymentKey]float64)
+	paidPrincipal := make(map[paymentKey]float64)
 	for _, p := range d.Payments {
 		period := p.Period
 		if period == "" && len(p.Date) >= 7 {
@@ -401,6 +405,7 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 		key := paymentKey{p.DebtID, period}
 		paid[key] += p.Principal + p.Interest + p.Fee
 		paidInterest[key] += p.Interest
+		paidPrincipal[key] += p.Principal
 	}
 	// Anchoring on day 1 prevents Go AddDate from skipping February/short months.
 	for _, v := range d.Debts {
@@ -456,11 +461,8 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 				break
 			}
 			date := time.Date(y, m, min(v.DueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")
-			minimum := v.Minimum
-			if v.RepaymentType != "interest_only" {
-				minimum = min(minimum, v.Balance)
-			}
 			key := paymentKey{v.ID, date[:7]}
+			minimum := v.MonthlyDue(first, paidPrincipal[key])
 			if v.RepaymentType == "interest_only" {
 				minimum -= paidInterest[key]
 			} else {

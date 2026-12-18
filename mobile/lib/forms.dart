@@ -2091,7 +2091,10 @@ extension Panels on Home {
       ? numOf(x['interestExpected'])
       : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
 
-  bool missingSchedule(J x) => x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
+  bool needsReconciliation(J x) => numOf(x['balance']) > 0 && x['fixedPlan'] != null &&
+      b.fixedMonth(x, b.today) >= numOf(x['fixedPlan']['months']);
+
+  bool missingSchedule(J x) => needsReconciliation(x) || x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
       (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
 
@@ -2200,7 +2203,7 @@ extension Panels on Home {
       ),
       if (missing > 0) ...[
         gap(8),
-        txt('$missing khoản chưa có lịch trả, chưa tính vào tổng tháng này.', 13, muted),
+        txt('$missing khoản cần kiểm tra lịch trả, chưa tính vào tổng tháng này.', 13, muted),
       ],
       gap(14),
       if (count > 0) ...[
@@ -2358,6 +2361,7 @@ extension Panels on Home {
             txt(
               balance == 0
                   ? 'Không còn dư nợ'
+                  : needsReconciliation(x) ? 'Đã hết kỳ · Cần đối chiếu dư gốc'
                   : missingSchedule(x) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
               13,
               muted,

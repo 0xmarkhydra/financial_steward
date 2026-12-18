@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // FixedPlan is the agreed monthly cash flow at entry, not a principal allocation.
 type FixedPlan struct {
+	FirstDueDate        string  `json:"firstDueDate,omitempty"`
 	Months              int     `json:"months"`
 	LastPayment         float64 `json:"lastPayment"`
 	Fees                float64 `json:"fees"`
@@ -40,8 +42,72 @@ func (p FixedPlan) AnnualRate(principal, payment float64) float64 {
 	return math.Round(hi*120000) / 100
 }
 
+// Clamp the original due day independently each month (31 Jan, 28 Feb, 31 Mar).
+func DueInMonth(month time.Time, day int) string {
+	last := time.Date(month.Year(), month.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+	return time.Date(month.Year(), month.Month(), min(day, last.Day()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+}
+
+func FirstDueDate(start string, day int) string {
+	t, err := time.Parse(time.DateOnly, start)
+	if err != nil || day < 1 || day > 31 {
+		return ""
+	}
+	if due := DueInMonth(t, day); due >= start {
+		return due
+	}
+	return DueInMonth(time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC), day)
+}
+
+// FixedMonth returns the zero-based period, or a negative value before the plan.
+func (d Debt) FixedMonth(month time.Time) int {
+	if d.FixedPlan == nil {
+		return -1
+	}
+	first := d.FixedPlan.FirstDueDate
+	if first == "" {
+		first = FirstDueDate(d.CreatedAt, d.DueDay)
+	}
+	t, err := time.Parse(time.DateOnly, first)
+	if err != nil {
+		return -1
+	}
+	return (month.Year()-t.Year())*12 + int(month.Month()-t.Month())
+}
+
+// MonthlyDue is before payments for the selected period. Balance is already
+// net of principal payments, so add this period's principal back before capping.
+func (d Debt) MonthlyDue(month time.Time, paidPrincipal float64) float64 {
+	if p := d.FixedPlan; p != nil {
+		index := d.FixedMonth(month)
+		if index < 0 || index >= p.Months {
+			return 0
+		}
+		if index == p.Months-1 {
+			return p.LastPayment
+		}
+		return d.Minimum
+	}
+	if len(d.Installments) > 0 {
+		total := 0.0
+		for _, row := range d.Installments {
+			if strings.HasPrefix(row.Date, month.Format("2006-01")) {
+				total += row.Principal + row.Interest + row.Fee
+			}
+		}
+		return total
+	}
+	if d.RepaymentType == "interest_only" {
+		return d.Minimum
+	}
+	return min(d.Minimum, d.Balance+paidPrincipal)
+}
+
 func ValidateInstallmentTerms(d Debt) error {
 	if p := d.FixedPlan; p != nil {
+		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDay) != first) {
+			return fmt.Errorf("invalid first installment date")
+		}
 		total := p.Total(d.Minimum)
 		if p.Months < 1 || p.Months > 600 || d.Kind == "card" || d.RepaymentType != "installment" ||
 			d.Original <= 0 || d.Minimum <= 0 || !amount(p.LastPayment) || p.LastPayment <= 0 ||

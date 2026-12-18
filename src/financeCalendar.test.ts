@@ -14,6 +14,25 @@ const group:PhuongGroup={id:'phuong',name:'Dây phường ngày',organizer:'',ro
  status:'active',note:''};
 const base=():FinanceData=>structuredClone(EMPTY_DATA);
 describe('finance calendar — cash obligations & daily spending',()=>{
+ it('restores fixed terms and stops after the final short month',()=>{
+  const d=base();
+  d.debts=[{...loan,original:3000000,balance:800000,repaymentType:'installment',dueDay:31,interestDueDay:undefined,interestExpected:undefined,
+    fixedPlan:{firstDueDate:'2027-01-31',months:2,lastPayment:1500000,fees:0,estimatedAnnualRate:12}}];
+  d.payments=[{id:'jan',debtId:'loan',date:'2027-01-31',principal:1800000,interest:200000,fee:0,note:''},
+    {id:'feb',debtId:'loan',date:'2027-02-20',principal:400000,interest:100000,fee:0,note:''}];
+  const restored=parseData(JSON.parse(JSON.stringify(d)),base());
+  const due=(month:string)=>financeCalendarEvents(restored,month).filter(e=>e.source==='debt');
+  expect(due('2027-02')).toMatchObject([{date:'2027-02-28',amount:1000000}]);
+  expect(due('2027-03')).toEqual([]);
+  d.debts[0].fixedPlan!.firstDueDate='2027-01-30';
+  expect(()=>parseData(d)).toThrow();
+ });
+ it('does not subtract partial principal twice',()=>{
+  const d=base();
+  d.debts=[{...loan,balance:400000,original:1000000,interestExpected:undefined,interestDueDay:undefined}];
+  d.payments=[{id:'p',debtId:'loan',date:'2027-02-10',principal:600000,interest:0,fee:0,note:''}];
+  expect(financeCalendarEvents(d,'2027-02').find(e=>e.source==='debt')?.amount).toBe(400000);
+ });
  it('lays out days Monday-first and handles February in leap years',()=>{
   const feb=calendarDays('2028-02');
   expect(feb.filter(Boolean)).toHaveLength(29);

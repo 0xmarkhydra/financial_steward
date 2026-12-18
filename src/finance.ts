@@ -7,6 +7,23 @@ export const localISO = (d: Date = new Date()) => [d.getFullYear(),String(d.getM
 export const thisMonth = () => localISO().slice(0,7);
 export const addMonths = (month: string, offset: number) => { const [year,m]=month.split('-').map(Number); const d=new Date(year,m-1+offset,1);return monthKey(localISO(d)); };
 export const total = (xs: number[]) => xs.reduce((a,b)=>a+b,0);
+export function debtPeriod(data:FinanceData,d:Debt,month:string){
+  const payments=data.payments.filter(p=>p.debtId===d.id&&(p.period||monthKey(p.date))===month);
+  const interest=total(payments.map(p=>p.interest));
+  const principal=total(payments.map(p=>p.principal));
+  const paid=d.repaymentType==='interest_only'?interest:principal+interest+total(payments.map(p=>p.fee));
+  let due=d.repaymentType==='interest_only'?d.minimum:Math.min(d.minimum,d.balance+principal);
+  const plan=d.fixedPlan;
+  if(plan){
+    const [year,m,day]=(plan.firstDueDate||d.createdAt).split('-').map(Number);
+    const [y,n]=month.split('-').map(Number);
+    const index=(y-year)*12+n-m-(day>Math.min(d.dueDay,new Date(Date.UTC(year,m,0)).getUTCDate())?1:0);
+    due=index<0||index>=plan.months?0:index===plan.months-1?plan.lastPayment:d.minimum;
+  }else if(d.installments?.length){
+    due=total(d.installments.filter(r=>monthKey(r.date)===month).map(r=>r.principal+r.interest+r.fee));
+  }
+  return {due,paid,interest};
+}
 // Opening cash is a start-of-day snapshot; only recorded cash events on or after that date count.
 export function cashMovement(data:FinanceData,from:string,to:string){
   const inRange=(date:string)=>date>=from&&date<=to;

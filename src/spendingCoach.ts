@@ -1,4 +1,4 @@
-import { addMonths, localISO, monthKey, total } from './finance';
+import { debtPeriod, addMonths, localISO, monthKey, total } from './finance';
 import type { FinanceData, Transaction } from './types';
 import { phuongMonthlyCommitment } from './phuong';
 
@@ -45,7 +45,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
   const flexible=current.filter(t=>t.need!=='essential');
-  const minimumDebt=total(data.debts.filter(d=>d.balance>0).map(d=>Math.min(d.minimum,d.balance)));
+  const minimumDebt=total(data.debts.filter(d=>d.balance>0).map(d=>debtPeriod(data,d,month).due));
   const {monthlyIncome,essentials,reserve}=data.preferences;
   const phuongCommitment=phuongMonthlyCommitment(data,month);
   const configured=monthlyIncome>0;

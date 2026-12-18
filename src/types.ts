@@ -8,7 +8,7 @@ export type RepaymentType = 'interest_only' | 'installment' | 'flexible';
 export interface CashOpening { date:string; amount:number; }
 export type CardPaymentMethod = 'minimum' | 'rollover';
 export interface CardStatement { period:string; dueDate:string; overdueDate?:string; statementBalance:number; minimumDue:number; method:CardPaymentMethod; rolloverFee?:number; }
-export interface Debt { cardStatements?:CardStatement[]; origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
+export interface Debt { interestFree?:boolean; fixedPlan?:{months:number;lastPayment:number;fees:number;estimatedAnnualRate:number;firstDueDate?:string}; cardStatements?:CardStatement[]; origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
 export type SpendingNeed = 'essential' | 'flexible';
 export type SpendingTrigger = 'planned' | 'impulse' | 'promotion' | 'emotion' | 'social';
 export interface Transaction { id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }

@@ -23,6 +23,9 @@ func mcpExtraTools() []any {
 	enum := func(values ...string) any { return map[string]any{"type": "string", "enum": values} }
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
+		if name == "record_debt" {
+			props["firstDueDate"] = map[string]any{"type": "string", "format": "date", "description": "Explicit first remaining monthly due date, only for a complete fixed installment plan. Omit if unknown."}
+		}
 		if name == "record_debt" || name == "estimate_installment_interest" {
 			props["remainingPayments"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Remaining MONTHLY installments including the final one, not original term. First payment in one month."}
 			props["fixedPayment"] = map[string]any{"type": "integer", "minimum": 1, "description": "Confirmed fixed total VND per period, not merely the minimum"}
@@ -397,6 +400,12 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				last = v.Minimum
 			}
 			v.FixedPlan = fixedPlan(v.Original, v.Minimum, n("remainingPayments"), last, n("includedFees"))
+			v.FixedPlan.FirstDueDate = s("firstDueDate")
+			if v.FixedPlan.FirstDueDate == "" {
+				v.FixedPlan.FirstDueDate = finance.FirstDueDate(today, v.DueDay)
+			}
+		} else if args["firstDueDate"] != nil {
+			return nil, fmt.Errorf("first due date requires a fixed plan")
 		}
 		if args["minimumDue"] != nil || args["dueDate"] != nil {
 			due, err := time.Parse("2006-01-02", s("dueDate"))
@@ -1101,6 +1110,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		quote := ""
 		if name == "record_debt" && hasInstallmentQuote(args) {
 			quote, _ = installmentQuote(args)
+			quote += "\nKỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate
 		}
 		detail := strings.TrimSpace(debtReceiptTerms(debt, quote))
 		result["debtReceipt"] = "Đã ghi sổ · " + debt.Name + "\nDư gốc: " + vnd(debt.Balance) + "\n" + detail

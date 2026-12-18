@@ -1,5 +1,5 @@
 import type {FinanceData} from './types';
-import {localISO,monthKey,total} from './finance';
+import {debtPeriod,localISO,monthKey,total} from './finance';
 import {phuongDate,phuongProjectRound,phuongCycleLabel} from './phuong';
 import {installmentRemaining} from './debtCommand';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -21,9 +21,6 @@ const monthDue=(month:string,day:number)=>{
  const [year,m]=month.split('-').map(Number);
  const last=new Date(Date.UTC(year,m,0)).getUTCDate();
  return month+'-'+String(Math.min(Math.max(day,1),last)).padStart(2,'0');
-};
-const paymentForPeriod=(data:FinanceData,debtId:string,month:string)=>{
- return data.payments.filter(p=>p.debtId===debtId&&(p.period||monthKey(p.date))===month);
 };
 /**
  * Build a read-only calendar projection. Forecasts never become bank cashflow
@@ -58,10 +55,7 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
    }
    continue;
   }
-  const min=debt.repaymentType==='interest_only'?debt.minimum:Math.min(debt.minimum,debt.balance);
-  const payments=paymentForPeriod(data,debt.id,month);
-  const minPaid=total(payments.map(p=>p.principal+p.interest+p.fee));
-  const interestPaid=total(payments.map(p=>p.interest));
+  const {due:min,paid:minPaid,interest:interestPaid}=debtPeriod(data,debt,month);
   const due=monthDue(month,debt.dueDay);
   if(min>minPaid&&due>=debt.createdAt)push({id:'debt:'+debt.id+':'+month,date:due,title:'Trả nợ: '+debt.name,amount:min-minPaid,
    kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Còn thiếu so với mức tối thiểu kỳ '+month+'. Cần đối chiếu sao kê.'});

@@ -1015,6 +1015,13 @@ class Book {
     data = copy;
   }
 
+  int fixedMonth(J debt, DateTime month) {
+    final start = DateTime.parse(debt['fixedPlan']['firstDueDate'] ?? debt['createdAt']);
+    final firstDay = min(debt['dueDay'] as int, DateTime(start.year, start.month + 1, 0).day);
+    return (month.year - start.year) * 12 + month.month - start.month -
+        (start.day > firstDay ? 1 : 0);
+  }
+
   List<Event> events(DateTime month) {
     final out = <Event>[];
     void add(
@@ -1246,13 +1253,18 @@ class Book {
         continue;
       }
       final minimum = numOf(x['minimum']);
-      final remaining =
-          (x['repaymentType'] == 'interest_only'
-              ? minimum
-              : min(minimum, numOf(x['balance']))) -
-          (x['repaymentType'] == 'interest_only'
-              ? total(paid.map((p) => numOf(p['interest'])))
-              : paidTotal);
+      final int remaining;
+      if (x['fixedPlan'] case final J plan) {
+        final index = fixedMonth(x, month);
+        final months = numOf(plan['months']);
+        if (index < 0 || index >= months) continue;
+        remaining = (index == months - 1 ? numOf(plan['lastPayment']) : minimum) - paidTotal;
+      } else if (x['repaymentType'] == 'interest_only') {
+        remaining = minimum - total(paid.map((p) => numOf(p['interest'])));
+      } else {
+        final initial = numOf(x['balance']) + total(paid.map((p) => numOf(p['principal'])));
+        remaining = min(minimum, initial) - paidTotal;
+      }
       final date = due(x['dueDay']);
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {
         add(x, 'debts', x['name'], date, -remaining, false);

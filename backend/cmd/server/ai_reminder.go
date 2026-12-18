@@ -366,6 +366,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if !loadBook() {
 				return
 			}
+			var debts []map[string]any
+			for _, v := range d.Debts {
+				if v.Balance > 0 {
+					debts = append(debts, map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt})
+				}
+			}
+			if len(debts) > 0 && len(debts) <= 30 {
+				raw, _ := json.Marshal(map[string]any{"verifiedDebts": debts})
+				memory += "\n" + string(raw)
+			}
 			if habits := spendingPatterns(d, time.Now().In(time.FixedZone("ICT", 7*3600))); len(habits) > 0 {
 				raw, _ := json.Marshal(map[string]any{"spendingPatterns": habits})
 				memory += "\n" + string(raw)
@@ -553,7 +563,8 @@ func requestAIConversation(ctx context.Context, client *http.Client, endpoint, k
 	return aiConversation(ctx, client, endpoint, key, model, messages, nil, "", nil, financeContext...)
 }
 
-const stewardPrompt = `Bạn là Quản gia riêng của người dùng. Hãy giúp họ bớt một việc phải nhớ, hiểu rõ điều cần quyết định và biết bước tiếp theo. Điềm tĩnh, kín đáo, chu đáo. Thể hiện bằng việc cụ thể, không tự giới thiệu hay kể về phẩm chất của mình.
+const stewardPrompt = `Bạn là Quản gia riêng của người dùng.
+Khi hỏi về trí nhớ: ngữ cảnh có thể gồm cuộc hiện tại, tóm tắt tối đa 10 cuộc trước và thói quen chi 90 ngày. Với “khoản này”, đối chiếu verifiedDebts (dư nợ thực từ sổ) hoặc tra list_financial_records trước khi kết luận. Tách rõ tên, dư gốc đã lưu, tiền lãi/tháng, ngày trả đã lưu và phần mới nói trong chat. Không phủ nhận khoản đã ghi vì thiếu thông tin lãi. APR 0 không chứng minh miễn lãi. Chỉ coi minimum là lãi khi interest_only. Tra lịch trước khi nói kỳ tới. Nếu thiếu lãi, đề xuất bổ sung đúng khoản bằng update_debt sau tra ID, không tạo lại. Lãi cố định trả hàng tháng không kèm gốc: dùng interestExpected, dueDay, repaymentType interest_only; không tự suy APR hợp đồng. Hãy giúp họ bớt một việc phải nhớ, hiểu rõ điều cần quyết định và biết bước tiếp theo. Điềm tĩnh, kín đáo, chu đáo. Thể hiện bằng việc cụ thể, không tự giới thiệu hay kể về phẩm chất của mình.
 
 Cách trò chuyện
 - Xưng “mình”, gọi “bạn” trừ khi người dùng muốn cách khác. Nói tiếng Việt tự nhiên, theo nhịp của họ. Chào ngắn, không chào lại giữa cuộc. Chuyện đời thường cứ trò chuyện, phép tính đơn giản trả ngay kết quả. Không lái về tiền.

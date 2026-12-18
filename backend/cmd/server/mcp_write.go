@@ -33,8 +33,8 @@ func mcpExtraTools() []any {
 	add("record_transaction", "Record actual income or expense only; never use for loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record actual principal received, including partial repayment. Resolve loan ID first.", map[string]any{"loanId": str, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
-	add("record_debt", "Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind", "dueDay"}, true)
-	add("update_debt", "Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
+	add("record_debt", "For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind", "dueDay"}, true)
+	add("update_debt", "For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
 	add("set_card_statement", "Save confirmed card statement and chosen method for one due month. No cash movement; does not change live principal. For rollover, supply estimated service fee separately; bank minimum remains independently tracked.", map[string]any{"debtId": str, "period": str, "dueDate": date, "overdueDate": date, "statementBalance": money, "minimumDue": money, "method": enum("minimum", "rollover"), "rolloverFee": money}, []string{"debtId", "period", "dueDate", "statementBalance", "minimumDue", "method"}, true)
 	add("set_cash_opening", "Set the user-confirmed total cash, bank and wallet balance at the START of a specified day, before any transactions on that day. Never guess. Replaces the previous snapshot, not an income transaction.", map[string]any{"amount": money, "date": date}, []string{"amount", "date"}, true)
 	add("set_debt_installments", "Save exact contractual installments for an existing debt; no cash movement. Fee terms separately verified against the contract.", map[string]any{"debtId": str, "installments": map[string]any{"type": "array", "minItems": 1, "maxItems": 600, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"date": date, "principal": money, "interest": money, "fee": money}, "required": []string{"date", "principal", "interest", "fee"}}}}, []string{"debtId", "installments"}, true)
@@ -229,6 +229,33 @@ func supersedePhuongPlan(d *finance.Data, g finance.PhuongGroup, planID string, 
 	}
 	return nil, fmt.Errorf("cash plan not found")
 }
+func fixedInterest(v *finance.Debt, amount, day float64) error {
+	if amount <= 0 || day < 1 || day > 31 || day != float64(int(day)) || v.Kind == "card" || v.Kind == "installment" || len(v.Installments) > 0 || v.RepaymentType == "installment" || (v.Minimum > 0 && v.Minimum != amount && v.RepaymentType != "interest_only") {
+		return fmt.Errorf("monthly interest requires a positive amount, valid day and no conflicting payment schedule")
+	}
+	v.RepaymentType = "interest_only"
+	v.Minimum, v.InterestExpected = amount, amount
+	v.DueDay, v.InterestDueDay = int(day), int(day)
+	return nil
+}
+
+func debtReceipt(v finance.Debt) string {
+	text := "Đã ghi sổ · " + v.Name + "\nDư gốc: " + vnd(v.Balance)
+	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
+		return text + fmt.Sprintf("\nLãi: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
+	}
+	if v.Minimum > 0 {
+		text += fmt.Sprintf("\nTối thiểu: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
+	}
+	if v.APR > 0 {
+		return text + fmt.Sprintf("\nLãi suất: %g%%/năm", v.APR)
+	}
+	if v.InterestExpected > 0 {
+		return text + "\nLãi dự kiến: " + vnd(v.InterestExpected)
+	}
+	return text + "\nChưa rõ tiền lãi"
+}
+
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
 	if name == "record_transactions" {
 		rows, ok := args["items"].([]any)
@@ -301,6 +328,11 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			return nil, fmt.Errorf("amount must be positive")
 		}
 		v := finance.Debt{ID: recordID, Name: s("name"), Lender: s("lender"), Kind: s("kind"), Original: amount, Balance: amount, APR: n("apr"), Minimum: n("minimum"), DueDay: int(n("dueDay")), CreatedAt: date, Note: s("note"), Origin: s("origin"), CashReceived: n("cashReceived"), RepaymentType: s("repaymentType")}
+		if _, ok := args["interestExpected"]; ok {
+			if err := fixedInterest(&v, n("interestExpected"), n("dueDay")); err != nil {
+				return nil, err
+			}
+		}
 		if v.Origin == "new_cash" && s("date") == "" {
 			return nil, fmt.Errorf("actual disbursement date required")
 		}
@@ -346,6 +378,15 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			}
 			if _, ok := args["note"]; ok {
 				v.Note = s("note")
+				changed = true
+			}
+			if args["interestExpected"] != nil || args["dueDay"] != nil {
+				if d.Debts[i].RepaymentType == "installment" || (s("repaymentType") != "" && s("repaymentType") != "interest_only") {
+					return nil, fmt.Errorf("conflicting repayment type")
+				}
+				if err := fixedInterest(&v, n("interestExpected"), n("dueDay")); err != nil {
+					return nil, err
+				}
 				changed = true
 			}
 			if !changed {
@@ -886,10 +927,14 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
 	}
+	debt, isDebt := record.(finance.Debt)
 	if name == "void_financial_record" || name == "correct_transaction" || name == "update_debt" || name == "remove_duplicate_debt" {
 		record = map[string]any{"affectedRecord": record, "reason": args["reason"], "operation": name}
 	}
 	result := map[string]any{"saved": true, "revision": revision, "record": record, "currency": "VND", "note": "Recorded only; no money transferred"}
+	if isDebt && (name == "record_debt" || name == "update_debt") {
+		result["debtReceipt"] = debtReceipt(debt)
+	}
 	switch name {
 	case "record_transaction":
 		result["transactionIds"] = []string{record.(finance.Transaction).ID}

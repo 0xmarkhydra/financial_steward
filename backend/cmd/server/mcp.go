@@ -423,7 +423,11 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 				minimum = min(minimum, v.Balance)
 			}
 			key := paymentKey{v.ID, date[:7]}
-			minimum -= paid[key]
+			if v.RepaymentType == "interest_only" {
+				minimum -= paidInterest[key]
+			} else {
+				minimum -= paid[key]
+			}
 			interest := v.InterestExpected - paidInterest[key]
 			if minimum <= 0 && v.InterestDueDay > 0 {
 				date = time.Date(y, m, min(v.InterestDueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")

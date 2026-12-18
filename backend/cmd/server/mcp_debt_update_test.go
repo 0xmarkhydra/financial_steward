@@ -2,7 +2,9 @@ package main
 
 import (
 	"financialsteward/backend/internal/finance"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpdateDebtMetadata(t *testing.T) {
@@ -50,5 +52,27 @@ func TestRenameDebtPreservesFinancialData(t *testing.T) {
 	args["name"] = " "
 	if _, err := applyMCPWrite(&d, "update_debt", args, "unused", "2026-12-12"); err == nil {
 		t.Fatal("accepted blank name")
+	}
+}
+
+func TestFixedInterestSchedule(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"name": "Ích Z", "amount": 1e9, "kind": "personal", "dueDay": 15.0, "interestExpected": 5e6, "requestKey": "fixed-test-1"}
+	if _, err := applyMCPWrite(&d, "record_debt", args, "loan", "2026-12-18"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	if len(paymentSchedule(d, now, true)) != 0 || !strings.Contains(debtReceipt(d.Debts[0]), "5.000.000 ₫/tháng · ngày 15") {
+		t.Fatal(d.Debts)
+	}
+	d.Payments = []finance.Payment{{ID: "p", DebtID: "loan", Date: "2027-01-02", Principal: 2e6, Interest: 1e6, Fee: 50000}}
+	rows := paymentSchedule(d, now.AddDate(0, 1, -15), true)
+	if len(rows) != 1 || rows[0].Date != "2027-01-15" || rows[0].Amount != 4e6 {
+		t.Fatal(rows)
+	}
+	change := map[string]any{"debtId": "loan", "confirmed": true, "reason": "correction", "interestExpected": 4e6, "dueDay": 16.0, "requestKey": "fixed-test-2"}
+	d.Payments = nil
+	if _, err := applyMCPWrite(&d, "update_debt", change, "unused", "2026-12-18"); err != nil || len(d.Debts) != 1 || d.Debts[0].InterestExpected != 4e6 || d.Debts[0].DueDay != 16 {
+		t.Fatal(err, d.Debts)
 	}
 }

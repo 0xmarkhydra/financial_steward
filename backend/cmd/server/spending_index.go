@@ -190,22 +190,35 @@ func spendLabel(key string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
+// A bare name matches any level. A qualified name must match the whole
+// branch from its root, including inferred parents and aliases.
+const spendFilter = ` WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND
+ CASE WHEN $4='' THEN true WHEN $5::text[] IS NULL THEN $4=ANY(path) OR category=$4
+ ELSE path[1:cardinality($5)]=$5 END`
+
+func spendBranch(key string) []string {
+	if !strings.Contains(key, ">") {
+		return nil
+	}
+	return spendPath(key)
+}
+
 func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) (int64, int, int64, error) {
 	var sum, refunded int64
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN is_refund THEN -amount ELSE amount END),0), count(*) FILTER (WHERE NOT is_refund), coalesce(sum(amount) FILTER (WHERE is_refund),0) FROM spend_items
- WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR $4=ANY(path) OR category=$4)`, owner, start, end, categoryKey(key)).Scan(&sum, &count, &refunded)
+ `+spendFilter, owner, start, end, categoryKey(key), spendBranch(key)).Scan(&sum, &count, &refunded)
 	return sum, count, refunded, err
 }
 
 // Show the next level, counting every transaction once, including unattributed parent entries.
 func spendBreakdown(ctx context.Context, tx *sql.Tx, owner, key, start, end string) ([]cardRow, int, error) {
 	rows, err := tx.QueryContext(ctx, `WITH groups AS (
- SELECT CASE WHEN $4='' THEN path[1] ELSE path[array_position(path,$4)+1] END AS child,
+ SELECT CASE WHEN $4='' THEN path[1] ELSE path[coalesce(cardinality($5::text[]),array_position(path,$4))+1] END AS child,
  sum(CASE WHEN is_refund THEN -amount ELSE amount END) AS net
- FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR $4=ANY(path) OR category=$4)
+ FROM spend_items `+spendFilter+`
  GROUP BY 1)
- SELECT coalesce(child,''),net,count(*) OVER() FROM groups ORDER BY net DESC,child LIMIT 5`, owner, start, end, categoryKey(key))
+ SELECT coalesce(child,''),net,count(*) OVER() FROM groups ORDER BY net DESC,child LIMIT 5`, owner, start, end, categoryKey(key), spendBranch(key))
 	if err != nil {
 		return nil, 0, err
 	}

@@ -12,19 +12,22 @@ import (
 
 func TestSpendCommand(t *testing.T) {
 	for text, want := range map[string]spendCommand{
-		"Nhắc khi chi quá 1,5 triệu mỗi tuần":        {"set", "week", "", 1500000},
-		"Nhắc khi chi quá 150.000đ mỗi ngày":         {"set", "day", "", 150000},
-		"Nhắc khi chi quá 0,0 triệu mỗi tháng":       {"help", "", "", 0},
-		"Hôm nay tôi đã chi bao nhiêu tiền rồi?":     {"query", "day", "", 0},
-		"Nhắc khi chi quá 150k mỗi ngày?":            {"help", "", "", 0},
-		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày": {"set", "day", "ăn uống", 150000},
-		"Chi quá 2 triệu mỗi tháng thì nhắc mình":    {"set", "month", "", 2000000},
-		"Tắt nhắc ăn uống mỗi ngày":                  {"stop", "day", "ăn uống", 0},
-		"Tuần này tôi đã chi bao nhiêu cho ăn uống?": {"query", "week", "ăn uống", 0},
-		"Hôm nay chi bao nhiêu?":                     {"query", "day", "", 0},
-		"Tháng này ăn ngoài bao nhiêu?":              {"query", "month", "ăn ngoài", 0},
-		"Hôm qua chi bao nhiêu cho đồ uống?":         {"query", "yesterday", "đồ uống", 0},
-		"Cà phê hết bao nhiêu tháng trước?":          {"query", "last_month", "cà phê", 0},
+		"Nhắc khi chi quá 1,5 triệu mỗi tuần":              {"set", "week", "", 1500000},
+		"Nhắc khi chi quá 150.000đ mỗi ngày":               {"set", "day", "", 150000},
+		"Nhắc khi chi quá 0,0 triệu mỗi tháng":             {"help", "", "", 0},
+		"Hôm nay tôi đã chi bao nhiêu tiền rồi?":           {"query", "day", "", 0},
+		"Nhắc khi chi quá 150k mỗi ngày?":                  {"help", "", "", 0},
+		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày":       {"set", "day", "ăn uống", 150000},
+		"Chi quá 2 triệu mỗi tháng thì nhắc mình":          {"set", "month", "", 2000000},
+		"Tắt nhắc ăn uống mỗi ngày":                        {"stop", "day", "ăn uống", 0},
+		"Tuần này tôi đã chi bao nhiêu cho ăn uống?":       {"query", "week", "ăn uống", 0},
+		"Hôm nay chi bao nhiêu?":                           {"query", "day", "", 0},
+		"Tháng này ca cao ở quán bao nhiêu?":               {"query", "month", "ăn uống > ăn ngoài > đồ uống > cacao", 0},
+		"Nhắc khi chi ăn ngoài > đồ uống quá 50k mỗi tuần": {"set", "week", "ăn uống > ăn ngoài > đồ uống", 50000},
+		"Tắt nhắc ăn uống > ăn ngoài > đồ uống mỗi tuần":   {"stop", "week", "ăn uống > ăn ngoài > đồ uống", 0},
+		"Tháng này ăn ngoài bao nhiêu?":                    {"query", "month", "ăn ngoài", 0},
+		"Hôm qua chi bao nhiêu cho đồ uống?":               {"query", "yesterday", "đồ uống", 0},
+		"Cà phê hết bao nhiêu tháng trước?":                {"query", "last_month", "cà phê", 0},
 	} {
 		if got, ok := parseSpend(text); !ok || got != want {
 			t.Errorf("%s: %+v", text, got)
@@ -45,6 +48,20 @@ func TestSpendCommand(t *testing.T) {
 }
 
 func TestSpendFollowup(t *testing.T) {
+	drinks := []aiMessage{{"user", "Tháng này ca cao ở quán bao nhiêu?"}, {"assistant", "40k"}, {"user", "Còn ở nhà?"}, {"assistant", "0đ"}, {"user", "Hôm qua thì sao?"}}
+	if got, ok := spendThread(drinks); !ok || got != (spendCommand{"query", "yesterday", "ăn uống > ăn nhà > đồ uống > cacao", 0}) {
+		t.Fatal(got, ok)
+	}
+	drinks[0].Content = "Tháng này xăng xe bao nhiêu?"
+	if _, ok := spendThread(drinks); ok {
+		t.Fatal("location without drink context")
+	}
+	for _, s := range []string{"Ăn ngoài >> Cacao", "Cacao > Đồ uống", "Cafe > Cà phê", " > "} {
+		if _, ok := spendFilterKey(s); ok {
+			t.Fatal("invalid branch", s)
+		}
+	}
+
 	turns := []aiMessage{{"user", "Tháng này ăn ngoài bao nhiêu?"}, {"assistant", "80k"}, {"user", "Còn ăn nhà?"}, {"assistant", "100k"}, {"user", "Tháng trước thì sao?"}}
 	if got, ok := spendThread(turns); !ok || got != (spendCommand{"query", "last_month", "ăn nhà", 0}) {
 		t.Fatal(got, ok)
@@ -153,15 +170,22 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if _, err := a.db.Exec("UPDATE spend_items SET path=NULL WHERE user_id=$1", owner); err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]float64{"Ăn uống": 390000, "Ăn ngoài": 110000, "Ăn tại nhà": 90000, "Ca cao": 60000, "Đồ uống": 230000, "Cafe": 170000, "Phở": 70000} {
+	for key, want := range map[string]float64{"Ăn uống": 390000, "Ăn ngoài": 110000, "Ăn tại nhà": 90000, "Ca cao": 60000, "Đồ uống": 230000, "Cafe": 170000, "Phở": 70000, "Ăn ngoài > Đồ uống": 40000, "Ăn nhà > Đồ uống": 0, "Ăn ngoài>Cacao": 40000, "Ăn uống > Ăn ngoài": 110000} {
 		got := send(token, "query_spending", map[string]any{"period": "month", "category": key})
 		if got["expense"] != want {
 			t.Fatalf("%s: %v", key, got)
 		}
 	}
+	branch, ok := parseSpend("Tháng này đồ uống ở quán bao nhiêu?")
+	if !ok {
+		t.Fatal("missing branch")
+	}
+	if _, card, err := a.spendReply(ctx, owner, branch, now); err != nil || len(card.Rows) != 1 || card.Rows[0].Label != "Cacao" || card.Rows[0].Amount != 40000 {
+		t.Fatal(card, err)
+	}
 	ask(read, 0)
 	query := spendCommand{"query", "month", "ăn ngoài", 0}
-	if _, card, err := a.spendReply(ctx, owner, query, now); err != nil || card.Type != "spending" || !strings.Contains(card.Status,"Chưa tính 4 khoản") || len(card.Rows) != 2 || card.Rows[0].Label != "Phở" || card.Rows[0].Amount != 70000 || card.Rows[1].Amount != 40000 {
+	if _, card, err := a.spendReply(ctx, owner, query, now); err != nil || card.Type != "spending" || !strings.Contains(card.Status, "Chưa tính 4 khoản") || len(card.Rows) != 2 || card.Rows[0].Label != "Phở" || card.Rows[0].Amount != 70000 || card.Rows[1].Amount != 40000 {
 		t.Fatal(card, err)
 	}
 	if _, _, err := a.spendReply(ctx, owner, spendCommand{"set", "month", "ăn ngoài", 115000}, now); err != nil {

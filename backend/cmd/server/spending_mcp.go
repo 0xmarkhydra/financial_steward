@@ -6,7 +6,7 @@ import (
 )
 
 func spendTool() map[string]any {
-	return map[string]any{"name": "query_spending", "description": "Read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, including Ăn ngoài, Ăn nhà and Đồ uống. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 49}}, "required": []string{"period"}, "additionalProperties": false}}
+	return map[string]any{"name": "query_spending", "description": "Read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, or a specific branch such as Ăn ngoài > Đồ uống. Use that branch for drinks at a café, not for drinks of unknown location. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"period"}, "additionalProperties": false}}
 }
 func (a *server) querySpending(ctx context.Context, owner string, args map[string]any) any {
 	bad := func() any { return mcpToolResult(map[string]any{"error": "Invalid period or category"}, true) }
@@ -20,10 +20,11 @@ func (a *server) querySpending(ctx context.Context, owner string, args map[strin
 			continue
 		}
 		s, ok := v.(string)
-		if k != "category" || !ok || !spendName.MatchString(spendKey(s)) {
+		var valid bool
+		key, valid = spendFilterKey(s)
+		if k != "category" || !ok || !valid {
 			return bad()
 		}
-		key = categoryKey(s)
 	}
 	now := time.Now()
 	msg, card, err := a.spendReply(ctx, owner, spendCommand{"query", p, key, 0}, now)

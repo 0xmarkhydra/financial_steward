@@ -74,22 +74,29 @@ bool inCategory(String? category, String group) {
     final name = s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
     return aliases[name] ?? name;
   }
-  final wanted = key(group);
-  if (key(category) == wanted) return true;
-  String? root;
-  for (final part in category.split('>')) {
-    var node = key(part);
-    if (node.isEmpty) continue;
-    if (node == wanted) return true;
-    var found = false;
-    while (parents.containsKey(node)) {
-      node = parents[node]!;
-      if (node == wanted) found = true;
+  List<String> path(String label) {
+    final nodes = <String>[];
+    for (final part in label.split('>')) {
+      final node = key(part);
+      if (node.isEmpty) continue;
+      final branch = [node];
+      while (parents.containsKey(branch.last)) {
+        branch.add(parents[branch.last]!);
+      }
+      for (final name in nodes.isEmpty || nodes.first == branch.last ? branch.reversed : [node]) {
+        if (!nodes.contains(name)) nodes.add(name);
+      }
     }
-    root ??= node;
-    if (root == node && found) return true;
+    return nodes;
   }
-  return false;
+  final actual = path(category);
+  if (!group.contains('>')) return actual.contains(key(group));
+  final wanted = path(group);
+  if (wanted.length < 2 || actual.length < wanted.length) return false;
+  for (var i = 0; i < wanted.length; i++) {
+    if (actual[i] != wanted[i]) return false;
+  }
+  return true;
 }
 
 String transactionTitle(J t) => t['refundOf'] == null ? t['category'] : 'Hoàn tiền · ${t["category"]}';

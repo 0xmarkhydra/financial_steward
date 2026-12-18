@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,31 @@ var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tháng n
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
 var spendName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} &/\-]{0,48}$`)
 
+func spendFilterKey(s string) (string, bool) {
+	s = spendKey(s)
+	if !strings.Contains(s, ">") {
+		return categoryKey(s), spendName.MatchString(s)
+	}
+	if len([]rune(s)) > 100 {
+		return "", false
+	}
+	path := spendPath(s)
+	pos := 0
+	for _, part := range strings.Split(s, ">") {
+		if !spendName.MatchString(strings.TrimSpace(part)) {
+			return "", false
+		}
+		i := slices.Index(path[pos:], categoryKey(part))
+		if i < 0 {
+			return "", false
+		}
+		pos += i + 1
+	}
+	return strings.Join(path, " > "), true
+}
+
+var drinkPlaces = map[string]string{"ở quán": "ăn ngoài", "tại quán": "ăn ngoài", "ở nhà": "ăn nhà", "tại nhà": "ăn nhà"}
+
 func spendCategory(text string) (string, bool) {
 	s := strings.TrimSpace(text)
 	switch s {
@@ -35,9 +61,13 @@ func spendCategory(text string) (string, bool) {
 			break
 		}
 	}
-	if strings.HasPrefix(s, "danh mục ") {
-		s = strings.TrimPrefix(s, "danh mục ")
-		return categoryKey(s), spendName.MatchString(s)
+	if strings.HasPrefix(s, "danh mục ") || strings.Contains(s, ">") {
+		return spendFilterKey(strings.TrimPrefix(s, "danh mục "))
+	}
+	for suffix, place := range drinkPlaces {
+		if item, ok := strings.CutSuffix(s, " "+suffix); ok && slices.Contains(spendPath(item), "đồ uống") {
+			return spendFilterKey(place + " > " + item)
+		}
 	}
 	switch s {
 	case "ăn uống", "đi lại", "nhà ở", "hiếu hỉ", "mua sắm", "giải trí", "sức khỏe", "giáo dục", "gia đình", "công nghệ", "khác", "du lịch", "học phí", "điện thoại", "quần áo", "làm đẹp", "thú cưng", "y tế":
@@ -121,7 +151,7 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 	if c, ok := parseSpend(messages[last].Content); ok {
 		return c, true
 	}
-	var period, key string
+	var period, key, place string
 	for i := last; i >= 0; i -= 2 {
 		if messages[i].Role != "user" {
 			break
@@ -138,6 +168,14 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 				if key != "" {
 					c.key = key
 				}
+				if place != "" {
+					path := spendPath(c.key)
+					i := slices.Index(path, "đồ uống")
+					if i < 0 || path[0] != "ăn uống" {
+						return spendCommand{}, false
+					}
+					c.key = strings.Join(append([]string{"ăn uống", place}, path[i:]...), " > ")
+				}
 				return c, true
 			}
 		}
@@ -151,6 +189,12 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		}
 		if q == name {
 			break
+		}
+		if p := drinkPlaces[name]; p != "" {
+			if place == "" && key == "" {
+				place = p
+			}
+			continue
 		}
 		k, ok := spendCategory(name)
 		if !ok || k == "" {

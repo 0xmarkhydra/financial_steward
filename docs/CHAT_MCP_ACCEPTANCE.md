@@ -66,3 +66,5 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 - Thẻ nợ miễn lãi hiển thị 0%/năm. Biên nhận cũ thiếu tỷ lệ có thể bổ sung lãi suất hiện tại từ đúng ID khoản vay, giữ nguyên nội dung lịch sử.
 - Từ 12h đến trước 22h giờ Việt Nam, nhắc tiết kiệm tối đa một lần/ngày trong hạn mức 3 lần hỏi. So tổng còn thiếu trong 7 ngày tới với số có thể chi hiện tại; không tính dự thu. Chỉ hiện khi đúng tài khoản, phiên bản sổ và ngày, không chen vào bản nháp hoặc tự góp tiền.
+
+- Tên đơn “Đồ uống” gộp mọi nơi. “Ăn ngoài > Đồ uống” lọc đúng nhánh, kể cả “Ăn ngoài > Ca cao”, không cộng đồ uống ở nhà hoặc thiếu nơi dùng. Dùng cùng cách lọc cho ngân sách, nhắc vượt hạn mức, chat và MCP query_spending. “Tháng này ca cao ở quán bao nhiêu?” rồi “Còn ở nhà?” giữ món và kỳ, chỉ đổi nơi. Không áp dụng câu hỏi tiếp cho lệnh thay đổi hạn mức.

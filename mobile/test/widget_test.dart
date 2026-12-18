@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
     expect(inCategory('Ca cao','Đồ uống'), isTrue);
+    expect(inCategory('Ăn ngoài > Ca cao','Ăn uống > Ăn ngoài > Đồ uống'), isTrue);
+    expect(inCategory('Ăn ngoài > Ca cao','Ăn ngoài>Cacao'), isTrue);
+    expect(inCategory('Ca cao','Ăn ngoài > Đồ uống'), isFalse);
+    expect(inCategory('Ăn nhà > Ca cao','Ăn ngoài > Đồ uống'), isFalse);
     expect(inCategory('Cacao','Ăn ngoài'), isFalse);
     expect(inCategory('Ăn ngoài > Ca cao','Đồ uống'), isTrue);
     expect(inCategory('Ăn ngoài > Ca cao','Ăn uống'), isTrue);

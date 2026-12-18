@@ -16,22 +16,20 @@ extension Attachments on Home {
 
     sheet('Thêm vào trò chuyện', [
       action(
-        'Chọn tệp chi tiêu',
-        Icons.attach_file,
-        () => pick(() => readFile()),
-        'Excel (.xlsx), CSV, PDF, Word (.docx), TXT · 10 MB',
-      ),
-      action(
-        'Chọn ảnh từ Tệp',
+        'Chọn ảnh',
         Icons.image_outlined,
         () => pick(() => readFile(null, true)),
-        'Ảnh chuyển khoản, hóa đơn hoặc biên lai',
       ),
       action(
         'Dán ảnh',
         Icons.content_paste_rounded,
         () => pick(() => readFile(clipboardImage)),
-        'Sao chép ảnh trong thư viện rồi dán vào chat',
+      ),
+      action(
+        'Chọn tệp',
+        Icons.attach_file,
+        () => pick(() => readFile()),
+        'Excel, CSV, PDF, Word, TXT · 10 MB',
       ),
       if (b.supportsNotifications && !b.demo)
         action(
@@ -94,17 +92,16 @@ extension Attachments on Home {
         if (data == null) throw 'Không tìm thấy ảnh. Sao chép ảnh rồi thử lại.';
         bytes = data;
       } else {
-        final f = await openFile(
-          acceptedTypeGroups:
-              imageOnly
-                  ? const [
-                    XTypeGroup(
-                      label: 'Ảnh',
-                      extensions: images,
-                      uniformTypeIdentifiers: ['public.image'],
-                    ),
-                  ]
-                  : const [
+        final f =
+            imageOnly
+                ? await ImagePicker().pickImage(
+                  source: ImageSource.gallery,
+                  requestFullMetadata: false,
+                  maxWidth: 1600,
+                  maxHeight: 1600,
+                )
+                : await openFile(
+                  acceptedTypeGroups: const [
                     XTypeGroup(
                       label: 'Ảnh và tài liệu',
                       extensions: allowed,
@@ -118,18 +115,18 @@ extension Attachments on Home {
                       ],
                     ),
                   ],
-        );
+                );
         if (f == null) return;
         name = f.name;
         ext = name.split('.').last.toLowerCase();
-        if (!(imageOnly ? images : allowed).contains(ext))
+        if (!imageOnly && !allowed.contains(ext))
           throw 'Hãy chọn ảnh, PDF, DOCX, XLSX, CSV hoặc TXT.';
         if (await f.length() > maxSize) throw 'Tệp vượt quá 10 MB.';
         bytes = await f.readAsBytes();
       }
       if (bytes.isEmpty || bytes.length > maxSize)
         throw 'Chọn tệp có dữ liệu, tối đa 10 MB.';
-      if (images.contains(ext)) {
+      if (imageOnly || images.contains(ext)) {
         final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
         if (selected.length >= 4) throw 'Mỗi lượt gửi tối đa 4 ảnh.';
         final remaining =
@@ -223,7 +220,7 @@ extension Attachments on Home {
               e is String
                   ? e
                   : paste != null
-                  ? 'Không dán được ảnh. Thử chọn ảnh từ tệp.'
+                  ? 'Không dán được ảnh. Thử chọn ảnh trong thư viện.'
                   : 'Không đọc được tệp. Kiểm tra định dạng hoặc mật khẩu.',
             ),
           ),
@@ -362,11 +359,16 @@ extension Attachments on Home {
               ),
             ),
           gap(8),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.lightbulb_outline, size: 19, color: green),
-            const SizedBox(width: 6),
-            Flexible(child: txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700)),
-          ]),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lightbulb_outline, size: 19, color: green),
+              const SizedBox(width: 6),
+              Flexible(
+                child: txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700),
+              ),
+            ],
+          ),
           gap(10),
           Wrap(
             alignment: WrapAlignment.center,
@@ -378,8 +380,12 @@ extension Attachments on Home {
                 'Tìm khoản bất thường',
               ])
                 ActionChip(
-                  avatar: Icon(label == 'So sánh các tệp'
-                      ? Icons.compare_arrows_rounded : Icons.north_west_rounded, size: 16),
+                  avatar: Icon(
+                    label == 'So sánh các tệp'
+                        ? Icons.compare_arrows_rounded
+                        : Icons.north_west_rounded,
+                    size: 16,
+                  ),
                   label: Text(label),
                   onPressed: () {
                     message.text = label;
@@ -552,7 +558,7 @@ extension Attachments on Home {
                 IconButton(
                   tooltip: 'Thêm tệp để so sánh',
                   icon: Icon(Icons.note_add_outlined, color: green, size: 21),
-                  onPressed: aiBusy ? null : () => readFile(),
+                  onPressed: aiBusy ? null : fileMenu,
                 ),
               ],
             ),

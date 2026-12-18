@@ -30,11 +30,14 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+    System.getenv("CU_UPLOAD_DIR")?.let { dir ->
+        val upload = signingConfigs.create("upload") {
+            storeFile = file("$dir/upload.p12")
+            storePassword = file("$dir/upload.pass").readText().trim()
+            keyAlias = "cu-upload"
+            keyPassword = storePassword
         }
+        buildTypes.getByName("release").signingConfig = upload
     }
 }
 

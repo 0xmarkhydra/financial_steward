@@ -35,7 +35,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Quản gia đọc ảnh chụp màn hình chuyển khoản mới trên iPhone để hỏi bạn phân loại. Ảnh không được tải lên mạng.</string>
+	<string>Cú nhận diện ảnh chuyển khoản ngay trên iPhone để giúp bạn phân loại. Chỉ ảnh bạn chủ động gửi trong chat mới được chuyển cho AI.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Quản gia dùng mic khi bạn bấm nút nói để soạn tin nhắn.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

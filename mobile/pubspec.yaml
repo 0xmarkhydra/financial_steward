@@ -1,7 +1,7 @@
 name: app
 description: Quản gia tài chính
 publish_to: none
-version: 1.0.0+33
+version: 1.0.0+34
 environment:
   sdk: ^3.7.0
 dependencies:

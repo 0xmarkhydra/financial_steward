@@ -6,6 +6,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker;
 import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';
 import 'office.dart';
+import 'package:http_parser/http_parser.dart' show MediaType;
+import 'package:mime/mime.dart' show MimeMultipartTransformer;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;

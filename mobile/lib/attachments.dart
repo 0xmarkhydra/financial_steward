@@ -29,7 +29,7 @@ extension Attachments on Home {
         'Chọn tệp',
         Icons.attach_file,
         () => pick(() => readFile()),
-        'Excel, CSV, PDF, Word, TXT · 10 MB',
+        'Excel, CSV, PDF, Word, TXT · 10 MB · Email ngân hàng (.eml) · 1 MB',
       ),
       if (!b.demo)
         action('Dán email ngân hàng', Icons.content_paste_rounded,
@@ -77,9 +77,8 @@ extension Attachments on Home {
     update(() => loadingFile = true);
     try {
       const maxSize = 10 << 20;
-      const images = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
       const allowed = [
-        ...images,
+        'eml',
         'pdf',
         'docx',
         'xlsx',
@@ -109,10 +108,12 @@ extension Attachments on Home {
         final f = await openFile(
           acceptedTypeGroups: const [
             XTypeGroup(
-              label: 'Ảnh và tài liệu',
+              label: 'Tài liệu và email ngân hàng',
               extensions: allowed,
+              mimeTypes: ['message/rfc822'],
               uniformTypeIdentifiers: [
-                'public.image',
+                'public.email-message',
+                'com.apple.mail.email',
                 'com.adobe.pdf',
                 'org.openxmlformats.wordprocessingml.document',
                 'org.openxmlformats.spreadsheetml.sheet',
@@ -127,8 +128,8 @@ extension Attachments on Home {
       }
       final name = paste == null ? picked.first.name : 'Ảnh đã dán.png';
       final ext = name.split('.').last.toLowerCase();
-      if (!imageOnly && !allowed.contains(ext)) {
-        throw 'Hãy chọn ảnh, PDF, DOCX, XLSX, CSV hoặc TXT.';
+      if (!imageOnly && paste == null && !allowed.contains(ext)) {
+        throw 'Chọn PDF, DOCX, XLSX, CSV, TXT hoặc EML. Để gửi ảnh, dùng Chọn ảnh.';
       }
       Future<Uint8List> read(XFile file) async {
         if (await file.length() > maxSize) throw 'Tệp vượt quá 10 MB.';
@@ -139,7 +140,7 @@ extension Attachments on Home {
         return bytes;
       }
 
-      if (imageOnly || images.contains(ext)) {
+      if (imageOnly || paste != null) {
         if (picked.length > slots) throw limitError;
         var remaining =
             2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
@@ -158,6 +159,15 @@ extension Attachments on Home {
           throw 'Hãy rút gọn tài liệu trước khi thêm ảnh.';
         }
         selectFiles(files);
+        return;
+      }
+      if (ext == 'eml') {
+        if (await picked.single.length() > 1 << 20) throw 'Email vượt quá 1 MB. Hãy dán thông báo giao dịch.';
+        final notice = await readBankEmail(await read(picked.single), b.today);
+        if (!await ready()) return;
+        if (notice == null) throw 'Chưa đọc được một giao dịch VND rõ ràng. Thử dán phần chữ từ email ngân hàng.';
+        update(() => loadingFile = false);
+        bankEmailSheet(initial: notice);
         return;
       }
       final bytes = await read(picked.single);
@@ -232,7 +242,7 @@ extension Attachments on Home {
           ),
       ]);
     } catch (e) {
-      if (await ready())
+      if (await ready() && mounted)
         ScaffoldMessenger.of(page).showSnackBar(
           SnackBar(
             content: Text(

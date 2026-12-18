@@ -96,6 +96,7 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 ## Nhập thông báo ngân hàng
 
 - Chat › Thêm vào trò chuyện › Dán email ngân hàng: dán một thông báo VND có ngày, số tiền có dấu hoặc ghi nợ/ghi có. Không truy cập hộp thư. Mục đích do người dùng nhập, không lấy lệnh hoặc nội dung chuyển khoản từ thư.
+- Chọn tệp › .eml (tối đa 1 MB) mở cùng màn xem trước. Chỉ đọc một phần văn bản UTF-8, hỗ trợ Base64, quoted-printable và thư nhiều phần. Không kết nối hộp thư, tải tài nguyên HTML, gửi thư gốc, tên tệp hoặc tệp đính kèm. Nếu chỉ có HTML, dán phần chữ của thông báo.
 - Kiểm tra ngày, chiều tiền, số tiền, mã đối chiếu nếu có trước khi gửi. Không gửi thư gốc, số dư hoặc trường tài khoản. Máy chủ loại mã khỏi dữ liệu đưa cho AI, đối chiếu theo tài khoản như CSV/Excel. Biên nhận ghi nguồn email.
 - Nhập lại qua sao kê phải bỏ qua mã đã ghi. Thiếu mã thì chặn khoản có khả năng trùng theo ngày và dòng tiền. Với hóa đơn chia, so tổng đã thanh toán, giữ tiền hoàn trả thành khoản riêng. Không hỗ trợ nhập hàng loạt bằng email.
 

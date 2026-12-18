@@ -393,12 +393,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	seen := map[string]string{}
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	nextMonth := nextMonthQuestion.MatchString(question)
+	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if room {
+		if checkBook {
+			proposal.call.Name = "reconcile_ledger"
+		} else if room {
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
@@ -664,7 +667,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && room {
+		if tool == "reconcile_ledger" {
+			var arguments map[string]any
+			if json.Unmarshal([]byte(proposal.call.Arguments), &arguments) != nil || arguments == nil || len(arguments) > 0 {
+				proposal = aiProposal{Message: "Cú chỉ có thể đối soát toàn bộ sổ hiện tại."}
+				break
+			}
+			check, e := a.checkLedger(r.Context(), s.user.ID)
+			proposal = aiProposal{Message: check.Message}
+			if e != nil {
+				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
+			}
+		} else if direct && room {
 			proposal = roomReply(d, sentAt.In(spendZone), question)
 			report = proposal.report
 		} else if direct && monthly {
@@ -801,7 +815,7 @@ const stewardTools = `
 - “40k cà phê”, “chi ăn trưa 85k”, “nhận lương 12tr” là yêu cầu ghi giao dịch đã phát sinh. Gọi record_transaction với loại chi hoặc thu tương ứng, đúng ngày được chọn, mặc định hôm nay. Nếu chỉ có số tiền chuyển khoản, hỏi thu hay chi và mục đích trước khi phân loại. Với khoản dự kiến trong tương lai dùng create_cash_plan.
 - Ứng dụng lưu số dư hiện tại khi người dùng nhắn “Tôi còn …” kèm số tiền. Không từ chối vì thiếu công cụ. Nếu số dư chưa rõ, hỏi lại số tiền; tuyệt đối không ghi số dư thành khoản thu. Chỉ xác nhận đã lưu khi có kết quả từ sổ.
 - Lời kể ngắn về khoản chi vừa phát sinh như “xong 15k bú bò húc” là yêu cầu đề xuất ghi chi 15.000 ₫, danh mục Ăn uống. Dùng record_transaction với số tiền thực trong tin mới, không dùng số dư hoặc khoản nợ trong lịch sử. Nếu chỉ hỏi giá, dự tính hoặc giả định thì không đề xuất ghi.
-- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
+- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng reconcile_ledger khi người dùng yêu cầu đối soát nội bộ sổ, không dùng để so với sao kê. Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
 - Chỉ đề xuất một thao tác ghi khi người dùng yêu cầu rõ và đủ dữ liệu. Câu giả định, ví dụ, câu hỏi và lời than không phải lệnh ghi. Thiếu gì hỏi đúng phần đó. Không ghi tiền vay thành thu chi. Không lặp lại thao tác đã ghi hoặc hủy. Gọi hàm ghi chỉ tạo đề xuất chờ xác nhận.`
 
 func validImport(call aiCall, d finance.Data) bool {

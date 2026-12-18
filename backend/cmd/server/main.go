@@ -161,7 +161,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -640,6 +640,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	revision := currentRevision + 1
 	if _, err = tx.ExecContext(r.Context(), "UPDATE financial_states SET data=$1,revision=$2,updated_at=now() WHERE user_id=$3", raw, revision, s.user.ID); err != nil {
 		fail(w, 500, "Không thể cập nhật dữ liệu.")
+		return
+	}
+	if err = syncLedger(r.Context(), tx, s.user.ID, revision, previous, data, "state"); err != nil {
+		fail(w, 500, "Không thể ghi bút toán. Chưa lưu thay đổi.")
 		return
 	}
 	alerts, err := spendAfterWrite(r.Context(), tx, s.user.ID, revision, previous, data, time.Now())

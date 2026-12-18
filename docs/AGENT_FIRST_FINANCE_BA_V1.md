@@ -51,7 +51,9 @@ SLO đề xuất để kiểm chứng (không phải số đo): p95 truy vấn l
 
 ### 5.1. Đối chiếu sổ hiện tại trước khi chuyển sang bút toán
 
-Nguồn hiện tại: `financial_states`. Đăng ký mật khẩu và mạng xã hội khởi tạo sổ rỗng. Hai đường cập nhật là `putState` (đồng bộ nguyên sổ) và `writeWithTurn` (MCP, xác nhận chat, khôi phục, số dư). Cả hai cập nhật revision, nhật ký và chỉ mục chi trong một giao dịch PostgreSQL. Khi bổ sung bút toán, so sánh bản cũ/mới trong chính giao dịch này; không ghi tiếp sau commit. Không dùng `financial_journal.amount` để cộng tiền: một lần thu nợ có thể tạo cả dòng biên nhận và dòng dư phải thu mới.
+Nguồn hiện tại: `financial_states`. Đăng ký mật khẩu và mạng xã hội khởi tạo sổ rỗng. Hai đường cập nhật là `putState` (đồng bộ nguyên sổ) và `writeWithTurn` (MCP, xác nhận chat, khôi phục, số dư). Cả hai cập nhật revision, nhật ký và chỉ mục chi trong một giao dịch PostgreSQL. Từ migration 021, cả hai đường ghi thêm cặp Nợ/Có VND nguyên vào `ledger_pairs` trong cùng giao dịch. Mỗi cặp gắn tài khoản người dùng, revision, nguồn, loại, ID, thành phần và ngày. Sửa thì đảo cặp cũ và ghi cặp mới; xóa chỉ đảo. Không chép ghi chú hay chat. `ledger_checkpoint` theo người dùng: lần ghi hoặc đối soát đầu tiên lấy mốc từ bản hiện có, không giả lập lịch sử trước mốc. Nếu quay lại phiên bản cũ rồi nâng cấp, chênh lệch được ghi với nguồn snapshot tại revision bị bỏ qua. Không chuyển nguồn đọc chính sang ledger.
+
+“Đối soát sổ” hoặc MCP `reconcile_ledger` so các cặp sau đảo với sổ hiện tại, sau đó kiểm tra biến động tiền theo ngày/ví, dư gốc và phải thu theo ID. Không tự chỉnh sổ, không xác minh giao dịch bên ngân hàng. Không dùng kết quả này để kết luận hai chứng từ có phải cùng một giao dịch hay không. Không dùng `financial_journal.amount` để cộng tiền: một lần thu nợ có thể tạo cả dòng biên nhận và dòng dư phải thu mới.
 
 | Nguồn thực tế | Ghi Nợ | Ghi Có |
 |---|---|---|

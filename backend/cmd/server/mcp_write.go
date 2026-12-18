@@ -1157,6 +1157,13 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
 	}
+	source := "mcp:" + name
+	if action != nil || turn != nil || expected != nil {
+		source = "chat:" + name
+	}
+	if err = syncLedger(ctx, tx, userID, revision, previous, next, source); err != nil {
+		return nil, fmt.Errorf("cannot post ledger: %w", err)
+	}
 	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("cannot update spending totals: %w", err)

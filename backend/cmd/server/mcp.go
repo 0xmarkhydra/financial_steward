@@ -32,6 +32,7 @@ type mcpResponse struct {
 
 func mcpReadTools() []any {
 	return []any{
+		map[string]any{"name": "reconcile_ledger", "description": "Read-only internal consistency check of recorded financial events, wallet movements, outstanding debts and receivables. Does not access bank records or detect duplicate real-world payments.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days by default. Use period=next_month for the entire next calendar month in Vietnam. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"next_month"}}}, "additionalProperties": false}},
 		map[string]any{"name": "suggest_spending_budget", "description": "Use cashRoom for spendable money now and month-end forecast. Never spend expected income. Null spendableNow means missing cash or incomplete obligations. Monthly budget is a separate plan.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
@@ -126,6 +127,19 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 				result = mcpToolResult(map[string]any{"error": err.Error()}, true)
 			} else {
 				result = mcpToolResult(map[string]any{"message": installmentAnswer(p.Arguments)}, false)
+			}
+			break
+		}
+		if p.Name == "reconcile_ledger" {
+			if len(p.Arguments) > 0 {
+				result = mcpToolResult(map[string]any{"error": "no arguments allowed"}, true)
+				break
+			}
+			check, err := a.checkLedger(r.Context(), s.user.ID)
+			if err != nil {
+				result = mcpToolResult(map[string]any{"error": "cannot reconcile ledger"}, true)
+			} else {
+				result = mcpToolResult(check, false)
 			}
 			break
 		}

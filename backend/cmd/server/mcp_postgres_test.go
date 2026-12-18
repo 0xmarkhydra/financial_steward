@@ -174,6 +174,19 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
 		t.Fatal("cross-user write", rev, e)
 	}
+	if e = db.QueryRow("SELECT count(*) FROM ledger_pairs WHERE user_id=$1", uid).Scan(&count); e != nil || count != 2 {
+		t.Fatal(count, e)
+	}
+	if out, err := call(read, "reconcile_ledger", map[string]any{}); err != nil || out["activePairs"] != float64(0) || out["matched"] != true {
+		t.Fatal(out, err)
+	}
+	if out, err := call(write, "reconcile_ledger", map[string]any{}); err != nil || out["activePairs"] != float64(2) || out["matched"] != true {
+		t.Fatal(out, err)
+	}
+	t.Run("ledger lifecycle", func(t *testing.T) {
+		owner, _ := seed("ledger@example.invalid", oauthReadScope)
+		testLedger(t, a, owner)
+	})
 	t.Run("credit expense, repayment and refund", func(t *testing.T) {
 		_, token := seed("purchase@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(tool string, args map[string]any) map[string]any {

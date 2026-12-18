@@ -62,7 +62,8 @@ func (d Data) CashTransactions() []Transaction {
 // balances, credit purchases, and planned cash flows are deliberately excluded.
 type CashMovementResult struct{ Net, Borrowed float64 }
 
-func (d Data) cashFlows(add func(date, wallet string, delta int64, borrowed bool)) {
+// ForEachCashFlow visits actual VND movements, including both sides of transfers.
+func (d Data) ForEachCashFlow(add func(date, wallet string, delta int64, borrowed bool)) {
 	for _, t := range d.Transactions {
 		if t.CardID != "" {
 			continue
@@ -101,7 +102,7 @@ func (d Data) cashFlows(add func(date, wallet string, delta int64, borrowed bool
 }
 func CashMovement(d Data, from, to string) CashMovementResult {
 	var net, borrowed float64
-	d.cashFlows(func(date, wallet string, n int64, loan bool) {
+	d.ForEachCashFlow(func(date, wallet string, n int64, loan bool) {
 		if date >= from && date <= to {
 			net += float64(n)
 			if loan {
@@ -122,7 +123,7 @@ func (d Data) validateWallets() error {
 	// Existing transfers predate wallet labels and may contain non-nickname accounts.
 	d.Transfers = nil
 	invalid := false
-	d.cashFlows(func(_, name string, _ int64, _ bool) {
+	d.ForEachCashFlow(func(_, name string, _ int64, _ bool) {
 		if name != "" {
 			if !ValidWallet(name) {
 				invalid = true
@@ -143,7 +144,7 @@ func (d Data) WalletBalances(today string) []WalletBalance {
 			wallets[strings.ToLower(w.Name)] = WalletBalance{w.Name, w.Date, &amount}
 		}
 	}
-	d.cashFlows(func(date, name string, n int64, _ bool) {
+	d.ForEachCashFlow(func(date, name string, n int64, _ bool) {
 		if !ValidWallet(name) || date > today {
 			return
 		}
@@ -167,7 +168,7 @@ func (d *Data) SetWalletBalance(name, date string, current int64) error {
 		return errors.New("invalid wallet balance")
 	}
 	opening := WalletOpening{name, date, current}
-	d.cashFlows(func(day, w string, n int64, _ bool) {
+	d.ForEachCashFlow(func(day, w string, n int64, _ bool) {
 		if day == date && strings.EqualFold(name, w) {
 			opening.Amount -= n
 		}

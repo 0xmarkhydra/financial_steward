@@ -5,30 +5,55 @@ typedef ChatFile = ({String name, String text, Uint8List? image});
 extension Attachments on Home {
   void fileMenu() {
     composerFocus.unfocus();
+    VoidCallback? pending;
+    void pick(VoidCallback open) {
+      if (kIsWeb) {
+        open();
+      } else {
+        pending = open;
+      }
+    }
+
     sheet('Thêm vào trò chuyện', [
       action(
-        'Phân tích tệp với Cú',
+        'Chọn tệp chi tiêu',
         Icons.attach_file,
-        () => readFile(),
-        'Ảnh, PDF, Word, Excel, CSV, TXT · tối đa 10 MB/tệp',
+        () => pick(() => readFile()),
+        'Excel (.xlsx), CSV, PDF, Word (.docx), TXT · 10 MB',
+      ),
+      action(
+        'Chọn ảnh từ Tệp',
+        Icons.image_outlined,
+        () => pick(() => readFile(null, true)),
+        'Ảnh chuyển khoản, hóa đơn hoặc biên lai',
       ),
       action(
         'Dán ảnh',
         Icons.content_paste_rounded,
-        () => readFile(clipboardImage),
+        () => pick(() => readFile(clipboardImage)),
+        'Sao chép ảnh trong thư viện rồi dán vào chat',
       ),
       if (b.supportsNotifications && !b.demo)
         action(
-          receipts['cursor'] == null ? 'Nhận diện ảnh thanh toán' : 'Quét lại ảnh hôm nay',
+          receipts['cursor'] == null
+              ? 'Nhận diện ảnh thanh toán'
+              : 'Quét lại ảnh hôm nay',
           Icons.document_scanner_outlined,
           receipts['cursor'] == null ? photoSettings : reviewToday,
           'Đọc ảnh chụp màn hình ngay trên iPhone',
         ),
       action('Thêm giao dịch', Icons.add, () => startEntry(b.today)),
-    ]);
+    ]).then((_) async {
+      if (pending == null) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && active && tab == 2) pending!();
+    });
   }
 
-  Future<void> readFile([Future<Uint8List?> Function()? paste]) async {
+  Future<void> readFile([
+    Future<Uint8List?> Function()? paste,
+    bool imageOnly = false,
+  ]) async {
     if (loadingFile || aiBusy || dictating || deviceLocked || obscured) return;
     final generation = b.sessionGeneration, epoch = aiEpoch;
     bool current() =>
@@ -39,6 +64,15 @@ extension Attachments on Home {
         tab == 2 &&
         !deviceLocked &&
         !obscured;
+    Future<bool> ready() async {
+      if (mounted && (obscured || deviceLocked)) {
+        final wait = fileReturn ??= Completer<void>();
+        await wait.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+        if (fileReturn == wait) fileReturn = null;
+      }
+      return current();
+    }
+
     update(() => loadingFile = true);
     try {
       const maxSize = 10 << 20;
@@ -61,25 +95,34 @@ extension Attachments on Home {
         bytes = data;
       } else {
         final f = await openFile(
-          acceptedTypeGroups: const [
-            XTypeGroup(
-              label: 'Ảnh và tài liệu',
-              extensions: allowed,
-              uniformTypeIdentifiers: [
-                'public.image',
-                'com.adobe.pdf',
-                'org.openxmlformats.wordprocessingml.document',
-                'org.openxmlformats.spreadsheetml.sheet',
-                'public.text',
-                'public.comma-separated-values-text',
-              ],
-            ),
-          ],
+          acceptedTypeGroups:
+              imageOnly
+                  ? const [
+                    XTypeGroup(
+                      label: 'Ảnh',
+                      extensions: images,
+                      uniformTypeIdentifiers: ['public.image'],
+                    ),
+                  ]
+                  : const [
+                    XTypeGroup(
+                      label: 'Ảnh và tài liệu',
+                      extensions: allowed,
+                      uniformTypeIdentifiers: [
+                        'public.image',
+                        'com.adobe.pdf',
+                        'org.openxmlformats.wordprocessingml.document',
+                        'org.openxmlformats.spreadsheetml.sheet',
+                        'public.text',
+                        'public.comma-separated-values-text',
+                      ],
+                    ),
+                  ],
         );
         if (f == null) return;
         name = f.name;
         ext = name.split('.').last.toLowerCase();
-        if (!allowed.contains(ext))
+        if (!(imageOnly ? images : allowed).contains(ext))
           throw 'Hãy chọn ảnh, PDF, DOCX, XLSX, CSV hoặc TXT.';
         if (await f.length() > maxSize) throw 'Tệp vượt quá 10 MB.';
         bytes = await f.readAsBytes();
@@ -92,7 +135,7 @@ extension Attachments on Home {
         final remaining =
             2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
         final png = await chatPng(bytes, remaining);
-        if (!current()) return;
+        if (!await ready()) return;
         final files = [
           ...chatFiles,
           (name: name, text: '[Ảnh đính kèm]', image: png),
@@ -111,7 +154,7 @@ extension Attachments on Home {
                   : await compute(readOffice, (ext, bytes)))
               .replaceAll('\x00', '')
               .trim();
-      if (!current()) return;
+      if (!await ready()) return;
       if (content.isEmpty)
         throw !kIsWeb && defaultTargetPlatform == TargetPlatform.android
             ? 'PDF cần Android 15 trở lên và có văn bản. Bạn có thể gửi ảnh từng trang.'
@@ -126,9 +169,54 @@ extension Attachments on Home {
         selectFiles([...chatFiles, file]);
         return;
       }
-      await reviewFile(file, cut: content.runes.length > 24000);
+      final available =
+          24000 -
+          documentText([
+            ...chatFiles,
+            (name: name, text: '', image: null),
+          ]).runes.length;
+      if (available < 2000)
+        throw 'Đã đạt giới hạn nội dung. Gỡ tệp cũ rồi thử lại.';
+      final parts = <String>[];
+      if (content.runes.length > 500000)
+        throw 'Hãy chia tệp thành các bảng nhỏ hơn trước khi gửi.';
+      final chars = content.runes.toList();
+      for (var i = 0; i < chars.length;) {
+        var end = math.min(i + available, chars.length);
+        if (end < chars.length) {
+          final line = chars.lastIndexOf(10, end - 1);
+          if (line <= i && ['csv', 'tsv', 'xlsx'].contains(ext)) {
+            throw 'Một dòng quá dài. Hãy tách bảng thành các cột ngắn hơn.';
+          }
+          if (line > i) end = line + 1;
+        }
+        parts.add(String.fromCharCodes(chars.getRange(i, end)));
+        i = end;
+      }
+      await sheet(name, [
+        txt(
+          'Chọn phần cần gửi cho Cú. Chỉ phần bạn chọn được phân tích.',
+          14,
+          muted,
+        ),
+        if (ext == 'pdf')
+          txt('PDF dài có thể chỉ đọc được các trang đầu.', 13, muted),
+        for (final (i, part) in parts.indexed)
+          action(
+            'Phần ${i + 1}/${parts.length}',
+            Icons.description_outlined,
+            () {
+              if (current())
+                selectFiles([
+                  ...chatFiles,
+                  (name: '$name · Phần ${i + 1}', text: part, image: null),
+                ]);
+            },
+            String.fromCharCodes(part.trim().runes.take(64)),
+          ),
+      ]);
     } catch (e) {
-      if (current())
+      if (await ready())
         ScaffoldMessenger.of(page).showSnackBar(
           SnackBar(
             content: Text(
@@ -176,7 +264,7 @@ extension Attachments on Home {
     throw 'Tổng dung lượng ảnh quá lớn. Hãy gửi từng ảnh.';
   }
 
-  Future<void> reviewFile(ChatFile file, {int? index, bool cut = false}) async {
+  Future<void> reviewFile(ChatFile file, {int? index}) async {
     final epoch = aiEpoch, generation = b.sessionGeneration;
     var edited = file.text;
     List<ChatFile> selection() {
@@ -197,8 +285,7 @@ extension Attachments on Home {
         14,
         muted,
       ),
-      if (cut)
-        txt('Chỉ lấy 24.000 ký tự đầu. Kiểm tra trước khi gửi.', 13, red),
+
       gap(),
       StatefulBuilder(
         builder:
@@ -259,107 +346,45 @@ extension Attachments on Home {
     composerFocus.unfocus();
   }
 
-  Widget documentWelcome() => LayoutBuilder(
-    builder: (context, size) {
-      final multiple = chatFiles.length > 1;
-      final compact = size.maxHeight < 390;
-      Widget suggestions({bool inSheet = false}) => box(
-        Column(
-          children: [
-            for (final (i, (icon, label))
-                in [
-                  (Icons.notes_rounded, 'Tóm tắt ý chính'),
-                  (Icons.manage_search_rounded, 'Tìm điểm bất thường'),
-                  multiple
-                      ? (Icons.compare_arrows_rounded, 'So sánh các tệp')
-                      : (Icons.table_chart_outlined, 'Lập bảng số liệu'),
-                ].indexed) ...[
-              if (i > 0) Divider(height: 1, color: chatLine, indent: 50),
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                minTileHeight: compact ? 48 : 52,
-                horizontalTitleGap: 12,
-                minLeadingWidth: 22,
-                leading: Icon(icon, size: 22, color: green),
-                title: txt(label, 15, chatInk, FontWeight.w500),
-                trailing: Icon(
-                  Icons.north_west_rounded,
-                  size: 17,
-                  color: chatMuted,
-                ),
-                onTap: () {
-                  if (inSheet) close();
-                  final draft = message.text.trim();
-                  final text = draft.isEmpty ? label : '$draft · $label';
-                  message.value = TextEditingValue(
-                    text: text,
-                    selection: TextSelection.collapsed(offset: text.length),
-                  );
-                  composerFocus.requestFocus();
-                },
+  Widget documentWelcome() => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (chatFiles.length == 1 && chatFiles.first.image != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.memory(
+                chatFiles.first.image!,
+                height: 142,
+                fit: BoxFit.contain,
               ),
-            ],
-          ],
-        ),
-        pad: 0,
-      );
-      if (size.maxHeight < 215) {
-        return Center(
-          child: TextButton.icon(
-            icon: const Icon(Icons.lightbulb_outline),
-            onPressed: () {
-              composerFocus.unfocus();
-              sheet('Gợi ý phân tích', [suggestions(inSheet: true)]);
-            },
-            label: const Text('Xem gợi ý phân tích'),
-          ),
-        );
-      }
-      return Center(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!compact) ...[
-                  Image.asset(
-                    'assets/cu-fly.png',
-                    height: (size.maxHeight * .20).clamp(84, 128),
-                    excludeFromSemantics: true,
-                  ),
-                  gap(12),
-                ],
-                Text(
-                  multiple
-                      ? 'Cùng Cú so sánh tài liệu'
-                      : 'Cùng Cú đọc tài liệu',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.6,
-                    color: chatInk,
-                  ),
-                ),
-                if (!compact) ...[
-                  gap(6),
-                  Text(
-                    'Nhắn “Ghi sổ” để tự lưu các khoản chi rõ ràng.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: chatMuted, fontSize: 14),
-                  ),
-                ],
-                gap(compact ? 8 : 24),
-                suggestions(),
-              ],
             ),
+          gap(8),
+          txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700),
+          gap(10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              for (final label in [
+                if (chatFiles.length > 1) 'So sánh các tệp',
+                'Tổng hợp chi tiêu',
+                'Tìm khoản bất thường',
+              ])
+                ActionChip(
+                  label: Text(label),
+                  onPressed: () {
+                    message.text = label;
+                    composerFocus.requestFocus();
+                  },
+                ),
+            ],
           ),
-        ),
-      );
-    },
+        ],
+      ),
+    ),
   );
 
   Widget fileRow(int i, {bool inSheet = false}) {
@@ -453,6 +478,41 @@ extension Attachments on Home {
             ),
             gap(8),
           ],
+          if (!compact)
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: message,
+              builder:
+                  (_, value, child) =>
+                      value.text.trim().isEmpty
+                          ? child!
+                          : const SizedBox.shrink(),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.analytics_outlined, size: 18),
+                      label: const Text('Phân tích'),
+                      onPressed:
+                          aiBusy
+                              ? null
+                              : () => ask(
+                                'Phân tích nội dung. Nếu có giao dịch, liệt kê ngày, mục đích, số tiền và tổng thu chi. Không ghi sổ.',
+                              ),
+                    ),
+                  ),
+                  Expanded(
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.add_task_rounded, size: 18),
+                      label: const Text('Ghi sổ'),
+                      onPressed:
+                          aiBusy
+                              ? null
+                              : () => ask('Ghi sổ các giao dịch trong tệp.'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           box(
             Row(
               children: [

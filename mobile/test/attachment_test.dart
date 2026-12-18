@@ -110,19 +110,31 @@ void main() {
     expect(third['document'], 'Tệp 1:\n120000\n\nTệp 2:\n456');
     expect(third['messages'], hasLength(1));
     final before = calls.length;
-    await t.runAsync(
-      () => h.readFile(
-        () async => base64Decode(
+    await t.runAsync(() async {
+      final load = h.readFile(() async {
+        h.obscured = true;
+        return base64Decode(
           'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-        ),
-      ),
-    );
+        );
+      });
+      await Future.doWhile(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return h.fileReturn == null && h.loadingFile;
+      }).timeout(const Duration(seconds: 3));
+      expect(h.fileReturn, isNotNull);
+      expect(h.chatFiles, hasLength(2));
+      h.obscured = false;
+      h.resumeFile();
+      await load;
+    });
     await t.pumpAndSettle();
     expect(calls, hasLength(before));
     expect(h.chatFiles.last.image, isNotNull);
-    h.ask('Ảnh này có gì?');
+    expect(find.text('Ghi sổ').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Ghi sổ'));
     await t.pumpAndSettle();
     final mixed = jsonDecode(calls.last);
+    expect(mixed['messages'].last['content'], startsWith('[Tài liệu] Ghi sổ'));
     expect(mixed['images'], [base64Encode(h.chatFiles.last.image!)]);
     expect(mixed['document'], contains('456'));
     h.newChat();

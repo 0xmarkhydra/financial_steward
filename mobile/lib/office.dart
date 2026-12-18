@@ -57,7 +57,7 @@ String readOffice((String, Uint8List) file) {
           out.writeln(f.name.split('/').last.split('.').first);
         out.writeln(cells.join(' | '));
       }
-      if (out.length > 24000) return out.toString();
+      if (out.length > 500000) throw 'Bảng quá dài. Hãy chia tệp theo tháng.';
     }
   }
   return out.toString();

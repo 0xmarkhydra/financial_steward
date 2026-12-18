@@ -658,7 +658,7 @@ func TestImportRequiresExplicitRequest(t *testing.T) {
 		t.Fatal("duplicate import")
 	}
 
-	if importRequest("[Ảnh] Tóm tắt nội dung") || importRequest("[Tài liệu] Không ghi sổ") || !importRequest("[Tài liệu] Ghi sổ") {
+	if !importRequest("[Tài liệu] Cú ơi ghi các khoản chi trong file này") || importRequest("[Ảnh] Ghi sổ được không?") || importRequest("[Tài liệu] Ghi sổ nếu đúng") || importRequest("[Ảnh] Tóm tắt nội dung") || importRequest("[Tài liệu] Không ghi sổ") || !importRequest("[Tài liệu] Ghi sổ") {
 		t.Fatal("wrong import intent")
 	}
 	tools := aiTools(false, "import")

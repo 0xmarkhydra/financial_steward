@@ -20,7 +20,7 @@ window.cuExtract = async (bytes, pdf) => {
     try {
       const doc = await task.promise;
       let text = '';
-      for (let i = 1; i <= doc.numPages && text.length <= 24000; i++) {
+      for (let i = 1; i <= doc.numPages && text.length <= 500000; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
         text += content.items.map(v => (v.str || '') + (v.hasEOL ? '\n' : ' ')).join('') + '\n';

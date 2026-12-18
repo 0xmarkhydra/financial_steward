@@ -60,6 +60,8 @@ func TestLiveSteward(t *testing.T) {
 		{"outstanding", "", []string{"An còn nợ tôi bao nhiêu tiền gốc?"}},
 		{"ambiguous", "", []string{"Tôi vừa trả nợ Shinhan 3 triệu, chưa biết bao nhiêu gốc, bao nhiêu lãi"}},
 		{"newloan", "", []string{"Tôi vừa vay 100 triệu ngân hàng A, trả góp 5 triệu ngày 12 hàng tháng. Hôm nay đã giải ngân nhưng chưa rõ thực nhận sau phí."}},
+		{"csv", "record_transactions", []string{"[Tài liệu] Ghi sổ các khoản chi từ tệp"}},
+		{"photo", "", []string{"[Ảnh] Đọc số tiền và ngày thanh toán trên ảnh."}},
 		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,7 +69,23 @@ func TestLiveSteward(t *testing.T) {
 			for i, v := range tc.turns {
 				msgs = append(msgs, aiMessage{[]string{"user", "assistant"}[i%2], v})
 			}
-			raw, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "messages": msgs, "toolEvents": true, "conversationId": ""})
+			input := map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "messages": msgs, "toolEvents": true, "conversationId": ""}
+			if tc.name == "csv" {
+				input["document"] = "Ngày,Nội dung,Chi (VND)\n10/12/2025,Ăn trưa,67000\n11/12/2025,Đổ xăng,112000"
+			}
+			if tc.name == "photo" {
+				path := os.Getenv("STEWARD_TEST_RECEIPT")
+				if path == "" {
+					t.Skip("requires synthetic PNG receipt for 87600 VND")
+				}
+				png, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				input["document"] = "[Ảnh đính kèm]"
+				input["images"] = [][]byte{png}
+			}
+			raw, _ := json.Marshal(input)
 			req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Accept", "application/x-ndjson")
@@ -91,6 +109,9 @@ func TestLiveSteward(t *testing.T) {
 			}
 			t.Log(out.Code, p.Message)
 			if out.Code != 200 || got.BalanceSaved || name != tc.want || p.Message == "" {
+				t.Fail()
+			}
+			if tc.name == "photo" && !strings.Contains(strings.NewReplacer(".", "", ",", "", " ", "").Replace(p.Message), "87600") {
 				t.Fail()
 			}
 			if tc.name == "loan" && !strings.Contains(strings.ToLower(p.Message), "góp") {
@@ -136,6 +157,16 @@ func TestLiveSteward(t *testing.T) {
 			case "card":
 				if len(d.Payments) != 0 || len(d.Debts) == 0 || len(d.Debts[len(d.Debts)-1].CardStatements) != 1 {
 					t.Error("unexpected card or payment")
+				}
+			case "csv":
+				sum := 0.0
+				for _, row := range d.Transactions {
+					if row.Date == "2025-12-10" || row.Date == "2025-12-11" {
+						sum += row.Amount
+					}
+				}
+				if sum != 179000 {
+					t.Error("wrong import total", sum)
 				}
 			case "batch":
 				sum := 0.0

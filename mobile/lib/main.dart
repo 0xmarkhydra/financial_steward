@@ -110,6 +110,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final chatFiles = <ChatFile>[];
   final fileMessages = <J>[];
   bool loadingFile = false;
+  Completer<void>? fileReturn;
+  void resumeFile() {
+    if (deviceLocked || obscured) return;
+    fileReturn?.complete();
+    fileReturn = null;
+  }
   final composerFocus = FocusNode();
   int aiEpoch = 0;
   String conversationId = '';
@@ -266,6 +272,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     idleLock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
+    fileReturn?.complete();
+    fileReturn = null;
     photoRetry?.cancel();
     checkInTimer?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
@@ -315,6 +323,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           unawaited(unlockDevice());
         }
       }
+      resumeFile();
       unawaited(refreshNotifications());
       unawaited(scanPhotos());
       unawaited(offerCheckIn());
@@ -386,6 +395,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             'Chưa mở khóa. Thử lại bằng sinh trắc học hoặc mã khóa thiết bị.';
       }
     });
+    resumeFile();
     if (!deviceLocked) { trackActivity(); unawaited(offerCheckIn()); }
     if (!deviceLocked && !obscured) unawaited(scanPhotos());
   }
@@ -3115,6 +3125,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   Expanded(
                     child: TextField(
                       key: const ValueKey('assistant-input'),
+                      contentInsertionConfiguration: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                          ? ContentInsertionConfiguration(
+                              allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/webp'],
+                              onContentInserted: (item) => readFile(() async => item.data),
+                            )
+                          : null,
                       contextMenuBuilder:
                           (ctx, state) =>
                               AdaptiveTextSelectionToolbar.buttonItems(
@@ -3157,8 +3173,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ? 'Đang nghe…'
                                 : chatFiles.isNotEmpty
                                 ? (fileMessages.isEmpty
-                                    ? 'Hỏi Cú về tài liệu…'
-                                    : 'Hỏi tiếp về tài liệu…')
+                                    ? 'Bạn muốn Cú làm gì?'
+                                    : 'Hỏi tiếp về tệp…')
                                 : entryPhoto != null
                                 ? 'Thu hay chi, cho việc gì?'
                                 : entryDay != null
@@ -3186,7 +3202,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       valueListenable: message,
                       builder: (context, value, child) {
                         final mic =
-                            !aiBusy &&
+                            !loadingFile && !aiBusy &&
                             (dictating ||
                                 ((chatFiles.isEmpty ||
                                         fileMessages.isNotEmpty) &&
@@ -3201,7 +3217,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ? 'Cú lắng nghe'
                                     : 'Gửi tin nhắn',
                             onPressed:
-                                aiBusy
+                                aiBusy || loadingFile
                                     ? null
                                     : mic
                                     ? dictate
@@ -3825,7 +3841,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         previousExpenses != null
             ? 'Ghi các khoản chi: ${previousExpenses.map((row) => "${row['category']} ${row['amount']} ₫ ngày ${row['date']}").join("; ")}'
             : file != null
-            ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và chỉ ra các điểm đáng chú ý." : raw.trim()}'
+            ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Phân tích nội dung. Nếu là biên lai hoặc bảng chi tiêu, nêu ngày, số tiền, mục đích và tổng thu chi. Hỏi lại phần chưa rõ, chưa ghi sổ." : raw.trim()}'
             : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
@@ -4264,6 +4280,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               final status = e is SessionApiError ? e.status : null;
               update(
                 () => chat.add(switch (status) {
+                  413 => 'Tệp quá lớn. Hãy gửi ít ảnh hơn hoặc chia nhỏ tài liệu.',
+                  400 when file != null => 'Không đọc được dữ liệu đính kèm. Hãy kiểm tra tệp hoặc gửi lại từng ảnh.',
                   409 =>
                     'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',
 

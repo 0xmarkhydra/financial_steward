@@ -17,6 +17,13 @@ extension Attachments on Home {
         Icons.content_paste_rounded,
         () => readFile(clipboardImage),
       ),
+      if (b.supportsNotifications && !b.demo)
+        action(
+          receipts['cursor'] == null ? 'Nhận diện ảnh thanh toán' : 'Quét lại ảnh hôm nay',
+          Icons.document_scanner_outlined,
+          receipts['cursor'] == null ? photoSettings : reviewToday,
+          'Đọc ảnh chụp màn hình ngay trên iPhone',
+        ),
       action('Thêm giao dịch', Icons.add, () => startEntry(b.today)),
     ]);
   }

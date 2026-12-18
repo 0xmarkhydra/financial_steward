@@ -26,15 +26,26 @@ J? transferDraft(
     s = s.replaceAll(RegExp('[${group.substring(1)}]'), group[0]);
   }
   s = s.replaceAll(RegExp(r'\s+'), ' ');
-  if (!RegExp(
-        r'(chuyen (khoan|tien)|thanh toan|giao dich|nhan tien) thanh cong|transfer successful',
-      ).hasMatch(s) ||
-      RegExp(r'khong thanh cong|that bai|dang xu ly|pending').hasMatch(s)) {
+  final standard = RegExp(
+    r'(chuyen (khoan|tien)|thanh toan|giao dich|nhan tien) thanh cong|transfer successful',
+  ).hasMatch(s);
+  final receipt = RegExp(
+    r'chuyen (tien|khoan)|thanh toan|ma gd|giao dich|so tham chieu|nguoi nhan|payment|transfer|transaction',
+  ).hasMatch(s);
+  if ((!standard && !(receipt && RegExp(
+        r'thanh cong|da thanh toan|hoan tat|successful|completed|success\b',
+      ).hasMatch(s))) ||
+      RegExp(r'khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|da huy|pending|failed|unsuccessful|cancelled|not successful').hasMatch(s)) {
     return null;
   }
+  // Nonstandard currency layouts are drafts only.
+  final normalized = s.replaceAllMapped(
+    RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?!\d)'),
+    (m) => '${m[2]} vnd',
+  ).replaceAll(RegExp(r'\bdong\b'), 'vnd');
   final amounts = RegExp(
     r'(?:^|[ :+-])(\d{1,3}(?:[., ]\d{3})+|\d{1,12})\s*(?:vnd|₫|d)(?![a-z])',
-  ).allMatches(s);
+  ).allMatches(normalized);
   final m = amounts.firstOrNull;
   if (m == null) return null;
   final amount = int.tryParse(m[1]!.replaceAll(RegExp(r'\D'), ''));
@@ -55,7 +66,7 @@ J? transferDraft(
     'key': [iso(date), amount, ref ?? asset ?? s.hashCode].join(':'),
     'amount': amount,
     if (d != null || useFallbackDate) 'date': iso(date),
-    if (ref != null &&
+    if (standard && normalized == s && ref != null &&
         d != null &&
         !date.isAfter(today) &&
         amounts.length == 1 &&
@@ -78,18 +89,20 @@ extension Receipts on Home {
     if (b.isReminderSession(generation, owner)) update(() => receipts = state);
   }
 
-  Future<void> scanPhotos({bool todayOnly = false}) async {
+  Future<void> scanPhotos({bool todayOnly = false, bool retry = false}) async {
     if (!b.supportsNotifications ||
         b.demo ||
         !active ||
         deviceLocked ||
         obscured ||
         scanning ||
-        aiBusy ||
         entryPhoto != null ||
         b.userId.isEmpty) {
       return;
     }
+    scanAfterChat = aiBusy;
+    if (aiBusy) return;
+    photoRetry?.cancel();
     update(() => scanning = true);
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() =>
@@ -116,6 +129,10 @@ extension Receipts on Home {
       final oldCursor = state['cursor'] as num?;
       // A manual review must not skip an older, unprocessed backlog.
       num? cursor = todayOnly && oldCursor != null ? start : oldCursor;
+      // PhotoKit may index a screenshot after the first foreground scan.
+      if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
+        cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
+      }
       while (current() && cursor != null) {
         final batch = await _photos.invokeMapMethod<String, dynamic>(
           'scan',
@@ -203,6 +220,8 @@ extension Receipts on Home {
           ...state,
           'pending': queue,
           'cursor': todayOnly ? oldCursor : cursor,
+          'enabledAt': state['enabledAt'] ?? oldCursor,
+          'limited': batch['limited'] == true,
           if (scanned > 0 || todayOnly)
             'report': [
               'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
@@ -219,9 +238,16 @@ extension Receipts on Home {
       }
       if (current() && state['cursor'] != null) {
         if (!todayOnly) await recordPhotos();
-        if (current() && (scanned > 0 || todayOnly)) {
+        if (!retry && !todayOnly && current() && scanned == 0) {
+          photoRetry = Timer(const Duration(seconds: 3), () {
+            if (current()) unawaited(scanPhotos(retry: true));
+          });
+        }
+        if (current() && (scanned > duplicate || todayOnly)) {
           final report =
-              '${state['report']} · ${pendingPhotos.length} đang chờ';
+              state['limited'] == true && scanned == 0
+                  ? 'Quyền Ảnh giới hạn. Hãy cho phép Cú đọc ảnh vừa chụp trong Cài đặt iPhone.'
+                  : '${state['report']} · ${pendingPhotos.length} đang chờ';
           if (todayOnly || tab != 2 || pendingPhotos.isEmpty) {
             ScaffoldMessenger.of(
               page,
@@ -387,9 +413,18 @@ extension Receipts on Home {
     }
   }
 
+  void reviewToday() => run(() async {
+    if (scanning || aiBusy || entryPhoto != null) {
+      throw 'Hãy hoàn tất thao tác đang mở rồi quét lại.';
+    }
+    final owner = b.userId, generation = b.sessionGeneration;
+    await scanPhotos(todayOnly: true);
+    if (mounted && active && !deviceLocked && b.isReminderSession(generation, owner)) go(2);
+  });
+
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
+      'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),
@@ -406,18 +441,22 @@ extension Receipts on Home {
           throw 'Hãy cho phép đọc ảnh trong Cài đặt iPhone.';
         }
         if (!b.isReminderSession(generation, owner)) return;
+        final now = DateTime.now().millisecondsSinceEpoch / 1000;
         await saveQueue({
           ...receipts,
-          'cursor':
-              enable ? DateTime.now().millisecondsSinceEpoch / 1000 : null,
+          'cursor': enable ? now : null,
+          'enabledAt': enable ? now : null,
         });
+        if (enable && mounted && b.isReminderSession(generation, owner)) {
+          await scanPhotos(todayOnly: true);
+          if (mounted && b.isReminderSession(generation, owner) && !deviceLocked) go(2);
+          return;
+        }
         if (mounted && b.isReminderSession(generation, owner)) {
           ScaffoldMessenger.of(page).showSnackBar(
             SnackBar(
               content: Text(
-                enable
-                    ? 'Đã bật. Ảnh chuyển khoản mới sẽ hiện trong chat.'
-                    : 'Đã tắt nhận diện.',
+                'Đã tắt nhận diện.',
               ),
             ),
           );
@@ -428,13 +467,7 @@ extension Receipts on Home {
       action(
         'Quét lại ảnh hôm nay',
         Icons.refresh_rounded,
-        () => run(() async {
-          if (scanning || aiBusy || entryPhoto != null) {
-            throw 'Hãy hoàn tất thao tác đang mở rồi quét lại.';
-          }
-          await scanPhotos(todayOnly: true);
-          if (mounted && active && !deviceLocked) go(2);
-        }),
+        reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
     if (receipts['report'] is String) txt(receipts['report'], 13, muted),

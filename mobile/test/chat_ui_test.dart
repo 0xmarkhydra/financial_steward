@@ -183,6 +183,30 @@ void main() {
     expect(home.pendingPhotos,hasLength(50));
     expect(home.pendingPhotos.last['date'],'2026-12-16');
   });
+  testWidgets('ảnh lưu chậm vẫn được nhận sau khi vào app', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var scans = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'scan') return null;
+      scans++;
+      expectSync(call.arguments, 100.0);
+      return {'more':false,'cursor':110.0,'texts':[
+        if (scans == 2) {'asset':'late','created':105.0,'text':'Đã thanh toán 80.000 đồng'},
+      ]};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    await t.pump(const Duration(seconds:3));
+    await t.pumpAndSettle();
+    expect(home.pendingPhotos.single['amount'], 80000);
+  });
   testWidgets('10 ảnh cùng số tiền vẫn chọn đúng ảnh, quét lại không nhân đôi', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));
@@ -233,6 +257,17 @@ void main() {
     const receipt = 'Chuyển khoản thành công\n250.000 VND\n16/12/2026\nSTK 0987654321\nMã GD ABC123';
     final item = transferDraft(receipt, day)!;
     expect(item['amount'], 250000);
+    for (final text in [
+      'Thành công! Người nhận A • 250.000 đ',
+      'Đã thanh toán 250.000 đồng',
+      'Payment successful VND 250,000',
+      'Giao dịch: Thành công 250 000 VNĐ',
+    ]) {
+      final draft = transferDraft(text, day);
+      expect(draft?['amount'], 250000, reason: text);
+      expect(draft?['outgoing'], isNull);
+    }
+    expect(transferDraft('Payment unsuccessful VND 250,000', day), isNull);
     expect(item['outgoing'], true);
     expect(transferDraft('$receipt\nPhí 1.000 VND',day)!['outgoing'], isNull);
     expect(transferDraft(receipt.replaceFirst('Chuyển khoản', 'Nhận tiền'),day)!['outgoing'],isNull);

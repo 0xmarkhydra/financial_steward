@@ -47,6 +47,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final b = Book();
   J receipts = {};
   bool scanning = false;
+  Timer? photoRetry;
+  bool scanAfterChat = false;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
   String? dictatedText;
@@ -262,6 +264,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     idleLock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
+    photoRetry?.cancel();
     checkInTimer?.cancel();
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
@@ -4279,7 +4282,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             });
           flush?.cancel();
           partial.dispose();
-          if (mounted && epoch == aiEpoch) checkChatDay();
+          if (mounted && epoch == aiEpoch) {
+            checkChatDay();
+            if (scanAfterChat) unawaited(scanPhotos());
+          }
         }
         return;
       }

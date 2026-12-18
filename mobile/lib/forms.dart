@@ -3105,9 +3105,12 @@ extension Panels on Home {
         action('Ghi chi bằng thẻ', Icons.credit_card_rounded, () {
           startTool('record_card_purchase', x);
         }, 'Tăng dư nợ, chưa trừ tiền mặt'),
-      for (final t in (b.items('transactions').where((t) => t['cardId'] == x['id']).toList()
-          ..sort((a, c) => c['date'].compareTo(a['date']))).take(5))
-        transaction(transactionEvent(t)),
+      if (!b.demo)
+        action('Chia hóa đơn bằng thẻ', Icons.handshake_outlined,
+            () => startTool('record_shared_expense', x), 'Theo dõi riêng phần bạn trả hộ'),
+      for (final e in (events.where((e) => e.onCard && e.raw['cardId'] == x['id']).toList()
+          ..sort((a, c) => c.day.compareTo(a.day))).take(5))
+        transaction(e),
       if (statements.isEmpty) ...[
         gap(),
         txt(

@@ -86,7 +86,7 @@ const backupFields:Record<string,string[]>={
   walletOpenings:['name','date','amount'],
   savingsGoals:['id','name','target','saved','dueDate'],
   root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
-  cashOpening:['date','amount'],receivables:['wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
+  cashOpening:['date','amount'],receivables:['cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
@@ -131,6 +131,7 @@ function validateRestored(data:FinanceData):FinanceData {
   const totals=new Map<string,number>();
   for(const payment of data.payments)totals.set(payment.debtId,(totals.get(payment.debtId)||0)+payment.principal);
   for(const t of data.transactions)if(t.cardId)totals.set(t.cardId,(totals.get(t.cardId)||0)+(t.refundOf?t.amount:-t.amount));
+  for(const l of data.receivables??[])if(l.cardId)totals.set(l.cardId,(totals.get(l.cardId)||0)-l.amount);
   // ponytail: mirror this server invariant; the server still validates the complete state.
   if(data.debts.some(debt=>Math.abs(debt.balance+(totals.get(debt.id)||0)-debt.original)>(debt.kind==='card'?0:1)))throw new Error('Dư nợ không khớp với lịch sử thanh toán. Không thay đổi dữ liệu.');
   // The server reads at most 4 MiB including the state envelope; 19 digits cover its BIGINT revision.
@@ -190,6 +191,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!Array.isArray(cashPlans)||cashPlans.length>10000||!cashPlans.every(validCashPlan)||!uniques(cashPlans.map(v=>v.id)))throw new Error('Lịch dự kiến thu/chi không hợp lệ.');
   const receivables=input.receivables===undefined?[]:input.receivables;
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
+  for(const l of receivables)if(l.cardId!==undefined&&(!id(l.cardId)||!cards.has(l.cardId)||l.date<cards.get(l.cardId)!||l.wallet!==undefined))throw new Error('Khoản phải thu qua thẻ không hợp lệ.');
   const goals=input.savingsGoals;
   if(goals!==undefined&&(!Array.isArray(goals)||goals.length>100||!goals.every(g=>obj(g)&&str(g.id,100)&&g.id&&str(g.name,100)&&g.name&&g.name.trim().split(/\s+/).join(' ')===g.name&&num(g.target)&&g.target>0&&Number.isSafeInteger(g.target)&&num(g.saved)&&Number.isSafeInteger(g.saved)&&(g.dueDate===undefined||date(g.dueDate)))||!uniques(goals.map(g=>g.id))||!uniques(goals.map(g=>g.name.toLowerCase()))||goals.reduce((n,g)=>n+g.saved,0)>9e15))throw new Error('Mục tiêu tiết kiệm không hợp lệ.');
   const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;

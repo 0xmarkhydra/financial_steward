@@ -63,7 +63,11 @@ func postings(d finance.Data) book {
 	}
 	for _, v := range d.Receivables {
 		account := "receivable:" + v.ID
-		put("receivable", v.ID, "principal", v.Date, account, cash(v.Wallet), int64(v.Amount))
+		source := cash(v.Wallet)
+		if v.CardID != "" {
+			source = "debt:" + v.CardID
+		}
+		put("receivable", v.ID, "principal", v.Date, account, source, int64(v.Amount))
 		for _, p := range v.Receipts {
 			put("loan_receipt", p.ID, "principal", p.Date, cash(p.Wallet), account, int64(p.Amount))
 			put("loan_receipt", p.ID, "interest", p.Date, cash(p.Wallet), "interest:received", int64(p.Interest))

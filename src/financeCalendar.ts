@@ -105,7 +105,7 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
  for(const l of data.receivables||[]){
   const remaining=l.amount-total(l.receipts.map(p=>p.amount));
   if(l.dueDate&&monthKey(l.dueDate)===month&&remaining>0)push({id:'loan:due:'+l.id,date:l.dueDate,title:'Thu hồi: '+l.borrower,amount:remaining,kind:'planned-in',source:'receivable',target:'calendar',addToExpected:true,detail:'Khoản phải thu còn lại.'});
-  if(monthKey(l.date)===month)push({id:'loan:given:'+l.id,date:l.date,title:'Cho vay: '+l.borrower,amount:l.amount,kind:'actual-out',source:'receivable',target:'calendar',addToExpected:false,detail:l.note||'Tiền gốc cho vay, không phải chi sinh hoạt.'});
+  if(monthKey(l.date)===month)push({id:'loan:given:'+l.id,date:l.date,title:(l.cardId?'Trả hộ: ':'Cho vay: ')+l.borrower,cardId:l.cardId,amount:l.amount,kind:'actual-out',source:'receivable',target:'calendar',addToExpected:false,detail:l.note||'Tiền gốc cho vay, không phải chi sinh hoạt.'});
   for(const p of l.receipts)if(monthKey(p.date)===month)push({id:'loan:receipt:'+p.id,date:p.date,title:'Thu hồi: '+l.borrower,amount:p.amount+(p.interest??0),interestReceived:p.interest,kind:'actual-in',source:'receivable',target:'calendar',addToExpected:false,detail:p.interest?'Gốc '+money(p.amount)+' · Lãi '+money(p.interest):'Thu hồi gốc, không phải thu nhập.'});
  }
  for(const t of data.transfers??[]){

@@ -240,6 +240,30 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal("negative card debt")
 		}
 		check(50000, 150000, -100000)
+		send("update_financial_preferences", map[string]any{"requestKey": "bill-wallet", "defaultWallet": "VCB"})
+		args := map[string]any{"requestKey": "card-share", "amount": 600000, "category": "Ăn tối", "equal": true, "debtId": debt, "shares": []any{map[string]any{"name": "Lan"}, map[string]any{"name": "Bình"}}}
+		split := send("record_shared_expense", args)
+		send("record_shared_expense", args)
+		check(650000, 350000, -100000)
+		if send("reconcile_ledger", map[string]any{})["matched"] != true {
+			t.Fatal("card posting mismatch")
+		}
+		args["requestKey"] = "double-source"
+		args["wallet"] = "VCB"
+		if _, err := call(token, "record_shared_expense", args); err == nil {
+			t.Fatal("two sources")
+		}
+		loan := split["record"].(map[string]any)["others"].([]any)[0].(map[string]any)
+		send("record_loan_repayment", map[string]any{"requestKey": "card-reimburse", "amount": 50000, "loanId": loan["id"]})
+		check(650000, 350000, -50000)
+		if got := send("get_financial_summary", map[string]any{}); got["receivableBalance"] != 350000.0 || got["monthLoanDisbursed"] != 0.0 {
+			t.Fatal(got)
+		}
+		send("record_debt_payment", map[string]any{"requestKey": "card-settle", "debtId": debt, "principal": 650000, "interest": 0, "fee": 0})
+		check(0, 350000, -700000)
+		if send("reconcile_ledger", map[string]any{})["matched"] != true {
+			t.Fatal("settlement mismatch")
+		}
 	})
 	t.Run("goal retry does not move money", func(t *testing.T) {
 		_, token := seed("savings@example.invalid", oauthReadScope+" "+oauthWriteScope)

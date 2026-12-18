@@ -133,10 +133,14 @@ class Event {
   final bool done;
   final J raw;
   bool get transfer => kind == 'transfers';
-  bool get onCard => kind == 'transactions' && raw['cardId'] != null;
+  bool get onCard => done && (kind == 'transactions' || kind == 'receivables') && raw['cardId'] != null;
   int get cashValue => onCard ? 0 : value;
   final bool cardPayment;
-  int get ledgerValue => cardPayment ? value + numOf(raw['principal']) : value;
+  int get ledgerValue {
+    if (done && kind == 'receivables') return 0;
+    if (kind == 'receipts') return numOf(raw['interest']);
+    return cardPayment ? value + numOf(raw['principal']) : value;
+  }
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
   int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
   String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
@@ -1148,7 +1152,8 @@ class Book {
       add(
         x,
         'receivables',
-        'Cho ${x["borrower"]} vay',
+        (x['note'] ?? '').toString().startsWith('Chia hóa đơn · ')
+            ? 'Trả hộ ${x["borrower"]}' : 'Cho ${x["borrower"]} vay',
         x['date'],
         -numOf(x['amount']),
       );

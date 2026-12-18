@@ -1,5 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {currentCash,monthStats} from './finance';
+import {parseData} from './storage';
 import {EMPTY_DATA} from './types';
 import type {Debt} from './types';
 const debt=(origin:Debt['origin'],cashReceived=0):Debt=>({id:origin||'legacy',name:'Test',lender:'',kind:'personal',original:50000000,balance:50000000,apr:36,minimum:1500000,dueDay:10,createdAt:'2026-12-12',note:'',origin,cashReceived});
@@ -11,6 +12,16 @@ describe('opening cash and debt origin',()=>{
  expect(currentCash(d,'2026-12-12')).toBe(39500000);
  expect(monthStats(d,'2026-12').income).toBe(0);
  expect(monthStats(d,'2026-12').borrowed).toBe(40000000);
+ });
+ it('preserves a shared card purchase across restore without double counting cash',()=>{
+ const date='2026-12-12';
+ const d=parseData({...EMPTY_DATA,cashOpening:{date,amount:1000000},
+ debts:[{...debt('opening_spent'),original:0,balance:400000,kind:'card'}],
+ transactions:[{id:'personal',type:'expense',cardId:'opening_spent',category:'Taxi',date,amount:200000,note:''}],
+ receivables:[{id:'other',borrower:'Lan',cardId:'opening_spent',amount:200000,date,note:'',receipts:[{id:'partial',amount:50000,date}]}]},EMPTY_DATA);
+ expect(currentCash(d,date)).toBe(1050000);
+ expect(monthStats(d,'2026-12')).toMatchObject({income:0,expense:200000,remaining:50000,receivableBalance:150000});
+ expect(()=>parseData({...d,receivables:[{...d.receivables![0],wallet:'VCB'}]})).toThrow();
  });
  it('ignores events prior to snapshot and after today',()=>expect(currentCash({...EMPTY_DATA,cashOpening:{date:'2026-12-12',amount:1000},transactions:[{id:'a',type:'income',date:'2026-12-11',amount:900,category:'x',note:''},{id:'b',type:'expense',date:'2026-12-13',amount:500,category:'x',note:''}]},'2026-12-12')).toBe(1000));
 });

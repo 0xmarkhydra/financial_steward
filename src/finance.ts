@@ -38,7 +38,7 @@ export function cashMovement(data:FinanceData,from:string,to:string){
   const payments=total(data.payments.filter(p=>inRange(p.date)).map(p=>p.principal+p.interest+p.fee));
   const phuong=total((data.phuongEntries||[]).filter(e=>inRange(e.date)).map(e=>e.kind==='payout'?e.amount:-e.amount));
   const loans=data.receivables||[];
-  const lent=total(loans.filter(l=>inRange(l.date)).map(l=>l.amount));
+  const lent=total(loans.filter(l=>!l.cardId&&inRange(l.date)).map(l=>l.amount));
   const collected=total(loans.flatMap(l=>l.receipts).filter(p=>inRange(p.date)).map(p=>p.amount+(p.interest??0)));
   const borrowed=total(data.debts.filter(d=>d.origin==='new_cash'&&inRange(d.createdAt)).map(d=>d.cashReceived||0));
   return {net:tx-payments+phuong-lent+collected+borrowed,borrowed};
@@ -59,7 +59,7 @@ export function monthStats(data: FinanceData, month: string) {
   const phuong=(data.phuongEntries||[]).filter(e=>monthKey(e.date)===month);
   const phuongReceived=total(phuong.filter(e=>e.kind==='payout').map(e=>e.amount));
   const phuongPaid=total(phuong.filter(e=>e.kind==='contribution'||e.kind==='fee').map(e=>e.amount));
-  const loanDisbursed=total(loans.filter(l=>monthKey(l.date)===month).map(l=>l.amount));
+  const loanDisbursed=total(loans.filter(l=>!l.cardId&&monthKey(l.date)===month).map(l=>l.amount));
   const loanRepaid=total(receipts.map(p=>p.amount));
   const receivableBalance=total(loans.map(l=>l.amount-total(l.receipts.map(p=>p.amount))));
   const borrowed=total(data.debts.filter(d=>d.origin==='new_cash'&&monthKey(d.createdAt)===month).map(d=>d.cashReceived||0));

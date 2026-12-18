@@ -340,3 +340,18 @@ func TestSharedBillPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectedSharedCard(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "one", Kind: "card", Name: "VCB", DueDay: 10, CreatedAt: "2026-01-01"}, {ID: "two", Kind: "card", Name: "VCB", DueDay: 10, CreatedAt: "2026-01-01"}}
+	var rev int64
+	call := aiCall{Name: "record_shared_expense", target: "two", Arguments: `{"category":"Taxi","amount":350000,"equal":true,"shares":[{"name":"An"}]}`, revision: &rev}
+	a := server{aiKey: "test"}
+	p, err := a.runAITool(nil, session{}, d, []aiMessage{{"user", "Chia đều tiền taxi 350k với An"}}, []string{"", "mcp", call.Name}, call, nil, "")
+	if err != nil || p.Action == nil || p.Action.Args["debtId"] != "two" || d.Debts[1].Balance != 0 || !strings.Contains(p.Action.Preview[0], "350.000 ₫") {
+		t.Fatal(p, err)
+	}
+	if _, err := applyMCPWrite(&d, call.Name, p.Action.Args, "bill", p.Action.Args["date"].(string)); err != nil || d.Debts[0].Balance != 0 || d.Debts[1].Balance != 350000 {
+		t.Fatal(err, d)
+	}
+}

@@ -48,8 +48,8 @@ func mcpExtraTools() []any {
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
 	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
 	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
-	add("record_shared_expense", "One cash/debit bill already paid in full by the user. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
-		"amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
+	add("record_shared_expense", "One bill already paid in full by the user. For explicit credit card only, look up the card debtId and omit wallet. For cash/debit omit debtId. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
+		"debtId": str, "amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
 		"shares": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": str, "amount": money}, "required": []string{"name"}}},
 	}, []string{"amount", "category", "shares"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
@@ -379,7 +379,7 @@ func withExpenseDefaults(p finance.Preferences, name string, args map[string]any
 		}
 	}
 	wallet := p.DefaultWallet
-	if wallet == "" || (name != "record_transaction" && name != "record_shared_expense") || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
+	if wallet == "" || args["debtId"] != nil || (name != "record_transaction" && name != "record_shared_expense") || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
 		return args
 	}
 	row := maps.Clone(args)

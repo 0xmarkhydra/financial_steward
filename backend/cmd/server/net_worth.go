@@ -12,8 +12,12 @@ const askWorthCash = "Để tính tài sản ròng, bạn muốn lưu tổng s�
 func netWorth(d finance.Data, today string) map[string]any {
 	cash := finance.CurrentCash(d, today)
 	var loans, cards, due float64
+	future := map[string]float64{}
 	for _, l := range d.Receivables {
 		if l.Date > today {
+			if l.CardID != "" {
+				future[l.CardID] -= l.Amount
+			}
 			continue
 		}
 		due += l.Amount
@@ -25,7 +29,6 @@ func netWorth(d finance.Data, today string) map[string]any {
 	}
 	// Stored balances already reflect principal paid and card transactions.
 	// Reverse only entries beyond today's cutoff from imported books.
-	future := map[string]float64{}
 	for _, p := range d.Payments {
 		if p.Date > today {
 			future[p.DebtID] += p.Principal

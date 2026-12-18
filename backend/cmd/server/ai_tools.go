@@ -49,7 +49,7 @@ var entryTargets = map[string]string{
 	"set_wallet_balance":  "",
 	"correct_transaction": "transactionId", "record_refund": "transactionId",
 	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
-	"record_card_purchase": "debtId", "set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
+	"record_shared_expense": "debtId", "record_card_purchase": "debtId", "set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
 }
 
 func allowedEntry(name string) bool {
@@ -111,6 +111,10 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
 				delete(props, "minimumDue")
 				delete(props, "dueDate")
+			}
+			if scope == "record_shared_expense" {
+				delete(props, "wallet")
+				tool["description"] = "Split an actual bill already paid on the selected credit card. amount is gross. shares includes only other people who owe money. If equally split including user set equal=true and give names only, else give personalAmount and each person’s amount."
 			}
 			if !extended {
 				delete(props, entryTargets[name])
@@ -636,7 +640,10 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	}
 	amount, _ := args["amount"].(float64)
 	switch tool {
-	case "record_card_purchase":
+	case "record_shared_expense", "record_card_purchase":
+		if tool == "record_shared_expense" && args["debtId"] == nil {
+			return ""
+		}
 		for _, v := range d.Debts {
 			if v.ID != args["debtId"] || v.Kind != "card" {
 				continue

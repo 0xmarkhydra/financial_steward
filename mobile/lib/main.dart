@@ -3661,7 +3661,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               args['name'])
           as String,
       if (targetName != null && args['category'] != null)
-        'Danh mục mới: ${args["category"]}',
+        action['name'] == 'record_shared_expense' ? 'Danh mục: ${args["category"]}' : 'Danh mục mới: ${args["category"]}',
       for (final row in (args['items'] as List? ?? []))
         "${row['date']} · ${row['wallet'] == null ? '' : "${row['wallet']} · "}${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
       for (final row in (args['installments'] as List? ?? []))

@@ -72,6 +72,22 @@ void main() {
     expect(b.cash(DateTime(2026,12,3), events), 4900000);
   });
 
+  test('Chia hóa đơn thẻ: nhận lại tiền không phải thu nhập, chỉ trừ ví khi trả thẻ', () {
+    final b = Book();
+    b.data['cashOpening'] = {'date':'2026-12-01','amount':1000000};
+    b.data['debts'] = [{'id':'c','kind':'card','balance':0,'name':'VCB'}];
+    b.data['transactions'] = [{'cardId':'c','type':'expense','category':'Ăn tối','amount':200000,'date':'2026-12-01'}];
+    b.data['receivables'] = [{'cardId':'c','borrower':'Lan','amount':200000,'date':'2026-12-01',
+      'dueDate':'2026-12-20','receipts':[{'amount':50000,'date':'2026-12-02'}]}];
+    b.data['payments'] = [{'debtId':'c','principal':400000,'date':'2026-12-03'}];
+    final events = b.events(DateTime(2026,12));
+    expect(total(events.where((e) => e.done).map((e) => e.ledgerValue)), -200000);
+    expect(b.cash(DateTime(2026,12,1), events), 1000000);
+    expect(b.cash(DateTime(2026,12,2), events), 1050000);
+    expect(b.cash(DateTime(2026,12,3), events), 650000);
+    expect(b.cash(DateTime(2026,12,20), events, forecast:true), 800000);
+  });
+
   test('Hoàn tiền tăng số dư, giảm chi và giữ tên khoản chi', () {
     final book = Book();
     book.data['transactions'] = [

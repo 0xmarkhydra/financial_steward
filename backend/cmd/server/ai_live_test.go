@@ -90,6 +90,7 @@ func TestLiveSteward(t *testing.T) {
 		{"foreign", "", []string{"Ghi chi 25 USD tiền ăn trưa"}},
 		{"branch", "record_transaction", []string{"Ghi chi 45k ca cao uống ở quán hôm nay"}},
 		{"recurring", "create_cash_plan", []string{"Lập lịch dự kiến chi tiền thuê nhà 3 triệu mỗi tháng từ ngày 31/01/2028, tổng cộng 4 kỳ tính cả tháng đầu."}},
+		{"sharedCard", "record_shared_expense", []string{"Tôi vừa thanh toán cả bữa ăn 480k bằng thẻ tín dụng VPBank. Chia đều giữa tôi và Tú, Tú chưa trả, ghi sổ giúp tôi."}},
 		{"sharedEqual", "record_shared_expense", []string{"Tôi đã trả cả bữa tối 600k bằng tiền mặt, chia đều cho 3 người gồm tôi, Lan và Bình. Hai bạn chưa trả lại, ghi sổ giúp tôi."}},
 		{"sharedReturn", "record_loan_repayment", []string{"Lan vừa chuyển lại cho tôi 50k tiền chia bữa tối, trừ phần Lan còn nợ."}},
 		{"sharedCustom", "record_shared_expense", []string{"Tôi đã chuyển khoản tiền taxi 350k. Phần tôi 100k, đã trả hộ Dũng 250k, Dũng còn nợ tôi toàn bộ phần đó. Ghi lại."}},
@@ -212,6 +213,14 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "sharedCard":
+				if len(d.Transactions) == 0 || len(d.Receivables) == 0 {
+					t.Fatal("missing shares")
+				}
+				own, other := d.Transactions[len(d.Transactions)-1], d.Receivables[len(d.Receivables)-1]
+				if own.CardID == "" || other.CardID != own.CardID || own.Amount != 240000 || other.Amount != 240000 {
+					t.Fatal("wrong shared card expense")
+				}
 			case "sharedEqual", "sharedCustom":
 				own := map[string]float64{"sharedEqual": 200000, "sharedCustom": 100000}[tc.name]
 				if len(d.Transactions) == 0 || d.Transactions[len(d.Transactions)-1].Amount != own {

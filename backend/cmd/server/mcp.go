@@ -296,7 +296,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		var loanOut, loanIn, receivable, loanInterest float64
 		for _, l := range d.Receivables {
 			receivable += l.Amount
-			if len(l.Date) >= 7 && l.Date[:7] == month {
+			if l.CardID == "" && len(l.Date) >= 7 && l.Date[:7] == month {
 				loanOut += l.Amount
 			}
 			for _, p := range l.Receipts {

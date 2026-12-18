@@ -192,6 +192,7 @@ type LoanReceipt struct {
 	Date     string  `json:"date"`
 }
 type Receivable struct {
+	CardID   string        `json:"cardId,omitempty"`
 	Wallet   string        `json:"wallet,omitempty"`
 	ID       string        `json:"id"`
 	Borrower string        `json:"borrower"`
@@ -431,6 +432,14 @@ func (d Data) Validate() error {
 			}
 		}
 		totals[v.DebtID] += v.Principal
+	}
+	for _, l := range d.Receivables {
+		if l.CardID != "" {
+			if start, ok := cards[l.CardID]; !ok || l.Date < start || l.Wallet != "" {
+				return errors.New("invalid credit card receivable")
+			}
+			totals[l.CardID] -= l.Amount
+		}
 	}
 	for _, v := range d.Debts {
 		if delta := math.Abs((v.Balance + totals[v.ID]) - v.Original); delta > 1 || (v.Kind == "card" && delta != 0) {

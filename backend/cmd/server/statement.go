@@ -49,6 +49,7 @@ type statement struct {
 	linked   map[string]string
 	tagged   map[string]bool
 	rows     []movement
+	lines    []int
 	invalid  []int
 }
 
@@ -194,6 +195,7 @@ func parseStatement(doc string) (statement, bool) {
 			continue
 		}
 		result.rows = append(result.rows, m)
+		result.lines = append(result.lines, i+1)
 		if refCol != "" {
 			ref := strings.ToUpper(row[refCol])
 			if !referencePattern.MatchString(ref) {
@@ -341,7 +343,11 @@ func (s statement) compare(d finance.Data) string {
 			continue
 		case found:
 			conflict++
-			reason = "Trùng mã nhưng khác ngày, chiều, số tiền hoặc đã xóa"
+			if other, ok := current[id]; ok {
+				reason = "Cùng mã, sổ ghi " + other.day + " · " + vnd(float64(other.delta))
+			} else {
+				reason = "Đã xóa khỏi sổ, không tự khôi phục"
+			}
 		case counts[m] > 1 && (untagged[m] || n > 0) || n > 1:
 			ambiguous++
 			reason = fmt.Sprintf("Cần phân biệt: %d dòng tệp, %d dòng sổ", counts[m], existing[m])
@@ -353,13 +359,21 @@ func (s statement) compare(d finance.Data) string {
 		}
 		issues++
 		if len(details) < 8 {
-			details = append(details, fmt.Sprintf("- %s · %s · %s", m.day, vnd(float64(m.delta)), reason))
+			details = append(details, fmt.Sprintf("- Dòng %d · %s · %s · %s", s.lines[i], m.day, vnd(float64(m.delta)), reason))
 		}
 	}
-	text := fmt.Sprintf("**Đối chiếu %d dòng · Chưa ghi sổ**\n\n%d có thể khớp · %d chưa thấy · %d cần phân biệt · %d chưa đọc được.", len(s.rows)+len(s.invalid), candidate, missing, ambiguous, len(s.invalid))
-	if exact+conflict > 0 {
-		text += fmt.Sprintf("\n\n%d khớp mã và dòng tiền · %d mã cần kiểm tra lại.", exact, conflict)
+	var totals []string
+	for _, item := range []struct {
+		count int
+		label string
+	}{
+		{exact, "khớp mã và dòng tiền"}, {conflict, "mã cần kiểm tra lại"}, {candidate, "có thể khớp"}, {missing, "chưa thấy"}, {ambiguous, "cần phân biệt"}, {len(s.invalid), "chưa đọc được"},
+	} {
+		if item.count > 0 {
+			totals = append(totals, fmt.Sprintf("%d %s", item.count, item.label))
+		}
 	}
+	text := fmt.Sprintf("**Đối chiếu %d dòng · Không thay đổi sổ**\n\n%s.", len(s.rows)+len(s.invalid), strings.Join(totals, " · "))
 	if len(details) > 0 {
 		text += "\n\n" + strings.Join(details, "\n")
 	}

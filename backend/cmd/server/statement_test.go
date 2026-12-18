@@ -126,13 +126,13 @@ func testStatementRefs(t *testing.T, a *server, owner, other string) {
 		t.Fatal(table.compare(d))
 	}
 	d.Transactions[0].Amount++
-	if !strings.Contains(table.compare(d), "1 mã cần kiểm tra") || !strings.Contains(table.preflight(doc, d), "trùng") {
+	if !strings.Contains(table.compare(d), "Dòng 2") || !strings.Contains(table.compare(d), "50.001 ₫") || !strings.Contains(table.compare(d), "1 mã cần kiểm tra") || !strings.Contains(table.preflight(doc, d), "trùng") {
 		t.Fatal(table.compare(d))
 	}
 	if alt := load(other, finance.Empty()); len(alt.linked) > 0 || alt.refs[0] == table.refs[0] {
 		t.Fatal("cross-user reference")
 	}
-	if !strings.Contains(load(owner, finance.Empty()).compare(finance.Empty()), "2 mã cần kiểm tra") {
+	if msg := load(owner, finance.Empty()).compare(finance.Empty()); !strings.Contains(msg, "2 mã cần kiểm tra") || strings.Count(msg, "Đã xóa khỏi sổ") != 2 {
 		t.Fatal("deleted transactions must not silently reappear")
 	}
 }

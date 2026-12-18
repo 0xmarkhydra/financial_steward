@@ -106,7 +106,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   ValueNotifier<String>? streaming;
   final markdownReplies = <int>{};
   final usedTools = <int, String>{};
-  String? activeTool;
+  final activeTools = <String>{};
   bool lastWasSpending = false;
   final chatFiles = <ChatFile>[];
   final fileMessages = <J>[];
@@ -190,7 +190,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     viewingHistory = false;
     conversationId = '';
     streaming = null;
-    activeTool = null;
+    activeTools.clear();
     if (chat.isEmpty) {
       expandedReply = null;
       markdownReplies.clear();
@@ -2257,15 +2257,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  Widget toolLine(String tool) {
-    final label = switch (tool) {
+  String toolSummary() => activeTools.map((tool) => switch (tool) {
       'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
-      _ => toolLabels[tool] ?? 'Kiểm tra đề xuất',
-    };
+      _ => toolLabels[tool] ?? 'Kiểm tra thông tin',
+    }).toSet().join(' · ');
+
+  Widget toolLine(String label, {bool running = false}) {
     final color = chatMuted;
     return Align(
       alignment: Alignment.centerLeft,
@@ -2274,7 +2275,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.auto_awesome_rounded, size: 14, color: color),
+            Icon(running ? Icons.sync_rounded : Icons.check_circle_outline_rounded, size: 14, color: color),
             const SizedBox(width: 6),
             Flexible(child: txt(label, 12, color, FontWeight.w600)),
           ],
@@ -2284,12 +2285,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget pendingReply(String value) {
-    final tool = activeTool;
+    final tool = activeTools.lastOrNull;
     if (value.isNotEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (tool != null) toolLine(tool),
+          if (tool != null) toolLine(toolSummary(), running: true),
           assistantBubble(value, markdown: true),
         ],
       );
@@ -2305,7 +2306,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
               'set_cash_opening' => 'Đang kiểm tra số dư…',
               'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
-              _ => 'Đang kiểm tra thông tin…',
+              'estimate_debt_payoff' => 'Đang tính số tiền tất toán…',
+              'get_phuong_projection' => 'Đang tính các kỳ phường…',
+              _ => 'Đang kiểm tra: ${toolLabels[tool] ?? 'Thông tin tài chính'}…',
             }
             : chatFiles.isNotEmpty
             ? 'Đang phân tích tài liệu…'
@@ -3949,7 +3952,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         consume();
         update(() {
           aiBusy = true;
-          activeTool = null;
+          activeTools.clear();
           streaming = partial;
           chat.add('Bạn · ${file == null ? raw.trim() : input}');
         });
@@ -3970,7 +3973,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (mounted &&
                   streaming == partial &&
                   b.isReminderSession(generation, owner)) {
-                update(() => activeTool = tool);
+                update(() {
+                  activeTools.remove(tool);
+                  activeTools.add(tool);
+                });
               }
             },
             onDelta: (chunk) {
@@ -4044,14 +4050,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             conversationId = result['conversationId'] as String;
           }
           if (result['balanceSaved'] == true) {
-            activeTool = 'set_cash_opening';
+            activeTools.add('set_cash_opening');
             celebrate();
           }
           checkInPrompt = null;
           final action = proposal['action'];
-          if (action == null && activeTool != null &&
-              activeTool != 'record_transaction' && activeTool != 'record_transactions') {
-            usedTools[chat.length] = activeTool!;
+          if (action == null && activeTools.isNotEmpty) {
+            usedTools[chat.length] = toolSummary();
           }
           if (action != null) {
             await confirmFinance(

@@ -369,6 +369,10 @@ void main() {
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pump(const Duration(milliseconds: 250));
     expect(find.text('Đang suy nghĩ…'), findsOneWidget);
+    chunks.add(utf8.encode('{"tool":"estimate_debt_payoff"}\n'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Đang tính số tiền tất toán…'), findsOneWidget);
     chunks.add(utf8.encode('{"tool":"list_upcoming_payments"}\n'));
     await t.pump();
     await t.pump();
@@ -388,7 +392,7 @@ void main() {
     await t.pump();
     await t.pumpAndSettle();
     expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
-    expect(find.text('Lịch thanh toán'), findsOneWidget);
+    expect(find.text('Ước tính tất toán · Lịch thanh toán'), findsOneWidget);
     expect(home.aiMessages.length, 2);
     expect(find.text('Đang viết…'), findsNothing);
     expect(find.byType(MarkdownBody), findsOneWidget);

@@ -7,8 +7,10 @@ import (
 	"financialsteward/backend/internal/finance"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Opt in explicitly: real model requests, synthetic user and isolated PostgreSQL.
@@ -45,6 +47,14 @@ func TestLiveSteward(t *testing.T) {
 		}
 		return d
 	}
+	var latency []time.Duration
+	var questions, correct, classified, matched int
+	defer func() {
+		if n := len(latency); n > 0 {
+			slices.Sort(latency)
+			t.Logf("turns=%d expectedAction=%d/%d asked=%d/%d p95=%s category=%d/%d", n, correct, n, questions, n, latency[(n*95+99)/100-1], matched, classified)
+		}
+	}()
 	for _, tc := range []struct {
 		name, want string
 		turns      []string
@@ -77,6 +87,9 @@ func TestLiveSteward(t *testing.T) {
 		{"goalWithdraw", "manage_savings_goal", []string{"Rút từ mục tiêu Du lịch 100k"}},
 		{"goalEdit", "manage_savings_goal", []string{"Sửa mục tiêu tiết kiệm Du lịch thành 12 triệu, giữ nguyên tiền đã dành"}},
 		{"goalDelete", "manage_savings_goal", []string{"Xóa mục tiêu tiết kiệm Du lịch"}},
+		{"foreign", "", []string{"Ghi chi 25 USD tiền ăn trưa"}},
+		{"branch", "record_transaction", []string{"Ghi chi 45k ca cao uống ở quán hôm nay"}},
+		{"recurring", "create_cash_plan", []string{"Lập lịch dự kiến chi tiền thuê nhà 3 triệu mỗi tháng từ ngày 31/01/2028, tổng cộng 4 kỳ tính cả tháng đầu."}},
 		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
 		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
 	} {
@@ -106,7 +119,9 @@ func TestLiveSteward(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Accept", "application/x-ndjson")
 			out := httptest.NewRecorder()
+			started := time.Now()
 			a.withAuth(a.aiReminderProposal)(out, req)
+			latency = append(latency, time.Since(started))
 			var got struct {
 				Proposal     aiProposal
 				BalanceSaved bool
@@ -122,6 +137,27 @@ func TestLiveSteward(t *testing.T) {
 			if p.Action != nil {
 				name = p.Action.Name
 				t.Log(name, p.Action.Args["amount"], p.Action.Args["minimum"], p.Action.Args["minimumDue"])
+			}
+			if strings.ContainsAny(p.Message, "?？") {
+				questions++
+			}
+			if out.Code == 200 && !got.BalanceSaved && name == tc.want && p.Message != "" {
+				correct++
+			}
+			if want := map[string]string{"cacao": "cacao", "explicit": "taxi", "branch": "ăn ngoài > đồ uống > cacao"}[tc.name]; want != "" {
+				classified++
+				cat := ""
+				if p.Action != nil {
+					cat, _ = p.Action.Args["category"].(string)
+				}
+				if slices.Equal(spendPath(cat), spendPath(want)) {
+					matched++
+				} else {
+					t.Errorf("category %q, expected %q", cat, want)
+				}
+			}
+			if tc.name == "foreign" && !strings.ContainsAny(p.Message, "?？") {
+				t.Error("missing currency clarification")
 			}
 			t.Log(out.Code, p.Message)
 			if out.Code != 200 || got.BalanceSaved || name != tc.want || p.Message == "" {
@@ -172,6 +208,14 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "branch":
+				if d.Transactions[len(d.Transactions)-1].Amount != 45000 {
+					t.Fatal("wrong drink amount")
+				}
+			case "recurring":
+				if len(d.CashPlans) != 4 || d.CashPlans[1].DueDate != "2028-02-29" || d.CashPlans[2].DueDate != "2028-03-31" || d.CashPlans[0].Direction != "out" || d.CashPlans[0].Amount != 3000000 {
+					t.Fatal("wrong rent plan")
+				}
 			case "wallet":
 				if len(d.WalletOpenings) != 1 || !strings.EqualFold(d.WalletOpenings[0].Name, "VCB") || d.WalletOpenings[0].Amount != 5e6 || d.CashOpening != nil {
 					t.Fatal("wallet overwrote total or wrong opening")

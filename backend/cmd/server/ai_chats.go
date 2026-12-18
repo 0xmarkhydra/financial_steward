@@ -164,6 +164,24 @@ func (a *server) finishChatAction(ctx context.Context, owner string, act aiActio
 	if amount, ok := act.Args["amount"].(float64); ok {
 		text += " " + vnd(amount)
 	}
+	switch act.Name {
+	case "record_transaction":
+		direction := "Chi"
+		if act.Args["type"] == "income" {
+			direction = "Thu"
+		}
+		category, _ := act.Args["category"].(string)
+		date, _ := act.Args["date"].(string)
+		text += " · " + direction + " · " + category + " · " + date
+	case "create_cash_plan":
+		text = "Đã lên lịch " + act.Args["title"].(string) + " · " + vnd(act.Args["amount"].(float64)) + " · " + act.Args["dueDate"].(string) + ". Chưa phát sinh giao dịch."
+	case "cancel_cash_plan":
+		text = "Đã hủy kế hoạch. Không phát sinh giao dịch."
+	case "void_financial_record", "remove_duplicate_debt":
+		text = "Đã xóa bản ghi đã chọn."
+	case "correct_transaction":
+		text = "Đã sửa giao dịch đã chọn."
+	}
 	_, err := a.db.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
 			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',COALESCE((SELECT result->>'debtReceipt' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),$3::text),

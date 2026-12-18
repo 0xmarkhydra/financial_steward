@@ -118,3 +118,30 @@ func TestShinhanDebtClarification(t *testing.T) {
 		}
 	}
 }
+
+func TestFinanceFollowUps(t *testing.T) {
+	messages := []aiMessage{{"user", "Nợ Shinhan"}, {"assistant", "Bạn còn nợ bao nhiêu?"}, {"user", "Tôi còn 55 triệu"}}
+	if amount, save, ask := contextualCash(messages); amount != 55e6 || save || !ask {
+		t.Fatal(amount, save, ask)
+	}
+	messages = append(messages, aiMessage{"assistant", vnd(55e6) + askDebtOrCash}, aiMessage{"user", "Số dư hiện tại"})
+	if amount, save, _ := contextualCash(messages); amount != 55e6 || !save {
+		t.Fatal(amount, save)
+	}
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{{ID: "loan", Borrower: "An", Amount: 5e6, Date: "2026-12-02", Receipts: []finance.LoanReceipt{{ID: "p", Amount: 2e6, Date: "2026-12-03"}}}}
+	d.Debts = []finance.Debt{{ID: "d", Name: "Bank", Balance: 3e6, CreatedAt: "2026-12-01"}}
+	d.CashPlans = []finance.CashPlan{{ID: "p", Title: "Học phí", Status: "completed"}}
+	for _, tc := range []struct{ tool, raw, want string }{
+		{"record_loan_repayment", `{"loanId":"loan","amount":3200000}`, "200.000 ₫"},
+		{"record_debt_payment", `{"debtId":"d","principal":5000000,"interest":0,"fee":0}`, "3.000.000 ₫"},
+		{"settle_cash_plan", `{"planId":"p","amount":200000,"category":"Học phí"}`, "đã đóng"},
+		{"record_transaction", `{"date":"2099-01-01","type":"expense","category":"Ăn","amount":50000}`, "lập kế hoạch"},
+	} {
+		revision := int64(1)
+		reply, err := (&server{}).runAITool(nil, session{}, d, nil, nil, aiCall{Name: tc.tool, Arguments: tc.raw, revision: &revision}, nil, "")
+		if err != nil || reply.Action != nil || !strings.Contains(reply.Message, tc.want) {
+			t.Fatal(tc.tool, err, reply)
+		}
+	}
+}

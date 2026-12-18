@@ -197,6 +197,19 @@ func declaredCash(text string) (float64, bool) {
 
 const askCash = "Bạn muốn lưu số dư hiện tại là bao nhiêu?"
 
+const askDebtOrCash = " là số dư hiện tại của bạn hay số nợ còn lại? Mình chưa đổi sổ."
+
+var debtContext = regexp.MustCompile(`(?:dư nợ|nợ|khoản vay|tiền gốc|trả góp|thu hồi|cho vay|sao kê)`)
+var implicitCash = regexp.MustCompile(`^(tôi|mình|em|anh) (chỉ )?còn `)
+
+func cashAt(messages []aiMessage, i int) (float64, bool) {
+	text := messages[i].Content
+	if i > 0 && implicitCash.MatchString(normalizedQuestion(text)) && debtContext.MatchString(normalizedQuestion(messages[i-1].Content)) {
+		return 0, false
+	}
+	return declaredCash(text)
+}
+
 var balanceCommand = regexp.MustCompile(`^(?:cập nhật|lưu|đặt|ghi) (?:số dư(?: hiện tại)? (?:là |thành |bằng )?(.+)|(.+) (?:vào|làm) số dư(?: hiện tại)?)$`)
 var saveBalance = regexp.MustCompile(`^(?:lưu|ghi|cập nhật|đặt)(?: lại)?(?: số (?:tiền )?(?:này|đó))?(?: vào| làm| thành)? số dư(?: hiện tại)?(?: đi| nhé| giúp tôi| giúp mình)?$`)
 var confirmBalance = regexp.MustCompile(`^(?:cập nhật|lưu|ghi)(?: lại)?(?: đi| nhé| giúp tôi| giúp mình)?$`)
@@ -210,8 +223,15 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 	if strings.Contains(text, "?") {
 		return
 	}
-	if cash, ok := declaredCash(text); ok {
+	if last >= 2 && strings.HasSuffix(messages[last-1].Content, askDebtOrCash) && balanceCorrection.MatchString(normalizedQuestion(text)) {
+		if n, ok := declaredCash(messages[last-2].Content); ok && messages[last-1].Content == vnd(n)+askDebtOrCash {
+			return n, true, false
+		}
+	}
+	if cash, ok := cashAt(messages, last); ok {
 		return cash, true, false
+	} else if cash, ambiguous := declaredCash(text); ambiguous {
+		return cash, false, true
 	}
 	q := normalizedQuestion(text)
 	if m := balanceCommand.FindStringSubmatch(q); m != nil {
@@ -230,7 +250,7 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 	}
 	for i := last - 2; i >= 0; i -= 2 {
 		previous := messages[i].Content
-		if cash, ok := declaredCash(previous); ok {
+		if cash, ok := cashAt(messages, i); ok {
 			if explicit || i == last-2 {
 				return cash, true, false
 			}
@@ -411,6 +431,65 @@ func clarifyDebt(args map[string]any) string {
 	return ""
 }
 
+func paymentQuestion(d finance.Data, tool string, args map[string]any, today string) string {
+	date, _ := args["date"].(string)
+	if date == "" {
+		date = today
+	}
+	if date > today {
+		return "Ngày này chưa tới. Bạn muốn lập kế hoạch hay sửa ngày giao dịch thực tế?"
+	}
+	amount, _ := args["amount"].(float64)
+	switch tool {
+	case "record_loan_given":
+		if due, _ := args["dueDate"].(string); due != "" && due < date {
+			return "Hạn thu hồi đang trước ngày cho vay. Bạn kiểm tra lại ngày nào cần sửa nhé?"
+		}
+	case "record_loan_repayment", "set_loan_due_date":
+		for _, l := range d.Receivables {
+			if args["loanId"] != l.ID {
+				continue
+			}
+			left := l.Amount
+			for _, r := range l.Receipts {
+				left -= r.Amount
+			}
+			if left == 0 {
+				return l.Borrower + " đã trả hết gốc khoản này. Bạn đang nói đến khoản khác hay tiền lãi?"
+			}
+			if tool == "set_loan_due_date" {
+				date, _ = args["dueDate"].(string)
+			}
+			if date != "" && date < l.Date {
+				return "Khoản cho " + l.Borrower + " vay bắt đầu ngày " + l.Date + ". Bạn kiểm tra lại ngày giúp mình nhé?"
+			}
+			if amount > left {
+				return l.Borrower + " chỉ còn nợ gốc " + vnd(left) + ". Phần chênh " + vnd(amount-left) + " là tiền lãi hay khoản khác?"
+			}
+		}
+	case "record_debt_payment":
+		principal, _ := args["principal"].(float64)
+		for _, v := range d.Debts {
+			if args["debtId"] != v.ID {
+				continue
+			}
+			if date < v.CreatedAt {
+				return "Ngày trả đang trước ngày bắt đầu khoản " + v.Name + ". Bạn trả ngày nào?"
+			}
+			if principal > v.Balance {
+				return v.Name + " còn dư gốc " + vnd(v.Balance) + ". Trong khoản vừa trả, bao nhiêu là gốc, lãi và phí?"
+			}
+		}
+	case "settle_cash_plan", "cancel_cash_plan":
+		for _, plan := range d.CashPlans {
+			if args["planId"] == plan.ID && plan.Status != "planned" {
+				return "Kế hoạch “" + plan.Title + "” đã đóng. Bạn muốn kiểm tra lại khoản này hay đang nói tới kỳ khác?"
+			}
+		}
+	}
+	return ""
+}
+
 func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, financeContext []string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
@@ -462,6 +541,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 					m["date"] = today
 				}
 			}
+		}
+		if question := paymentQuestion(d, call.Name, args, today); question != "" {
+			return aiProposal{Message: question}, nil
 		}
 		if _, err := applyMCPWrite(&d, call.Name, args, key, today); err != nil {
 			if question := missingQuestion(call.Name, args, err); question != "" {
@@ -591,6 +673,25 @@ func agentRecords(result any, seen map[string]string) string {
 	}
 	collect(obj)
 	return string(raw)
+}
+
+func lookupKind(args map[string]any, seen map[string]string) string {
+	for _, pair := range [][2]string{{"debtId", "debt"}, {"duplicateDebtId", "debt"}, {"keepDebtId", "debt"}, {"transactionId", "transaction"}, {"loanId", "receivable"}, {"planId", "cash_plan"}, {"groupId", "phuong_group"}, {"rolloverId", "rollover"}, {"recordId", ""}} {
+		id, _ := args[pair[0]].(string)
+		if id == "" || seen[id] != "" {
+			continue
+		}
+		if pair[0] != "recordId" {
+			return pair[1]
+		}
+		switch args["kind"] {
+		case "loan_receipt":
+			return "receivable"
+		case "payment", "transaction", "phuong_entry":
+			return args["kind"].(string)
+		}
+	}
+	return ""
 }
 
 func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) {

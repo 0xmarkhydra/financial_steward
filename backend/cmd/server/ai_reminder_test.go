@@ -412,7 +412,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	count(1)
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(r.Body)
-		name, args := "list_financial_records", map[string]any{"kind": "transaction"}
+		name, args := "void_financial_record", map[string]any{"kind": "transaction", "recordId": "unverified", "reason": "nhập sai"}
 		if bytes.Contains(body, []byte(txid)) {
 			name = "void_financial_record"
 			args = map[string]any{"kind": "transaction", "recordId": txid, "reason": "nhập sai"}

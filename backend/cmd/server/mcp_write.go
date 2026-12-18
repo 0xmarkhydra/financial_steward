@@ -957,6 +957,33 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 		}
 	}
 	switch name {
+	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
+		l := record.(finance.Receivable)
+		left := l.Amount
+		for _, r := range l.Receipts {
+			left -= r.Amount
+		}
+		text := "Đã ghi cho " + l.Borrower + " vay " + vnd(l.Amount) + " · " + l.Date
+		if name == "record_loan_repayment" {
+			text = "Đã thu gốc từ " + l.Borrower + ": " + vnd(args["amount"].(float64)) + " · Còn phải thu " + vnd(left)
+		}
+		if name == "set_loan_due_date" {
+			text = "Đã cập nhật khoản cho " + l.Borrower + " vay · Còn phải thu " + vnd(left)
+		}
+		if l.DueDate != "" && left > 0 {
+			text += " · Hạn " + l.DueDate
+		}
+		result["debtReceipt"] = text
+	case "record_debt_payment":
+		payment := record.(finance.Payment)
+		for _, v := range next.Debts {
+			if v.ID == payment.DebtID {
+				result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\nGốc %s · Lãi %s · Phí %s\nDư gốc còn %s", v.Name, payment.Date, vnd(payment.Principal), vnd(payment.Interest), vnd(payment.Fee), vnd(v.Balance))
+				break
+			}
+		}
+	case "settle_cash_plan":
+		result["transactionIds"] = []string{recordID}
 	case "record_transaction":
 		result["transactionIds"] = []string{record.(finance.Transaction).ID}
 	case "record_transactions":

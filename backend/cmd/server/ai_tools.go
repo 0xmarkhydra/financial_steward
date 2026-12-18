@@ -90,6 +90,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
+			if extended && name == "cancel_cash_plan" {
+				tool["description"] = "Propose cancellation using a looked-up open planId. The app displays the affected dates and asks for confirmation before saving. When scope is explicit call this tool directly, never request a second chat confirmation. following=true only for this and all later open periods of the same series."
+			}
 			if extended && name == "manage_savings_goal" {
 				tool["description"] = "Propose a savings goal change. The app asks for confirmation before saving, including deletion. create: target total, amount already saved only when explicit. add/withdraw: positive amount of change. edit: target/dueDate. delete: exact name only. No money moves."
 			}

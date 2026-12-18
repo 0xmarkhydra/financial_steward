@@ -309,6 +309,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		return
 	}
 	importFile := input.Agent && chatWrite && document && importRequest(last)
+	if importFile && len(input.Images) == 0 {
+		if !loadBook() {
+			return
+		}
+		if _, problem := checkTable(input.Document, d, importCandidates(d)); problem != "" {
+			finish(aiProposal{Message: problem}, false)
+			return
+		}
+	}
 	reminding, recurring := reminderThread(input.Messages)
 	reminding = reminding && chatWrite && !document && input.EntryTool == ""
 	if reminding {

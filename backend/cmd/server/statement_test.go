@@ -48,4 +48,7 @@ func TestImportStatement(t *testing.T) {
 	if importCheck(c, d, doc) == "" {
 		t.Fatal("debt paid twice")
 	}
+	if _, msg := checkTable(doc, d, importCandidates(d)); !strings.Contains(msg, "trùng") || !strings.Contains(msg, "50.000 ₫") {
+		t.Fatal(msg)
+	}
 }

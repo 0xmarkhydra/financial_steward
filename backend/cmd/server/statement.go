@@ -257,25 +257,10 @@ func importCheck(call aiCall, d finance.Data, doc string) string {
 	} else if call.Name != "record_transaction" {
 		return invalid
 	}
-	seen := cashCandidates(d)
-	// Card purchases are expenses, but do not change the cash balance.
-	for _, t := range d.Transactions {
-		if t.CardID != "" {
-			seen[movement{t.Date, -int64(t.Spending())}]++
-		}
-	}
-	statement, parsed := parseStatement(doc)
-	if !parsed && (sheetName.MatchString(strings.TrimSpace(strings.SplitN(doc, "\n", 2)[0])) || statementHeader.MatchString(doc)) {
-		return compareStatement(doc, d)
-	}
-	available := map[movement]int{}
-	if parsed {
-		if len(statement.invalid) > 0 {
-			return compareStatement(doc, d)
-		}
-		for _, m := range statement.rows {
-			available[m]++
-		}
+	seen := importCandidates(d)
+	available, problem := checkTable(doc, d, seen)
+	if problem != "" {
+		return problem
 	}
 	for _, v := range rows {
 		row, _ := v.(map[string]any)
@@ -292,11 +277,11 @@ func importCheck(call aiCall, d finance.Data, doc string) string {
 		default:
 			return invalid
 		}
-		if parsed && available[m] != 1 {
-			return compareStatement(doc, d)
+		if available != nil && available[m] != 1 {
+			return "Chưa ghi sổ. Ngày, số tiền hoặc chiều thu chi của đề xuất không khớp với bảng. Bạn kiểm tra lại từng dòng nhé."
 		}
 		if seen[m] != 0 {
-			return fmt.Sprintf("Chưa ghi dòng nào. Khoản %s ngày %s có thể trùng trong tệp hoặc trong sổ. Bạn kiểm tra lại rồi chỉ gửi các dòng mới nhé.", vnd(float64(m.delta)), day)
+			return duplicateMovement(m)
 		}
 		seen[m]++
 		delete(available, m)
@@ -305,4 +290,43 @@ func importCheck(call aiCall, d finance.Data, doc string) string {
 		return "Chưa ghi sổ vì đề xuất chưa bao gồm đủ các dòng. Hãy tách riêng các giao dịch cần ghi."
 	}
 	return ""
+}
+
+func importCandidates(d finance.Data) map[movement]int {
+	seen := cashCandidates(d)
+	// Card purchases are expenses, but do not change the cash balance.
+	for _, t := range d.Transactions {
+		if t.CardID != "" {
+			seen[movement{t.Date, -int64(t.Spending())}]++
+		}
+	}
+	return seen
+}
+
+func duplicateMovement(m movement) string {
+	return fmt.Sprintf("Chưa ghi dòng nào. Khoản %s ngày %s có thể trùng trong tệp hoặc trong sổ. Bạn kiểm tra lại rồi chỉ gửi các dòng mới nhé.", vnd(float64(m.delta)), m.day)
+}
+
+func checkTable(doc string, d finance.Data, seen map[movement]int) (map[movement]int, string) {
+	table, parsed := parseStatement(doc)
+	if !parsed {
+		if sheetName.MatchString(strings.TrimSpace(strings.SplitN(doc, "\n", 2)[0])) || statementHeader.MatchString(doc) {
+			return nil, compareStatement(doc, d)
+		}
+		return nil, ""
+	}
+	if len(table.invalid) > 0 {
+		return nil, compareStatement(doc, d)
+	}
+	if len(table.rows) > 12 {
+		return nil, "Chưa ghi sổ. Bạn chia bảng thành các phần tối đa 12 giao dịch, mỗi phần giữ dòng tiêu đề nhé."
+	}
+	available := map[movement]int{}
+	for _, m := range table.rows {
+		if seen[m] != 0 || available[m] != 0 {
+			return nil, duplicateMovement(m)
+		}
+		available[m]++
+	}
+	return available, ""
 }

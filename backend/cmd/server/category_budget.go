@@ -1,0 +1,126 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+func budgetKey(label string) string {
+	if key, ok := spendFilterKey(label); ok {
+		return key
+	}
+	return spendKey(label)
+}
+
+// Allow unrelated edits to legacy books containing duplicate aliases.
+func duplicateBudget(old, next []finance.Budget) bool {
+	prior, seen := map[string]int{}, map[string]int{}
+	for _, v := range old {
+		prior[budgetKey(v.Category)]++
+	}
+	for _, v := range next {
+		key := budgetKey(v.Category)
+		seen[key]++
+		if seen[key] > max(1, prior[key]) {
+			return true
+		}
+	}
+	return false
+}
+
+var budgetAsk = regexp.MustCompile("^(?:xem |kiểm tra )?(?:các )?ngân sách(?: (?:tháng này|tháng))?(?: (?:cho )?(.+?))? (?:còn(?: lại)? bao nhiêu|đã (?:dùng|chi) bao nhiêu|có vượt không|vượt bao nhiêu)(?: rồi)?$")
+
+func budgetQuestion(q string) (spendCommand, bool) {
+	q = strings.TrimPrefix(strings.TrimSuffix(q, " tháng này"), "tháng này ")
+	switch q {
+	case "ngân sách", "xem ngân sách", "xem các ngân sách", "ngân sách tháng", "xem ngân sách tháng", "kiểm tra ngân sách", "ngân sách theo danh mục":
+		return spendCommand{op: "budgets", period: "month"}, true
+	}
+	m := budgetAsk.FindStringSubmatch(q)
+	if m == nil {
+		return spendCommand{}, false
+	}
+	label := strings.TrimSuffix(m[1], " tháng này")
+	key, ok := spendFilterKey(label)
+	if strings.Contains(label, "tháng") || strings.HasPrefix(q, "ngân sách tháng trước") || strings.HasPrefix(q, "ngân sách tháng sau") {
+		return spendCommand{}, false
+	}
+	return spendCommand{"budgets", "month", key, 0}, ok || label == ""
+}
+
+func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+		return "", nil, err
+	}
+	var budgets []finance.Budget
+	if err := json.Unmarshal(raw, &budgets); err != nil {
+		return "", nil, err
+	}
+	if key != "" {
+		budgets = slices.DeleteFunc(budgets, func(v finance.Budget) bool { return budgetKey(v.Category) != key })
+	}
+	if len(budgets) == 0 {
+		if key != "" {
+			return "Chưa đặt ngân sách riêng cho " + spendLabel(key) + ".", nil, nil
+		}
+		return "Chưa có ngân sách tháng. Thử nói “Đặt ngân sách ăn uống 3 triệu mỗi tháng”.", nil, nil
+	}
+	start, end := spendRange(now, "month")
+	// A bare name matches any level, a branch only a complete prefix.
+	rows, err := tx.QueryContext(ctx, "SELECT to_json(path),sum(CASE WHEN is_refund THEN -amount ELSE amount END) FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 GROUP BY path", owner, start, end)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	spent := map[string]int64{}
+	for rows.Next() {
+		var path []string
+		var n int64
+		if err := rows.Scan(&raw, &n); err != nil {
+			return "", nil, err
+		}
+		if err := json.Unmarshal(raw, &path); err != nil {
+			return "", nil, err
+		}
+		for i, part := range path {
+			spent[part] += n
+			if i > 0 {
+				spent[strings.Join(path[:i+1], " > ")] += n
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", nil, err
+	}
+	card := &financeCard{Version: 1, Type: "budgets", Title: "Ngân sách tháng này", Status: "Còn lại theo nhóm · Đã trừ hoàn tiền", Date: end, Currency: "VND"}
+	for _, v := range budgets {
+		used := spent[budgetKey(v.Category)]
+		card.Rows = append(card.Rows, cardRow{v.Category, v.Limit - float64(used), "Chi ròng " + vnd(float64(used)) + " / " + vnd(v.Limit)})
+	}
+	slices.SortStableFunc(card.Rows, func(a, b cardRow) int { return cmp.Compare(a.Amount, b.Amount) })
+	if len(card.Rows) > 10 {
+		card.More = len(card.Rows) - 10
+		card.Rows = card.Rows[:10]
+	}
+	lines := []string{"Ngân sách tháng này · Không cộng dồn các nhóm."}
+	for _, r := range card.Rows {
+		label, n := "Còn", r.Amount
+		if n < 0 {
+			label, n = "Vượt", -n
+		}
+		lines = append(lines, fmt.Sprintf("• %s · %s · %s %s", r.Label, r.Detail, label, vnd(n)))
+	}
+	if card.More > 0 {
+		lines = append(lines, fmt.Sprintf("Còn %d nhóm khác. Hỏi theo tên để xem chi tiết.", card.More))
+	}
+	return strings.Join(lines, "\n"), card, nil
+}

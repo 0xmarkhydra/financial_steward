@@ -2190,6 +2190,37 @@ extension Panels on Home {
     ]);
   }
 
+  void manageBudget(J budget) {
+    final revision = b.revision, generation = b.sessionGeneration;
+    final name = budget['category'] as String;
+    J current(J d) {
+      if (revision != b.revision || generation != b.sessionGeneration) {
+        throw 'Sổ đã thay đổi, hãy mở lại ngân sách.';
+      }
+      return list(d, 'budgets').singleWhere((x) => x['category'] == name);
+    }
+    sheet(name, [
+      if (!b.demo)
+        action('Xem chi tháng này', Icons.chat_bubble_outline,
+            () => chatBalance('Tháng này chi danh mục $name bao nhiêu?')),
+      action('Sửa hạn mức', Icons.edit_outlined, () {
+        form('Hạn mức · $name', {'limit': 'Hạn mức tháng'},
+            (v, _, d) => current(d)['limit'] = v['limit'], initial: budget, date: false);
+      }),
+      action('Xóa ngân sách', Icons.delete_outline_rounded, () {
+        sheet('Xóa ngân sách?', [
+          txt('Bỏ hạn mức “$name”. Các giao dịch vẫn được giữ lại.', 15, ink),
+          gap(),
+          button('Xác nhận xóa', () {
+            close();
+            run(() => b.edit((d) => list(d, 'budgets').remove(current(d))));
+          }),
+          TextButton(onPressed: close, child: const Text('Hủy')),
+        ]);
+      }),
+    ]);
+  }
+
   void manageGoal(J g) {
     final revision = b.revision, generation = b.sessionGeneration;
     void check() {
@@ -2684,7 +2715,7 @@ extension Panels on Home {
         ),
       ),
       'phuongGroups' => '${rows.length} dây',
-      _ => cash(total(rows.map((e) => numOf(e['limit'])))),
+      _ => '${rows.length} nhóm ngân sách',
     };
     sheet(modulesMap[k]!.$1, [
       if (rows.isEmpty)
@@ -2723,6 +2754,10 @@ extension Panels on Home {
           color: moduleColor(k).withAlpha(dark ? 40 : 16),
         ),
         gap(12),
+        if (k == 'budgets') ...[
+          gap(8),
+          txt('Các nhóm có thể trùng nhau. Chi ròng đã trừ tiền hoàn.', 13, muted),
+        ],
         for (final x in rows) record(k, x),
       ],
       gap(),
@@ -2772,11 +2807,12 @@ extension Panels on Home {
   Widget record(String k, J x) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
-      final spent = total(month.where((e) => inCategory(e.spendingCategory, name)).map((e) => e.spent));
+      final spent = total(month.where((e) => e.day.compareTo(iso(b.today)) <= 0 &&
+          inCategory(e.spendingCategory, name)).map((e) => e.spent));
       final limit = numOf(x['limit']);
       final remaining = limit - spent;
       final color = remaining < 0 ? red : incomeColor;
-      return Padding(
+      return tap(Padding(
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2800,10 +2836,14 @@ extension Panels on Home {
               ),
               gap(8),
             ],
-            txt('Đã chi ${cash(spent)} / ${cash(limit)}', 13, muted),
+            row(txt('Chi ròng ${cash(spent)} / ${cash(limit)}', 13, muted),
+                Icon(Icons.chevron_right, size: 18, color: muted)),
           ],
         ),
-      );
+      ), () {
+        close();
+        manageBudget(x);
+      });
     }
     final value = switch (k) {
       'receivables' => left(x),

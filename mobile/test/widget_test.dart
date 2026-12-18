@@ -25,6 +25,38 @@ void main() {
     await t.pumpAndSettle();
     expect(h.b.items('cashPlans').map((p)=>p['status']), ['planned','cancelled','completed','cancelled','planned']);
   });
+  testWidgets('Ngân sách: sửa đúng nhóm, xóa phải xác nhận, không cộng nhóm con', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['budgets'] = [
+      {'category':'Ăn uống','limit':3000000},
+      {'category':'Cà phê','limit':500000},
+    ];
+    h.module('budgets');
+    await t.pumpAndSettle();
+    expect(find.text('2 nhóm ngân sách'),findsOneWidget);
+    await t.tap(find.text('Cà phê').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sửa hạn mức'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).last,'650000');
+    await t.tap(find.text('Lưu'));
+    await t.pumpAndSettle();
+    expect(h.b.items('budgets').map((v)=>v['limit']),[3000000,650000]);
+    for (final cancel in [true,false]) {
+      h.manageBudget(h.b.items('budgets').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Xóa ngân sách'));
+      await t.pumpAndSettle();
+      expect(h.b.items('budgets'),hasLength(2));
+      await t.tap(find.text(cancel?'Hủy':'Xác nhận xóa'));
+      await t.pumpAndSettle();
+    }
+    expect(h.b.items('budgets').single['category'],'Ăn uống');
+  });
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
     expect(inCategory('Ca cao','Đồ uống'), isTrue);
     expect(inCategory('Ăn ngoài > Ca cao','Ăn uống > Ăn ngoài > Đồ uống'), isTrue);

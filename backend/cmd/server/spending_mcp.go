@@ -6,7 +6,7 @@ import (
 )
 
 func spendTool() map[string]any {
-	return map[string]any{"name": "query_spending", "description": "Read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, or a specific branch such as Ăn ngoài > Đồ uống. Use that branch for drinks at a café, not for drinks of unknown location. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"period"}, "additionalProperties": false}}
+	return map[string]any{"name": "query_spending", "description": "For monthly category budgets and remaining or overspent amounts use view=budgets with period=month and optional category. Never add parent and child budgets. Otherwise read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, or a specific branch such as Ăn ngoài > Đồ uống. Use that branch for drinks at a café, not for drinks of unknown location. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"view": map[string]any{"type": "string", "enum": []string{"budgets"}}, "period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"period"}, "additionalProperties": false}}
 }
 func (a *server) querySpending(ctx context.Context, owner string, args map[string]any) any {
 	bad := func() any { return mcpToolResult(map[string]any{"error": "Invalid period or category"}, true) }
@@ -14,9 +14,16 @@ func (a *server) querySpending(ctx context.Context, owner string, args map[strin
 	if spendPeriod[p] == "" {
 		return bad()
 	}
+	op := "query"
+	if v, ok := args["view"]; ok {
+		if v != "budgets" || p != "month" {
+			return bad()
+		}
+		op = "budgets"
+	}
 	var key string
 	for k, v := range args {
-		if k == "period" {
+		if k == "period" || k == "view" {
 			continue
 		}
 		s, ok := v.(string)
@@ -27,10 +34,13 @@ func (a *server) querySpending(ctx context.Context, owner string, args map[strin
 		}
 	}
 	now := time.Now()
-	msg, card, err := a.spendReply(ctx, owner, spendCommand{"query", p, key, 0}, now)
+	msg, card, err := a.spendReply(ctx, owner, spendCommand{op, p, key, 0}, now)
 	if err != nil {
 		return mcpToolResult(map[string]any{"error": "Cannot read spending"}, true)
 	}
 	start, end := spendRange(now, p)
+	if op == "budgets" {
+		return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "summary": msg, "card": card, "currency": "VND"}, nil)
+	}
 	return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "expense": *card.Amount, "currency": "VND", "summary": msg, "card": card}, nil)
 }

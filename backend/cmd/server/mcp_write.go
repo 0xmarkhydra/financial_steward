@@ -740,15 +740,23 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		return changeGoal(d, args, recordID, today)
 	case "set_budget":
 		v := finance.Budget{Category: s("category"), Limit: amount}
-		found := false
-		for i := range d.Budgets {
-			if d.Budgets[i].Category == v.Category {
-				d.Budgets[i] = v
-				found = true
-				break
+		key, valid := spendFilterKey(v.Category)
+		if !valid || amount <= 0 {
+			return nil, fmt.Errorf("budget: Nhập danh mục và hạn mức tháng lớn hơn 0.")
+		}
+		found := -1
+		for i, old := range d.Budgets {
+			if budgetKey(old.Category) == key {
+				if found >= 0 {
+					return nil, fmt.Errorf("budget: Có nhiều ngân sách cùng nhóm. Hãy sửa từng mục trong Ngân sách.")
+				}
+				found = i
 			}
 		}
-		if !found {
+		if found >= 0 {
+			v.Category = d.Budgets[found].Category
+			d.Budgets[found] = v
+		} else {
 			d.Budgets = append(d.Budgets, v)
 		}
 		output = v

@@ -149,6 +149,7 @@ extension ReceiptConversation on Home {
   Widget reportView(J report) {
     final amount = report['amount'] as num?;
     final worth = report['type'] == 'net_worth';
+    final budgets = report['type'] == 'budgets';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
     final showBars =
         report['type'] == 'spending' && amount != null && amount > 0 && !hide;
@@ -201,16 +202,18 @@ extension ReceiptConversation on Home {
                     style: TextStyle(color: ink, fontSize: 14),
                   ),
                   Text(
-                    cash(numOf(row['amount'])),
+                    budgets && !hide
+                        ? '${numOf(row["amount"]) < 0 ? "Vượt" : "Còn"} ${cash(numOf(row["amount"]).abs())}'
+                        : cash(numOf(row['amount'])),
                     style: TextStyle(
-                      color: worth && !hide && numOf(row['amount']) < 0 ? red : ink,
+                      color: (worth || budgets) && !hide && numOf(row['amount']) < 0 ? red : ink,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
-              if (row['detail'] is String && !(hide && report['type'] == 'savings'))
+              if (row['detail'] is String && !(hide && (budgets || report['type'] == 'savings')))
                 Text(
                   row['detail'],
                   style: TextStyle(color: muted, fontSize: 13),
@@ -237,6 +240,11 @@ extension ReceiptConversation on Home {
                   style: TextStyle(color: muted, fontSize: 13, height: 1.4),
                 ),
               ),
+            if (budgets)
+              TextButton(onPressed: busy || aiBusy ? null : () {
+                update(() => day = b.today);
+                module('budgets');
+              }, child: const Text('Xem mọi ngân sách')),
             if (report['type'] == 'savings' && !hide)
               TextButton(onPressed: busy || aiBusy ? null : savingsGoals, child: const Text('Xem mục tiêu')),
             if (more > 0)

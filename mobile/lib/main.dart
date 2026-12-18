@@ -3352,7 +3352,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }

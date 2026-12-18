@@ -79,6 +79,9 @@ func spendCategory(text string) (string, bool) {
 
 func parseSpend(text string) (spendCommand, bool) {
 	q := normalizedQuestion(spendKey(text))
+	if cmd, ok := budgetQuestion(q); ok {
+		return cmd, true
+	}
 	if q == "xem nhắc chi tiêu" || q == "các hạn mức chi tiêu" || q == "xem hạn mức chi tiêu" {
 		return spendCommand{op: "list"}, true
 	}
@@ -215,7 +218,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 	// Only rebuilds and rule changes need to serialize with financial writes.
 	var tx *sql.Tx
 	var err error
-	if cmd.op == "query" || cmd.op == "list" {
+	if cmd.op == "query" || cmd.op == "list" || cmd.op == "budgets" {
 		tx, err = a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return "", nil, err
@@ -249,6 +252,9 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 	return message, card, tx.Commit()
 }
 func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now time.Time) (string, *financeCard, error) {
+	if c.op == "budgets" {
+		return budgetReport(ctx, tx, owner, c.key, now)
+	}
 	rules, err := spendRules(ctx, tx, owner)
 	if err != nil {
 		return "", nil, err

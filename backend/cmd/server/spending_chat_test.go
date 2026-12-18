@@ -12,6 +12,9 @@ import (
 
 func TestSpendCommand(t *testing.T) {
 	for text, want := range map[string]spendCommand{
+		"Ngân sách ăn uống tháng này còn bao nhiêu?":       {"budgets", "month", "ăn uống", 0},
+		"Tháng này ngân sách cafe còn lại bao nhiêu?":      {"budgets", "month", "cà phê", 0},
+		"Xem ngân sách tháng này":                          {"budgets", "month", "", 0},
 		"Nhắc khi chi quá 1,5 triệu mỗi tuần":              {"set", "week", "", 1500000},
 		"Nhắc khi chi quá 150.000đ mỗi ngày":               {"set", "day", "", 150000},
 		"Nhắc khi chi quá 0,0 triệu mỗi tháng":             {"help", "", "", 0},
@@ -194,6 +197,20 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 		if got["expense"] != want {
 			t.Fatalf("%s: %v", key, got)
 		}
+	}
+	for i, category := range []string{"Cafe", "Cà phê", "Ăn uống", "Ăn ngoài > Đồ uống"} {
+		send(token, "set_budget", map[string]any{"requestKey": "set-monthly-" + category, "category": category, "amount": 100000 + i*50000})
+	}
+	got := send(token, "query_spending", map[string]any{"period": "month", "view": "budgets"})
+	if !strings.Contains(got["summary"].(string), "Vượt 20.000") {
+		t.Fatal(got)
+	}
+	_, budget, err := a.spendReply(ctx, owner, spendCommand{op: "budgets"}, now)
+	if err != nil || budget == nil || len(budget.Rows) != 3 || budget.Rows[0].Amount != -190000 || budget.Rows[1].Label != "Cafe" || budget.Rows[1].Amount != -20000 || budget.Rows[2].Amount != 210000 {
+		t.Fatal(budget, err)
+	}
+	if got := send(read, "query_spending", map[string]any{"period": "month", "view": "budgets"}); got["card"] != nil {
+		t.Fatal(got)
 	}
 	branch, ok := parseSpend("Tháng này đồ uống ở quán bao nhiêu?")
 	if !ok {

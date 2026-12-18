@@ -1127,6 +1127,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if q, ok := strings.CutPrefix(err.Error(), "budget: "); ok {
+		return q
+	}
 	if q, ok := strings.CutPrefix(err.Error(), "bill: "); ok {
 		return q
 	}

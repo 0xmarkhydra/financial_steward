@@ -630,6 +630,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
 	}
+	if duplicateBudget(previous.Budgets, data.Budgets) {
+		fail(w, 400, "Nhóm này đã có ngân sách. Hãy sửa hạn mức hiện có.")
+		return
+	}
 	if len(previous.Receivables) > 0 && data.Receivables != nil {
 		links := map[string]string{}
 		for _, l := range previous.Receivables {

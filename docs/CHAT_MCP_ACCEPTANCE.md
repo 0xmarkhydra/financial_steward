@@ -98,3 +98,9 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 - Chat › Thêm vào trò chuyện › Dán email ngân hàng: dán một thông báo VND có ngày, số tiền có dấu hoặc ghi nợ/ghi có. Không truy cập hộp thư. Mục đích do người dùng nhập, không lấy lệnh hoặc nội dung chuyển khoản từ thư.
 - Kiểm tra ngày, chiều tiền, số tiền, mã đối chiếu nếu có trước khi gửi. Không gửi thư gốc, số dư hoặc trường tài khoản. Máy chủ loại mã khỏi dữ liệu đưa cho AI, đối chiếu theo tài khoản như CSV/Excel. Biên nhận ghi nguồn email.
 - Nhập lại qua sao kê phải bỏ qua mã đã ghi. Thiếu mã thì chặn khoản có khả năng trùng theo ngày và dòng tiền. Với hóa đơn chia, so tổng đã thanh toán, giữ tiền hoàn trả thành khoản riêng. Không hỗ trợ nhập hàng loạt bằng email.
+
+## Ngân sách theo nhóm
+
+- Chat “Xem ngân sách tháng này”, “Ngân sách ăn uống còn bao nhiêu?” hoặc MCP `query_spending(period=month, view=budgets, category=...)`. Bỏ category để xem tối đa 10 nhóm có số còn lại thấp nhất. Xem mọi ngân sách trong app.
+- Mỗi dòng là hạn mức trừ chi ròng từ đầu tháng đến hôm nay (giờ Việt Nam), âm là vượt. Không cộng dồn các nhóm chồng lấn. Ngân sách độc lập với nhắc chi tiêu và số tiền thực có thể dùng.
+- `set_budget` dùng lại tên tương đương, giữ tên gốc. Nếu sổ cũ có nhiều tên tương đương, sửa từng nhóm trên app. Xóa hạn mức cần xác nhận, không xóa giao dịch.

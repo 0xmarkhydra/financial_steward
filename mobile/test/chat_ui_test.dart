@@ -517,6 +517,32 @@ void main() {
     expect(find.textContaining('.000 ₫'), findsNothing);
     expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
   });
+  testWidgets('Thẻ ngân sách không lộ chi ròng và hạn mức khi ẩn tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'test-user';
+      home.linkReport({'report': {
+        'version':1, 'type':'budgets','currency':'VND','title':'Ngân sách tháng này',
+        'status':'Còn lại theo nhóm','date':'2026-12-19',
+        'rows':[{'label':'Cà phê','amount':-20000,'detail':'Chi ròng 170.000 ₫ / 150.000 ₫'}],
+      }});
+      home.chat.add('Vượt 20.000 ₫');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Vượt 20.000 ₫'),findsOneWidget);
+    expect(find.textContaining('170.000'),findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('.000 ₫'), findsNothing);
+    expect(find.text('Xem mọi ngân sách'), findsOneWidget);
+  });
   testWidgets('Lịch sử phân biệt đề xuất và khoản nợ đã ghi', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),

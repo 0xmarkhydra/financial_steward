@@ -348,6 +348,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	post := func(path, body string, want int) []byte {
 		req := httptest.NewRequest("POST", "/api/v1/ai/"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/x-ndjson")
 		out := httptest.NewRecorder()
 		handler := a.aiReminderProposal
 		if path == "confirm" {
@@ -476,6 +477,42 @@ func TestChatMCPConfirm(t *testing.T) {
 	if err != nil || len(saved.Debts) != 2 || len(saved.Debts[0].CardStatements) != 1 || len(saved.Debts[1].CardStatements) != 2 || saved.Debts[1].CardStatements[1].MinimumDue != 2e7 || len(saved.Payments) != 0 {
 		t.Fatal("incorrect statement or unexpected payment", err)
 	}
+	a.aiEndpoint = "https://example.invalid/chat/completions"
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(body, []byte(`"tool_choice":"required"`)) || !bytes.Contains(body, []byte("resolve_card_statement")) {
+			t.Fatal("retry did not require statement extraction")
+		}
+		args := `{"bank":"VP Bank","statementBalance":100000000,"minimumDue":20000000,"dueDate":"2026-12-25","method":"minimum"}`
+		call := map[string]any{"type": "function", "index": 0, "function": map[string]any{"name": "resolve_card_statement", "arguments": args}}
+		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "delta": map[string]any{"tool_calls": []any{call}}}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: " + string(reply) + "\n\n"))}, nil
+	})}
+	retry := strings.NewReplacer("Đúng rồi", "xử lý đi", "VPBank dư nợ", "Chưa thể lưu sao kê VPBank dư nợ").Replace(cardQuery)
+	got.Proposal = aiProposal{}
+	if json.Unmarshal(post("chat", retry, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "không ghi trùng") {
+		t.Fatal(got)
+	}
+	other := book.Debts[1]
+	other.ID, other.Name = "other", "VPBank Gold"
+	for matches, cards := range [][]finance.Debt{book.Debts[:1], book.Debts, {book.Debts[1], other}} {
+		saved.Debts = cards
+		rawBook, _ = json.Marshal(saved)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1,revision=revision+1 WHERE user_id=$2", rawBook, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+		got.Proposal = aiProposal{}
+		if json.Unmarshal(post("chat", retry, 200), &got) != nil {
+			t.Fatal("bad retry")
+		}
+		if matches == 1 && (got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank") {
+			t.Fatal(got)
+		}
+		if matches != 1 && (got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "?")) {
+			t.Fatal(got)
+		}
+	}
+
 }
 
 func TestEntryScopes(t *testing.T) {

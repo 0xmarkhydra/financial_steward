@@ -598,3 +598,70 @@ func missingQuestion(tool string, args map[string]any, err error) string {
 	}
 	return ""
 }
+
+// A retry extracts a draft only. Resolve the card against this owner's book;
+// never accept an ID or a payment instruction from the extraction.
+func retryStatement(messages []aiMessage) bool {
+	if len(messages) < 3 {
+		return false
+	}
+	last := messages[len(messages)-1].Content
+	prev := normalizedQuestion(messages[len(messages)-2].Content)
+	if strings.Contains(last, "?") || !strings.Contains(prev, "sao kê") || !(strings.Contains(prev, "chưa") || strings.Contains(prev, "không thể")) {
+		return false
+	}
+	switch normalizedQuestion(last) {
+	case "xử lý đi", "xử lý lại", "lưu đi", "ghi đi", "lưu lại đi", "thử lại", "ghi sao kê đi", "lưu sao kê đi":
+		return true
+	}
+	return false
+}
+
+func resolveStatement(d finance.Data, raw string, seen map[string]string) (*aiCall, string) {
+	var draft struct {
+		Bank, DueDate, Method        string
+		StatementBalance, MinimumDue *float64
+	}
+	if json.Unmarshal([]byte(raw), &draft) != nil || strings.TrimSpace(draft.Bank) == "" || len(draft.Bank) > 140 {
+		return nil, "Bạn muốn lưu sao kê của thẻ nào?"
+	}
+	key := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), "") }
+	bank := key(draft.Bank)
+	var card *finance.Debt
+	for i := range d.Debts {
+		v := &d.Debts[i]
+		if v.Kind != "card" || !(key(v.Lender) == bank || key(v.Name) == bank || (len([]rune(bank)) >= 4 && strings.Contains(key(v.Name), bank))) {
+			continue
+		}
+		if card != nil {
+			return nil, "Có nhiều thẻ khớp. Bạn cho mình tên riêng của thẻ trong sổ nhé?"
+		}
+		card = v
+	}
+	if card == nil {
+		return nil, "Không tìm thấy thẻ khớp với " + draft.Bank + " trong sổ. Thẻ này đang lưu dưới tên khác hay bạn muốn thêm thẻ mới?"
+	}
+	date, err := time.Parse("2006-01-02", draft.DueDate)
+	if err != nil {
+		return nil, "Sao kê thẻ " + card.Name + " đến hạn ngày nào?"
+	}
+	if draft.StatementBalance == nil || *draft.StatementBalance <= 0 {
+		return nil, "Dư nợ trên sao kê thẻ " + card.Name + " là bao nhiêu?"
+	}
+	if draft.MinimumDue == nil || *draft.MinimumDue < 0 || *draft.MinimumDue > *draft.StatementBalance {
+		return nil, "Sao kê ghi mức tối thiểu phải đóng là bao nhiêu?"
+	}
+	if draft.Method != "minimum" {
+		return nil, "Bạn chọn đóng tối thiểu hay đáo hạn thẻ " + card.Name + "?"
+	}
+	period := date.Format("2006-01")
+	if old, ok := finance.CardStatementFor(*card, period); ok {
+		if old.StatementBalance == *draft.StatementBalance && old.MinimumDue == *draft.MinimumDue && old.DueDate == draft.DueDate && old.Method == "minimum" {
+			return nil, "Sao kê thẻ " + card.Name + " kỳ " + period + " đã có trong sổ. Mình không ghi trùng."
+		}
+		return nil, "Thẻ " + card.Name + " đã có sao kê khác cho kỳ " + period + ". Bạn muốn sửa sao kê hiện có không?"
+	}
+	seen[card.ID] = card.Name + " · " + period
+	args, _ := json.Marshal(map[string]any{"debtId": card.ID, "period": period, "dueDate": draft.DueDate, "statementBalance": *draft.StatementBalance, "minimumDue": *draft.MinimumDue, "method": "minimum"})
+	return &aiCall{Name: "set_card_statement", Arguments: string(args)}, ""
+}

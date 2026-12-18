@@ -22,6 +22,7 @@ extension ReceiptConversation on Home {
     dictatedText = null;
     followChat.value = true;
     if (card == null ||
+        card['type'] != 'transaction' ||
         card['id'] is! String ||
         card['revision'] != b.revision ||
         conversationId.isEmpty ||
@@ -48,6 +49,24 @@ extension ReceiptConversation on Home {
         epoch == aiEpoch &&
         thread == conversationId &&
         b.isReminderSession(generation, owner);
+    if (RegExp(r'^(xóa|xoá|hủy|huỷ)\s').hasMatch(text.trim().toLowerCase())) {
+      final ok = await showDialog<bool>(
+        context: page,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Xóa giao dịch?'),
+          content: Text("${card['title']} · ${cash(numOf(card['amount']).abs())} · ${localDate(card['date'])}"),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Hủy')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text('Xác nhận xóa', style: TextStyle(color: red)),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !current() || deviceLocked || obscured || busy || aiBusy ||
+          b.revision != card['revision'] || !identical(card, receiptCards[chat.length - 1])) return;
+    }
     update(() {
       aiBusy = true;
       chat.add('Bạn · $text');
@@ -228,6 +247,14 @@ extension ReceiptConversation on Home {
 
   Widget receiptView(J card) {
     final key = card['id'];
+    if (card['type'] == 'debt') {
+      final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
+      return compactReceipt(
+        card['title'], numOf(card['amount']), card['date'], card['status'],
+        debt == null || aiBusy || busy ? null : () => manage('debts', debt),
+        debtTerms: hide ? '' : card['detail'] as String? ?? '',
+      );
+    }
     final last = receiptCards.values.lastWhere((item) => item['id'] == key);
     if (!identical(last, card)) {
       return Padding(
@@ -259,16 +286,17 @@ extension ReceiptConversation on Home {
     int value,
     String day,
     String status,
-    VoidCallback? onTap,
-  ) {
+    VoidCallback? onTap, {
+    String? debtTerms,
+  }) {
     final deleted = status == 'Đã xóa';
-    final tone =
+    final tone = debtTerms != null ? ink :
         deleted
             ? muted
             : value > 0
             ? incomeColor
             : red;
-    final label = deleted ? cash(value.abs()) : signed(value);
+    final label = debtTerms != null || deleted ? cash(value.abs()) : signed(value);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -291,7 +319,7 @@ extension ReceiptConversation on Home {
                   Row(
                     children: [
                       Icon(
-                        deleted
+                        debtTerms != null ? Icons.check_circle_rounded : deleted
                             ? Icons.history_rounded
                             : value > 0
                             ? Icons.south_west_rounded
@@ -325,6 +353,8 @@ extension ReceiptConversation on Home {
                     ),
                   ),
                   const SizedBox(height: 4),
+                  if (debtTerms != null && debtTerms.isNotEmpty)
+                    Text(debtTerms, style: TextStyle(color: ink, fontSize: 14, height: 1.4)),
                   Text(
                     '$status · ${localDate(day)}',
                     style: TextStyle(color: muted, fontSize: 13),

@@ -259,7 +259,11 @@ func fixedInterest(v *finance.Debt, amount, day float64) error {
 }
 
 func debtReceipt(v finance.Debt) string {
-	text := "Đã ghi sổ · " + v.Name + "\nDư gốc: " + vnd(v.Balance)
+	return "Đã ghi sổ · " + v.Name + "\nDư gốc: " + vnd(v.Balance) + debtReceiptTerms(v)
+}
+
+func debtReceiptTerms(v finance.Debt) string {
+	text := ""
 	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
 		return text + fmt.Sprintf("\nLãi: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
 	}
@@ -1036,6 +1040,15 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	}
 	if isDebt && (name == "record_debt" || name == "update_debt") {
 		result["debtReceipt"] = debtReceipt(debt)
+		if args["minimumDue"] == nil {
+			status := "Đã thêm khoản nợ"
+			if name == "update_debt" {
+				status = "Đã sửa khoản nợ"
+			}
+			result["card"] = financeCard{Version: 1, Type: "debt", Currency: "VND", Title: debt.Name,
+				Status: status, Date: today, ID: debt.ID, Amount: &debt.Balance, Revision: revision,
+				Detail: strings.TrimSpace(debtReceiptTerms(debt))}
+		}
 	}
 	if name == "set_card_statement" || (name == "record_debt" && args["minimumDue"] != nil) {
 		for _, card := range next.Debts {

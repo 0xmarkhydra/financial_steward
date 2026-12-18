@@ -443,6 +443,63 @@ void main() {
     expect(home.aiMessages, isEmpty);
     expect(calls, 0);
   });
+  testWidgets('Lịch sử phân biệt đề xuất và khoản nợ đã ghi', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({
+        'conversationId': 'thread',
+        'messages': [
+          {'role': 'assistant', 'content': 'Kiểm tra đề xuất trước khi ghi sổ.', 'pendingKey': 'old'},
+          {'role': 'assistant', 'content': 'Đã ghi sổ.', 'card': {
+            'id': 'loan', 'version': 1, 'type': 'debt', 'amount': 50000000,
+            'currency': 'VND', 'title': 'Shinhan', 'date': '2026-12-18',
+            'status': 'Đã thêm khoản nợ', 'detail': 'Không tính lãi',
+          }},
+        ],
+      })), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('latest');
+    await t.pumpAndSettle();
+    expect(home.chat.first, contains('chưa có xác nhận'));
+    expect(find.text('Shinhan'), findsOneWidget);
+    expect(find.text('50.000.000 ₫'), findsOneWidget);
+    expect(find.text('Không tính lãi'), findsOneWidget);
+  });
+  testWidgets('Thẻ nợ hẹp: không lặp tên, tách dư nợ, kỳ trả và lãi', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 780);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response(jsonEncode({'proposal': {
+        'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '',
+        'action': {'name': 'record_debt', 'arguments': {
+          'name': 'Shinhan', 'lender': 'Shinhan', 'kind': 'bank',
+          'repaymentType': 'installment', 'amount': 50000000,
+          'minimum': 2000000, 'dueDay': 25, 'interestExpected': 0,
+        }},
+      }}), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'test-user'; });
+    home.message.text = 'Ngày 25 hằng tháng';
+    home.startTool('record_debt');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Thêm khoản nợ · Shinhan'), findsOneWidget);
+    expect(find.textContaining('Shinhan'), findsOneWidget);
+    expect(find.text('50.000.000 ₫'), findsOneWidget);
+    expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25\nKhông tính lãi'), findsOneWidget);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    expect(home.chat.last, contains('Chưa ghi sổ'));
+  });
   testWidgets('Trả nợ với Cú giữ bản nháp, chọn đúng khoản và hủy không ghi', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final requests = <Map>[];

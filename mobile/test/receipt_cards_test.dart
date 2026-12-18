@@ -127,6 +127,17 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
+      if (i == 2) {
+        expect(revision, 2);
+        expect(find.textContaining('Trà sữa · 50.000 ₫'), findsOneWidget);
+        await t.tap(find.text('Hủy'));
+        await t.pumpAndSettle();
+        expect(revision, 2);
+        h.ask(inputs[i]);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Xác nhận xóa'));
+        await t.pumpAndSettle();
+      }
       expect(revision, i + 1, reason: h.chat.last);
       expect(h.receiptCards[h.chat.length - 1]?['status'], rows[i]);
       expect(find.textContaining('${rows[i]} ·'), findsOneWidget);

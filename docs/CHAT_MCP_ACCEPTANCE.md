@@ -2,10 +2,15 @@
 Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền thật.
 
 ## UX
-- Ghi/sửa/xóa một giao dịch xác định rõ bằng lời, trong quyền đã cấp; không yêu cầu nút xác nhận lặp lại. Hỏi bằng chat nếu mơ hồ hoặc thao tác hàng loạt/rủi ro; tuân thủ xác nhận bắt buộc của client. Xóa logic có audit, hoàn tác bằng lời.
+- Ghi/sửa/xóa một giao dịch xác định rõ bằng lời, trong quyền đã cấp; trong ứng dụng luôn xác nhận xóa với tên, số tiền và ngày trước khi ghi thay đổi. Hỏi bằng chat nếu mơ hồ hoặc thao tác hàng loạt/rủi ro; tuân thủ xác nhận bắt buộc của client. Xóa logic có audit, hoàn tác bằng lời.
 - Card chỉ hiển thị sau receipt backend thành công; pending/error không được giả thành công. Một số tiền nổi bật, tiêu đề ngắn, danh mục và thời gian phụ; không lặp lại nội dung trong lời chat. Card thu/chi, chuyển khoản, nợ, số dư, báo cáo, lịch đến hạn; biểu đồ chỉ khi hữu ích. Chi tiết theo yêu cầu. Không bắt bấm card.
-- Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
+- Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → xác nhận rồi đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
 - Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
+
+## Khoản nợ trong chat
+- Trước khi lưu: tên bên cho vay không lặp lại tên nợ, tách dư nợ và lịch trả. Không suy ra miễn lãi khi chưa có thông tin. Trả linh hoạt không tự đặt hạn. Chỉ trả lãi không hiện thêm một khoản tối thiểu trùng số tiền.
+- Sau khi lưu: biên nhận loại debt giữ dư gốc và điều khoản tại thời điểm ghi. Chạm để xem khoản nợ hiện tại theo ID. Mở lại lịch sử không biến đề xuất chưa xác nhận thành biên nhận.
+- Kiểm thử Shinhan 50 triệu, tối thiểu 2 triệu ngày 25, hủy không ghi; mở lại lịch sử thấy đúng trạng thái. Xóa giao dịch: hủy, xác nhận, hoàn tác đúng ID.
 
 ## MCP
 Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain service. Remote MCP qua HTTPS, OAuth theo client, scope đọc/ghi tách biệt, tenant từ token, không nhận user ID tùy ý. Tool contracts có schema rõ, record ID, revision, request key, receipt, error code; search trước khi sửa/xóa nếu chưa có ID. Retry không ghi trùng. Card payload có version/type/data; client không hỗ trợ UI dùng text ngắn, không giả định mọi client render card giống nhau.

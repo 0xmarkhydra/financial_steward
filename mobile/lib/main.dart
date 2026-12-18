@@ -104,7 +104,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final spendWarnings = <int, List<J>>{};
   final transactionCards = <int, List<String>>{};
   final financeCards =
-      <int?, ({String label, String title, String date, int amount})>{};
+      <int?, ({String label, String title, String date, int amount, String? debt})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
   final followChat = ValueNotifier(true);
   ValueNotifier<String>? streaming;
@@ -2657,6 +2657,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       conversationId = data['conversationId'] as String;
       aiGeneration = generation;
       for (final item in messages) {
+        if (item['role'] == 'assistant' && item['pendingKey'] is String) {
+          item['content'] = 'Đề xuất chưa có xác nhận lưu. Kiểm tra sổ trước khi ghi lại.';
+        }
         final content = item['content'] as String;
         if (item['role'] == 'user') {
           chat.add('Bạn · $content');
@@ -3245,7 +3248,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         (w) => w['label'] is String && w['amount'] is num,
       ).toList();
     }
-    if (card is J && card['type'] == 'transaction' && card['version'] == 1 &&
+    if (card is J && const {'transaction', 'debt'}.contains(card['type']) && card['version'] == 1 &&
         card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
         card['amount'] is num && card['date'] is String && card['status'] is String) {
       receiptCards[chat.length] = card;
@@ -3322,84 +3325,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       alignment: Alignment.centerLeft,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 380),
-        margin: const EdgeInsets.fromLTRB(2, 4, 2, 18),
-        padding: const EdgeInsets.all(18),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
         decoration: BoxDecoration(
-          color:
-              dark
-                  ? const Color(0xff192a4b)
-                  : Color.alphaBlend(accent.withAlpha(10), Colors.white),
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x090d234f),
-              blurRadius: 18,
-              offset: Offset(0, 5),
-            ),
-          ],
+          color: dark ? const Color(0xff192a4b) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: chatLine),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 21,
-                  backgroundColor: dark ? Colors.white12 : Colors.white,
-                  child: Icon(
-                    item.title == 'Ăn uống'
-                        ? Icons.restaurant_rounded
-                        : income
-                        ? Icons.south_west_rounded
-                        : Icons.north_east_rounded,
-                    color:
-                        dark
-                            ? Colors.white
-                            : accent,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        style: TextStyle(
-                          color: chatInk,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        [
-                          item.label,
-                          if (item.date.isNotEmpty) item.date,
-                        ].join(' · '),
-                        style: TextStyle(color: chatMuted, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            Text(
+              [item.debt ?? item.label, if (item.date.isNotEmpty) item.date].join(' · '),
+              style: TextStyle(color: chatInk, fontSize: 15, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 16),
-            Divider(height: 1, color: chatLine),
-            const SizedBox(height: 14),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                item.amount < 0 ? item.label : cash(item.amount),
-                style: TextStyle(
-                  color: chatInk,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
-                ),
-              ),
-            ),
+            if (item.amount >= 0) ...[
+              const SizedBox(height: 2),
+              fit(cash(item.amount), 23, chatInk),
+            ],
+            if (item.title.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(item.title, style: TextStyle(color: chatMuted, fontSize: 14, height: 1.45)),
+            ],
             ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -3585,7 +3534,33 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   args['statementBalance'] ??
                   args['contribution'] ?? args['limit'] ?? -1,
             );
-    final item = (label: label, title: title, date: date, amount: amount);
+    final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
+    final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
+    final summary = debt == null ? title : [
+      ...? (action['preview'] as List?)?.cast<String>(),
+      [
+        if (args['lender'] != null && args['lender'].toString().trim().toLowerCase() != debt.trim().toLowerCase())
+          args['lender'],
+        if (args['kind'] != null && args['kind'] != args['repaymentType']) values[args['kind']],
+        if (args['repaymentType'] != null) values[args['repaymentType']],
+        if (args['origin'] != null) values[args['origin']],
+      ].join(' · '),
+      [
+        if (monthly > 0) 'Tối thiểu ${cash(monthly)}/tháng',
+        if (args['dueDate'] == null && numOf(args['dueDay']) > 0) monthly > 0
+            ? 'Ngày ${args['dueDay']}' : 'Ngày ${args['dueDay']} hằng tháng',
+      ].join(' · '),
+      if (args['interestExpected'] == 0) 'Không tính lãi',
+      if (args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
+        'Chưa rõ tiền lãi',
+      if (numOf(args['interestExpected']) > 0) 'Lãi ${cash(numOf(args['interestExpected']))}/tháng',
+      if ((args['apr'] as num? ?? 0) > 0) 'Lãi suất ${args['apr']}%/năm',
+      if (args['cashReceived'] != null) 'Thực nhận ${cash(numOf(args['cashReceived']))}',
+      if (args['minimumDue'] != null) 'Tối thiểu ${cash(numOf(args['minimumDue']))}',
+      if (args['date'] != null && args['dueDate'] != null) 'Hạn ${args['dueDate']}',
+    ].where((line) => line.isNotEmpty).join('\n');
+    final item = (label: label, title: summary, date: date, amount: amount,
+        debt: debt == null ? null : 'Thêm khoản nợ · $debt');
     final detail = [
       label,
       if (amount >= 0) money(amount),

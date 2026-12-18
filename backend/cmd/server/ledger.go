@@ -83,9 +83,19 @@ func postings(d finance.Data) book {
 
 // financial_states is locked by the caller. A revision gap after an older
 // deployment is repaired from the last posted book, never by deleting history.
-func syncLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, before, after finance.Data, source string) error {
-	old := postings(before)
-	if err := ensureLedger(ctx, tx, user, rev-1, old); err != nil {
+func syncLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, before, after finance.Data, source string, added []finance.Transaction) error {
+	var old book
+	if added == nil {
+		old = postings(before)
+	} else {
+		after = finance.Data{Transactions: added}
+	}
+	if err := ensureLedger(ctx, tx, user, rev-1, func() book {
+		if added != nil {
+			return postings(before)
+		}
+		return old
+	}); err != nil {
 		return err
 	}
 	if err := appendPairs(ctx, tx, user, rev, old, postings(after), source); err != nil {
@@ -95,7 +105,7 @@ func syncLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, before,
 	return err
 }
 
-func ensureLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, old book) error {
+func ensureLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, snapshot func() book) error {
 	var checkpoint int64
 	err := tx.QueryRowContext(ctx, "SELECT revision FROM ledger_checkpoint WHERE user_id=$1", user).Scan(&checkpoint)
 	if err != nil && err != sql.ErrNoRows {
@@ -114,7 +124,7 @@ func ensureLedger(ctx context.Context, tx *sql.Tx, user string, rev int64, old b
 			return err
 		}
 	}
-	if err = appendPairs(ctx, tx, user, rev, prior, old, "snapshot"); err != nil {
+	if err = appendPairs(ctx, tx, user, rev, prior, snapshot(), "snapshot"); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO ledger_checkpoint(user_id,revision) VALUES($1,$2)
@@ -244,7 +254,7 @@ func (a *server) checkLedger(ctx context.Context, user string) (ledgerCheck, err
 		return result, err
 	}
 	want := postings(d)
-	if err = ensureLedger(ctx, tx, user, result.Revision, want); err != nil {
+	if err = ensureLedger(ctx, tx, user, result.Revision, func() book { return want }); err != nil {
 		return result, err
 	}
 	b, err := readLedger(ctx, tx, user)

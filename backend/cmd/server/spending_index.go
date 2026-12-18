@@ -267,7 +267,7 @@ func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, err
 
 // Return one notice per rule and period. A correction updates the displayed
 // total immediately without re-arming an already delivered warning.
-func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time) ([]cardRow, error) {
+func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time, added []finance.Transaction) ([]cardRow, error) {
 	var indexed int64
 	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=1 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -275,6 +275,9 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	}
 	if err != nil {
 		return nil, err
+	}
+	if added != nil && indexed == rev-1 {
+		before, after = finance.Data{}, finance.Data{Transactions: added}
 	}
 	if err = syncSpendIndex(ctx, tx, owner, rev, before.CashTransactions(), after.CashTransactions(), indexed != rev-1); err != nil {
 		return nil, err

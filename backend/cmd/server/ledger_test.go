@@ -121,6 +121,23 @@ func testLedger(t *testing.T, a *server, owner string) {
 	d.Transactions = []finance.Transaction{{ID: "bad", Date: "2026-01-01", Amount: 55555, Category: "Chi", Type: "expense"}}
 	put(11, 500)
 	check(11, 0, 6)
+	// Appending to a legacy null list must roll back the entire batch (including
+	// its receipt) on a posting failure, then allow a corrected retry exactly once.
+	row := map[string]any{"type": "expense", "date": "2026-01-01", "category": "Ca cao", "amount": float64(55555)}
+	batch := map[string]any{"requestKey": "batch-rollback", "items": []any{
+		map[string]any{"type": "income", "date": "2026-01-01", "category": "Lương", "amount": float64(100000)}, row,
+	}}
+	if _, err := a.writeMCP(ctx, owner, "record_transactions", batch, nil); err == nil {
+		t.Fatal("expected ledger rejection")
+	}
+	check(11, 0, 6)
+	row["amount"] = float64(40000)
+	for range 2 {
+		if _, err := a.writeMCP(ctx, owner, "record_transactions", batch, nil); err != nil {
+			t.Fatal(err)
+		}
+		check(12, 2, 8)
+	}
 	if _, err := a.db.Exec("DELETE FROM users WHERE id=$1", owner); err != nil {
 		t.Fatal(err)
 	}

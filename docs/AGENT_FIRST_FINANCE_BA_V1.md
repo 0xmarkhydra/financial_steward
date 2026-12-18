@@ -92,3 +92,15 @@ Bước triển khai đầu tiên: lập mapping từ struct và tất cả đư
 - ActualQL: https://actualbudget.org/docs/api/actual-ql/ — chống đếm đôi split.
 - Firefly III: https://github.com/firefly-iii/firefly-iii — sổ kép, budgets, categories, tags, rules; tham khảo nguyên tắc, chưa audit từng file upstream hoặc giấy phép tích hợp.
 - PostgreSQL: https://www.postgresql.org/docs/current/indexes-multicolumn.html ; https://www.postgresql.org/docs/current/pgtrgm.html ; https://www.postgresql.org/docs/current/ddl-partitioning.html — thiết kế index, search, partition theo số đo, đối chiếu phiên bản DB thực tế.
+
+### Đo PostgreSQL cục bộ 19/12/2026
+
+Trong `backend`: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestSpendingLoad$' -v -count=1`. PostgreSQL tạm, ba tài khoản độc lập, toàn bộ giao dịch trong cùng tháng. Mỗi cỡ sổ kết thúc ở số dòng nêu bên dưới. Sau một lượt lập chỉ mục và ghi mốc sổ, đo 20 cặp đọc tổng nhánh (gồm phân nhóm) và thêm một khoản qua writeMCP, tuần tự. Kiểm tra tổng sau mỗi lần, số nhật ký và đối soát ledger cuối lượt. Đơn vị ms.
+
+| Dòng | Đọc đầu | Ghi đầu | p95 đọc | p95 ghi trước | p95 ghi sau |
+|---:|---:|---:|---:|---:|---:|
+|100|3,39|2,62|0,31|1,21|0,76|
+|10.000|105|85|6,19|58,56|26,39|
+|100.000|1.276|1.026|60,94|629,83|263,63|
+
+Chỉ record_transaction và record_transactions cập nhật theo dòng mới. Vẫn khóa sổ, kiểm tra toàn bộ dữ liệu và ghi cùng giao dịch SQL. Mốc thiếu hoặc lệch phải đọc lại lịch sử. JSONB vẫn phải ghi lại bên trong PostgreSQL. Số đo chưa bao gồm HTTP, LLM, tải đồng thời hay môi trường triển khai. Lần đầu ở 100.000 dòng vẫn vượt mục tiêu. Không suy rộng kết quả sang sửa, xóa, các loại ghi khác hoặc tìm kiếm lịch sử.

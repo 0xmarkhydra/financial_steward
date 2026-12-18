@@ -1144,9 +1144,15 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err != nil {
 		return nil, err
 	}
-	next, err := finance.Decode(raw)
-	if err != nil {
-		return nil, err
+	// These two operations only append validated transactions. Other tools can
+	// mutate existing nested slices and need an independent before image.
+	appendOnly := name == "record_transaction" || name == "record_transactions"
+	next := previous
+	if !appendOnly {
+		next, err = finance.Decode(raw)
+		if err != nil {
+			return nil, err
+		}
 	}
 	recordID, err := id()
 	if err != nil {
@@ -1171,14 +1177,26 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		return nil, err
 	}
 	revision++
-	raw, err = json.Marshal(next)
+	var added []finance.Transaction
+	from, to := previous, next
+	update := "UPDATE financial_states SET data=$1,revision=$2,updated_at=now() WHERE user_id=$3"
+	if appendOnly {
+		added = next.Transactions[len(previous.Transactions):]
+		from, to = finance.Data{}, finance.Data{Transactions: added}
+		raw, err = json.Marshal(added)
+		update = `UPDATE financial_states SET data=jsonb_set(data,'{transactions}',
+          coalesce(nullif(data->'transactions','null'::jsonb),'[]'::jsonb) || $1::jsonb),
+          revision=$2,updated_at=now() WHERE user_id=$3`
+	} else {
+		raw, err = json.Marshal(next)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot serialize state")
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE financial_states SET data=$1,revision=$2,updated_at=now() WHERE user_id=$3", raw, revision, userID); err != nil {
+	if _, err = tx.ExecContext(ctx, update, raw, revision, userID); err != nil {
 		return nil, fmt.Errorf("cannot update state")
 	}
-	for _, c := range financeStateChanges(previous, next) {
+	for _, c := range financeStateChanges(from, to) {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO financial_journal (user_id,revision,event_type,action,record_id,title,amount) VALUES ($1,$2,$3,$4,$5,$6,$7)", userID, revision, c.Kind, c.Action, c.ID, c.Title, c.Amount); err != nil {
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
@@ -1187,10 +1205,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if action != nil || turn != nil || expected != nil {
 		source = "chat:" + name
 	}
-	if err = syncLedger(ctx, tx, userID, revision, previous, next, source); err != nil {
+	if err = syncLedger(ctx, tx, userID, revision, previous, next, source, added); err != nil {
 		return nil, fmt.Errorf("cannot post ledger: %w", err)
 	}
-	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now())
+	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now(), added)
 	if err != nil {
 		return nil, fmt.Errorf("cannot update spending totals: %w", err)
 	}

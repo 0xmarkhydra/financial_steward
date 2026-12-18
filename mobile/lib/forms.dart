@@ -346,7 +346,7 @@ extension Panels on Home {
               TextButton.icon(
                 onPressed: openLegacy,
                 icon: const Icon(Icons.open_in_browser),
-                label: const Text('Bản web nâng cao · MCP'),
+                label: const Text('Bản web nâng cao'),
               ),
             ],
           ],
@@ -648,7 +648,7 @@ extension Panels on Home {
         'Bản tương thích',
         Icons.open_in_browser,
         openLegacy,
-        'Nghiệp vụ nâng cao và kết nối MCP',
+        'Quản lý chi tiết và kết nối với ChatGPT',
       ),
     if (b.nativeSession && !b.demo)
       action(

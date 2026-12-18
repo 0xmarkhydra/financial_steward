@@ -372,7 +372,7 @@ void main() {
     chunks.add(utf8.encode('{"tool":"list_upcoming_payments"}\n'));
     await t.pump();
     await t.pump();
-    expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
+    expect(find.text('Đang xem lịch thanh toán…'), findsOneWidget);
     for (final byte in utf8.encode('{"delta":"**Chào**"}\n')) {
       chunks.add([byte]);
     }
@@ -388,7 +388,7 @@ void main() {
     await t.pump();
     await t.pumpAndSettle();
     expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
-    expect(find.text('MCP · Lịch thanh toán'), findsOneWidget);
+    expect(find.text('Lịch thanh toán'), findsOneWidget);
     expect(home.aiMessages.length, 2);
     expect(find.text('Đang viết…'), findsNothing);
     expect(find.byType(MarkdownBody), findsOneWidget);

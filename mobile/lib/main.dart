@@ -2047,11 +2047,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         return DecoratedBox(
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: const Alignment(0, -.42),
-              radius: .61,
+              center: const Alignment(0, -.55),
+              radius: .48,
               colors: [
-                dark ? const Color(0xff473682) : const Color(0xffe0d6ff),
-                dark ? const Color(0xff252854) : const Color(0xfffff0f6),
+                dark ? const Color(0xff473682) : const Color(0xffeae2ff),
+                dark ? const Color(0xff252854) : const Color(0xfffff5ed),
                 chatPaper,
               ],
             ),
@@ -2069,7 +2069,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       label: 'Chào Cú',
                       child: holdOwl(
                         owlFlight(
-                          compact ? 92 : (size.maxHeight * .32).clamp(112, 202),
+                          compact ? 76 : (size.maxHeight * .24).clamp(96, 146),
                         ),
                         () {
                           chime("hello");
@@ -2081,7 +2081,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   gap(10),
                   if (amount > 0) ...[
                     if (!compact) ...[
-                      txt('Cú đây, chào bạn!', 23, chatInk, FontWeight.w700),
+                      txt('Cú đây!', 23, chatInk, FontWeight.w700),
                       gap(10),
                     ],
                     txt(
@@ -2127,7 +2127,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                   ] else
                     Text(
-                      'Mình tính gì hôm nay?',
+                      'Hôm nay mình tính gì?',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 25,
@@ -2146,10 +2146,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         style: TextStyle(color: chatMuted, fontSize: 14),
                       ),
                     ),
-                    gap(compact ? 10 : 20),
+                    gap(compact ? 14 : 30),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Wrap(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 436),
+                        child: Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 8,
                         runSpacing: 10,
@@ -2198,9 +2200,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ),
                               child: SizedBox(
                                 width:
-                                    size.maxWidth < 640
-                                        ? (size.maxWidth - 36) / 2
-                                        : 142,
+                                    math.min(214, (size.maxWidth - 36) / 2),
                                 child: OutlinedButton.icon(
                                   icon: Icon(
                                     icon,
@@ -2215,23 +2215,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                             : tones[i],
                                   ),
                                   style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 44),
+                                    minimumSize: Size(0, compact ? 46 : 58),
+                                    alignment: Alignment.centerLeft,
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
+                                      horizontal: 12,
                                     ),
                                     side: BorderSide.none,
                                     backgroundColor: Color.alphaBlend(
-                                      tones[i].withAlpha(dark ? 58 : 24),
+                                      tones[i].withAlpha(dark ? 58 : 21),
                                       chatPaper,
                                     ),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(21),
                                     ),
                                   ),
                                   label: Text(
                                     label,
                                     style: TextStyle(
-                                      fontFamily: 'Roboto',
+                                      fontWeight: FontWeight.w600,
                                       color: chatInk,
                                       fontSize: 14,
                                     ),
@@ -2242,6 +2243,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               ),
                             ),
                         ],
+                        ),
                       ),
                     ),
                   ],
@@ -2255,7 +2257,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  Widget toolLine(String tool, {bool running = false}) {
+  Widget toolLine(String tool) {
     final label = switch (tool) {
       'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
@@ -2264,29 +2266,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
       _ => toolLabels[tool] ?? 'Kiểm tra đề xuất',
     };
-    final color = running ? Colors.white : incomeColor;
+    final color = chatMuted;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin:
-            running
-                ? const EdgeInsets.only(top: 4)
-                : const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: color.withAlpha(running ? 36 : 19),
-          borderRadius: BorderRadius.circular(18),
-        ),
+        margin: const EdgeInsets.only(bottom: 6),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              running ? Icons.sync_rounded : Icons.check_circle_outline_rounded,
-              size: 15,
-              color: color,
-            ),
+            Icon(Icons.auto_awesome_rounded, size: 14, color: color),
             const SizedBox(width: 6),
-            Flexible(child: txt('MCP · $label', 12, color, FontWeight.w600)),
+            Flexible(child: txt(label, 12, color, FontWeight.w600)),
           ],
         ),
       ),
@@ -2307,39 +2297,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final prompt = chat.lastOrNull ?? '';
     final label =
         tool != null
-            ? 'Đang tổng hợp…'
+            ? switch (tool) {
+              'list_upcoming_payments' => 'Đang xem lịch thanh toán…',
+              'list_financial_records' => 'Đang xem lại sổ thu chi…',
+              'get_financial_summary' => 'Đang tổng hợp thu chi…',
+              'suggest_spending_budget' => 'Đang tính ngân sách…',
+              'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
+              'set_cash_opening' => 'Đang kiểm tra số dư…',
+              'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
+              _ => 'Đang kiểm tra thông tin…',
+            }
             : chatFiles.isNotEmpty
             ? 'Đang phân tích tài liệu…'
             : prompt.toLowerCase().contains('số dư')
             ? 'Đang kiểm tra số dư…'
             : 'Đang suy nghĩ…';
-    return Semantics(
-      liveRegion: true,
-      child: owlPulse(
-        tool != null,
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AnimatedSwitcher(
-              duration:
-                  MediaQuery.disableAnimationsOf(page)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-              child: Text(
-                label,
-                key: ValueKey(label),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            if (tool != null) toolLine(tool, running: true),
-          ],
-        ),
-      ),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(liveRegion: true, child: owlPulse(label)),
     );
   }
 
@@ -2351,7 +2326,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final style = TextStyle(
       fontSize: 16,
       height: mine ? 1.4 : 1.5,
-      color: mine ? Colors.white : chatInk,
+      color: chatInk,
     );
     final text =
         markdown
@@ -2412,20 +2387,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   padding: const EdgeInsets.only(left: 44),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xff4555df), Color(0xff763cd9)],
+                      gradient: LinearGradient(
+                        colors: dark
+                            ? const [Color(0xff493885), Color(0xff49316c)]
+                            : const [Color(0xffeeeaff), Color(0xfff9e7f6)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x206340da),
+                          color: Color(0x106340da),
                           blurRadius: 10,
                           offset: Offset(0, 4),
                         ),
                       ],
                       borderRadius: const BorderRadius.all(
-                        Radius.circular(20),
+                        Radius.circular(22),
                       ).copyWith(bottomRight: const Radius.circular(6)),
                     ),
                     child: Padding(
@@ -2455,19 +2432,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     if (index == null)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
-                        child: SizedBox(
-                          width: 170,
-                          child: owlPulse(
-                            false,
-                            txt(
-                              'Đang viết…',
-                              13,
-                              Colors.white,
-                              FontWeight.w600,
-                            ),
-                            writing: true,
-                          ),
-                        ),
+                        child: owlPulse('Đang viết…', writing: true),
                       )
                     else if (index == chat.length - 1 ||
                         reading == index ||
@@ -2944,7 +2909,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 ),
                 if (constraints.maxWidth >= 370 || chat.isEmpty) ...[
-                  Image.asset('assets/cu-fly.png', width: 36, height: 36, excludeFromSemantics: true),
+                  const CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Color(0xffffefda),
+                    foregroundImage: AssetImage('assets/cu-fly.png'),
+                  ),
                   const SizedBox(width: 9),
                 ],
                 Expanded(
@@ -3118,9 +3087,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               composerFocus.unfocus();
                               fileMenu();
                             },
-                    icon: Icon(
-                      dictating ? Icons.close_rounded : Icons.add_rounded,
-                      color: chatInk,
+                    icon: CircleAvatar(
+                      radius: 18,
+                      backgroundColor: dark ? const Color(0xff332c58) : const Color(0xfff1ecff),
+                      child: Icon(
+                        dictating ? Icons.close_rounded : Icons.add_rounded,
+                        color: dark ? Colors.white : const Color(0xff6140bd),
+                      ),
                     ),
                   ),
                   Expanded(
@@ -3182,7 +3155,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ? 'Ví dụ: Ăn trưa 85k'
                                 : entryScope != null
                                 ? 'Nhập hoặc giữ Cú để nói…'
-                                : 'Nhắn hoặc giữ Cú để nói…',
+                                : 'Nhắn Cú…',
                         hintStyle: TextStyle(
                           color: chatMuted,
                           fontSize: 16,

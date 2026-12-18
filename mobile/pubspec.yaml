@@ -1,7 +1,7 @@
 name: app
 description: Quản gia tài chính
 publish_to: none
-version: 1.0.0+31
+version: 1.0.0+33
 environment:
   sdk: ^3.7.0
 dependencies:
@@ -32,6 +32,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - shorebird.yaml
   fonts:
     - family: Roboto
       fonts:

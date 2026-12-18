@@ -24,11 +24,24 @@
 - [ ] Quy trình khắc phục sự cố, kiểm toán và ứng phó rò rỉ dữ liệu.
 - [ ] Đánh giá pháp lý về bảo vệ dữ liệu cá nhân tại Việt Nam trước khi tiếp nhận dữ liệu thật.
 
+## Code Push cho Cú (từ 1.0.0+33)
+
+Từ `mobile/`, dùng Shorebird để tạo bản nền cho từng nền tảng. Chỉ phân phối đúng gói do Shorebird tạo. Bản 32 trở về trước không nhận được bản vá. Giữ nguyên Flutter trong `shorebird.yaml`, lockfile và API của bản nền khi vá.
+
+```sh
+API_URL=https://api-quan-gia.codelocal.cloud
+shorebird releases info --release-version=1.0.0+33
+flutter test
+shorebird patch ios --release-version=1.0.0+33 --dart-define="API_URL=$API_URL"
+```
+
+Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiên bản đang phân phối. Với Android thay `ios` bằng `android`. Kiểm tra trên bản release: mở online để tải, đóng hẳn rồi mở lại để áp dụng. Nếu thay mã native, quyền hệ thống, plugin native hoặc asset không hỗ trợ, phát hành bản nền mới; không bỏ qua cảnh báo khác biệt.
+
 ## 2. Build iOS
 
 - [ ] macOS, Xcode 26.0+ (máy hiện có Xcode 26.3), Apple Developer Program hợp lệ.
 - [ ] Điền bundle ID thật và bảo đảm đã đăng ký.
-- [ ] `flutter build ipa --release --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
+- [ ] `shorebird release ios --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
 - [ ] Trong Xcode, thiết lập team, signing, iOS deployment target, app icon, launch image.
 - [ ] Test trên iPhone thật: đăng nhập, thao tác thu chi, mất mạng, đăng xuất, xóa tài khoản, cập nhật phiên bản.
 - [ ] App Store Connect: screenshots, chính sách quyền riêng tư, thông tin nhà phát triển, hỗ trợ người dùng, khai báo dữ liệu thu thập, TestFlight review.
@@ -36,7 +49,7 @@
 ## 3. Build Android
 
 - [ ] Android Studio 2025.2.1+ và Android SDK 36; dùng JDK 21 do Android Studio cung cấp (máy hiện đang có Java 17 ngoài terminal).
-- [ ] `flutter build appbundle --release --dart-define="API_URL=$API_URL"` với API HTTPS thật.
+- [ ] `shorebird release android --dart-define="API_URL=$API_URL"` với API HTTPS thật.
 - [ ] Cấu hình namespace/package ID không trùng, icon adaptive 512 px, splash.
 - [ ] Release keystore an toàn; Android App Bundle AAB ký phát hành.
 - [ ] Test máy thật: Internet HTTPS, bàn phím, safe area, nút back, lifecycle.

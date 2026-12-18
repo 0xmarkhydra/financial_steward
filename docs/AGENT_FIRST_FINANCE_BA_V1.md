@@ -49,6 +49,25 @@ Category tree adjacency list + recursive CTE trước; chống cycle, cache đư
 Ví dụ index: transactions(user_id,occurred_at DESC,id DESC), postings(user_id,account_id,transaction_id), categories(user_id,parent_id), obligations(user_id,status,due_at), unique receipts(user_id,request_key). Search normalized Vietnamese (dấu/không dấu) với pg_trgm sau đo; keyset pagination, date range, bounded result. Aggregate SQL theo thời gian và category; summary rollups khi cần, invalidation/outbox; không gửi toàn lịch sử vào model. Partition chỉ sau khi EXPLAIN và tải thực tế cho thấy lợi ích; không tách bảng theo mỗi user; nếu chia theo tháng cần chiến lược unique key/idempotency và retention.
 SLO đề xuất để kiểm chứng (không phải số đo): p95 truy vấn lịch sử dưới 200ms, ghi sổ dưới 300ms không gồm LLM; thử dữ liệu 100/10k/100k record/user, nhiều tenant, đọc/ghi đồng thời, EXPLAIN ANALYZE trên staging; đo CPU, I/O, WAL, lock, token và thời gian trả lời.
 
+### 5.1. Đối chiếu sổ hiện tại trước khi chuyển sang bút toán
+
+Nguồn hiện tại: `financial_states`. Đăng ký mật khẩu và mạng xã hội khởi tạo sổ rỗng. Hai đường cập nhật là `putState` (đồng bộ nguyên sổ) và `writeWithTurn` (MCP, xác nhận chat, khôi phục, số dư). Cả hai cập nhật revision, nhật ký và chỉ mục chi trong một giao dịch PostgreSQL. Khi bổ sung bút toán, so sánh bản cũ/mới trong chính giao dịch này; không ghi tiếp sau commit. Không dùng `financial_journal.amount` để cộng tiền: một lần thu nợ có thể tạo cả dòng biên nhận và dòng dư phải thu mới.
+
+| Nguồn thực tế | Ghi Nợ | Ghi Có |
+|---|---|---|
+| Transaction income / expense | Tiền / chi phí | Thu nhập / tiền |
+| Debt new_cash | Tiền thực nhận; phần gốc chưa giải thích chờ đối soát | Nợ gốc ban đầu |
+| Debt cũ hoặc phi tiền mặt | Đối ứng đầu kỳ hoặc tài sản chờ xác định | Nợ gốc ban đầu |
+| Payment | Giảm nợ theo principal; chi phí interest và fee riêng | Tiền bằng tổng ba phần |
+| Receivable | Phải thu theo người vay | Tiền đã cho vay |
+| LoanReceipt | Tiền bằng amount + interest | Giảm phải thu theo amount; thu nhập theo interest |
+| PhuongEntry contribution / payout | Đối ứng dây phường / tiền thực lĩnh | Tiền / đối ứng dây phường |
+| PhuongEntry fee | Chi phí phường | Tiền |
+
+`CashOpening` là mốc đối chiếu đầu ngày, không phải thu nhập. Chưa có mốc thì số dư chưa xác định. Không cộng lại tiền góp đã khấu trừ vào số thực lĩnh. Không ghi tiền từ lịch trả góp, sao kê, đáo hạn, hạn mức hoặc dự kiến; khi hoàn thành CashPlan chỉ lấy Transaction được liên kết. Không cộng thêm thay đổi Balance nếu đã ghi Payment.
+
+Kiểm tra chuyển đổi: tổng Nợ bằng tổng Có từng sự kiện và tiền tệ; đối chiếu tiền theo ngày với `CashMovement`, dư gốc sau trả và phải thu sau thu. Sửa bằng đảo sự kiện cũ và ghi bản thay thế, xóa đã xác nhận chỉ đảo một lần. Không tự gán ví, phí hoặc lãi cho dữ liệu cũ còn thiếu.
+
 ## 6. AI gaps và thiết kế
 - Intent taxonomy, entity/date/amount resolution tiếng Việt (k/tr, hôm qua, tháng trước, timezone, tên người), phân biệt câu hỏi/giả định với lệnh ghi.
 - Tool contracts typed: search_records, resolve_account/category/person, get_balance/as_of, query_cashflow, query_net_worth, propose/commit/reverse_transaction, manage_obligation/schedule, categorize, reconcile. Tái sử dụng tools hiện có qua adapter; tool receipt là bằng chứng thành công.

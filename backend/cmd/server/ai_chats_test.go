@@ -84,4 +84,33 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		t.Fatal("deleted conversation was recalled")
 	}
 	call(owner, "GET", thread, 404)
+	now := time.Now()
+	for i := 0; i < 11; i++ {
+		label := "thông tin cũ"
+		if i == 0 {
+			label = "excluded-oldest"
+		}
+		if _, err := a.saveChat(ctx, owner, "", label, aiProposal{Message: "trả lời"}, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := ""
+	for i := 0; i < 15; i++ {
+		q := "lượt"
+		if i == 0 {
+			q = strings.Repeat("a", 500) + "Techcombank"
+		}
+		if i == 1 {
+			q = "OTP 123456"
+		}
+		current, err = a.saveChat(ctx, owner, current, q, aiProposal{Message: "đã hiểu"}, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := recall(owner, current, 10)
+	if strings.Count(got, "highlights") != 10 || strings.Contains(got, "excluded-oldest") || strings.Contains(got, "123456") || !strings.Contains(got, "Techcombank") || strings.Count(got, "đã hiểu") != 10 {
+		t.Fatal(got)
+	}
+
 }

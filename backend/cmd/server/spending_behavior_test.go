@@ -37,3 +37,20 @@ func TestSpendingWithoutIncomeDoesNotRecommend(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestSpendingPatternsRespectCorrections(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	d := finance.Empty()
+	for _, days := range []int{0, 30, 90, -1} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "expense", Category: "Xe", Amount: 20000, Date: now.AddDate(0, 0, -days).Format("2006-01-02")})
+	}
+	d.Transactions[0].Amount = 30000
+	got := spendingPatterns(d, now)
+	if len(got) != 1 || got[0] != (spendingPattern{"Xe", 2, 25000, 30000, 20000}) {
+		t.Fatal(got)
+	}
+	d.Transactions = d.Transactions[1:]
+	if len(spendingPatterns(d, now)) != 0 {
+		t.Fatal("deleted habit retained")
+	}
+}

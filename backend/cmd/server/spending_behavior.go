@@ -106,3 +106,48 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		"warning":             "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}
 }
+
+// Recompute from the owner's ledger so edits and deletions take effect immediately.
+type spendingPattern struct {
+	Category string  `json:"category"`
+	Count    int     `json:"count90d"`
+	Average  float64 `json:"averageVND"`
+	Recent   float64 `json:"total30dVND"`
+	Prior    float64 `json:"prior30dVND"`
+}
+
+func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
+	day := func(n int) string { return now.AddDate(0, 0, -n).Format("2006-01-02") }
+	today, start, recent, prior := day(0), day(89), day(29), day(59)
+	byCategory := map[string]spendingPattern{}
+	for _, row := range d.Transactions {
+		if row.Type != "expense" || row.Date < start || row.Date > today || row.Category == "" {
+			continue
+		}
+		v := byCategory[row.Category]
+		v.Category = row.Category
+		v.Count++
+		v.Average += row.Amount
+		if row.Date >= recent {
+			v.Recent += row.Amount
+		} else if row.Date >= prior {
+			v.Prior += row.Amount
+		}
+		byCategory[row.Category] = v
+	}
+	var top []spendingPattern
+	for _, v := range byCategory {
+		if v.Count < 2 {
+			continue
+		}
+		v.Average = math.Round(v.Average / float64(v.Count))
+		top = append(top, v)
+	}
+	sort.Slice(top, func(i, j int) bool {
+		if top[i].Count == top[j].Count {
+			return top[i].Category < top[j].Category
+		}
+		return top[i].Count > top[j].Count
+	})
+	return top[:min(len(top), 6)]
+}

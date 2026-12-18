@@ -12,41 +12,52 @@ import (
 
 const chatMidnight = `(date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')`
 
+const secretChatPattern = `(mật khẩu|password|otp|mã pin|api.key|số thẻ)`
+
 // Search only this account's saved turns. Deleting a chat also removes its memory.
 func (a *server) chatMemory(ctx context.Context, owner, thread, question string, recent int) (string, error) {
-	// Keep new turns, explicit preferences and topical matches from older chats.
-	// Exclude the tail already sent by the client and avoid replaying credentials.
+	// Extract a short brief per older thread, then include the full current
+	// thread prefix. The app already supplies the most recent turns.
 	rows, err := a.db.QueryContext(ctx, `
-    WITH turns AS (
-      SELECT updated_at, n, m->>'content' AS q, messages->(n::int)->>'content' AS a
-      FROM ai_chats CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
-      WHERE user_id=$1 AND m->>'role'='user'
-        AND (id::text<>$2 OR n<=jsonb_array_length(messages)-$3::int)
+    WITH older AS (
+      SELECT id,updated_at,messages FROM ai_chats
+      WHERE user_id=$1 AND id::text<>$2 ORDER BY updated_at DESC,id LIMIT 10
+    ), turns AS (
+      SELECT id,updated_at,n,m->>'content' AS q,messages->(n::int)->>'content' AS a
+      FROM older CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
+      WHERE m->>'role'='user'
     ), ranked AS (
-      SELECT *,row_number() OVER (ORDER BY updated_at DESC,n DESC) AS recency,
-        q ~* '(hãy nhớ|nhớ giúp|ghi nhớ|gọi tôi|gọi mình|tên tôi|tên mình|mục tiêu|ưu tiên|thích|thói quen|hàng tháng|mỗi tháng|từ nay|đính chính)' AS personal,
-        cardinality(ARRAY(SELECT unnest(tsvector_to_array(to_tsvector('simple',left(q,2000))))
-          INTERSECT SELECT word FROM unnest(tsvector_to_array(to_tsvector('simple',$4))) word
-          WHERE length(word)>1 AND word NOT IN ('tôi','mình','bạn','của','là','có','cho','và','bao','nhiêu','không','thì','gì','đã','nhé'))) AS relevance
-      FROM turns WHERE q !~* '(mật khẩu|password|otp|mã pin|api.key|số thẻ)'
-    ), selected AS (
-      SELECT * FROM ranked ORDER BY (recency<=3) DESC, (relevance + personal::int * 2) DESC, recency LIMIT 16
+      SELECT *,row_number() OVER (PARTITION BY id ORDER BY
+        (q ~* '(ghi nhớ|nhớ giúp|tên tôi|mục tiêu|ưu tiên|thói quen|hàng tháng|hằng tháng|mỗi tháng|đính chính)') DESC,
+        (to_tsvector('simple',q) @@ plainto_tsquery('simple',$3)) DESC,n DESC) AS priority
+      FROM turns WHERE q !~* $5
+    ), briefs AS (
+      SELECT updated_at,id,jsonb_build_object('date',to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
+        'highlights',jsonb_agg(jsonb_build_object('user',left(q,220),'assistant',
+          CASE WHEN a !~* $5 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
+      FROM ranked WHERE priority<=4 GROUP BY updated_at,id
+    ), current_chat AS (
+      SELECT jsonb_build_object('current',jsonb_agg(jsonb_build_object('role',m->>'role','content',
+        CASE WHEN m->>'content' ~* $5 THEN '[ẩn thông tin bảo mật]' ELSE m->>'content' END) ORDER BY n)) AS entry
+      FROM ai_chats CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
+      WHERE user_id=$1 AND id::text=$2 AND n<=jsonb_array_length(messages)-$4::int
+      HAVING count(*)>0
     )
-    SELECT to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),left(q,400),
-           CASE WHEN recency<=3 AND a !~* '(mật khẩu|password|otp|mã pin|api.key|số thẻ)' THEN left(a,300) ELSE '' END
-    FROM selected ORDER BY recency DESC`, owner, thread, recent, question)
+    SELECT entry FROM (
+      SELECT updated_at,id,entry FROM briefs
+      UNION ALL SELECT NULL,NULL,entry FROM current_chat
+    ) memory ORDER BY updated_at NULLS LAST,id`, owner, thread, question, recent, secretChatPattern)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	var memory strings.Builder
 	for rows.Next() {
-		var day, q, answer string
-		if err := rows.Scan(&day, &q, &answer); err != nil {
+		var line string
+		if err := rows.Scan(&line); err != nil {
 			return "", err
 		}
-		line, _ := json.Marshal(map[string]string{"date": day, "user": q, "assistant": answer})
-		memory.Write(line)
+		memory.WriteString(line)
 		memory.WriteByte('\n')
 	}
 	return memory.String(), rows.Err()

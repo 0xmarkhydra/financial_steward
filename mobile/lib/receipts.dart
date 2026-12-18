@@ -42,6 +42,8 @@ J? transferDraft(
       RegExp(r'khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|da huy|pending|failed|unsuccessful|cancelled|not successful').hasMatch(s)) {
     return null;
   }
+  // A VND balance next to a foreign payment is not a settlement amount.
+  if (_foreignNotice.hasMatch(s)) return null;
   // Nonstandard currency layouts are drafts only.
   final normalized = s.replaceAllMapped(
     RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?!\d)'),

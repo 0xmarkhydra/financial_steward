@@ -86,7 +86,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				continue
 			}
 			props := schema["properties"].(map[string]any)
-			for _, key := range []string{"requestKey", "trigger", "need", "note"} {
+			for _, key := range []string{"requestKey", "trigger", "need", "note", "originalAmount", "originalCurrency"} {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
@@ -228,8 +228,6 @@ func chatVND(s string, allowBare bool) (float64, bool) {
 	n, ok := statementAmount(m[1])
 	return float64(n), ok
 }
-
-var foreignAmount = regexp.MustCompile(`(?i)(?:[$€£¥₩] *[0-9]|(?:^|[^\p{L}])(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd) *[0-9]|[0-9] *(?:k|nghìn|ngàn|triệu|tr)? *(?:[$€£¥₩]|(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd|đô(?: la)?|euro|yên|tệ|won|baht)(?:$|[^\p{L}])))`)
 
 var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:tôi|mình|tớ|em) [0-9]`)
 
@@ -934,6 +932,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 					}
 				}
 			}
+		}
+		if t, ok := record.(finance.Transaction); ok && t.OriginalAmount != "" {
+			action.Preview = []string{t.OriginalLabel()}
 		}
 		if call.Name == "manage_category" {
 			action.Preview = []string{record.(string)}

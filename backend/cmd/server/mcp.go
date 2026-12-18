@@ -94,6 +94,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		result = map[string]any{"contents": []any{cardResource(true)}}
 	case "tools/list":
 		tools := append(mcpReadTools(), mcpExtraTools()...)
+		tools = append(tools, valuationTool())
 		tools = append(tools, spendTool())
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
@@ -143,6 +144,11 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			} else {
 				result = mcpToolResult(check, false)
 			}
+			break
+		}
+		if p.Name == "value_asset" {
+			out, ok := valuation(p.Arguments, time.Now())
+			result = mcpToolResult(out, !ok)
 			break
 		}
 		if p.Name == "query_spending" {

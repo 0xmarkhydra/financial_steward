@@ -110,3 +110,9 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 - Trong cài đặt chọn Danh mục thu chi hoặc nhắn “Đổi tên danh mục chi Quà thành Quà tặng”, “Gộp danh mục thu Thưởng vào Lương”, “Lưu trữ danh mục chi Hoa”, “Khôi phục danh mục chi Hoa”. Phạm vi: đúng loại thu/chi và nhãn tương đương hoặc đường dẫn đầy đủ; không đổi đệ quy nhóm con. Hoàn tiền theo nhóm chi gốc.
 - Chat ký đề xuất theo phiên và revision. MCP `manage_category` cần quyền ghi: gọi confirmed=false, hiển thị preview, sau khi người dùng xác nhận mới gửi lại với cùng requestKey, previewRevision, previewToken và confirmed=true. Sổ đã thay đổi thì xem trước lại. Không ghi khi xung đột hạn mức hoặc còn nhắc riêng cho nhóm nguồn cần đổi.
 - Mã nhóm trong preferences.categories cấp khi bắt đầu quản lý, giữ khi đổi tên; nhóm đã gộp lưu mergedInto. Giao dịch giữ ID, ngày, số tiền; lưu trữ chặn ghi mới nhưng vẫn cho hoàn khoản cũ. Nhật ký category_change và chỉ mục chi đồng bộ trong cùng giao dịch.
+
+## Ngoại tệ và giá tham khảo
+
+- “Ghi chi ăn trưa 25 USD”, “Thực trừ 650k”: giữ 25 USD dưới dạng chuỗi thập phân và mã gốc. Chỉ 650.000 VND đi vào số dư, ngân sách và báo cáo. MCP record_transaction và record_card_purchase nhận originalAmount, originalCurrency cùng amount thực tế bằng VND. Tỷ lệ thực tế suy ra từ số đã thanh toán, không phải giá niêm yết.
+- “Tính thử 0,0005 BTC giá 2 tỷ” hoặc MCP value_asset(code, quantity, vndPerUnit) với chuỗi thập phân dấu chấm: giá do người dùng nhập, thời điểm tính theo giờ Việt Nam. Không dùng giá ước tính để ghi sổ. Chưa theo dõi vị thế hoặc lấy giá thị trường tự động.
+- Chứng từ tự quét có dấu hiệu lẫn đơn vị không dùng số dư VND thay cho giao dịch. Xác nhận riêng từng khoản bằng chat.

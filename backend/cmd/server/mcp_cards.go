@@ -43,7 +43,14 @@ func transactionReceipt(v finance.Transaction, op string, rev int64) financeCard
 		v.Category = "Hoàn tiền · " + v.Category
 	}
 	status := map[string]string{"record_card_purchase": "Đã ghi chi thẻ", "record_refund": "Đã hoàn", "record_transaction": "Đã ghi", "correct_transaction": "Đã sửa", "void_financial_record": "Đã xóa", "restore_transaction": "Đã khôi phục"}[op]
-	return financeCard{Version: 1, Type: "transaction", Detail: v.Wallet, Currency: "VND", Title: v.Category, Status: status, Date: v.Date, Amount: &amount, ID: v.ID, Revision: rev}
+	detail := v.Wallet
+	if label := v.OriginalLabel(); label != "" {
+		if detail != "" {
+			detail += " · "
+		}
+		detail += label
+	}
+	return financeCard{Version: 1, Type: "transaction", Detail: detail, Currency: "VND", Title: v.Category, Status: status, Date: v.Date, Amount: &amount, ID: v.ID, Revision: rev}
 }
 
 func reportCard(name string, out map[string]any, d finance.Data) financeCard {

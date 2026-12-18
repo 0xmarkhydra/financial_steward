@@ -1,13 +1,15 @@
 part of 'main.dart';
 
+final _foreignNotice = RegExp(r'(?<![a-z])(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd|twd|chf|myr|inr|php|idr|nzd|aed|sar|mxn|brl|rub|sek|nok|dkk|kwd|bhd|qar|pln|zar|try|huf|czk|vuv|lak|khr|mmk|bdt|btc|eth|usdt|usdc|sol|bnb|xrp|doge)(?![a-z])|[$€£¥₩₹₿]');
+
 typedef BankNotice = ({String day, String kind, int amount, String ref});
 
 // ponytail: one labelled VND movement per message. Use statement import for batches.
 BankNotice? bankNotice(String raw, DateTime today) {
   if (raw.length > 12000) return null;
   final text = _unaccented(raw).replaceAll('\u00a0', ' ');
-  if (RegExp(
-    r'otp|xac thuc|mat khau|khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|bi huy|da huy|tu choi|pending|failed|cancel|unsuccessful|declined|reversed|noi bo|giua cac tai khoan|tra no|tra gop|thanh toan the|tin dung|hoan tien|rut tien|giai ngan|\b(?:usd|eur|jpy|gbp|cny|krw|thb)\b|[$€£¥]',
+  if (_foreignNotice.hasMatch(text) || RegExp(
+    r'otp|xac thuc|mat khau|khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|bi huy|da huy|tu choi|pending|failed|cancel|unsuccessful|declined|reversed|noi bo|giua cac tai khoan|tra no|tra gop|thanh toan the|tin dung|hoan tien|rut tien|giai ngan',
   ).hasMatch(text)) {
     return null;
   }

@@ -25,6 +25,8 @@ void main() {
     }
     expect(bankNotice(email.replaceFirst('03/09','31/02'),today),isNull);
     expect(bankNotice(email, DateTime(2024)),isNull);
+    expect(bankNotice('Giá: 2 USDT\n$email',today),isNull);
+    expect(transferDraft('Thanh toán thành công 25 USD. Số dư: 800.000 VND',today),isNull);
   });
 
   testWidgets('Email: chỉ gửi các trường đã xem và mục đích người dùng nhập', (t) async {

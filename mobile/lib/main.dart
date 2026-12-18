@@ -3434,7 +3434,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final status = receipt != null && receipt['revision'] == b.revision
         ? receipt['status'] as String : 'Đã ghi';
     final source = paymentSource(row);
-    return compactReceipt(e.name, e.value, e.day, source == null ? status : '$status · $source', linked || aiBusy || busy ? null : options);
+    final subtitle = [status, if (source != null) source,
+      if (!hide && row['originalAmount'] != null) originalLabel(row)].join(' · ');
+    return compactReceipt(e.name, e.value, e.day, subtitle, linked || aiBusy || busy ? null : options);
   }
 
   Widget financeCard(int? index) {
@@ -3765,7 +3767,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       return;
     }
-    final amounts = mentionedAmounts(text);
+    // Never interpret the original currency quantity as another VND expense.
+    final original = args['originalAmount'], code = args['originalCurrency'];
+    final vndText = original is String && code is String && RegExp(r'^[A-Z]{3,5}$').hasMatch(code)
+        ? text.replaceFirst(RegExp(r'\d+(?:[.,]\d+)?\s*' + code.toLowerCase() + r'\b'), '')
+        : text;
+    final amounts = mentionedAmounts(vndText);
     if (previousExpenses != null) {
       final remaining = [...expenseRows];
       for (final old in previousExpenses) {

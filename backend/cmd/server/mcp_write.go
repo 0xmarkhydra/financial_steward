@@ -30,6 +30,11 @@ func mcpExtraTools() []any {
 		case "record_shared_expense", "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
 			props["wallet"] = map[string]any{"type": "string", "description": "Explicit user-provided wallet or bank nickname only, no account numbers. For debt only for new_cash. Omit if unknown."}
 		}
+		if name == "record_transaction" || name == "record_card_purchase" {
+			props["originalCurrency"] = str
+			props["originalAmount"] = str
+			description += " For a settled foreign purchase or income use amount only for actual bank-settled VND, with originalCurrency (uppercase code) and originalAmount (positive decimal string, dot separator). Never use an estimated rate to post."
+		}
 		if name == "record_debt" || name == "update_debt" {
 			props["firstDueDate"] = map[string]any{"type": "string", "format": "date", "description": "Explicit first remaining monthly due date, only for a complete fixed installment plan. Omit if unknown."}
 		}
@@ -480,14 +485,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			break
 		}
 	case "record_card_purchase":
-		v := finance.Transaction{ID: recordID, CardID: s("debtId"), Date: date, Category: s("category"), Amount: amount, Type: "expense", Note: s("note")}
+		v := finance.Transaction{OriginalCurrency: s("originalCurrency"), OriginalAmount: s("originalAmount"), ID: recordID, CardID: s("debtId"), Date: date, Category: s("category"), Amount: amount, Type: "expense", Note: s("note")}
 		if err := adjustCard(d, v.CardID, v.Amount); err != nil {
 			return nil, err
 		}
 		d.Transactions = append(d.Transactions, v)
 		output = v
 	case "record_transaction":
-		v := finance.Transaction{Wallet: s("wallet"), ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
+		v := finance.Transaction{OriginalCurrency: s("originalCurrency"), OriginalAmount: s("originalAmount"), Wallet: s("wallet"), ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
 		d.Transactions = append(d.Transactions, v)
 		output = v
 	case "record_shared_expense":
@@ -1444,6 +1449,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			for _, v := range next.Debts {
 				if v.ID == transaction.CardID {
 					card.Detail = fmt.Sprintf("Thẻ %s · Dư nợ %s · Tiền mặt không đổi", v.Name, vnd(v.Balance))
+					if label := transaction.OriginalLabel(); label != "" {
+						card.Detail += " · " + label
+					}
 					break
 				}
 			}

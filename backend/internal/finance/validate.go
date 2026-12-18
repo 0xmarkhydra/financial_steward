@@ -52,17 +52,19 @@ type Debt struct {
 	Note             string          `json:"note"`
 }
 type Transaction struct {
-	CardID   string  `json:"cardId,omitempty"`
-	Wallet   string  `json:"wallet,omitempty"`
-	RefundOf string  `json:"refundOf,omitempty"`
-	ID       string  `json:"id"`
-	Type     string  `json:"type"`
-	Amount   float64 `json:"amount"`
-	Category string  `json:"category"`
-	Date     string  `json:"date"`
-	Note     string  `json:"note"`
-	Need     string  `json:"need,omitempty"`
-	Trigger  string  `json:"trigger,omitempty"`
+	OriginalCurrency string  `json:"originalCurrency,omitempty"`
+	OriginalAmount   string  `json:"originalAmount,omitempty"`
+	CardID           string  `json:"cardId,omitempty"`
+	Wallet           string  `json:"wallet,omitempty"`
+	RefundOf         string  `json:"refundOf,omitempty"`
+	ID               string  `json:"id"`
+	Type             string  `json:"type"`
+	Amount           float64 `json:"amount"`
+	Category         string  `json:"category"`
+	Date             string  `json:"date"`
+	Note             string  `json:"note"`
+	Need             string  `json:"need,omitempty"`
+	Trigger          string  `json:"trigger,omitempty"`
 }
 
 // Refunds reverse spending, including refunds credited directly to a card.
@@ -420,6 +422,11 @@ func (d Data) Validate() error {
 	}
 	refunds := map[string]int64{}
 	for _, v := range d.Transactions {
+		if v.OriginalAmount != "" || v.OriginalCurrency != "" {
+			if v.RefundOf != "" || !ValidOriginal(v.OriginalCurrency, v.OriginalAmount) {
+				return errors.New("invalid foreign transaction")
+			}
+		}
 		if _, ok := bills[v.ID]; ok {
 			bills[v.ID] = v
 		}

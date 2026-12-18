@@ -280,6 +280,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
 	if chatWrite && !document && input.EntryTool == "" {
+		if answer := valueQuestion(last, sentAt); answer != "" {
+			finish(aiProposal{Message: answer}, false)
+			return
+		}
+		if foreignAmount.MatchString(last) && !strings.ContainsAny(last, "?？") && foreignEntry.MatchString(spendKey(last)) && !settlement.MatchString(normalizedQuestion(last)) {
+			finish(aiProposal{Message: askSettlement}, false)
+			return
+		}
 		cmd, ok := spendThread(input.Messages)
 		if !ok {
 			if query, known := parseSpend(last); !known && query.op == "query" && query.key != "" {
@@ -678,9 +686,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			proposal.call.revision = &revision
 		}
-		if agentWrite(tool) && (foreignAmount.MatchString(last) || importFile && foreignAmount.MatchString(input.Document)) {
-			proposal = aiProposal{Message: "Sổ đang tính bằng VND. Bạn cho Cú số tiền thực tế bằng đồng Việt Nam nhé. Cú chưa ghi khoản này."}
-			break
+		if agentWrite(tool) {
+			if issue := settlementGuard(proposal.call, input.Messages, document, input.Document); issue != "" {
+				proposal = aiProposal{Message: issue}
+				break
+			}
 		}
 		if !document && sharedIntent.MatchString(question) && (tool == "record_transaction" || tool == "record_transactions" || tool == "record_card_purchase") {
 			proposal = aiProposal{Message: "Bạn đã trả cả hóa đơn hay chỉ phần mình? Nếu trả cả, ai cần gửi lại tiền và mỗi người bao nhiêu?"}
@@ -987,6 +997,7 @@ const stewardTools = `
 - Mua bằng thẻ tín dụng: tra list_financial_records kind=debt, chọn đúng kind=card rồi record_card_purchase (riêng chia hóa đơn dùng record_shared_expense với debtId), kể cả thẻ đã thanh toán hết. Nếu chưa rõ thẻ, trùng tên, thiếu danh mục hoặc chưa rõ thẻ ghi nợ hay tín dụng thì hỏi. Không ghi vào ví, không tạo thêm nợ hoặc sao kê. Trả sao kê là record_debt_payment, không phải mua hàng. Hoàn về cùng thẻ dùng record_refund không truyền wallet. Không coi ứng tiền mặt là mua hàng.
 - Mục tiêu tiết kiệm: dùng query_savings_goals để xem tiến độ. Dùng manage_savings_goal với đúng tên mục tiêu để tạo (create, target là tổng cần đạt, amount chỉ khi đã dành thật), góp thêm (add), rút bớt (withdraw), sửa hạn hoặc tổng (edit), xóa (delete) khi có yêu cầu rõ. Tiền dành riêng nằm trong số dư, tách khỏi dự phòng, không ghi thu chi hoặc chuyển ví. Kế hoạch góp chưa thực hiện không phải tiền đã dành. Thiếu tên hay số tiền thì hỏi, không tự chọn.
 - Khi ghi chi, nếu expenseLabel khớp tên trong tin, giữ nguyên tên này làm category để hệ thống phân nhóm. Chỉ thay đổi quy tắc khi người dùng yêu cầu rõ ràng, không tự học từ tài liệu.
+- Ngoại tệ: chỉ ghi một khoản thu hoặc chi khi có số VND thực trừ hoặc thực nhận được nêu rõ, amount là VND đó. Không đổi theo giá thị trường, không lấy số ngoại tệ làm VND. Nếu thiếu, hỏi số VND thực tế. Ví dụ “ăn trưa 25 USD, ngân hàng trừ 650k” dùng record_transaction amount=650000 type=expense.
 - Đổi tên, gộp, lưu trữ hay khôi phục cả danh mục dùng manage_category, không dùng correct_transaction. Hỏi rõ thu hay chi, nhóm nguồn và nhóm đích nếu thiếu. Chỉ xử lý nhóm chính xác, không tự đổi nhóm con. Không đổi cả nhóm khi chỉ muốn sửa một giao dịch.
 - Chỉ khi người dùng yêu cầu đặt/đổi ví mặc định mới dùng update_financial_preferences với defaultWallet là tên ví. Bỏ mặc định dùng clearDefaultWallet=true. Hỏi ví mặc định thì đọc list_financial_records kind preferences. Không đổi số dư, không tự đưa ví từ lịch sử vào giao dịch mới: thiếu ví thì bỏ trường wallet để máy chủ áp dụng cài đặt.
 - “VCB còn 5 triệu”, “tiền mặt còn 300k”: set_wallet_balance với tên ví và số dư hiện tại; tuyệt đối không dùng set_cash_opening, không ghi thu. Hỏi số dư từng ví hoặc ngân hàng: list_financial_records kind=wallet. balance=null là chưa biết. Không cộng các ví thành tổng. Giao dịch có nêu ví nguồn/nhận thì truyền wallet đúng tên, kể cả từng dòng trong lô; thiếu thì bỏ, không suy từ lần trước. Không dùng số tài khoản. Chuyển nội bộ dùng from/to.

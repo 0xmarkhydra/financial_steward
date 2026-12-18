@@ -99,6 +99,8 @@ bool inCategory(String? category, String group) {
   return true;
 }
 
+String originalLabel(J t) => ((t['originalAmount'] as String).replaceAll('.', ',')) + ' ' + t['originalCurrency'];
+
 String transactionTitle(J t) => t['refundOf'] == null ? t['category'] : 'Hoàn tiền · ${t["category"]}';
 
 int numOf(dynamic x) => (x as num?)?.round() ?? 0;

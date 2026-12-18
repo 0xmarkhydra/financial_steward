@@ -2064,6 +2064,8 @@ extension Panels on Home {
         ),
         color: bg,
       ),
+      if (!hide && e.raw['originalAmount'] != null)
+        txt('Số tiền gốc: ' + originalLabel(e.raw), 14, muted),
       if ((e.raw['note'] ?? '').toString().trim().isNotEmpty) ...[
         gap(),
         txt(e.raw['note']),

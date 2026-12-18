@@ -121,6 +121,11 @@ void main() {
       {'debtId':'loan', 'date':'2027-02-10', 'principal':600000, 'interest':0, 'fee':0},
     ];
     expect(book.events(feb).singleWhere((e) => !e.done).value, -400000);
+    loan['installments'] = [
+      {'date':'2027-02-20','principal':500000,'interest':80000,'fee':20000},
+      {'date':'2027-03-20','principal':500000,'interest':40000,'fee':0},
+    ];
+    expect(book.events(feb).singleWhere((e) => !e.done).value, -100000);
   });
   testWidgets('Mục tiêu trên màn hẹp: ẩn tiến độ, hủy rồi xác nhận xóa', (t) async {
     t.view.devicePixelRatio = 1;
@@ -225,6 +230,17 @@ void main() {
     );
     expect(h.b.items('debts').first['apr'], 19.5);
     expect(find.text('≈ 14,63%/năm'), findsOneWidget);
+    final loan = <String, dynamic>{
+      'original': 3000000, 'balance': 1500000, 'createdAt': '2028-01-31', 'dueDay': 31,
+      'installments': [
+        {'date': '2028-02-29', 'principal': 1500000, 'interest': 30000, 'fee': 80000},
+        {'date': '2028-03-31', 'principal': 1500000, 'interest': 15000, 'fee': 20000},
+      ],
+    };
+    expect(h.apr(loan), 12);
+    expect(h.expensive(loan), isFalse);
+    expect(h.apr({...loan, 'apr': 18}), 18);
+    expect(h.scheduleRate({...loan, 'dueDay': 15}), isNull);
     expect(find.text('Lãi còn lại theo kế hoạch: 9.400.000 ₫'), findsOneWidget);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
     expect(t.takeException(), isNull);

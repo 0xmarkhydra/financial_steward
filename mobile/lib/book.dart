@@ -1312,14 +1312,20 @@ class Book {
       );
       final schedule = list(x, 'installments');
       if (schedule.isNotEmpty) {
-        var left = paidTotal;
+        final credit = {
+          for (final key in ['principal', 'interest', 'fee'])
+            key: total(paid.map((p) => numOf(p[key]))),
+        };
         for (final r in schedule.where(
           (r) => r['date'].toString().startsWith(prefix),
         )) {
-          final amount =
-              numOf(r['principal']) + numOf(r['interest']) + numOf(r['fee']);
-          add(x, 'debts', x['name'], r['date'], -max(0, amount - left), false);
-          left = max(0, left - amount);
+          var remaining = 0;
+          for (final key in credit.keys) {
+            final due = numOf(r[key]);
+            remaining += max(0, due - credit[key]!);
+            credit[key] = max(0, credit[key]! - due);
+          }
+          add(x, 'debts', x['name'], r['date'], -remaining, false);
         }
         continue;
       }

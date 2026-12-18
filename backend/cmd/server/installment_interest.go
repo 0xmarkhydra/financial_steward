@@ -4,7 +4,9 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"maps"
+	"math"
 	"strings"
+	"time"
 )
 
 func fixedPlan(principal, payment, count, last, fees float64) *finance.FixedPlan {
@@ -87,13 +89,59 @@ func installmentAnswer(args map[string]any) string {
 	return summary
 }
 
+// Weight each month's interest by its opening balance, never include fees.
+// Only annualize a regular monthly schedule. The first period assumes one month.
+func scheduleRate(d finance.Debt) (float64, bool) {
+	if len(d.Installments) == 0 || d.Original <= 0 || d.Kind == "card" {
+		return 0, false
+	}
+	start, err := time.Parse(time.DateOnly, d.CreatedAt)
+	if err != nil {
+		return 0, false
+	}
+	month := time.Date(start.Year(), start.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	balance := d.Original
+	var exposure, interest float64
+	for _, r := range d.Installments {
+		if balance <= 0 || r.Date != finance.DueInMonth(month, d.DueDay) {
+			return 0, false
+		}
+		exposure += balance
+		interest += r.Interest
+		balance -= r.Principal
+		month = month.AddDate(0, 1, 0)
+	}
+	return math.Round(interest*120000/exposure) / 100, balance == 0
+}
+
+func scheduleTerms(d finance.Debt) string {
+	var interest, fees float64
+	for _, r := range d.Installments {
+		interest += r.Interest
+		fees += r.Fee
+	}
+	text := fmt.Sprintf("%d kỳ · Tổng lãi %s · Phí %s", len(d.Installments), vnd(interest), vnd(fees))
+	if rate := debtRate(d); rate != "" {
+		return text + "\n" + rate
+	}
+	return text + "\nChưa quy đổi %/năm vì lịch không khớp kỳ tháng."
+}
+
 // A changed contract or fees outside the plan need reconciliation.
 func remainingInterest(d finance.Debt, payments []finance.Payment) (float64, bool) {
 	p := d.FixedPlan
-	if p == nil || d.Balance <= 0 {
+	if (p == nil && len(d.Installments) == 0) || d.Balance <= 0 {
 		return 0, false
 	}
-	left, fees := p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
+	var left, fees float64
+	if p != nil {
+		left, fees = p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
+	} else {
+		for _, r := range d.Installments {
+			left += r.Interest
+			fees += r.Fee
+		}
+	}
 	for _, payment := range payments {
 		if payment.DebtID == d.ID {
 			left -= payment.Interest
@@ -150,6 +198,12 @@ func debtRate(v finance.Debt) string {
 	}
 	if v.FixedPlan != nil {
 		return annualRateText(v.FixedPlan)
+	}
+	if len(v.Installments) > 0 {
+		if rate, ok := scheduleRate(v); ok {
+			return strings.Replace(fmt.Sprintf("Lãi suất bình quân ≈ %.2f%%/năm · Theo dư gốc đầu kỳ", rate), ".", ",", 1)
+		}
+		return ""
 	}
 	if v.RepaymentType == "interest_only" && v.Minimum > 0 && v.Original > 0 {
 		return strings.Replace(fmt.Sprintf("Lãi suất ≈ %.2f%%/năm trên gốc ban đầu", v.Minimum*1200/v.Original), ".", ",", 1)

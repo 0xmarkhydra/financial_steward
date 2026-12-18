@@ -305,7 +305,7 @@ extension ReceiptConversation on Home {
       var terms = card['detail'] as String? ?? '';
       if (!hide && debt != null && !RegExp(r'\d%/năm').hasMatch(terms) && !terms.contains('Không tính lãi')) {
         final rate = apr(debt);
-        if (rate > 0 || debt['interestFree'] == true || debt['fixedPlan']?['estimatedAnnualRate'] == 0) {
+        if (rate > 0 || debt['interestFree'] == true || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0) {
           final estimate = (debt['apr'] as num? ?? 0) == 0 && debt['interestFree'] != true;
           terms = terms.split('\n').where((line) =>
               !line.startsWith('Chưa rõ tiền lãi') &&

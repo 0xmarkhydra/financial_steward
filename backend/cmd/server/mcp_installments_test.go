@@ -108,3 +108,34 @@ func TestFixedPlanLastMonthAndPartialPayments(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestScheduleAnnualRate(t *testing.T) {
+	d := finance.Debt{ID: "test", Kind: "bank", Original: 3000000, Balance: 1500000, DueDay: 31, CreatedAt: "2028-01-31", Installments: []finance.Installment{
+		{Date: "2028-02-29", Principal: 1500000, Interest: 30000, Fee: 80000},
+		{Date: "2028-03-31", Principal: 1500000, Interest: 15000, Fee: 20000},
+	}}
+	if got := scheduleTerms(d); !strings.Contains(got, "12,00%/năm") || !strings.Contains(got, "45.000 ₫") {
+		t.Fatal(got)
+	}
+	if left, ok := remainingInterest(d, []finance.Payment{{DebtID: "test", Interest: 30000, Fee: 80000}}); !ok || left != 15000 {
+		t.Fatal(left, ok)
+	}
+	book := finance.Empty()
+	book.Debts = []finance.Debt{d}
+	book.Payments = []finance.Payment{{DebtID: "test", Date: "2028-02-29", Principal: 1500000, Interest: 110000}}
+	for _, calendar := range []bool{true, false} {
+		rows := paymentSchedule(book, time.Date(2028, 2, 10, 0, 0, 0, 0, time.UTC), calendar)
+		if len(rows) == 0 || rows[0].Amount != 80000 {
+			t.Fatal("excess interest cannot pay fee", rows)
+		}
+	}
+	d.APR = 18
+	if !strings.Contains(scheduleTerms(d), "18%/năm") {
+		t.Fatal(scheduleTerms(d))
+	}
+	d.APR = 0
+	d.Installments[1].Date = "2028-04-30"
+	if debtRate(d) != "" {
+		t.Fatal("assumed monthly schedule")
+	}
+}

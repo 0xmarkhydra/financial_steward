@@ -282,6 +282,9 @@ func fixedInterest(v *finance.Debt, amount, day float64) error {
 }
 
 func debtReceiptTerms(v finance.Debt, quote string) string {
+	if len(v.Installments) > 0 {
+		return scheduleTerms(v)
+	}
 	text := ""
 	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
 		text += fmt.Sprintf("\nLãi: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
@@ -1277,7 +1280,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			}
 		}
 	}
-	if isDebt && (name == "record_debt" || name == "update_debt") {
+	if isDebt && (name == "record_debt" || name == "update_debt" || name == "set_debt_installments") {
 		quote := ""
 		if hasInstallmentQuote(args) {
 			quote, _ = installmentQuote(planArgs(debt, args))
@@ -1287,7 +1290,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		result["debtReceipt"] = "Đã ghi sổ · " + debt.Name + "\nDư gốc: " + vnd(debt.Balance) + "\n" + detail
 		if args["minimumDue"] == nil {
 			status := "Đã thêm khoản nợ"
-			if name == "update_debt" {
+			if name == "set_debt_installments" {
+				status = "Đã lưu lịch trả góp"
+			} else if name == "update_debt" {
 				status = "Đã sửa khoản nợ"
 			}
 			result["card"] = financeCard{Version: 1, Type: "debt", Currency: "VND", Title: debt.Name,
@@ -1456,7 +1461,18 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	var records any
 	switch args["kind"] {
 	case "debt":
-		records = d.Debts
+		type listedDebt struct {
+			finance.Debt
+			Schedule string `json:"scheduleSummary,omitempty"`
+		}
+		rows := make([]listedDebt, len(d.Debts))
+		for i, v := range d.Debts {
+			rows[i].Debt = v
+			if len(v.Installments) > 0 {
+				rows[i].Schedule = scheduleTerms(v)
+			}
+		}
+		records = rows
 	case "wallet":
 		records = d.WalletBalances(time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.DateOnly))
 	case "transfer":

@@ -2280,11 +2280,29 @@ extension Panels on Home {
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
       (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
 
+  num? scheduleRate(J x) {
+    final rows = list(x, 'installments');
+    if (rows.isEmpty || x['kind'] == 'card') return null;
+    final start = DateTime.tryParse(x['createdAt'] ?? '');
+    if (start == null) return null;
+    var balance = numOf(x['original']), exposure = 0, interest = 0;
+    for (final (i, row) in rows.indexed) {
+      final month = start.month + i + 1;
+      final day = math.min(numOf(x['dueDay']), DateTime.utc(start.year, month + 1, 0).day);
+      if (balance <= 0 || row['date'] != iso(DateTime.utc(start.year, month, day))) return null;
+      exposure += balance;
+      interest += numOf(row['interest']);
+      balance -= numOf(row['principal']);
+    }
+    return balance == 0 ? (interest * 120000 / exposure).round() / 100 : null;
+  }
+
   num apr(J x) {
     final rate = (x['apr'] as num? ?? 0);
     if (rate > 0 || numOf(x['original']) <= 0) return rate;
     final plan = x['fixedPlan'];
     if (plan is J && plan['estimatedAnnualRate'] is num) return plan['estimatedAnnualRate'];
+    if (list(x, 'installments').isNotEmpty) return scheduleRate(x) ?? 0;
     return monthlyInterest(x) * 1200 / numOf(x['original']);
   }
   bool expensive(J x) => numOf(x['balance']) > 0 && apr(x) >= highRate;
@@ -2303,7 +2321,7 @@ extension Panels on Home {
       child: txt(
         x['interestFree'] == true && apr(x) == 0
             ? 'Không tính lãi · 0%/năm'
-            : apr(x) <= 0 && x['fixedPlan'] == null
+            : apr(x) <= 0 && x['fixedPlan'] == null && scheduleRate(x) == null
             ? 'Chưa rõ lãi suất'
             : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm',
         12,
@@ -2408,7 +2426,7 @@ extension Panels on Home {
           }
           sheet(x['name'], [
             debtTile(x, next[x['id']], detail: true),
-            if (x['repaymentType'] == 'installment' && x['fixedPlan'] == null &&
+            if (x['repaymentType'] == 'installment' && x['fixedPlan'] == null && list(x, 'installments').isEmpty &&
                 x['interestFree'] != true && apr(x) == 0 && numOf(x['balance']) > 0)
               action('Tính lãi và %/năm', Icons.chat_bubble_outline,
                   () => chatBalance('Tính lãi và %/năm cho khoản ${x["name"]} đã lưu. Còn '),
@@ -2435,12 +2453,13 @@ extension Panels on Home {
     final balance = numOf(x['balance']), original = numOf(x['original']);
     final plan = x['fixedPlan'] as J?;
     int? interestLeft;
-    if (plan != null && balance > 0) {
+    final rows = list(x, 'installments');
+    if ((plan != null || rows.isNotEmpty) && balance > 0) {
       final payments = b.items('payments').where((p) => p['debtId'] == x['id']);
-      final fees = numOf(plan['fees']);
-      final left = (numOf(plan['months']) - 1) * numOf(x['minimum']) +
-          numOf(plan['lastPayment']) - original - fees -
-          total(payments.map((p) => numOf(p['interest'])));
+      final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
+      final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
+          (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - original - fees;
+      final left = interest - total(payments.map((p) => numOf(p['interest'])));
       if (left >= 0 && total(payments.map((p) => numOf(p['fee']))) <= fees) {
         interestLeft = left;
       }
@@ -2496,20 +2515,24 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
-          if (detail && plan == null && balance > 0 && x['repaymentType'] == 'installment' &&
+          if (detail && plan == null && rows.isEmpty && balance > 0 && x['repaymentType'] == 'installment' &&
               x['interestFree'] != true && apr(x) == 0) ...[
             gap(6),
             txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
           ],
-          if (plan != null && balance > 0) ...[
+          if ((plan != null || rows.isNotEmpty) && balance > 0) ...[
             gap(6),
             txt(interestLeft == null ? 'Cần đối chiếu lại lãi và phí' :
                 'Lãi còn lại theo kế hoạch: ${cash(interestLeft)}', 13, ink),
             if (detail && (x['apr'] as num? ?? 0) == 0 && x['interestFree'] != true)
-              txt('Ước tính theo dư nợ giảm dần, kỳ đầu sau một tháng.'
+              txt(plan == null
+                  ? scheduleRate(x) == null
+                      ? 'Lịch không khớp kỳ tháng, chưa quy đổi %/năm.'
+                      : 'Bình quân theo dư gốc đầu kỳ, không gồm phí. Kỳ đầu tính một tháng.'
+                  : 'Ước tính theo dư nợ giảm dần, kỳ đầu sau một tháng.'
                   '${numOf(plan['fees']) > 0 ? ' Phí phân bổ theo số tiền mỗi kỳ.' : ''}', 12, muted),
           ],
-          if (!isCard && balance > 0 && monthlyInterest(x) > 0) ...[
+          if (!isCard && rows.isEmpty && balance > 0 && monthlyInterest(x) > 0) ...[
             gap(8),
             txt('Lãi ${cash(monthlyInterest(x))}/tháng · ngày ${x["interestDueDay"] ?? x["dueDay"]}', 14, ink, FontWeight.w700),
             if (detail && (x['apr'] as num? ?? 0) == 0)

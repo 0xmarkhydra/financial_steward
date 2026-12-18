@@ -847,6 +847,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
+		if call.Name == "set_debt_installments" {
+			d.Debts = slices.Clone(d.Debts)
+		}
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
 		if err != nil {
 			if question := missingQuestion(call.Name, args, err); question != "" {
@@ -896,6 +899,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				quote = strings.TrimSpace(debtReceiptTerms(debt, quote))
 			}
 			action.Preview = []string{quote, "Kỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate}
+		} else if ok && call.Name == "set_debt_installments" {
+			action.Preview = []string{scheduleTerms(debt)}
 		} else if ok && call.Name == "update_debt" {
 			if rate := debtRate(debt); rate != "" {
 				action.Preview = []string{rate}

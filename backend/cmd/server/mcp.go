@@ -492,20 +492,11 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 			continue
 		}
 		if len(v.Installments) > 0 {
-			remainingPaid := paid[paymentKey{v.ID, now.Format("2006-01")}]
 			for _, row := range v.Installments {
 				if row.Date > end || (calendar && row.Date < start) {
 					continue
 				}
-				var left float64
-				if calendar {
-					// Calendar allocates the month's payments to the earliest installments first.
-					amount := row.Principal + row.Interest + row.Fee
-					left = max(0, amount-remainingPaid)
-					remainingPaid = max(0, remainingPaid-amount)
-				} else {
-					left = finance.InstallmentRemaining(v, row, d.Payments)
-				}
+				left := finance.InstallmentRemaining(v, row, d.Payments)
 				if left > 0 {
 					upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
 				}

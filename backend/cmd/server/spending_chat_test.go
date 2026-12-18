@@ -45,6 +45,9 @@ func TestSpendCommand(t *testing.T) {
 	if a, b := spendRange(now, "last_month"); a != "2024-02-01" || b != "2024-02-29" {
 		t.Fatal(a, b)
 	}
+	if a, b := spendRange(time.Date(2026, 1, 4, 17, 0, 0, 0, time.UTC), "last_week"); a != "2025-12-29" || b != "2026-01-04" {
+		t.Fatal(a, b)
+	}
 	if a, b := spendRange(now, "week"); a != "2024-02-26" || b != "2024-03-01" {
 		t.Fatal(a, b)
 	}
@@ -68,6 +71,13 @@ func TestSpendFollowup(t *testing.T) {
 	turns := []aiMessage{{"user", "Tháng này ăn ngoài bao nhiêu?"}, {"assistant", "80k"}, {"user", "Còn ăn nhà?"}, {"assistant", "100k"}, {"user", "Tháng trước thì sao?"}}
 	if got, ok := spendThread(turns); !ok || got != (spendCommand{"query", "last_month", "ăn nhà", 0}) {
 		t.Fatal(got, ok)
+	}
+	turns[0].Content = "Ngân sách ăn uống tháng này còn bao nhiêu?"
+	if got, ok := spendThread(turns[:3]); !ok || got != (spendCommand{"budgets", "month", "ăn nhà", 0}) {
+		t.Fatal(got, ok)
+	}
+	if _, ok := spendThread(turns); ok {
+		t.Fatal("current budget is not last month's budget")
 	}
 	turns[0].Content = "Nhắc mình khi chi quá 100k mỗi ngày"
 	if _, ok := spendThread(turns); ok {
@@ -117,6 +127,40 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	var label string
 	if err := a.db.QueryRow("SELECT messages->1->'report'->>'title' FROM ai_chats WHERE id=$1 AND user_id=$2", reply.ConversationID, owner).Scan(&label); err != nil || label != "Ăn uống" {
 		t.Fatal(label, err)
+	}
+	thread := reply.ConversationID
+	follow := func(turns []aiMessage) financeCard {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{"mode": "chat", "consent": true, "owner": owner, "conversationId": thread, "messages": turns})
+		r := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(payload)))
+		w := httptest.NewRecorder()
+		chat.aiReminderProposal(w, r, session{user: user{ID: owner}})
+		reply.Report = financeCard{}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.ConversationID != thread || reply.Report.Amount == nil {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return reply.Report
+	}
+	follow([]aiMessage{{"user", "Tháng này cà phê bao nhiêu?"}})
+	for _, q := range []string{"Hôm nay thì sao?", "Còn tuần này?", "Hôm qua thì sao?", "Tháng này thì sao?", "Còn tháng trước?", "Còn tuần trước?"} {
+		card := follow([]aiMessage{{"user", q}})
+		if card.Title != "Cà phê" {
+			t.Fatal(q, card)
+		}
+	}
+	card := follow([]aiMessage{{"user", "Hôm nay ăn nhà bao nhiêu?"}, {"assistant", "0"}, {"user", "Còn hôm nay?"}})
+	if card.Title != "Cà phê" || *card.Amount != 100000 {
+		t.Fatal(card)
+	}
+	if _, err := a.saveChat(ctx, owner, thread, "Tài sản ròng?", aiProposal{Message: askWorthCash}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{"mode": "chat", "consent": true, "owner": owner, "conversationId": thread, "messages": []aiMessage{{"user", "Ghi tiền ăn"}, {"assistant", "Bạn chi bao nhiêu?"}, {"user", "50k"}}})
+	r := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(payload)))
+	w := httptest.NewRecorder()
+	chat.aiReminderProposal(w, r, session{user: user{ID: owner}})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "chưa đổi số dư") {
+		t.Fatal(w.Code, w.Body.String())
 	}
 	if expense("at-limit", 50000)["spendingAlerts"] != nil {
 		t.Fatal("early alert")

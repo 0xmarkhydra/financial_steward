@@ -17,10 +17,10 @@ type spendCommand struct {
 	amount          int64
 }
 
-var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
+var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tuần trước": "last_week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
 var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
-var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tháng này|tháng trước)$`)
+var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước)$`)
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
 var spendName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} &/\-]{0,48}$`)
 
@@ -162,7 +162,7 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		if i != last {
 			c, ok := parseSpend(messages[i].Content)
 			if ok {
-				if c.op != "query" {
+				if c.op != "query" && (c.op != "budgets" || period != "" && period != "month") {
 					break
 				}
 				if period != "" {

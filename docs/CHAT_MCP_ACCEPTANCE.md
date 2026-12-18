@@ -41,8 +41,8 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 ## Hạn mức chi thực tế
 
 - “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày”, “Xem hạn mức chi tiêu”, “Tắt nhắc ăn uống mỗi ngày”. Tối đa 12 hạn mức mỗi tài khoản. Nhắc trong ứng dụng khi ghi vượt, không gửi push. Đúng bằng hạn mức chưa cảnh báo; sửa giảm rồi vượt lại không nhắc lần hai trong kỳ.
-- “Tuần này tôi đã chi bao nhiêu cho ăn uống?” gồm cả cà phê, trà sữa, ăn trưa…; hỏi “cà phê” chỉ tính danh mục đó. Không suy từ ghi chú. Tuần bắt đầu thứ hai, ngày theo giờ Việt Nam.
-- MCP `query_spending` chỉ đọc, nhận `period` (day, yesterday, week, month, last_month) và `category` tùy chọn. Thử trên hai tài khoản độc lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./...` từ backend.
+- “Tuần này tôi đã chi bao nhiêu cho ăn uống?” gồm cả cà phê, trà sữa, ăn trưa…; hỏi “cà phê” chỉ tính danh mục đó. Không suy từ ghi chú. Tuần bắt đầu thứ hai, ngày theo giờ Việt Nam. “Tuần trước” tính từ thứ hai đến hết chủ nhật liền trước. Câu hỏi nối tiếp dùng các lượt đã lưu trong ngày, kể cả khi máy chỉ gửi câu mới. Nếu câu trả lời ngắn có thể thay đổi số dư khác nhau giữa máy và lịch sử, hỏi lại số tiền trước khi ghi.
+- MCP `query_spending` chỉ đọc, nhận `period` (day, yesterday, week, last_week, month, last_month) và `category` tùy chọn. Thử trên hai tài khoản độc lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./...` từ backend.
 
 ## Tính lãi trả góp
 

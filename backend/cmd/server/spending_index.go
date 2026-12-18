@@ -171,8 +171,12 @@ func spendRange(now time.Time, period string) (string, string) {
 	case "yesterday":
 		start = end.AddDate(0, 0, -1)
 		end = start
-	case "week":
+	case "week", "last_week":
 		start = end.AddDate(0, 0, -(int(end.Weekday())+6)%7)
+		if period == "last_week" {
+			end = start.AddDate(0, 0, -1)
+			start = start.AddDate(0, 0, -7)
+		}
 	case "month", "last_month":
 		start = end.AddDate(0, 0, 1-end.Day())
 		if period == "last_month" {
@@ -183,7 +187,7 @@ func spendRange(now time.Time, period string) (string, string) {
 	return start.Format(time.DateOnly), end.Format(time.DateOnly)
 }
 
-var spendPeriod = map[string]string{"day": "Hôm nay", "week": "Tuần này", "month": "Tháng này", "yesterday": "Hôm qua", "last_month": "Tháng trước"}
+var spendPeriod = map[string]string{"day": "Hôm nay", "week": "Tuần này", "last_week": "Tuần trước", "month": "Tháng này", "yesterday": "Hôm qua", "last_month": "Tháng trước"}
 
 func spendLabel(key string) string {
 	if key == "" {

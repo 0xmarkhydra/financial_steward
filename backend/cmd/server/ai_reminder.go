@@ -227,9 +227,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			financeContext = append(financeContext, "mcp")
 		}
 	}
+	var clientTurns []aiMessage
 	if input.Conversation != nil && *input.Conversation != "" {
-		var today bool
-		err := a.db.QueryRowContext(r.Context(), "SELECT updated_at >= "+chatMidnight+" FROM ai_chats WHERE user_id=$1 AND id=$2", s.user.ID, *input.Conversation).Scan(&today)
+		turns, today, err := a.chatTurns(r.Context(), s.user.ID, *input.Conversation, input.Messages, document)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "Không tìm thấy cuộc trò chuyện.")
 			return
@@ -238,9 +238,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			fail(w, 503, "Không thể kiểm tra lịch sử.")
 			return
 		}
+		if today && !document && len(input.Messages) > 1 {
+			clientTurns = input.Messages
+		}
+		input.Messages = turns
 		if !today {
 			*input.Conversation = ""
-			input.Messages = input.Messages[len(input.Messages)-1:]
 		}
 	}
 	last := input.Messages[len(input.Messages)-1].Content
@@ -280,6 +283,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
 	if chatWrite && !document && input.EntryTool == "" {
+		// A short reply must not silently set cash against a different question on another device.
+		if clientTurns != nil && input.CheckIn == "" {
+			local, localSave, _ := contextualCash(clientTurns)
+			if !clarify && (save != localSave || save && cash != local) {
+				finish(aiProposal{Message: "Lịch sử trên hai thiết bị chưa khớp. Cú chưa đổi số dư. Bạn nhắn rõ “Số dư hiện tại là …” kèm số tiền nhé."}, false)
+				return
+			}
+		}
 		if answer := valueQuestion(last, sentAt); answer != "" {
 			finish(aiProposal{Message: answer}, false)
 			return
@@ -308,17 +319,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				fail(w, 503, "Chưa xác nhận được hạn mức. Hãy kiểm tra lại sổ.")
 				return
 			}
-			reply := aiProposal{Message: message, report: report}
-			result := map[string]any{"proposal": reply, "report": report}
-			if input.Conversation != nil {
-				thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply, sentAt)
-				if err != nil {
-					result["historySaved"] = false
-				} else {
-					result["conversationId"] = thread
-				}
-			}
-			response(w, 200, result)
+			finish(aiProposal{Message: message, report: report}, false)
 			return
 		}
 	}

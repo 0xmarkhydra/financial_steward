@@ -21,6 +21,42 @@ var secretChat = regexp.MustCompile("(?i)" + secretChatPattern)
 
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
+// One snapshot for local rules and the model. File turns have a separate context.
+func (a *server) chatTurns(ctx context.Context, owner, thread string, client []aiMessage, document bool) ([]aiMessage, bool, error) {
+	var today bool
+	var raw []byte
+	err := a.db.QueryRowContext(ctx, `SELECT updated_at >= `+chatMidnight+`,
+ CASE WHEN NOT $3 AND updated_at >= `+chatMidnight+` THEN messages ELSE '[]'::jsonb END
+ FROM ai_chats WHERE user_id=$1 AND id=$2`, owner, thread, document).Scan(&today, &raw)
+	if err != nil {
+		return nil, false, err
+	}
+	last := client[len(client)-1:]
+	if !today {
+		return last, false, nil
+	}
+	if document {
+		return client, true, nil
+	}
+	var saved []struct {
+		aiMessage
+		PendingKey string `json:"pendingKey"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil, false, err
+	}
+	turns := make([]aiMessage, 0, len(saved)+1)
+	for i, m := range saved {
+		if secretChat.MatchString(m.Content) || i%2 == 1 && secretChat.MatchString(saved[i-1].Content) {
+			m.Content = "[ẩn thông tin bảo mật]"
+		} else if m.PendingKey != "" {
+			m.Content = unconfirmedChat
+		}
+		turns = append(turns, m.aiMessage)
+	}
+	return append(turns, last...), true, nil
+}
+
 // Search only this account's saved turns. Deleting a chat also removes its memory.
 func (a *server) chatMemory(ctx context.Context, owner, thread string, messages []aiMessage) (string, []aiMessage, error) {
 	question := messages[len(messages)-1]
@@ -42,65 +78,39 @@ func (a *server) chatMemory(ctx context.Context, owner, thread string, messages 
         'highlights',jsonb_agg(jsonb_build_object('user',left(q,220),'assistant',
           CASE WHEN a !~* $4 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
       FROM ranked WHERE priority<=4 GROUP BY updated_at,id
-    ), current_chat AS (
-      SELECT jsonb_agg(jsonb_build_object('role',m->>'role','content',
-        CASE WHEN m->>'content' ~* $4 OR (n>1 AND m->>'role'='assistant' AND messages->(n::int-2)->>'content' ~* $4)
-             THEN '[ẩn thông tin bảo mật]'
-             WHEN m ? 'pendingKey' THEN $5::text
-             ELSE m->>'content' END) ORDER BY n) AS entry
-      FROM ai_chats CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
-      WHERE user_id=$1 AND id::text=$2
-      HAVING count(*)>0
     )
-    SELECT id IS NULL,entry FROM (
-      SELECT updated_at,id,entry FROM briefs
-      UNION ALL SELECT NULL,NULL,entry FROM current_chat
-    ) memory ORDER BY updated_at NULLS LAST,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat)
+    SELECT entry FROM briefs ORDER BY updated_at,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat)
 	if err != nil {
 		return "", nil, err
 	}
 	defer rows.Close()
 	var memory strings.Builder
 	for rows.Next() {
-		var current bool
-		var line []byte
-		if err := rows.Scan(&current, &line); err != nil {
+		var line string
+		if err := rows.Scan(&line); err != nil {
 			return "", nil, err
 		}
-		if current {
-			// Client turns may be stale, abbreviated, or missing a file exchange.
-			// Split the saved transcript only at complete turn boundaries.
-			var saved []aiMessage
-			if err := json.Unmarshal(line, &saved); err != nil {
-				return "", nil, err
-			}
-			start := len(saved)
-			turns := append(saved, question)
-			messages = turns[start:]
-			for start >= 2 {
-				pair := saved[start-2 : start]
-				if strings.HasPrefix(pair[0].Content, "[Tài liệu] ") || strings.HasPrefix(pair[0].Content, "[Ảnh] ") {
-					break
-				}
-				next := turns[start-2:]
-				if !validAIConversation(next) {
-					break
-				}
-				messages = next
-				start -= 2
-			}
-			if start == 0 {
-				continue
-			}
-			line, err = json.Marshal(map[string]any{"current": saved[:start]})
-			if err != nil {
-				return "", nil, err
-			}
+		memory.WriteString(line)
+		memory.WriteByte('\n')
+	}
+	// Keep whole turns. Long answers stay in the prefix instead of being truncated.
+	start := len(messages) - 1
+	for start >= 2 {
+		text := messages[start-2].Content
+		if strings.HasPrefix(text, "[Tài liệu] ") || strings.HasPrefix(text, "[Ảnh] ") || !validAIConversation(messages[start-2:]) {
+			break
+		}
+		start -= 2
+	}
+	if start > 0 {
+		line, err := json.Marshal(map[string]any{"current": messages[:start]})
+		if err != nil {
+			return "", nil, err
 		}
 		memory.Write(line)
 		memory.WriteByte('\n')
 	}
-	return memory.String(), messages, rows.Err()
+	return memory.String(), messages[start:], rows.Err()
 }
 
 // Keep the device event distinct from typed input, preserving chat turn pairs.

@@ -77,8 +77,18 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		t.Fatal("restored yesterday", got)
 	}
 	call(owner, "GET", thread, 200)
+	memory := func(uid, thread string, client []aiMessage) (string, []aiMessage, error) {
+		if thread != "" {
+			turns, _, err := a.chatTurns(ctx, uid, thread, client, false)
+			if err != nil {
+				return "", nil, err
+			}
+			client = turns
+		}
+		return a.chatMemory(ctx, uid, thread, client)
+	}
 	recall := func(uid, current string) string {
-		got, _, err := a.chatMemory(ctx, uid, current, []aiMessage{{Role: "user", Content: "Chào"}})
+		got, _, err := memory(uid, current, []aiMessage{{Role: "user", Content: "Chào"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +138,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		}
 	}
 	stale := []aiMessage{{"user", "Tính Shinhan"}, {"assistant", "bị cắt"}, {"user", "Không phí"}}
-	prefix, tail, err := a.chatMemory(ctx, owner, current, stale)
+	prefix, tail, err := memory(owner, current, stale)
 	if err != nil || !strings.Contains(prefix, long) || len(tail) != 5 ||
 		tail[3].Content != "Mỗi kỳ trả 2 triệu, có phí không?" || tail[4] != stale[2] ||
 		tail[0].Content != "[ẩn thông tin bảo mật]" || tail[1].Content != "[ẩn thông tin bảo mật]" ||
@@ -138,7 +148,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	if _, err := a.saveChat(ctx, owner, current, "Đề xuất mới", aiProposal{Message: "Đã lưu nhầm", Action: &act}, now); err != nil {
 		t.Fatal(err)
 	}
-	_, tail, err = a.chatMemory(ctx, owner, current, stale)
+	_, tail, err = memory(owner, current, stale)
 	if err != nil || tail[len(tail)-2].Content != "Đề xuất chưa được xác nhận lưu." {
 		t.Fatal(err, tail)
 	}

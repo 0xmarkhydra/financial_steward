@@ -236,6 +236,29 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	}
 	p := message.NewPrinter(language.Vietnamese)
 	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
+	for _, v := range d.Debts {
+		if v.Balance <= 0 || v.CreatedAt > now.Format("2006-01-02") {
+			continue
+		}
+		question := ""
+		if v.Kind == "card" {
+			found := false
+			for _, statement := range v.CardStatements {
+				if statement.Period == now.Format("2006-01") {
+					found = true
+					break
+				}
+			}
+			if !found {
+				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
+			}
+		} else if len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
+			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
+		}
+		if question != "" {
+			return "Các khoản đã có lịch còn **" + vnd(total) + "**. Chưa đủ dữ liệu để chốt tổng tháng này.\n\n" + question
+		}
+	}
 	if cash != nil {
 		diff := *cash - total
 		result := "dư"
@@ -307,7 +330,7 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 		count++
 	}
 	if missing > 0 {
-		fmt.Fprintf(&answer, "\n\nCòn %d thẻ thiếu sao kê, số tiền thực tế có thể cao hơn.", missing)
+		fmt.Fprintf(&answer, "\n\nCòn %d thẻ thiếu sao kê, số tiền thực tế có thể cao hơn. Bạn gửi sao kê hoặc mức tối thiểu và hạn trả của từng thẻ nhé?", missing)
 	}
 	return strings.TrimSpace(answer.String())
 }
@@ -360,6 +383,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		if _, err := applyMCPWrite(&d, call.Name, args, key, today); err != nil {
+			if question := missingQuestion(call.Name, args, err); question != "" {
+				return aiProposal{Message: question}, nil
+			}
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
@@ -509,4 +535,48 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 		}
 	}
 	return preview, true
+}
+
+func missingQuestion(tool string, args map[string]any, err error) string {
+	if tool == "update_debt" && args["interestExpected"] != nil && args["dueDay"] == nil {
+		return "Bạn trả lãi vào ngày nào hằng tháng?"
+	}
+	field, ok := strings.CutPrefix(err.Error(), "missing ")
+	if !ok {
+		return ""
+	}
+	switch field {
+	case "type", "direction":
+		return "Khoản này là tiền vào hay tiền ra?"
+	case "amount":
+		return "Số tiền của khoản này là bao nhiêu?"
+	case "category":
+		if amount, ok := args["amount"].(float64); ok {
+			return "Khoản " + vnd(amount) + " này dùng cho việc gì?"
+		}
+		return "Khoản này dùng cho việc gì?"
+	case "dueDay":
+		return "Bạn trả khoản này vào ngày nào hằng tháng?"
+	case "dueDate":
+		return "Ngày đến hạn cụ thể là ngày nào?"
+	case "date", "startDate":
+		return "Khoản này bắt đầu từ ngày nào?"
+	case "name", "title":
+		return "Bạn muốn gọi khoản này là gì?"
+	case "borrower":
+		return "Bạn cho ai vay khoản này?"
+	case "period":
+		return "Sao kê này thuộc tháng nào?"
+	case "minimumDue":
+		return "Sao kê ghi số tiền tối thiểu phải trả là bao nhiêu?"
+	case "statementBalance":
+		return "Tổng dư nợ trên sao kê là bao nhiêu?"
+	case "principal", "interest", "fee":
+		return "Bạn cho mình biết phần " + map[string]string{"principal": "gốc", "interest": "lãi", "fee": "phí"}[field] + " trong lần trả này là bao nhiêu?"
+	case "kind":
+		if tool == "record_debt" {
+			return "Đây là khoản vay cá nhân, ngân hàng, thẻ, trả góp hay loại khác?"
+		}
+	}
+	return ""
 }

@@ -76,3 +76,18 @@ func TestFixedInterestSchedule(t *testing.T) {
 		t.Fatal(err, d.Debts)
 	}
 }
+
+func TestAskOnlyMissingDetails(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{Name: "Ích Z", Balance: 1e9, DueDay: 15}}
+	cash := 2e6
+	answer := monthlyReply(d, time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), &cash)
+	if !strings.Contains(answer, "Ích Z") || !strings.Contains(answer, "bao nhiêu?") || strings.Contains(answer, "dư khoảng") {
+		t.Fatal(answer)
+	}
+	a := server{}
+	reply, err := a.runAITool(nil, session{}, d, nil, "", aiCall{Name: "record_transaction", Arguments: `{"type":"expense","amount":85000}`}, nil, "")
+	if err != nil || reply.Action != nil || !strings.Contains(reply.Message, "85.000 ₫") || !strings.Contains(reply.Message, "việc gì?") {
+		t.Fatal(err, reply)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,23 +19,67 @@ import (
 func spendKey(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(s)), " "))
 }
-func spendGroup(category string) string {
-	root, _, _ := strings.Cut(category, ">")
-	switch root = spendKey(root); root {
-	case "ăn ngoài", "ăn nhà", "ăn tại nhà", "đồ ăn", "ăn sáng", "ăn trưa", "ăn tối", "ăn vặt", "đồ uống", "cà phê", "cafe", "trà sữa", "ca cao", "cacao", "thực phẩm":
-		return "ăn uống"
-	case "xăng", "xăng xe", "taxi", "xe buýt", "giao thông":
-		return "đi lại"
-	case "thuê nhà", "điện nước", "tiền nhà":
-		return "nhà ở"
-	case "cưới", "đám cưới", "đám tang", "mừng cưới":
-		return "hiếu hỉ"
+func categoryKey(label string) string {
+	key := spendKey(label)
+	switch key {
+	case "ăn tại nhà":
+		return "ăn nhà"
+	case "cafe":
+		return "cà phê"
+	case "cafe sữa":
+		return "cà phê sữa"
+	case "ca cao":
+		return "cacao"
+	case "xăng xe":
+		return "xăng"
+	case "học tập":
+		return "giáo dục"
+	case "y tế", "sức khoẻ":
+		return "sức khỏe"
 	}
-	return root
+	return key
+}
+
+// Parent links describe labels only. A drink alone never implies dining out.
+var spendParents = map[string]string{
+	"ăn ngoài": "ăn uống", "ăn nhà": "ăn uống", "đồ ăn": "ăn uống", "ăn sáng": "ăn uống", "ăn trưa": "ăn uống", "ăn tối": "ăn uống", "ăn vặt": "ăn uống",
+	"đồ uống": "ăn uống", "cà phê": "đồ uống", "trà sữa": "đồ uống", "cacao": "đồ uống", "cà phê sữa": "cà phê", "cà phê đen": "cà phê", "cà phê đá": "cà phê",
+	"đi chợ": "ăn nhà", "thực phẩm": "ăn nhà", "nhà hàng": "ăn ngoài",
+	"xăng": "đi lại", "taxi": "đi lại", "xe buýt": "đi lại", "giao thông": "đi lại",
+	"thuê nhà": "nhà ở", "điện nước": "nhà ở", "tiền nhà": "nhà ở",
+	"cưới": "hiếu hỉ", "đám cưới": "hiếu hỉ", "đám tang": "hiếu hỉ", "mừng cưới": "hiếu hỉ", "quà biếu": "hiếu hỉ", "mừng tuổi": "hiếu hỉ",
+	"thuốc": "sức khỏe", "khám bệnh": "sức khỏe", "học phí": "giáo dục", "phần mềm": "công nghệ", "ai": "công nghệ",
+}
+
+func spendPath(category string) []string {
+	var path []string
+	for _, part := range strings.Split(category, ">") {
+		node := categoryKey(part)
+		if node == "" {
+			continue
+		}
+		branch := []string{node}
+		for parent := spendParents[node]; parent != ""; parent = spendParents[parent] {
+			branch = append([]string{parent}, branch...)
+		}
+		if len(path) > 0 && path[0] != branch[0] {
+			branch = []string{node}
+		}
+		for _, name := range branch {
+			if !slices.Contains(path, name) {
+				path = append(path, name)
+			}
+		}
+	}
+	if len(path) == 0 {
+		return []string{"khác"}
+	}
+	return path
 }
 
 type spendItem struct {
 	ID, Day, Category, Parent string
+	Path                      []string
 	Amount                    int64
 	Refund                    bool
 }
@@ -54,8 +99,8 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision) VALUES($1,$2)
- ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision`, owner, rev); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision,path_version) VALUES($1,$2,1)
+ ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,path_version=1`, owner, rev); err != nil {
 		return err
 	}
 	var up []spendItem
@@ -69,7 +114,8 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 			continue
 		}
 		key := spendKey(v.Category)
-		up = append(up, spendItem{v.ID, v.Date, key, spendGroup(key), int64(v.Amount), v.RefundOf != ""})
+		path := spendPath(key)
+		up = append(up, spendItem{v.ID, v.Date, key, path[0], path, int64(v.Amount), v.RefundOf != ""})
 	}
 	if len(before) > 0 {
 		ids := make([]string, 0, len(before))
@@ -87,17 +133,17 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO spend_items(user_id,record_id,spent_on,category,group_key,amount,is_refund)
- SELECT $1,"ID","Day","Category","Parent","Amount","Refund" FROM jsonb_to_recordset($2::jsonb)
- AS v("ID" text,"Day" date,"Category" text,"Parent" text,"Amount" bigint,"Refund" boolean)
- ON CONFLICT(user_id,record_id) DO UPDATE SET spent_on=excluded.spent_on,category=excluded.category,group_key=excluded.group_key,amount=excluded.amount,is_refund=excluded.is_refund`, owner, payload)
+	_, err = tx.ExecContext(ctx, `INSERT INTO spend_items(user_id,record_id,spent_on,category,group_key,path,amount,is_refund)
+ SELECT $1,"ID","Day","Category","Parent","Path","Amount","Refund" FROM jsonb_to_recordset($2::jsonb)
+ AS v("ID" text,"Day" date,"Category" text,"Parent" text,"Path" text[],"Amount" bigint,"Refund" boolean)
+ ON CONFLICT(user_id,record_id) DO UPDATE SET spent_on=excluded.spent_on,category=excluded.category,group_key=excluded.group_key,path=excluded.path,amount=excluded.amount,is_refund=excluded.is_refund`, owner, payload)
 	return err
 }
 
 func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	var rev int64
 	var indexed sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT s.revision,i.revision FROM financial_states s LEFT JOIN spend_index i USING(user_id)
+	err := tx.QueryRowContext(ctx, `SELECT s.revision,CASE WHEN i.path_version=1 THEN i.revision END FROM financial_states s LEFT JOIN spend_index i USING(user_id)
  WHERE s.user_id=$1 FOR UPDATE OF s`, owner).Scan(&rev, &indexed)
 	if err != nil || indexed.Valid && indexed.Int64 == rev {
 		return err
@@ -148,8 +194,39 @@ func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) 
 	var sum, refunded int64
 	var count int
 	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN is_refund THEN -amount ELSE amount END),0), count(*) FILTER (WHERE NOT is_refund), coalesce(sum(amount) FILTER (WHERE is_refund),0) FROM spend_items
- WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR group_key=$4 OR category=$4)`, owner, start, end, key).Scan(&sum, &count, &refunded)
+ WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR $4=ANY(path) OR category=$4)`, owner, start, end, categoryKey(key)).Scan(&sum, &count, &refunded)
 	return sum, count, refunded, err
+}
+
+// Show the next level, counting every transaction once, including unattributed parent entries.
+func spendBreakdown(ctx context.Context, tx *sql.Tx, owner, key, start, end string) ([]cardRow, int, error) {
+	rows, err := tx.QueryContext(ctx, `WITH groups AS (
+ SELECT CASE WHEN $4='' THEN path[1] ELSE path[array_position(path,$4)+1] END AS child,
+ sum(CASE WHEN is_refund THEN -amount ELSE amount END) AS net
+ FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR $4=ANY(path) OR category=$4)
+ GROUP BY 1)
+ SELECT coalesce(child,''),net,count(*) OVER() FROM groups ORDER BY net DESC,child LIMIT 5`, owner, start, end, categoryKey(key))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []cardRow
+	var count int
+	for rows.Next() {
+		var name string
+		var net int64
+		if err = rows.Scan(&name, &net, &count); err != nil {
+			return nil, 0, err
+		}
+		if name == "" {
+			if count == 1 {
+				continue
+			}
+			name = "Chưa chia nhóm"
+		}
+		out = append(out, cardRow{Label: spendLabel(name), Amount: float64(net)})
+	}
+	return out, max(0, count-5), rows.Err()
 }
 
 type spendRule struct {
@@ -179,7 +256,7 @@ func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, err
 // total immediately without re-arming an already delivered warning.
 func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time) ([]cardRow, error) {
 	var indexed int64
-	err := tx.QueryRowContext(ctx, "SELECT revision FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
+	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=1 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

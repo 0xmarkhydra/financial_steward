@@ -37,13 +37,14 @@ func spendCategory(text string) (string, bool) {
 	}
 	if strings.HasPrefix(s, "danh mục ") {
 		s = strings.TrimPrefix(s, "danh mục ")
-		return s, spendName.MatchString(s)
+		return categoryKey(s), spendName.MatchString(s)
 	}
 	switch s {
 	case "ăn uống", "đi lại", "nhà ở", "hiếu hỉ", "mua sắm", "giải trí", "sức khỏe", "giáo dục", "gia đình", "công nghệ", "khác", "du lịch", "học phí", "điện thoại", "quần áo", "làm đẹp", "thú cưng", "y tế":
-		return s, true
+		return categoryKey(s), true
 	}
-	return s, spendName.MatchString(s) && spendGroup(s) != s
+	key := categoryKey(s)
+	return key, spendName.MatchString(s) && (spendParents[key] != "" || key != s)
 }
 
 func parseSpend(text string) (spendCommand, bool) {
@@ -114,6 +115,54 @@ func parseSpend(text string) (spendCommand, bool) {
 	return spendCommand{"query", spendWhen[period], key, 0}, ok
 }
 
+// Follow-ups may change a read filter, never replay a prior reminder command.
+func spendThread(messages []aiMessage) (spendCommand, bool) {
+	last := len(messages) - 1
+	if c, ok := parseSpend(messages[last].Content); ok {
+		return c, true
+	}
+	var period, key string
+	for i := last; i >= 0; i -= 2 {
+		if messages[i].Role != "user" {
+			break
+		}
+		if i != last {
+			c, ok := parseSpend(messages[i].Content)
+			if ok {
+				if c.op != "query" {
+					break
+				}
+				if period != "" {
+					c.period = period
+				}
+				if key != "" {
+					c.key = key
+				}
+				return c, true
+			}
+		}
+		q := normalizedQuestion(spendKey(messages[i].Content))
+		name := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(q, "còn "), "thế "), " thì sao")
+		if p := spendWhen[name]; p != "" && name != "ngày" && name != "tuần" && name != "tháng" {
+			if period == "" {
+				period = p
+			}
+			continue
+		}
+		if q == name {
+			break
+		}
+		k, ok := spendCategory(name)
+		if !ok || k == "" {
+			break
+		}
+		if key == "" {
+			key = k
+		}
+	}
+	return spendCommand{}, false
+}
+
 func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand, now time.Time) (string, *financeCard, error) {
 	if cmd.op == "help" {
 		return "Chưa đổi hạn mức. Bạn có thể nói “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày” hoặc “Tắt nhắc ăn uống mỗi ngày”.", nil, nil
@@ -157,7 +206,8 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	}
 	var limit int64
 	for _, r := range rules {
-		if r.key == c.key && r.period == c.period {
+		if categoryKey(r.key) == c.key && r.period == c.period {
+			c.key = r.key
 			limit = r.limit
 		}
 	}
@@ -185,6 +235,18 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 			status += " · Tiền hoàn vượt chi"
 		}
 	}
+	if c.op == "query" && (categoryKey(c.key) == "ăn ngoài" || categoryKey(c.key) == "ăn nhà") {
+		var unknown int
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM spend_items
+ WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND NOT is_refund AND group_key='ăn uống'
+ AND NOT (path && ARRAY['ăn ngoài','ăn nhà'])`, owner, start, end).Scan(&unknown)
+		if err != nil {
+			return "", nil, err
+		}
+		if unknown > 0 {
+			status += fmt.Sprintf(" · Chưa tính %d khoản chưa rõ nơi ăn", unknown)
+		}
+	}
 	if c.op == "set" {
 		if limit == 0 && len(rules) >= 12 {
 			return "Đã có 12 hạn mức. Hãy tắt một nhắc trước khi thêm.", nil, nil
@@ -210,6 +272,21 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		}
 		card.Rows = []cardRow{{"Hạn mức", float64(limit), ""}, {title, float64(left), ""}}
 		message += " / " + vnd(float64(limit)) + " · " + title + " " + vnd(float64(left))
+	}
+	if c.op == "query" && limit == 0 && (count > 0 || refunded > 0) {
+		card.Rows, card.More, err = spendBreakdown(ctx, tx, owner, c.key, start, end)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(card.Rows) > 0 {
+			card.Type = "spending"
+			for _, row := range card.Rows {
+				message += "\n• " + row.Label + ": " + vnd(row.Amount)
+			}
+			if card.More > 0 {
+				message += fmt.Sprintf("\nCòn %d nhóm khác.", card.More)
+			}
+		}
 	}
 	return message, card, nil
 }

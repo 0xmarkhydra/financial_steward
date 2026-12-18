@@ -22,6 +22,8 @@ func TestSpendCommand(t *testing.T) {
 		"Tắt nhắc ăn uống mỗi ngày":                  {"stop", "day", "ăn uống", 0},
 		"Tuần này tôi đã chi bao nhiêu cho ăn uống?": {"query", "week", "ăn uống", 0},
 		"Hôm nay chi bao nhiêu?":                     {"query", "day", "", 0},
+		"Tháng này ăn ngoài bao nhiêu?":              {"query", "month", "ăn ngoài", 0},
+		"Hôm qua chi bao nhiêu cho đồ uống?":         {"query", "yesterday", "đồ uống", 0},
 		"Cà phê hết bao nhiêu tháng trước?":          {"query", "last_month", "cà phê", 0},
 	} {
 		if got, ok := parseSpend(text); !ok || got != want {
@@ -39,6 +41,17 @@ func TestSpendCommand(t *testing.T) {
 	}
 	if a, b := spendRange(now, "week"); a != "2024-02-26" || b != "2024-03-01" {
 		t.Fatal(a, b)
+	}
+}
+
+func TestSpendFollowup(t *testing.T) {
+	turns := []aiMessage{{"user", "Tháng này ăn ngoài bao nhiêu?"}, {"assistant", "80k"}, {"user", "Còn ăn nhà?"}, {"assistant", "100k"}, {"user", "Tháng trước thì sao?"}}
+	if got, ok := spendThread(turns); !ok || got != (spendCommand{"query", "last_month", "ăn nhà", 0}) {
+		t.Fatal(got, ok)
+	}
+	turns[0].Content = "Nhắc mình khi chi quá 100k mỗi ngày"
+	if _, ok := spendThread(turns); ok {
+		t.Fatal("must not repeat reminder changes")
 	}
 }
 
@@ -122,7 +135,43 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if _, _, err := a.spendReply(ctx, owner, rule, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, card, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "day", key: "ăn uống"}, now); err != nil || len(card.Rows) != 0 {
+	if _, card, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "day", key: "ăn uống"}, now); err != nil || len(card.Rows) != 1 || card.Rows[0].Label != "Đồ uống" || card.Rows[0].Amount != 170000 {
 		t.Fatal(card, err)
+	}
+	// An existing account with a legacy index must pick up nested paths on first read.
+	buy := func(key, category string, amount int) any {
+		return send(token, "record_transaction", map[string]any{"type": "expense", "requestKey": key, "category": category, "amount": amount})["record"].(map[string]any)["id"]
+	}
+	meal := buy("outside-meal", "Ăn uống > Ăn ngoài > Phở", 80000)
+	buy("outside-drink", "Ăn ngoài > Ca cao", 40000)
+	buy("market-food", "Đi chợ", 90000)
+	buy("unknown-drink", "Cacao", 20000)
+	send(token, "record_refund", map[string]any{"transactionId": meal, "requestKey": "meal-return", "amount": 10000})
+	if _, err := a.db.Exec("UPDATE spend_index SET path_version=0 WHERE user_id=$1", owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec("UPDATE spend_items SET path=NULL WHERE user_id=$1", owner); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]float64{"Ăn uống": 390000, "Ăn ngoài": 110000, "Ăn tại nhà": 90000, "Ca cao": 60000, "Đồ uống": 230000, "Cafe": 170000, "Phở": 70000} {
+		got := send(token, "query_spending", map[string]any{"period": "month", "category": key})
+		if got["expense"] != want {
+			t.Fatalf("%s: %v", key, got)
+		}
+	}
+	ask(read, 0)
+	query := spendCommand{"query", "month", "ăn ngoài", 0}
+	if _, card, err := a.spendReply(ctx, owner, query, now); err != nil || card.Type != "spending" || !strings.Contains(card.Status,"Chưa tính 4 khoản") || len(card.Rows) != 2 || card.Rows[0].Label != "Phở" || card.Rows[0].Amount != 70000 || card.Rows[1].Amount != 40000 {
+		t.Fatal(card, err)
+	}
+	if _, _, err := a.spendReply(ctx, owner, spendCommand{"set", "month", "ăn ngoài", 115000}, now); err != nil {
+		t.Fatal(err)
+	}
+	if alerts := expense("not-outside", 9000)["spendingAlerts"]; alerts != nil {
+		t.Fatal(alerts)
+	}
+	alert := send(token, "record_transaction", map[string]any{"type": "expense", "category": "Ăn ngoài > Bún", "amount": 6000, "requestKey": "over-outside"})
+	if alert["spendingAlerts"] == nil {
+		t.Fatal(alert)
 	}
 }

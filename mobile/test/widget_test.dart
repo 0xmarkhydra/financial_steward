@@ -4,6 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
+    expect(inCategory('Ca cao','Đồ uống'), isTrue);
+    expect(inCategory('Cacao','Ăn ngoài'), isFalse);
+    expect(inCategory('Ăn ngoài > Ca cao','Đồ uống'), isTrue);
+    expect(inCategory('Ăn ngoài > Ca cao','Ăn uống'), isTrue);
+    expect(inCategory('Đi chợ','Ăn tại nhà'), isTrue);
+    expect(inCategory('Đi chợ','Ăn ngoài'), isFalse);
+  });
   test('Chuyển giữa hai ví luôn hiện trên lịch, chỉ phí làm giảm số dư', () {
     final book = Book();
     book.data['cashOpening'] = {'date':'2026-10-01', 'amount':5000000};

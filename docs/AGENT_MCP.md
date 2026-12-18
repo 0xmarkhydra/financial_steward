@@ -6,6 +6,7 @@
 |---|---|
 | “Alo”, “cảm ơn” | Không ghi giao dịch. Chế độ trợ lý có thể dùng ngữ cảnh tài chính đã cấp quyền. |
 | “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Với câu hỏi khớp bộ phân tích chi tiêu, máy chủ cộng từ chỉ mục theo ngày Việt Nam, trừ tiền hoàn, tính phí chuyển nội bộ. “Nay tôi tiêu gì rồi?” kèm chi tiết theo danh mục, không kèm ghi chú. Chỉ tính khoản đã ghi đến hôm nay. |
+| “Tháng này ăn ngoài bao nhiêu?”, “Còn ăn nhà?”, “Tháng trước thì sao?” | Giữ kỳ hoặc danh mục của câu hỏi liền trước. Tính chi ròng theo nhánh, trả tối đa 5 nhóm con khi chưa đặt hạn mức. Báo số khoản ăn uống chưa rõ nơi dùng, không tự cộng chúng vào ăn ngoài. |
 | “Mua sách 150k bằng thẻ tín dụng VCB” | Tra thẻ có sẵn rồi dùng record_card_purchase. Ghi chi và tăng dư nợ, không trừ ví. Thẻ trùng tên: chọn trong chi tiết thẻ. Không tự sửa sao kê đã phát hành. |
 | Hoàn 50k về thẻ rồi trả 100k tiền gốc | Hoàn trừ chi và dư nợ; trả gốc chỉ giảm dư nợ và tiền ví. Dư nợ âm cần đối chiếu trước khi ghi. |
 | “40k tiền cacao” khi bắt đầu chat | Tự ghi nếu Cú nhận đúng khoản chi rõ ràng, không trùng, không phải câu hỏi hoặc lời sửa. Chỉ hiện biên nhận khi máy chủ báo thành công. |

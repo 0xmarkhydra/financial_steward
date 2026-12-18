@@ -48,6 +48,50 @@ String short(int n) {
 int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
 int spending(J t) => t['refundOf'] != null ? -numOf(t['amount']) :
     t['type'] == 'expense' ? numOf(t['amount']) : 0;
+// Mirror the server's explicit category hierarchy for offline budgets.
+bool inCategory(String? category, String group) {
+  if (category == null) return false;
+  const aliases = {
+    'ăn tại nhà': 'ăn nhà', 'cafe': 'cà phê', 'cafe sữa': 'cà phê sữa',
+    'ca cao': 'cacao', 'xăng xe': 'xăng', 'học tập': 'giáo dục',
+    'y tế': 'sức khỏe', 'sức khoẻ': 'sức khỏe',
+  };
+  const parents = {
+    'ăn ngoài': 'ăn uống', 'ăn nhà': 'ăn uống', 'đồ ăn': 'ăn uống',
+    'ăn sáng': 'ăn uống', 'ăn trưa': 'ăn uống', 'ăn tối': 'ăn uống',
+    'ăn vặt': 'ăn uống', 'đồ uống': 'ăn uống', 'cà phê': 'đồ uống',
+    'trà sữa': 'đồ uống', 'cacao': 'đồ uống', 'cà phê sữa': 'cà phê',
+    'cà phê đen': 'cà phê', 'cà phê đá': 'cà phê', 'đi chợ': 'ăn nhà',
+    'thực phẩm': 'ăn nhà', 'nhà hàng': 'ăn ngoài', 'xăng': 'đi lại',
+    'taxi': 'đi lại', 'xe buýt': 'đi lại', 'giao thông': 'đi lại',
+    'thuê nhà': 'nhà ở', 'điện nước': 'nhà ở', 'tiền nhà': 'nhà ở',
+    'cưới': 'hiếu hỉ', 'đám cưới': 'hiếu hỉ', 'đám tang': 'hiếu hỉ',
+    'mừng cưới': 'hiếu hỉ', 'quà biếu': 'hiếu hỉ', 'mừng tuổi': 'hiếu hỉ',
+    'thuốc': 'sức khỏe', 'khám bệnh': 'sức khỏe', 'học phí': 'giáo dục',
+    'phần mềm': 'công nghệ', 'ai': 'công nghệ',
+  };
+  String key(String s) {
+    final name = s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    return aliases[name] ?? name;
+  }
+  final wanted = key(group);
+  if (key(category) == wanted) return true;
+  String? root;
+  for (final part in category.split('>')) {
+    var node = key(part);
+    if (node.isEmpty) continue;
+    if (node == wanted) return true;
+    var found = false;
+    while (parents.containsKey(node)) {
+      node = parents[node]!;
+      if (node == wanted) found = true;
+    }
+    root ??= node;
+    if (root == node && found) return true;
+  }
+  return false;
+}
+
 String transactionTitle(J t) => t['refundOf'] == null ? t['category'] : 'Hoàn tiền · ${t["category"]}';
 
 int numOf(dynamic x) => (x as num?)?.round() ?? 0;
@@ -1338,7 +1382,7 @@ class Book {
     if (now.hour < 18) {
       for (final budget in items('budgets')) {
         final limit = numOf(budget['limit']);
-        final used = total(expenses.where((e) => e.spendingCategory == budget['category']).map((e) => e.spent));
+        final used = total(expenses.where((e) => inCategory(e.spendingCategory, budget['category'])).map((e) => e.spent));
         if (limit > 0 && used >= limit * .8) {
           return 'Tháng này, ${budget['category']} đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }

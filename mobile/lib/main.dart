@@ -3303,7 +3303,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }
@@ -3951,7 +3951,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         RegExp(
           r'^(còn |thế )?(hôm nay|nay|hôm qua|tháng này|tháng trước)( thì sao)?$',
         ).hasMatch(query);
-    final spending =
+    final spendingQuery =
         RegExp(r'(^| )(chi|tiêu|mua|xài)( |$)').hasMatch(query) &&
         RegExp(
           r'(^| )(gì|bao nhiêu|mấy|những khoản|hết nhiêu|liệt kê|xem|tổng)( |$)',
@@ -3962,7 +3962,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     lastWasSpending =
         file == null &&
         scope == null &&
-        (followUp || (period != null && spending &&
+        (followUp || (period != null && spendingQuery &&
             (b.demo || query.split(' ').every(const {
               'hôm', 'nay', 'qua', 'tháng', 'này', 'trước', 'tôi', 'mình', 'đã',
               'chi', 'tiêu', 'mua', 'xài', 'gì', 'bao', 'nhiêu', 'mấy', 'những',
@@ -3990,19 +3990,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ? today
               : start;
       final from = iso(start), to = iso(end);
-      final rows = b
-          .items('transactions')
-          .where(
-            (x) =>
-                x['type'] == 'expense' &&
-                x['date'] is String &&
-                (x['date'] as String).compareTo(from) >= 0 &&
-                (x['date'] as String).compareTo(to) <= 0,
-          );
       final sums = <String, int>{};
-      for (final x in rows) {
-        final label = x['category'] as String;
-        sums[label] = (sums[label] ?? 0) + numOf(x['amount']);
+      for (final e in b.events(today)) {
+        if (e.spent == 0 || e.day.compareTo(from) < 0 || e.day.compareTo(to) > 0) continue;
+        final label = e.spendingCategory!;
+        sums[label] = (sums[label] ?? 0) + e.spent;
       }
       final when = switch (period) {
         'hôm qua' => 'Hôm qua',
@@ -4025,7 +4017,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         sums.isEmpty
             ? '$when bạn chưa ghi khoản chi nào.'
             : [
-              '$when bạn đã chi ${cash(total(sums.values))}.',
+              total(sums.values) < 0
+                  ? '$when tiền hoàn vượt chi ${cash(-total(sums.values))}.'
+                  : '$when bạn đã chi ${cash(total(sums.values))}.',
               if (!query.contains('bao nhiêu') || query.contains('gì')) ...[
                 '',
                 for (final row in details.take(10))

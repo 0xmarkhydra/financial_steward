@@ -145,7 +145,7 @@ extension ReceiptConversation on Home {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              "${report['status']} · ${localDate(report['date'])}",
+              "${hide ? report['status'].toString().split(' · ').first : report['status']} · ${localDate(report['date'])}",
               style: TextStyle(color: muted, fontSize: 13),
             ),
             const SizedBox(height: 8),

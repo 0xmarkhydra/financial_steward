@@ -430,9 +430,10 @@ void main() {
       book.data = {'transactions': [
         {'date': iso(book.today), 'category': 'Cacao', 'amount': 40000, 'type': 'expense', 'note': 'riêng tư'},
         {'date': iso(book.today), 'category': 'Ăn sáng', 'amount': 30000, 'type': 'expense'},
+        {'date': iso(book.today), 'category': 'Cacao', 'amount': 10000, 'type': 'income', 'refundOf':'buy'},
         {'date': iso(book.today), 'category': 'Lương', 'amount': 1000000, 'type': 'income'},
         {'date': '2020-01-01', 'category': 'Cũ', 'amount': 90000, 'type': 'expense'},
-      ]};
+      ], 'transfers':[{'date':iso(book.today), 'from':'Bank', 'to':'Ví','amount':1000000,'fee':3000}]};
     });
     await t.pumpAndSettle();
     await t.tap(find.text('Trợ lý'));
@@ -442,7 +443,7 @@ void main() {
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(home.chat.last, allOf(contains('70.000 ₫'), contains('Cacao'), contains('Ăn sáng')));
+    expect(home.chat.last, allOf(contains('63.000 ₫'), contains('Cacao'), contains('Ăn sáng'), contains('Phí chuyển tiền')));
     expect(home.chat.last, isNot(anyOf(contains('Lương'), contains('Cũ'), contains('riêng tư'))));
     home.ask('Còn hôm qua?');
     await t.pumpAndSettle();

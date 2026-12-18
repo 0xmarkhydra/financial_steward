@@ -2557,7 +2557,7 @@ extension Panels on Home {
   Widget record(String k, J x) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
-      final spent = total(month.where((e) => e.spendingCategory == name).map((e) => e.spent));
+      final spent = total(month.where((e) => inCategory(e.spendingCategory, name)).map((e) => e.spent));
       final limit = numOf(x['limit']);
       final remaining = limit - spent;
       final color = remaining < 0 ? red : incomeColor;

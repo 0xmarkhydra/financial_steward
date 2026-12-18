@@ -183,6 +183,51 @@ void main() {
     expect(home.pendingPhotos,hasLength(50));
     expect(home.pendingPhotos.last['date'],'2026-12-16');
   });
+  testWidgets('10 ảnh cùng số tiền vẫn chọn đúng ảnh, quét lại không nhân đôi', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'user';
+    });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":1.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'thumbnail') return null;
+      expectSync(call.method, 'scan');
+      return {'more': false, 'cursor': 2.0, 'scanned': 12, 'texts': [
+        for (var i=0; i<10; i++) {
+          'asset':'image-$i', 'clear':false,
+          'created':DateTime.utc(2026,12,15,9,i).millisecondsSinceEpoch/1000,
+          'text':'Chuyển khoản thành công 20.000 VND',
+        },
+        {'asset':'other','created':1.0,'text':'ảnh khác'},
+      ]};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    await home.scanPhotos(todayOnly:true);
+    await t.pumpAndSettle();
+    expect(home.pendingPhotos, hasLength(10));
+    expect(home.receipts['cursor'],2.0);
+    expect(home.receipts['report'],contains('10 đã thấy'));
+    expect(home.receipts['report'],contains('1 không đọc được'));
+    expect(home.receipts['report'],contains('1 chưa nhận ra'));
+    expect(find.text('Phân loại'), findsWidgets);
+    final row = find.byKey(ValueKey("classify-${home.pendingPhotos[8]['id']}"));
+    await t.ensureVisible(row);
+    await t.pumpAndSettle();
+    await t.tap(row);
+    await t.pumpAndSettle();
+    expect(home.entryPhoto?['asset'],'image-8');
+    expect(home.pendingPhotos, hasLength(10));
+    expect(home.entryPhoto?['time'],'16:08');
+  });
   test('ảnh chuyển khoản chỉ tạo bản nháp, không giữ số tài khoản', () {
     final day = DateTime(2026,12,17);
     const receipt = 'Chuyển khoản thành công\n250.000 VND\n16/12/2026\nSTK 0987654321\nMã GD ABC123';

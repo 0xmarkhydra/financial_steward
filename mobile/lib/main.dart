@@ -2783,7 +2783,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   });
 
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
-    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? 1 : 0);
+    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? pendingPhotos.length : 0);
     final still = MediaQuery.disableAnimationsOf(page);
     return Stack(
       children: [
@@ -2819,7 +2819,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
                 itemCount: count,
                 itemBuilder: (context, i) {
-                  if (showPhoto && i == count - 1) return photoQuestion();
+                  if (showPhoto && i >= chat.length) return photoQuestion(i - chat.length);
                   if (financeCards.containsKey(i)) return financeCard(i);
                   if (i == chat.length) {
                     if (decision != null) return financeCard(null);
@@ -2968,6 +2968,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
+          if (scanning)
+            const LinearProgressIndicator(
+              semanticsLabel: 'Đang kiểm tra ảnh trên iPhone',
+              minHeight: 2,
+            ),
           Expanded(
             child:
                 chat.isEmpty && chatFiles.isNotEmpty
@@ -3026,7 +3031,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           else if (entryPhoto != null)
             InputChip(
               label: Text(
-                '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} · Gửi cùng tin nhắn',
+                '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} ${entryPhoto!['time'] ?? ''} · Đã chọn',
+                overflow: TextOverflow.ellipsis,
               ),
               onDeleted: () => update(clearEntry),
             ),
@@ -3616,9 +3622,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           r'^(chi|thu)\s+[^0-9?]+$',
           caseSensitive: false,
         ).hasMatch(raw.trim());
+    if (replyToPhoto && pendingPhotos.length > 1) {
+      ScaffoldMessenger.of(page).showSnackBar(
+        const SnackBar(content: Text('Chọn ảnh cần phân loại trước khi gửi.')),
+      );
+      return;
+    }
     final J? photo =
         replyToPhoto
-            ? pendingPhotos.first
+            ? pendingPhotos.single
             : typed
             ? entryPhoto
             : null;

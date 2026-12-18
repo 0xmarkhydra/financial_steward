@@ -7,7 +7,12 @@ const _vault = FlutterSecureStorage(
   ),
 );
 
-J? transferDraft(String text, DateTime today, {bool useFallbackDate = true}) {
+J? transferDraft(
+  String text,
+  DateTime today, {
+  bool useFallbackDate = true,
+  String? asset,
+}) {
   var s = text.toLowerCase();
   for (final group in [
     'aàáảãạăằắẳẵặâầấẩẫậ',
@@ -47,7 +52,7 @@ J? transferDraft(String text, DateTime today, {bool useFallbackDate = true}) {
         r'(?:ma giao dich|ma gd|so tham chieu|transaction id)\s*:?\s*([a-z0-9-]{6,40})',
       ).firstMatch(s)?[1];
   return {
-    'key': [iso(date), amount, ref ?? s.hashCode].join(':'),
+    'key': [iso(date), amount, ref ?? asset ?? s.hashCode].join(':'),
     'amount': amount,
     if (d != null || useFallbackDate) 'date': iso(date),
     if (ref != null &&
@@ -73,17 +78,19 @@ extension Receipts on Home {
     if (b.isReminderSession(generation, owner)) update(() => receipts = state);
   }
 
-  Future<void> scanPhotos() async {
+  Future<void> scanPhotos({bool todayOnly = false}) async {
     if (!b.supportsNotifications ||
         b.demo ||
         !active ||
         deviceLocked ||
         obscured ||
         scanning ||
+        aiBusy ||
+        entryPhoto != null ||
         b.userId.isEmpty) {
       return;
     }
-    scanning = true;
+    update(() => scanning = true);
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() =>
         mounted &&
@@ -96,10 +103,23 @@ extension Receipts on Home {
       if (!current() || stored == null) return;
       var state = jsonDecode(stored) as J;
       update(() => receipts = state);
-      while (current() && state['cursor'] != null) {
+      var scanned = 0, unreadable = 0, unmatched = 0, duplicate = 0;
+      final today = b.today;
+      final start =
+          DateTime.utc(
+                today.year,
+                today.month,
+                today.day,
+              ).subtract(const Duration(hours: 7)).millisecondsSinceEpoch /
+              1000 -
+          .001;
+      final oldCursor = state['cursor'] as num?;
+      // A manual review must not skip an older, unprocessed backlog.
+      num? cursor = todayOnly && oldCursor != null ? start : oldCursor;
+      while (current() && cursor != null) {
         final batch = await _photos.invokeMapMethod<String, dynamic>(
           'scan',
-          state['cursor'],
+          cursor.toDouble(),
         );
         if (!current() || receipts != state) return;
         if (batch == null) {
@@ -111,7 +131,11 @@ extension Receipts on Home {
         }
         final queue = [...pendingPhotos],
             seen = List<String>.from(state['seen'] ?? []);
-        for (final image in batch['texts']) {
+        final texts = batch['texts'] as List;
+        final count = batch['scanned'] as int? ?? texts.length;
+        scanned += count;
+        unreadable += count - texts.length;
+        for (final image in texts) {
           final String text = image['text'];
           final created = DateTime.fromMillisecondsSinceEpoch(
             (image['created'] * 1000).round(),
@@ -120,14 +144,32 @@ extension Receipts on Home {
           final draft = transferDraft(
             text,
             DateTime(created.year, created.month, created.day),
+            asset: image['asset'],
           );
-          if (draft == null ||
-              seen.contains(draft['key']) ||
-              queue.any((e) => e['key'] == draft['key'])) {
+          if (draft == null) {
+            unmatched++;
             continue;
           }
-          if (image['clear'] == true && draft['outgoing'] == true) {
-            final label = await _photos.invokeMethod<String>('classify', text);
+          if (seen.contains(draft['key']) ||
+              queue.any(
+                (e) =>
+                    e['key'] == draft['key'] ||
+                    (image['asset'] != null && e['asset'] == image['asset']),
+              )) {
+            duplicate++;
+            continue;
+          }
+          draft['time'] =
+              '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
+          if (!todayOnly &&
+              image['clear'] == true &&
+              draft['outgoing'] == true) {
+            String? label;
+            try {
+              label = await _photos.invokeMethod<String>('classify', text);
+            } on PlatformException {
+              // Keep this draft for review and continue with the rest of the batch.
+            }
             if (!current() || receipts != state) return;
             final category =
                 const {
@@ -146,19 +188,47 @@ extension Receipts on Home {
           seen.add(draft['key']);
           queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
         }
-        if (batch['cursor'] <= state['cursor'] && batch['more'] == true) {
+        if (batch['cursor'] <= cursor && batch['more'] == true) {
           throw StateError('cursor');
         }
+        cursor = batch['cursor'] as num;
+        queue.sort((a, b) {
+          final day = (a['date'] as String).compareTo(b['date'] as String);
+          if (day != 0) return day;
+          return (a['time'] as String? ?? '').compareTo(
+            b['time'] as String? ?? '',
+          );
+        });
         state = {
+          ...state,
           'pending': queue,
-          'cursor': batch['cursor'],
+          'cursor': todayOnly ? oldCursor : cursor,
+          if (scanned > 0 || todayOnly)
+            'report': [
+              'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
+              '${scanned - unmatched - unreadable - duplicate} giao dịch mới',
+              if (duplicate > 0) '$duplicate đã thấy',
+              if (unmatched > 0) '$unmatched chưa nhận ra giao dịch',
+              if (unreadable > 0) '$unreadable không đọc được trên máy',
+            ].join(' · '),
           'seen': seen.reversed.take(500).toList().reversed.toList(),
         };
         await saveQueue(state);
         if (receipts != state) return;
         if (batch['more'] != true) break;
       }
-      if (current() && state['cursor'] != null) await recordPhotos();
+      if (current() && state['cursor'] != null) {
+        if (!todayOnly) await recordPhotos();
+        if (current() && (scanned > 0 || todayOnly)) {
+          final report =
+              '${state['report']} · ${pendingPhotos.length} đang chờ';
+          if (todayOnly || tab != 2 || pendingPhotos.isEmpty) {
+            ScaffoldMessenger.of(
+              page,
+            ).showSnackBar(SnackBar(content: Text(report)));
+          }
+        }
+      }
     } catch (_) {
       if (current()) {
         update(
@@ -353,6 +423,20 @@ extension Receipts on Home {
         }
       }),
     ),
+    if (receipts['cursor'] != null)
+      action(
+        'Quét lại ảnh hôm nay',
+        Icons.refresh_rounded,
+        () => run(() async {
+          if (scanning || aiBusy || entryPhoto != null) {
+            throw 'Hãy hoàn tất thao tác đang mở rồi quét lại.';
+          }
+          await scanPhotos(todayOnly: true);
+          if (mounted && active && !deviceLocked) go(2);
+        }),
+        'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
+      ),
+    if (receipts['report'] is String) txt(receipts['report'], 13, muted),
     action(
       'Dọn ảnh chụp màn hình',
       Icons.cleaning_services_outlined,
@@ -371,14 +455,6 @@ extension Receipts on Home {
     final protected = pendingPhotos.map((e) => e['asset']).toSet();
     final rows = items.where((e) => !protected.contains(e['id'])).toList();
     final selected = rows.map((e) => e['id'] as String).toSet();
-    Widget preview(String asset) => FutureBuilder<Uint8List?>(
-      future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
-      builder:
-          (_, snapshot) =>
-              snapshot.data == null
-                  ? const Icon(Icons.image_outlined)
-                  : Image.memory(snapshot.data!),
-    );
     await sheet('Dọn ảnh', [
       txt(
         rows.isEmpty
@@ -410,7 +486,10 @@ extension Receipts on Home {
                         final item = rows[index];
                         final String asset = item['id'];
                         return ListTile(
-                          leading: SizedBox(width: 48, child: preview(asset)),
+                          leading: SizedBox(
+                            width: 48,
+                            child: receiptPreview(asset),
+                          ),
                           title: Text(
                             item['name'],
                             overflow: TextOverflow.ellipsis,
@@ -428,7 +507,7 @@ extension Receipts on Home {
                                 builder:
                                     (_) => Dialog(
                                       child: InteractiveViewer(
-                                        child: preview(asset),
+                                        child: receiptPreview(asset),
                                       ),
                                     ),
                               ),
@@ -482,46 +561,121 @@ extension Receipts on Home {
     'pending': pendingPhotos.where((e) => e['id'] != item['id']).toList(),
   });
 
-  Widget photoQuestion() {
-    final J item = pendingPhotos.first;
+  Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
+    future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
+    builder:
+        (_, snapshot) =>
+            snapshot.data == null
+                ? const Icon(Icons.image_outlined)
+                : Image.memory(snapshot.data!),
+  );
+
+  Widget photoQuestion(int index) {
+    final J item = pendingPhotos[index];
     final date = DateTime.parse(item['date']);
-    return box(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final asset = item['asset'] as String?;
+    final count = pendingPhotos.length;
+    final startDay =
+        index == 0 || pendingPhotos[index - 1]['date'] != item['date'];
+    return Column(
+      key: ValueKey(item['id']),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (startDay)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: txt(
+              'Ảnh chuyển khoản · ${dm(date)}/${date.year}',
+              13,
+              chatMuted,
+              FontWeight.w600,
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: dark ? const Color(0xff192a4b) : const Color(0xfff4f7fb),
+            borderRadius: BorderRadius.circular(18),
+            child: Row(
+              children: [
+                if (asset != null)
+                  IconButton(
+                    tooltip: 'Xem ảnh ${index + 1}',
+                    onPressed:
+                        () => showDialog<void>(
+                          context: page,
+                          builder:
+                              (_) => Dialog(
+                                child: InteractiveViewer(
+                                  child: receiptPreview(asset),
+                                ),
+                              ),
+                        ),
+                    icon: SizedBox(
+                      width: 36,
+                      height: 48,
+                      child: receiptPreview(asset),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 12),
+                Expanded(
+                  child: InkWell(
+                    onTap: busy ? null : () => startEntry(date, photo: item),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        txt(
+                          money(item['amount']),
+                          16,
+                          chatInk,
+                          FontWeight.bold,
+                        ),
+                        txt(
+                          [
+                            if (item['time'] != null) item['time'],
+                            'Ảnh ${index + 1}/$count',
+                          ].join(' · '),
+                          12,
+                          chatMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: ValueKey('classify-${item['id']}'),
+                  onPressed: busy ? null : () => startEntry(date, photo: item),
+                  child: const Text('Phân loại'),
+                ),
+                IconButton(
+                  tooltip: 'Bỏ qua ảnh ${index + 1}',
+                  icon: Icon(Icons.close_rounded, color: chatMuted, size: 18),
+                  onPressed: busy ? null : () => run(() => dismissPhoto(item)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (index == count - 1) ...[
+          if (receipts['report'] is String)
+            txt(receipts['report'], 12, chatMuted),
+          gap(6),
           txt(
-            'Ảnh trên iPhone · ${dm(date)} · ${pendingPhotos.length} chờ phân loại',
+            count == 1
+                ? 'Khoản này là gì? Ví dụ: “Chi ăn trưa”.'
+                : '$count ảnh chờ phân loại. Chạm từng khoản để trả lời.',
+            15,
+            chatInk,
+            FontWeight.w600,
+          ),
+          txt(
+            'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết. Cú hỏi trước khi xóa ảnh đã ghi sổ.',
             12,
-            muted,
-          ),
-          gap(6),
-          txt(
-            'Khoản ${cash(item['amount'])} này là gì?',
-            18,
-            ink,
-            FontWeight.bold,
-          ),
-          gap(6),
-          txt(
-            'Trả lời ngay, ví dụ “Chi ăn trưa”. AI nhận ngày, số tiền và lời bạn viết. Ghi xong, Cú sẽ yêu cầu xóa ảnh.',
-            14,
-            muted,
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton(
-                onPressed: busy ? null : () => startEntry(date, photo: item),
-                child: const Text('Phân loại'),
-              ),
-              TextButton(
-                onPressed: busy ? null : () => run(() => dismissPhoto(item)),
-                child: const Text('Bỏ qua'),
-              ),
-            ],
+            chatMuted,
           ),
         ],
-      ),
+      ],
     );
   }
 }

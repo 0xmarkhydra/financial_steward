@@ -598,6 +598,7 @@ extension AppDelegate {
     request.isNetworkAccessAllowed = false
     request.deliveryMode = .highQualityFormat
     var texts = [[String: Any]]()
+    var scanned = 0
     var cursor = since
     var more = false
     assets.enumerateObjects { asset, index, stop in
@@ -609,6 +610,7 @@ extension AppDelegate {
         return
       }
       autoreleasepool {
+        scanned += 1
         cursor = created
         PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) {
           data, _, orientation, _ in
@@ -627,7 +629,8 @@ extension AppDelegate {
         }
       }
     }
-    return ["cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts]
+    return ["cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts, "scanned": scanned,
+            "limited": PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited]
   }
 }
 

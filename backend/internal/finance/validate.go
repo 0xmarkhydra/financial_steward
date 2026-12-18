@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const maxRecords = 100000
+const MaxRecords = 100000
 const maxAmount = float64(9_000_000_000_000_000)
 
 type Installment struct {
@@ -242,6 +242,13 @@ var legacyShare = regexp.MustCompile(`^([1-9]|1[0-2])$`)
 
 func Decode(raw []byte) (Data, error) {
 	var d Data
+	// Large JSONB books otherwise repeatedly copy the whole transaction slice.
+	// This is only a bounded capacity hint, never a substitute for validation.
+	if len(raw) >= 256<<10 {
+		if n := bytes.Count(raw, []byte(`"type":`)); n > 0 {
+			d.Transactions = make([]Transaction, 0, min(n+12, len(raw)/64, MaxRecords))
+		}
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&d); err != nil {
@@ -299,7 +306,7 @@ func (d Data) Validate() error {
 	if d.Version != 1 {
 		return errors.New("unsupported data version")
 	}
-	if len(d.Debts) > 10000 || len(d.Transactions) > maxRecords || len(d.Payments) > maxRecords || len(d.Budgets) > 1000 {
+	if len(d.Debts) > 10000 || len(d.Transactions) > MaxRecords || len(d.Payments) > MaxRecords || len(d.Budgets) > 1000 {
 		return errors.New("too many records")
 	}
 	if d.CashOpening != nil && (!validDate(d.CashOpening.Date) || !amount(d.CashOpening.Amount)) {
@@ -342,7 +349,7 @@ func (d Data) Validate() error {
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
 	}
-	ids := make(map[string]bool, len(d.Debts)+len(d.Transactions)+len(d.Payments))
+	ids := make(map[string]bool, len(d.Debts))
 	totals := map[string]float64{}
 	for _, v := range d.Debts {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||
@@ -381,7 +388,7 @@ func (d Data) Validate() error {
 			return errors.New("invalid debt kind")
 		}
 	}
-	ids = map[string]bool{}
+	ids = make(map[string]bool, len(d.Transactions)+len(d.Transfers))
 	cards := map[string]string{}
 	for _, debt := range d.Debts {
 		if debt.Kind == "card" {
@@ -443,7 +450,7 @@ func (d Data) Validate() error {
 			}
 		}
 	}
-	ids = map[string]bool{}
+	ids = make(map[string]bool, len(d.Payments))
 	for _, v := range d.Payments {
 		if !unique(ids, v.ID) || !validDate(v.Date) || (v.Period != "" && (len(v.Period) != 7 || v.Period[4] != '-' || !validDate(v.Period+"-01"))) || !amount(v.Principal) || !amount(v.Interest) || !amount(v.Fee) || (v.Principal+v.Interest+v.Fee) <= 0 || len(v.Note) > 2000 {
 			return errors.New("invalid payment record")

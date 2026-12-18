@@ -59,6 +59,16 @@ func TestSpendingLoad(t *testing.T) {
 				writes = append(writes, written)
 			}
 			read()
+			if size == finance.MaxRecords {
+				_, err := a.writeMCP(ctx, owner, "record_transaction", map[string]any{"requestKey": "over-capacity", "type": "expense", "category": "Taxi", "amount": float64(50000)}, nil)
+				if err == nil {
+					t.Fatal("accepted transaction beyond book limit")
+				}
+				var receipts int
+				if err := db.QueryRow("SELECT count(*) FROM mcp_write_receipts WHERE user_id=$1", owner).Scan(&receipts); err != nil || receipts != samples+1 {
+					t.Fatal("rejected transaction produced receipt", receipts, err)
+				}
+			}
 			if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Pairs != size {
 				t.Fatal(report, err)
 			}

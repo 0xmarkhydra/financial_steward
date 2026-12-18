@@ -1229,17 +1229,35 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if expected != nil && revision != *expected {
 		return nil, fmt.Errorf("state changed")
 	}
-	// Do not transfer the entire book for a retry or a stale proposal.
-	if err = tx.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", userID).Scan(&raw); err != nil {
-		return nil, fmt.Errorf("cannot load financial state")
+	appendOnly := name == "record_transaction" || name == "record_transactions"
+	// Only use validated revisions with current ledger and spending checkpoints.
+	// An explicit wallet may change the wallet count; validate the whole book then.
+	compact := false
+	items, _ := args["items"].([]any)
+	explicitWallet := args["wallet"] != nil || slices.ContainsFunc(items, func(item any) bool {
+		row, _ := item.(map[string]any)
+		return row["wallet"] != nil
+	})
+	if appendOnly && !explicitWallet {
+		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('version',s.data->'version','preferences',s.data->'preferences')
+ FROM financial_states s JOIN ledger_checkpoint l USING(user_id)
+ LEFT JOIN spend_index i USING(user_id)
+ WHERE s.user_id=$1 AND s.revision=l.revision
+ AND (i.user_id IS NULL OR (i.revision=s.revision AND i.path_version=1))`, userID).Scan(&raw)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		compact = err == nil
+	}
+	if !compact {
+		if err = tx.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", userID).Scan(&raw); err != nil {
+			return nil, fmt.Errorf("cannot load financial state")
+		}
 	}
 	previous, err := finance.Decode(raw)
 	if err != nil {
 		return nil, err
 	}
-	// These two operations only append validated transactions. Other tools can
-	// mutate existing nested slices and need an independent before image.
-	appendOnly := name == "record_transaction" || name == "record_transactions"
 	next := previous
 	if !appendOnly {
 		next, err = finance.Decode(raw)
@@ -1286,8 +1304,28 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err != nil {
 		return nil, fmt.Errorf("cannot serialize state")
 	}
-	if _, err = tx.ExecContext(ctx, update, raw, revision, userID); err != nil {
+	params := []any{raw, revision, userID}
+	if compact {
+		ids := make([]string, len(added))
+		for i, row := range added {
+			if row.CardID != "" || row.RefundOf != "" || row.Wallet != "" && row.Wallet != previous.Preferences.DefaultWallet {
+				return nil, fmt.Errorf("unexpected linked transaction")
+			}
+			ids[i] = row.ID
+		}
+		// Check the remaining cross-record invariants without sending old
+		// transactions to Go. IDs share a namespace with internal transfers.
+		update += ` AND coalesce(jsonb_array_length(nullif(data->'transactions','null'::jsonb)),0) <= $4
+ AND NOT (jsonb_path_query_array(data,'$.transactions[*].id') ?| $5::text[])
+ AND NOT (jsonb_path_query_array(data,'$.transfers[*].id') ?| $5::text[])`
+		params = append(params, finance.MaxRecords-len(added), ids)
+	}
+	written, err := tx.ExecContext(ctx, update, params...)
+	if err != nil {
 		return nil, fmt.Errorf("cannot update state")
+	}
+	if n, e := written.RowsAffected(); e != nil || n != 1 {
+		return nil, fmt.Errorf("transaction limit or duplicate ID")
 	}
 	for _, c := range financeStateChanges(from, to) {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO financial_journal (user_id,revision,event_type,action,record_id,title,amount) VALUES ($1,$2,$3,$4,$5,$6,$7)", userID, revision, c.Kind, c.Action, c.ID, c.Title, c.Amount); err != nil {

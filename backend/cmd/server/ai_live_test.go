@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"io"
+	"math"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +39,33 @@ func TestLiveSteward(t *testing.T) {
 	if a.aiClient == nil {
 		t.Fatal("AI not configured")
 	}
+	var total liveUsage
+	a.aiClient.Transport = testRoundTrip(func(req *http.Request) (*http.Response, error) {
+		total.calls++
+		if strings.HasSuffix(req.URL.Path, "/chat/completions") {
+			var data map[string]json.RawMessage
+			err := json.NewDecoder(req.Body).Decode(&data)
+			req.Body.Close()
+			if err != nil {
+				return nil, err
+			}
+			if string(data["stream"]) == "true" {
+				data["stream_options"] = json.RawMessage(`{"include_usage":true}`)
+			}
+			raw, err := json.Marshal(data)
+			if err != nil {
+				return nil, err
+			}
+			req = req.Clone(req.Context())
+			req.Body = io.NopCloser(bytes.NewReader(raw))
+			req.ContentLength = int64(len(raw))
+		}
+		res, err := http.DefaultTransport.RoundTrip(req)
+		if err == nil && res.StatusCode == 200 {
+			res.Body = &meterBody{body: res.Body, total: &total}
+		}
+		return res, err
+	})
 	readBook := func() finance.Data {
 		t.Helper()
 		var raw []byte
@@ -52,6 +83,12 @@ func TestLiveSteward(t *testing.T) {
 	defer func() {
 		if n := len(latency); n > 0 {
 			slices.Sort(latency)
+			t.Logf("calls=%d measured=%d input=%d cached=%d output=%d", total.calls, total.measured, total.input, total.cached, total.output)
+			if cost, ok := total.cost(os.Getenv("STEWARD_USD_PER_MILLION")); ok {
+				t.Logf("estimated USD/turn=%.6f", cost/float64(n))
+			} else {
+				t.Log("USD/turn unavailable: missing usage or prices")
+			}
 			t.Logf("turns=%d expectedAction=%d/%d asked=%d/%d p95=%s category=%d/%d", n, correct, n, questions, n, latency[(n*95+99)/100-1], matched, classified)
 		}
 	}()
@@ -124,9 +161,11 @@ func TestLiveSteward(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Accept", "application/x-ndjson")
 			out := httptest.NewRecorder()
+			before := total
 			started := time.Now()
 			a.withAuth(a.aiReminderProposal)(out, req)
 			latency = append(latency, time.Since(started))
+			t.Logf("calls=%d measured=%d input=%d cached=%d output=%d", total.calls-before.calls, total.measured-before.measured, total.input-before.input, total.cached-before.cached, total.output-before.output)
 			var got struct {
 				Proposal     aiProposal
 				BalanceSaved bool
@@ -164,7 +203,7 @@ func TestLiveSteward(t *testing.T) {
 			if tc.name == "foreign" && !strings.ContainsAny(p.Message, "?？") {
 				t.Error("missing currency clarification")
 			}
-			t.Log(out.Code, p.Message)
+			t.Log("http", out.Code)
 			if out.Code != 200 || got.BalanceSaved || name != tc.want || p.Message == "" {
 				t.Fail()
 			}
@@ -314,5 +353,96 @@ func TestLiveSteward(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+type liveUsage struct{ calls, measured, input, cached, output int }
+
+func (u liveUsage) cost(prices string) (float64, bool) {
+	rates := strings.Split(prices, ",")
+	if len(rates) != 3 || u.calls == 0 || u.calls != u.measured {
+		return 0, false
+	}
+	var cost float64
+	for i, n := range []int{u.input - u.cached, u.cached, u.output} {
+		rate, err := strconv.ParseFloat(strings.TrimSpace(rates[i]), 64)
+		if n < 0 || err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
+			return 0, false
+		}
+		cost += float64(n) * rate / 1e6
+	}
+	return cost, true
+}
+
+// The app finishes on finish_reason. Only this synthetic test drains the final
+// provider usage event; never write the prompt or reply to diagnostic logs.
+type meterBody struct {
+	body  io.ReadCloser
+	buf   bytes.Buffer
+	total *liveUsage
+}
+
+func (m *meterBody) Read(p []byte) (int, error) {
+	n, err := m.body.Read(p)
+	m.buf.Write(p[:n])
+	return n, err
+}
+func (m *meterBody) Close() error {
+	defer m.body.Close()
+	if _, err := io.Copy(&m.buf, io.LimitReader(m.body, 65536)); err != nil {
+		return err
+	}
+	type details struct {
+		Cached int `json:"cached_tokens"`
+	}
+	type usage struct {
+		Prompt        *int    `json:"prompt_tokens"`
+		Completion    *int    `json:"completion_tokens"`
+		Input         *int    `json:"input_tokens"`
+		Output        *int    `json:"output_tokens"`
+		PromptDetails details `json:"prompt_tokens_details"`
+		InputDetails  details `json:"input_tokens_details"`
+	}
+	for _, line := range bytes.Split(m.buf.Bytes(), []byte("\n")) {
+		var event struct{ Usage *usage }
+		if json.Unmarshal(bytes.TrimPrefix(line, []byte("data:")), &event) != nil || event.Usage == nil {
+			continue
+		}
+		u := event.Usage
+		in, out, cached := u.Prompt, u.Completion, u.PromptDetails.Cached
+		if in == nil {
+			in, out, cached = u.Input, u.Output, u.InputDetails.Cached
+		}
+		if in != nil && out != nil && *in > 0 && *out >= 0 && cached >= 0 && cached <= *in {
+			m.total.measured++
+			m.total.input += *in
+			m.total.output += *out
+			m.total.cached += cached
+			break
+		}
+	}
+	return nil
+}
+
+func TestStreamUsageAfterFinish(t *testing.T) {
+	u := liveUsage{calls: 1}
+	body := &meterBody{body: io.NopCloser(strings.NewReader(`data: {"choices":[{"finish_reason":"stop","delta":{"content":"OK"}}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":800}}}
+
+data: [DONE]
+`)), total: &u}
+	if _, err := readAIStream(body, func(string) error { return nil }, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if cost, ok := u.cost("2,0.5,8"); !ok || math.Abs(cost-0.0012) > 1e-10 {
+		t.Fatal(cost, u)
+	}
+	u.calls++
+	if _, ok := u.cost("2,0.5,8"); ok {
+		t.Fatal("missing provider usage treated as free")
 	}
 }

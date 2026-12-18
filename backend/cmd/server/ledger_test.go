@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -137,6 +138,24 @@ func testLedger(t *testing.T, a *server, owner string) {
 			t.Fatal(err)
 		}
 		check(12, 2, 8)
+	}
+	d.Transactions = nil
+	for i := range 100 {
+		d.Transactions = append(d.Transactions, finance.Transaction{ID: strconv.Itoa(i), Wallet: "Ví " + strconv.Itoa(i), Date: "2026-12-18", Amount: 1000, Type: "expense", Category: "Ăn"})
+	}
+	d.Preferences.DefaultWallet = "Ví 1"
+	put(12, 200)
+	args := map[string]any{"requestKey": "wallet-bound", "type": "expense", "amount": float64(1000), "category": "Taxi", "wallet": "Ví mới"}
+	if _, err := a.writeMCP(ctx, owner, "record_transaction", args, nil); err == nil {
+		t.Fatal("accepted 101st wallet")
+	}
+	delete(args, "wallet")
+	res, err := a.writeMCP(ctx, owner, "record_transaction", args, nil)
+	if err != nil || res.(map[string]any)["record"].(finance.Transaction).Wallet != "Ví 1" {
+		t.Fatal("lost default wallet", err)
+	}
+	if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Revision != 14 || report.Pairs != 101 {
+		t.Fatal(report, err)
 	}
 	if _, err := a.db.Exec("DELETE FROM users WHERE id=$1", owner); err != nil {
 		t.Fatal(err)

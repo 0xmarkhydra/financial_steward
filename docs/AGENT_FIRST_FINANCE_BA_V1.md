@@ -118,3 +118,17 @@ Cùng lệnh TestSpendingLoad ở trên, nhánh mixed. PostgreSQL tạm, pool t�
 Báo cáo chỉ đọc dùng một snapshot REPEATABLE READ khi phiên bản chỉ mục khớp sổ. Nếu thiếu hoặc lệch, khóa sổ rồi đọc lại phiên bản chỉ mục trước khi dựng. Yêu cầu lặp kiểm tra biên nhận sau khi khóa, trước khi tải JSONB. Bản ghi theo lô kiểm tra cả sổ một lần sau khi kiểm từng dòng.
 
 100.000 dòng: p95 ghi tuần tự 261,84 ms, đồng thời vẫn trên 300 ms. Đọc đầu 1.397 ms, ghi đầu 1.090 ms. Đây là số đo cục bộ, không gồm HTTP hay mô hình; chưa chứng minh SLO staging, tìm kiếm lịch sử hoặc tải nhiều người dùng thực.
+
+### Ghi tăng dần trên sổ đã kiểm tra · 19/12/2026
+
+Trong backend: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestSpendingLoad$/^100000$/^mixed$' -v -count=3`. Cùng kịch bản trên. Ba lần chạy tách biệt với PostgreSQL tạm, mỗi lần gồm cả lượt tuần tự và lượt đồng thời:
+
+| Lần | p95 đọc đồng thời (ms) | p95 ghi A / B (ms) | p95 ghi tuần tự (ms) |
+|---:|---:|---:|---:|
+|1|67,29|130,59 / 130,66|93,65|
+|2|75,28|122,13 / 122,06|89,14|
+|3|66,78|125,53 / 125,57|90,23|
+
+Chỉ áp dụng cho record_transaction hoặc record_transactions không chỉ định ví và có ledger_checkpoint cùng phiên bản sổ, spend_index chưa tạo hoặc cùng phiên bản và path_version=1. Sau khi khóa sổ, Go chỉ tải version và preferences, kiểm tra dòng mới. PostgreSQL kiểm giới hạn 100.000 giao dịch và ID trên cả transactions và transfers ngay trong UPDATE. Ghi ví mặc định không tạo tên ví mới. Ví chỉ định, thay đổi có liên kết và mốc lệch vẫn phải đọc đủ sổ. Nếu logic kiểm tra sau này phụ thuộc thêm lịch sử, phải cập nhật điều kiện này hoặc tắt đường ghi tăng dần.
+
+Đã từ chối dòng 100.001, không tạo biên nhận hay bút toán; hai tài khoản đối soát đúng. Đọc lần đầu 1,62–1,79 giây, ghi lần đầu 1,10–1,34 giây vẫn vượt mục tiêu. Chưa đo trên staging. PostgreSQL vẫn ghi lại JSONB.

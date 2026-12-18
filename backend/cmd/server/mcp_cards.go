@@ -50,6 +50,8 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 	date, _ := out["asOf"].(string)
 	card := financeCard{Version: 1, Currency: "VND", Date: date}
 	switch name {
+	case "suggest_spending_budget":
+		return out["cashRoom"].(cashRoom).card(date, false)
 	case "get_financial_summary":
 		card.Type, card.Title, card.Status = "balance", "Số dư theo sổ", "Chưa có số dư đầu kỳ"
 		if value, ok := out["cashBalanceRecorded"].(*float64); ok && value != nil {
@@ -111,7 +113,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 
 func cardTool(name string) bool {
 	switch name {
-	case "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record":
+	case "suggest_spending_budget", "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record":
 		return true
 	}
 	return false

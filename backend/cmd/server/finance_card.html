@@ -48,12 +48,12 @@ function render(result){
     const tone=c.status==='Đã xóa'?'removed':transaction?(c.amount<0?'out':'in'):'';
     add(root,'div',sign+amount(c.amount),'amount '+tone);
   }
-  if((c.type==='debt'||c.type==='transfer') && typeof c.detail==='string')for(const line of c.detail.split('\n'))add(root,'small',line);
+  if((c.type==='spendable'||c.type==='debt'||c.type==='transfer') && typeof c.detail==='string')for(const line of c.detail.split('\n'))add(root,'small',line);
   for(const item of (c.rows||[])){
     const row=add(root,'div','','row');
     const label=add(row,'span',item.label);
     if(item.detail)add(label,'small',item.detail.replace(/^\d{4}-\d\d-\d\d/,date));
-    add(row,'strong',amount(item.amount));
+    add(row,'strong',(item.amount<0?'−':'')+amount(item.amount));
     if(c.type==='spending' && c.amount>0){
       const bar=add(root,'progress','');bar.max=c.amount;bar.value=item.amount;
       bar.setAttribute('aria-label',item.label);

@@ -206,6 +206,14 @@ extension ReceiptConversation on Home {
                   ),
                 ),
             ],
+            if (report['type'] == 'spendable' && report['detail'] is String)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  hide ? 'Đang ẩn chi tiết tài chính' : report['detail'],
+                  style: TextStyle(color: muted, fontSize: 13, height: 1.4),
+                ),
+              ),
             if (more > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 10),

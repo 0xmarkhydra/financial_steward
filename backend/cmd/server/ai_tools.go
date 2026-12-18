@@ -300,30 +300,8 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	}
 	p := message.NewPrinter(language.Vietnamese)
 	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
-	for _, v := range d.Debts {
-		if v.Balance <= 0 || v.CreatedAt > now.Format("2006-01-02") {
-			continue
-		}
-		question := ""
-		if v.Kind == "card" {
-			found := false
-			for _, statement := range v.CardStatements {
-				if statement.Period == now.Format("2006-01") {
-					found = true
-					break
-				}
-			}
-			if !found {
-				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
-			}
-		} else if v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months {
-			question = fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. Bạn đã trả hết hay có lịch trả mới?", v.Name, vnd(v.Balance))
-		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
-			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
-		}
-		if question != "" {
-			return "Các khoản đã có lịch còn **" + vnd(total) + "**. Chưa đủ dữ liệu để chốt tổng tháng này.\n\n" + question
-		}
+	if question := missingPaymentQuestion(d, now); question != "" {
+		return "Các khoản đã có lịch còn **" + vnd(total) + "**. Chưa đủ dữ liệu để chốt tổng tháng này.\n\n" + question
 	}
 	if cash != nil {
 		diff := *cash - total
@@ -1129,4 +1107,33 @@ func resolveStatement(d finance.Data, raw string, seen map[string]string) (*aiCa
 		finance.CardStatement
 	}{card.ID, row})
 	return &aiCall{Name: "set_card_statement", Arguments: string(args)}, ""
+}
+
+func missingPaymentQuestion(d finance.Data, now time.Time) string {
+	for _, v := range d.Debts {
+		if v.Balance <= 0 || v.CreatedAt > now.Format("2006-01-02") {
+			continue
+		}
+		question := ""
+		if v.Kind == "card" {
+			found := false
+			for _, statement := range v.CardStatements {
+				if statement.Period == now.Format("2006-01") {
+					found = true
+					break
+				}
+			}
+			if !found {
+				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
+			}
+		} else if v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months {
+			question = fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. Bạn đã trả hết hay có lịch trả mới?", v.Name, vnd(v.Balance))
+		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
+			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
+		}
+		if question != "" {
+			return question
+		}
+	}
+	return ""
 }

@@ -2248,9 +2248,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   'Cuối tháng còn bao nhiêu?',
                                 ),
                                 (
-                                  Icons.south_west_rounded,
-                                  'Sắp thu',
-                                  'Mình sắp thu về bao nhiêu?',
+                                  b.demo ? Icons.south_west_rounded : Icons.account_balance_outlined,
+                                  b.demo ? 'Sắp thu' : 'Có thể chi',
+                                  b.demo ? 'Mình sắp thu về bao nhiêu?' : 'Còn bao nhiêu tiền tiêu được?',
                                 ),
                               ].take(compact ? 2 : 4).indexed)
                             TweenAnimationBuilder<double>(
@@ -3303,7 +3303,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }

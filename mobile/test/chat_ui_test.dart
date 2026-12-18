@@ -451,6 +451,34 @@ void main() {
     expect(home.aiMessages, isEmpty);
     expect(calls, 0);
   });
+  testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({
+        'conversationId': 'thread',
+        'messages': [
+          {'role': 'user', 'content': 'Còn bao nhiêu tiền tiêu được?'},
+          {'role': 'assistant', 'content': 'Dư gốc 900.000 ₫', 'report': {
+            'version': 1, 'type': 'spendable', 'amount': 450000,
+            'currency': 'VND', 'title': 'Sau khoản đã biết', 'date': '2026-12-18',
+            'status': 'Thiếu thông tin', 'detail': 'Dư gốc 900.000 ₫, trả bao nhiêu?',
+            'rows': [{'label': 'Dự phòng', 'amount': 200000}],
+          }},
+        ],
+      })), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('latest');
+    await t.pumpAndSettle();
+    expect(find.text('450.000 ₫'), findsOneWidget);
+    expect(find.textContaining('trả bao nhiêu?'), findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('.000 ₫'), findsNothing);
+    expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
+  });
   testWidgets('Lịch sử phân biệt đề xuất và khoản nợ đã ghi', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),

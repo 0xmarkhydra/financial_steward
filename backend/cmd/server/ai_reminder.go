@@ -246,6 +246,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	last := input.Messages[len(input.Messages)-1].Content
 	finish := func(reply aiProposal, saved bool) {
 		result := map[string]any{"proposal": reply, "balanceSaved": saved}
+		if reply.report != nil {
+			result["report"] = reply.report
+		}
 		if input.Conversation != nil {
 			thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply, sentAt)
 			if err != nil {
@@ -351,6 +354,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		reply := aiProposal{Message: "Mình đã cập nhật số dư của bạn thành **" + vnd(cash) + "**."}
 		if n := len(input.Messages); n >= 3 && monthlyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 			reply.Message += "\n\n" + monthlyReply(d, now, &cash)
+		} else if n >= 3 && input.Messages[n-2].Content == askCash && roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
+			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
+			report := roomReply(d, now, normalizedQuestion(input.Messages[n-3].Content))
+			reply.Message += "\n\n" + report.Message
+			reply.report = report.report
+			if reply.report != nil {
+				reply.report.Status = "Đã lưu số dư"
+			}
 		}
 		finish(reply, true)
 		return
@@ -381,10 +392,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var memory string
 	seen := map[string]string{}
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
+	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (monthly || upcomingQuestion.MatchString(question))
+	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (room || monthly || upcomingQuestion.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
+		if room {
+			proposal.call.Name = "suggest_spending_budget"
+		}
 	} else {
 		if document {
 			financeContext = []string{"", "document", input.Document}
@@ -648,7 +663,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && monthly {
+		if direct && room {
+			proposal = roomReply(d, sentAt.In(spendZone), question)
+			report = proposal.report
+		} else if direct && monthly {
 			proposal = aiProposal{Message: monthlyReply(d, time.Now().In(time.FixedZone("ICT", 7*3600)), nil)}
 		} else if direct {
 			data := mcpFinanceOutputAt(d, tool, time.Now().In(time.FixedZone("ICT", 7*3600))).(map[string]any)
@@ -685,6 +703,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	result := map[string]any{"proposal": proposal}
 	if report != nil {
 		result["report"] = report
+		proposal.report = report
 	}
 	if err == nil && input.Conversation != nil {
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, proposal, sentAt)
@@ -773,7 +792,7 @@ const stewardTools = `
 - “40k cà phê”, “chi ăn trưa 85k”, “nhận lương 12tr” là yêu cầu ghi giao dịch đã phát sinh. Gọi record_transaction với loại chi hoặc thu tương ứng, đúng ngày được chọn, mặc định hôm nay. Nếu chỉ có số tiền chuyển khoản, hỏi thu hay chi và mục đích trước khi phân loại. Với khoản dự kiến trong tương lai dùng create_cash_plan.
 - Ứng dụng lưu số dư hiện tại khi người dùng nhắn “Tôi còn …” kèm số tiền. Không từ chối vì thiếu công cụ. Nếu số dư chưa rõ, hỏi lại số tiền; tuyệt đối không ghi số dư thành khoản thu. Chỉ xác nhận đã lưu khi có kết quả từ sổ.
 - Lời kể ngắn về khoản chi vừa phát sinh như “xong 15k bú bò húc” là yêu cầu đề xuất ghi chi 15.000 ₫, danh mục Ăn uống. Dùng record_transaction với số tiền thực trong tin mới, không dùng số dư hoặc khoản nợ trong lịch sử. Nếu chỉ hỏi giá, dự tính hoặc giả định thì không đề xuất ghi.
-- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới; suggest_spending_budget cho ngân sách có thể chi; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
+- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
 - Chỉ đề xuất một thao tác ghi khi người dùng yêu cầu rõ và đủ dữ liệu. Câu giả định, ví dụ, câu hỏi và lời than không phải lệnh ghi. Thiếu gì hỏi đúng phần đó. Không ghi tiền vay thành thu chi. Không lặp lại thao tác đã ghi hoặc hủy. Gọi hàm ghi chỉ tạo đề xuất chờ xác nhận.`
 
 func validImport(call aiCall, d finance.Data) bool {

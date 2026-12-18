@@ -34,7 +34,7 @@ func mcpReadTools() []any {
 	return []any{
 		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		map[string]any{"name": "suggest_spending_budget", "description": "Read-only budget guidance using user-provided monthly income, essentials, reserve and debt minimums.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "suggest_spending_budget", "description": "Use cashRoom for spendable money now and month-end forecast. Never spend expected income. Null spendableNow means missing cash or incomplete obligations. Monthly budget is a separate plan.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 	}
 }
@@ -296,7 +296,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			shortfall = 0
 		}
 		return map[string]any{
-			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome,
+			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": calculateRoom(d, now),
 			"essentialsAssumed":               d.Preferences.Essentials,
 			"reserveAssumed":                  d.Preferences.Reserve,
 			"minimumDebtPayments":             minTotal,

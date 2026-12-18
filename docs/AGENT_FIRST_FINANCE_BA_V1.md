@@ -33,7 +33,7 @@ Cây danh mục có ID ổn định, parent_id, owner, loại thu/chi, alias, ar
 | Hoàn tiền đơn hôm qua | Liên kết giao dịch gốc, đảo phần hoàn, tránh đếm thu nhập giả. |
 | Đóng phường 1 triệu, thêm suất | Xác định nhóm, kỳ, suất; tách kế hoạch và thực tế; bảo toàn quy tắc hiện hữu. |
 | Tháng này ăn ngoài bao nhiêu? | Query cây danh mục + ngày + user; tổng bằng DB, drilldown trong chat. |
-| Còn bao nhiêu tiền tiêu được? | Phân biệt số dư đã xác minh, nghĩa vụ sắp đến, dự báo và dữ liệu thiếu. |
+| Còn bao nhiêu tiền tiêu được? | Chat và MCP `suggest_spending_budget.cashRoom`: số dư theo sổ trừ lịch chi chưa trả đến cuối tháng (gồm kế hoạch chi cũ còn mở), dự phòng và phần thiết yếu ngoài lịch còn lại sau chi ròng. Không cộng dự thu vào tiền được tiêu. Dự báo cuối tháng chỉ cộng dự thu từ hôm nay và trừ lịch chi. Thiếu số dư thì hỏi và tiếp tục tính sau khi lưu; thiếu lịch hoặc cần đối soát thì `spendableNow=null`. |
 | Sửa cacao hôm qua thành 45k | Tìm đúng ID, xử lý trùng tên, preview chênh lệch, đảo/sửa có audit. |
 | Tháng sau cần trả gì? | Lịch nợ, phường, định kỳ, ngân sách; không tự ghi giao dịch tương lai là thực tế. |
 | Nhập email/sao kê | Consent theo nguồn; parse như dữ liệu không tin cậy, đối soát và chống trùng, nguồn gốc rõ. |

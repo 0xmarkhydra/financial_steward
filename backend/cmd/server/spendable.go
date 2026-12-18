@@ -1,0 +1,132 @@
+package main
+
+import (
+	"financialsteward/backend/internal/finance"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var roomQuestion = regexp.MustCompile(`^(cuối tháng( này)?( tôi| mình)?( còn (lại )?bao nhiêu( tiền)?)?|(tháng này,? |từ giờ đến cuối tháng )?(tôi |mình |em |anh |chị )?((còn )?(được |có thể )(chi|tiêu|xài)( thêm)? bao nhiêu( tiền)?|còn (chi|tiêu|xài) được bao nhiêu( tiền)?|còn bao nhiêu( tiền)? (để (chi|tiêu|xài)|(chi|tiêu|xài) được))( nữa)?( tháng này| đến cuối tháng)?)$`)
+
+type cashRoom struct {
+	Cash       *float64 `json:"cashBalanceRecorded"`
+	Due        float64  `json:"unpaidThroughMonthEnd"`
+	Overdue    float64  `json:"overdueIncluded"`
+	Incoming   float64  `json:"expectedIncomeRemaining"`
+	Essentials float64  `json:"essentialRemainingOutsideSchedule"`
+	Reserve    float64  `json:"reserve"`
+	Left       *float64 `json:"afterKnownCommitments"`
+	Spendable  *float64 `json:"spendableNow"`
+	Forecast   *float64 `json:"monthEndBySchedule"`
+	Incomplete bool     `json:"incompleteObligations"`
+	question   string
+}
+
+func calculateRoom(d finance.Data, now time.Time) cashRoom {
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	first := today[:7] + "-01"
+	r := cashRoom{Cash: finance.CurrentCash(d, today), Reserve: d.Preferences.Reserve, question: missingPaymentQuestion(d, now)}
+	for _, p := range d.CashPlans {
+		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
+			r.Due += p.Amount
+			r.Overdue += p.Amount
+		}
+	}
+	for _, row := range paymentSchedule(d, now, true) {
+		switch {
+		case outflowLabels[row.Kind] != "":
+			r.Due += row.Amount
+			if row.Date < today {
+				r.Overdue += row.Amount
+			}
+		case row.Kind == "card_bank_minimum_check" && r.question == "":
+			r.question = "Ngân hàng đã ghi nhận đủ khoản tối thiểu của thẻ đáo hạn chưa?"
+		case row.Kind == "rollover" && r.question == "":
+			r.question = "Bạn cần tự trả bao nhiêu tiền cho kỳ đáo hạn?"
+		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
+			r.Incoming += row.Amount
+		}
+	}
+	r.Incomplete = r.question != ""
+	var net float64
+	for _, t := range d.Transactions {
+		if t.Need == "essential" && t.Date >= first && t.Date <= today {
+			net += t.Spending()
+		}
+	}
+	r.Essentials = max(0, d.Preferences.Essentials-max(0, net))
+	if r.Cash != nil {
+		left := *r.Cash - r.Due - r.Reserve - r.Essentials
+		forecast := *r.Cash - r.Due + r.Incoming
+		r.Left, r.Forecast = &left, &forecast
+		if !r.Incomplete {
+			available := max(0, left)
+			r.Spendable = &available
+		}
+	}
+	return r
+}
+
+func (r cashRoom) card(date string, forecast bool) financeCard {
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: date, Status: "Theo sổ", Title: "Có thể chi đến cuối tháng"}
+	if r.Cash == nil {
+		c.Title = "Chưa có số dư"
+		c.Detail = askCash
+		return c
+	}
+	c.Amount = r.Spendable
+	c.Rows = []cardRow{{"Số dư hiện tại", *r.Cash, ""}, {"Còn phải trả", r.Due, ""}}
+	if r.Overdue > 0 {
+		c.Rows = append(c.Rows, cardRow{"Trong đó đã quá hạn", r.Overdue, ""})
+	}
+	if forecast {
+		c.Title, c.Amount = "Dự kiến cuối tháng", r.Forecast
+		c.Detail = "Chỉ tính các khoản đã lên lịch. Chưa trừ chi tiêu ngoài lịch."
+	} else {
+		if r.Essentials > 0 {
+			c.Rows = append(c.Rows, cardRow{"Thiết yếu còn lại", r.Essentials, "Ngoài các khoản đã lên lịch"})
+		}
+		if r.Reserve > 0 {
+			c.Rows = append(c.Rows, cardRow{"Dự phòng", r.Reserve, ""})
+		}
+		if *r.Left < 0 {
+			c.Rows = append(c.Rows, cardRow{"Còn thiếu", -*r.Left, ""})
+		}
+		c.Detail = "Ước tính theo các khoản đã ghi. Không tính tiền chưa về."
+	}
+	if r.Incoming > 0 {
+		c.Rows = append(c.Rows, cardRow{"Dự thu", r.Incoming, "Chưa nhận"})
+	}
+	if !forecast {
+		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})
+	}
+	if r.Incomplete {
+		c.Status = "Thiếu thông tin"
+		if !forecast {
+			c.Title, c.Amount = "Còn lại sau các khoản đã biết", r.Left
+		}
+		c.Detail = "Chưa đủ lịch trả để chốt số tiền có thể chi."
+	}
+	return c
+}
+
+func roomReply(d finance.Data, now time.Time, q string) aiProposal {
+	r := calculateRoom(d, now)
+	if r.Cash == nil {
+		return aiProposal{Message: askCash}
+	}
+	c := r.card(now.In(spendZone).Format(time.DateOnly), strings.HasPrefix(q, "cuối tháng"))
+	if r.Incomplete {
+		c.Detail += " " + r.question
+	}
+	text := c.Title + ": **" + vnd(*c.Amount) + "**"
+	for _, row := range c.Rows {
+		text += "\n- " + row.Label + ": " + vnd(row.Amount)
+		if row.Detail != "" {
+			text += " (" + row.Detail + ")"
+		}
+	}
+	return aiProposal{Message: text + "\n\n" + c.Detail, report: &c}
+}

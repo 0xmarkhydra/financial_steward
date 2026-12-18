@@ -50,7 +50,8 @@ func TestLiveSteward(t *testing.T) {
 		turns      []string
 	}{
 		{"loan", "", []string{"Tôi nợ ngân hàng Shinhan 55 triệu", "Đến hạn ngày mấy?", "15 hàng"}},
-		{"installment", "record_debt", []string{"Tôi đang trả khoản vay cũ Shinhan, còn dư nợ 55 triệu, hạn ngày 15 hàng tháng", "Bạn trả theo cách nào?", "Trả góp cả gốc lẫn lãi, mỗi tháng 3 triệu"}},
+		{"minimum", "", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp tối thiểu 2 triệu mỗi tháng ngày 25"}},
+		{"installment", "record_debt", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp hằng tháng ngày 25", "Bạn còn mấy kỳ và trả cố định bao nhiêu?", "Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, không phí, không bảo hiểm."}},
 		{"card", "record_debt", []string{"Ghi sao kê thẻ VPBank dư nợ 100 triệu, trả tối thiểu 20 triệu ngày 25/12", "Chưa thể lưu vì không đối chiếu được thẻ VPBank.", "Làm tiếp giúp tôi"}},
 		{"hypothetical", "", []string{"Nếu ngày mai mua máy tính 20 triệu thì còn đủ tiền không?"}},
 		{"batch", "record_transactions", []string{"Trưa ăn cơm 50k, đổ xăng 100k, cà phê 35k"}},
@@ -64,6 +65,11 @@ func TestLiveSteward(t *testing.T) {
 		{"photo", "", []string{"[Ảnh] Đọc số tiền và ngày thanh toán trên ảnh."}},
 		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
 		{"wallet", "set_wallet_balance", []string{"VCB còn 5 triệu"}},
+		{"default", "update_financial_preferences", []string{"Đặt VCB làm ví mặc định"}},
+		{"cacao", "record_transaction", []string{"Nay 40k cacao"}},
+		{"explicit", "record_transaction", []string{"Chi 70k taxi bằng tiền mặt"}},
+		{"clearWallet", "update_financial_preferences", []string{"Bỏ ví mặc định"}},
+		{"noWallet", "record_transaction", []string{"Ăn trưa 55k"}},
 		{"purchase", "record_card_purchase", []string{"Hôm nay tôi đã mua sách 150k bằng thẻ tín dụng VPBank, ghi chi giúp tôi."}},
 		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
 		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
@@ -121,8 +127,11 @@ func TestLiveSteward(t *testing.T) {
 			if tc.name == "loan" && !strings.Contains(strings.ToLower(p.Message), "góp") {
 				t.Error("missing repayment question")
 			}
-			if tc.name == "installment" && p.Action != nil && (p.Action.Args["minimum"] != 3e6 || p.Action.Args["amount"] != 55e6) {
-				t.Fail()
+			if tc.name == "minimum" && (!strings.Contains(p.Message, "?") || !strings.Contains(p.Message, "kỳ")) {
+				t.Error("missing installment question")
+			}
+			if tc.name == "installment" && p.Action != nil && !strings.Contains(strings.Join(p.Action.Preview, " "), "14,63%/năm") {
+				t.Error("missing annual estimate")
 			}
 			if tc.name == "card" && p.Action != nil && p.Action.Args["minimumDue"] != 2e7 {
 				t.Fail()
@@ -158,6 +167,16 @@ func TestLiveSteward(t *testing.T) {
 				if len(d.WalletOpenings) != 1 || !strings.EqualFold(d.WalletOpenings[0].Name, "VCB") || d.WalletOpenings[0].Amount != 5e6 || d.CashOpening != nil {
 					t.Fatal("wallet overwrote total or wrong opening")
 				}
+			case "default", "clearWallet":
+				if tc.name == "default" && !strings.EqualFold(d.Preferences.DefaultWallet, "VCB") || tc.name == "clearWallet" && d.Preferences.DefaultWallet != "" {
+					t.Fatal("wrong wallet preference")
+				}
+			case "cacao", "explicit", "noWallet":
+				want := map[string]string{"cacao": "VCB", "explicit": "Tiền mặt", "noWallet": ""}[tc.name]
+				last := d.Transactions[len(d.Transactions)-1]
+				if !strings.EqualFold(last.Wallet, want) || last.Amount != map[string]float64{"cacao": 40000, "explicit": 70000, "noWallet": 55000}[tc.name] {
+					t.Fatal("wrong wallet or amount", last)
+				}
 			case "purchase":
 				var n int
 				for _, row := range d.Transactions {
@@ -173,7 +192,7 @@ func TestLiveSteward(t *testing.T) {
 					t.Fatal("wrong transfer or duplicate")
 				}
 			case "installment":
-				if len(d.Debts) != 1 || d.Debts[0].Balance != 55e6 || d.Debts[0].CashReceived != 0 || d.Debts[0].DueDay != 15 || d.Debts[0].RepaymentType != "installment" {
+				if len(d.Debts) != 1 || d.Debts[0].Balance != 50e6 || d.Debts[0].FixedPlan == nil || d.Debts[0].FixedPlan.EstimatedAnnualRate != 14.63 || d.Debts[0].CashReceived != 0 || d.Debts[0].DueDay != 25 || d.Debts[0].RepaymentType != "installment" {
 					t.Error("invalid opening debt")
 				}
 			case "card":

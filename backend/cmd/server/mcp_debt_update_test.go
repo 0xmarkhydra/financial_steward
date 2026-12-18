@@ -62,7 +62,7 @@ func TestFixedInterestSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
-	if len(paymentSchedule(d, now, true)) != 0 || !strings.Contains(debtReceipt(d.Debts[0]), "5.000.000 ₫/tháng · ngày 15") {
+	if len(paymentSchedule(d, now, true)) != 0 || !strings.Contains(debtReceiptTerms(d.Debts[0], ""), "5.000.000 ₫/tháng · ngày 15") {
 		t.Fatal(d.Debts)
 	}
 	d.Payments = []finance.Payment{{ID: "p", DebtID: "loan", Date: "2027-01-02", Principal: 2e6, Interest: 1e6, Fee: 50000}}
@@ -98,7 +98,11 @@ func TestShinhanDebtClarification(t *testing.T) {
 		{"", "trả góp cả gốc và lãi"},
 		{`,"repaymentType":"installment"`, "tổng cộng bao nhiêu"},
 		{`,"repaymentType":"interest_only"`, "bao nhiêu tiền lãi"},
-		{`,"repaymentType":"installment","minimum":3000000`, ""},
+		{`,"repaymentType":"installment","minimum":3000000`, "còn mấy kỳ"},
+		{`,"repaymentType":"installment","minimum":3000000,"skipEstimate":true`, ""},
+		{`,"repaymentType":"installment","fixedPayment":3000000,"skipEstimate":true`, ""},
+		{`,"repaymentType":"installment","minimum":3000000,"interestExpected":0`, ""},
+		{`,"repaymentType":"installment","minimum":3000000,"apr":13`, ""},
 		{`,"repaymentType":"interest_only","interestExpected":500000`, ""},
 		{`,"repaymentType":"flexible"`, ""},
 	} {
@@ -169,7 +173,7 @@ func TestInterestFreeCorrection(t *testing.T) {
 	}
 	v := d.Debts[0]
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	if !v.InterestFree || v.Balance != 100e6 || v.Minimum != 0 || v.DueDay != 0 || v.APR != 0 || v.InterestExpected != 0 || v.InterestDueDay != 0 || len(paymentSchedule(d, now, true)) != 0 || strings.Contains(monthlyReply(d, now, nil), "?") || !strings.Contains(debtReceipt(v), "Không tính lãi") {
+	if !v.InterestFree || v.Balance != 100e6 || v.Minimum != 0 || v.DueDay != 0 || v.APR != 0 || v.InterestExpected != 0 || v.InterestDueDay != 0 || len(paymentSchedule(d, now, true)) != 0 || strings.Contains(monthlyReply(d, now, nil), "?") || !strings.Contains(debtReceiptTerms(v, ""), "Không tính lãi") {
 		t.Fatal(v, monthlyReply(d, now, nil))
 	}
 	call.Arguments = `{"debtId":"brother","reason":"Có lãi","interestExpected":3000000}`
@@ -241,5 +245,38 @@ func TestZeroInterestInstallment(t *testing.T) {
 	payment := map[string]any{"requestKey": "pay-laptop", "debtId": "laptop", "principal": 1e6, "interest": 10000.0, "fee": 0.0}
 	if _, err := applyMCPWrite(&d, "record_debt_payment", payment, "payment", "2026-01-15"); err == nil || d.Debts[0].Balance != 12e6 || len(d.Payments) > 0 {
 		t.Fatal("unexpected interest payment")
+	}
+}
+
+func TestInstallmentQuote(t *testing.T) {
+	a := server{aiKey: "test"}
+	for _, tc := range []struct {
+		extra, want string
+		preview     bool
+	}{
+		{`"minimum":2000000`, "còn mấy kỳ", false},
+		{`"minimum":2000000,"remainingPayments":30`, "cố định bao nhiêu", false},
+		{`"fixedPayment":2000000,"remainingPayments":30`, "10.000.000 ₫ (lãi và phí)", false},
+		{`"fixedPayment":2000000,"remainingPayments":30,"includedFees":0`, "Lãi còn lại: 10.000.000 ₫", true},
+		{`"fixedPayment":2000000,"remainingPayments":30,"lastPayment":1500000,"includedFees":500000`, "Lãi còn lại: 9.000.000 ₫", true},
+		{`"fixedPayment":2000000,"remainingPayments":20,"includedFees":0`, "chưa khớp", false},
+		{`"fixedPayment":2000000,"remainingPayments":30,"includedFees":0,"interestExpected":0`, "không lãi nhưng", false},
+		{`"fixedPayment":2000000,"remainingPayments":30.5,"includedFees":0`, "bao nhiêu kỳ", false},
+	} {
+		call := aiCall{Name: "record_debt", Arguments: `{"name":"Shinhan","kind":"bank","amount":50000000,"repaymentType":"installment","dueDay":25,` + tc.extra + "}"}
+		r, err := a.runAITool(nil, session{}, finance.Empty(), nil, nil, call, nil, "")
+		if err != nil || (r.Action != nil) != tc.preview {
+			t.Fatalf("%s: %v %+v", tc.extra, err, r)
+		}
+		text := r.Message
+		if tc.preview {
+			text = strings.Join(r.Action.Preview, " ")
+			if r.Action.Args["minimum"] != 2e6 || r.Action.Args["interestExpected"] != nil {
+				t.Fatal(r.Action)
+			}
+		}
+		if !strings.Contains(text, tc.want) {
+			t.Fatal(tc.extra, text)
+		}
 	}
 }

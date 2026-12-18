@@ -35,3 +35,11 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày”, “Xem hạn mức chi tiêu”, “Tắt nhắc ăn uống mỗi ngày”. Tối đa 12 hạn mức mỗi tài khoản. Nhắc trong ứng dụng khi ghi vượt, không gửi push. Đúng bằng hạn mức chưa cảnh báo; sửa giảm rồi vượt lại không nhắc lần hai trong kỳ.
 - “Tuần này tôi đã chi bao nhiêu cho ăn uống?” gồm cả cà phê, trà sữa, ăn trưa…; hỏi “cà phê” chỉ tính danh mục đó. Không suy từ ghi chú. Tuần bắt đầu thứ hai, ngày theo giờ Việt Nam.
 - MCP `query_spending` chỉ đọc, nhận `period` (day, yesterday, week, month, last_month) và `category` tùy chọn. Thử trên hai tài khoản độc lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./...` từ backend.
+
+## Tính lãi trả góp
+
+- Hỏi thử qua chat hoặc MCP `estimate_installment_interest` không thay đổi sổ. Dư gốc hiện tại khác tiền vay ban đầu; ngày đến hạn không phải số kỳ. Không suy mức trả cố định từ mức tối thiểu.
+- Tổng trả còn lại = (số kỳ còn lại − 1) × số tiền cố định + kỳ cuối. Lãi còn lại = tổng trả − dư gốc − tổng phí/bảo hiểm nằm trong các kỳ đó. Không quy đổi thành APR, không ghi lãi thành giao dịch, không tự phân bổ gốc/lãi từng kỳ.
+- Gốc 50 triệu, mỗi kỳ 2 triệu, còn 30 kỳ bằng nhau không phí: tổng 60 triệu, lãi 10 triệu. Nếu kỳ cuối 1,5 triệu và tổng phí 500 nghìn thì tổng 59,5 triệu, lãi 9 triệu. Thiếu phí chỉ báo phần chênh và hỏi. Không chấp nhận số kỳ phân số, chênh âm hoặc miễn lãi mâu thuẫn với tổng trả.
+- Đề xuất thêm nợ hiển thị ước tính trước khi lưu. “Lưu trước” bỏ phần tính khi thiếu thông tin. Biên nhận là ảnh chụp tại thời điểm ghi, không tự coi số kỳ còn lại là lịch trả nợ chi tiết.
+- Giao dịch sổ và biên nhận trong chat cùng commit. Thử từ backend: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./...`. TestChatMCPConfirm chặn cập nhật lịch sử, kiểm tra rollback rồi gửi lại hai lần, chỉ ghi một khoản.

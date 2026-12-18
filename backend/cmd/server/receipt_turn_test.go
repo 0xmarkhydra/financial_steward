@@ -53,6 +53,9 @@ func TestCardProtocol(t *testing.T) {
 	if strings.Contains(call("tools/call", `{"name":"record_transaction","arguments":{}}`), "structuredContent") {
 		t.Fatal("card on unauthorized call")
 	}
+	if got := call("tools/call", `{"name":"estimate_installment_interest","arguments":{"amount":50000000,"fixedPayment":2000000,"remainingPayments":30,"includedFees":0}}`); !strings.Contains(got, "Lãi còn lại: 10.000.000 ₫") {
+		t.Fatal(got)
+	}
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{{ID: "test", Type: "expense", Category: "Đồ uống", Date: "2026-12-01", Amount: 60000, Note: "private"}, {ID: "test2", Type: "income", Date: "2026-12-01", Amount: 70000}, {ID: "test3", Type: "expense", Date: "2026-11-01", Amount: 10000}}
 	for _, name := range []string{"get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior"} {

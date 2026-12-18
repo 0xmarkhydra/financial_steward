@@ -26,7 +26,9 @@ func TestMCPAuthMetadataAndChallenge(t *testing.T) {
 	if resource["resource"] != "https://api-quan-gia.codelocal.cloud/mcp" {
 		t.Fatal(resource)
 	}
-	if !strings.Contains(protected.Body.String(), `"offline_access"`) { t.Fatal("offline_access missing from resource metadata") }
+	if !strings.Contains(protected.Body.String(), `"offline_access"`) {
+		t.Fatal("offline_access missing from resource metadata")
+	}
 	authServers := resource["authorization_servers"].([]any)
 	if len(authServers) != 1 || authServers[0] != "https://api-quan-gia.codelocal.cloud" {
 		t.Fatal(authServers)
@@ -205,7 +207,7 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
 		t.Fatal(err)
 	}
-	if len(reply.Result.Tools) != 34 || reply.Result.Tools[33].Name != "query_spending" {
+	if len(reply.Result.Tools) != 35 || reply.Result.Tools[34].Name != "query_spending" {
 		t.Fatal(len(reply.Result.Tools))
 	}
 	for _, tool := range reply.Result.Tools {
@@ -213,7 +215,7 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 			t.Fatal(tool.Name, "missing auth metadata")
 		}
 		scopes := strings.Join(tool.SecuritySchemes[0].Scopes, " ")
-		if !oauthHasScope(scopes, oauthReadScope) || oauthHasScope(scopes, oauthWriteScope) != isMCPExtra(tool.Name) {
+		if !oauthHasScope(scopes, oauthReadScope) || oauthHasScope(scopes, oauthWriteScope) != (isMCPExtra(tool.Name) && tool.Name != "estimate_installment_interest") {
 			t.Fatal(tool.Name, scopes)
 		}
 	}

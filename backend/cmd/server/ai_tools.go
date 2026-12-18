@@ -97,6 +97,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			}
 			if name == "record_debt" {
 				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
+				props["skipEstimate"] = map[string]any{"type": "boolean", "description": "True only if user cannot provide remaining terms or wants to save without an estimate"}
 				delete(props, "minimumDue")
 				delete(props, "dueDate")
 			}
@@ -478,6 +479,8 @@ func clarifyDebt(args map[string]any) string {
 	} else if cash, _ := args["cashReceived"].(float64); cash > 0 {
 		return "Bạn vừa nhận tiền giải ngân hay đây là khoản vay cũ đã có trong số dư?"
 	}
+	skip := args["skipEstimate"] == true
+	delete(args, "skipEstimate")
 	if args["kind"] == "card" {
 		return ""
 	}
@@ -503,17 +506,34 @@ func clarifyDebt(args map[string]any) string {
 		if method == "" {
 			return "Khoản " + label + " không tính lãi. Bạn trả gốc theo kỳ hay khi nào có thì trả?"
 		}
-		if method == "installment" && monthly <= 0 {
+		if method == "installment" && monthly <= 0 && args["fixedPayment"] == nil {
 			return "Khoản " + label + " không tính lãi. Mỗi kỳ bạn trả bao nhiêu tiền gốc?"
 		}
 	}
 	switch method {
 	case "installment":
+		if fixed, ok := args["fixedPayment"].(float64); ok && fixed > 0 {
+			if monthly > 0 && fixed != monthly {
+				return "Khoản " + label + ": số trả cố định khác mức tối thiểu. Mỗi kỳ hợp đồng yêu cầu trả bao nhiêu?"
+			}
+			monthly, args["minimum"] = fixed, fixed
+		}
 		if interest > 0 {
 			return "Khoản " + label + ": số tiền này là riêng tiền lãi hay tổng cả gốc và lãi mỗi kỳ?"
 		}
 		if monthly <= 0 {
 			return "Khoản " + label + ": mỗi kỳ bạn trả tổng cộng bao nhiêu, gồm cả gốc và lãi?"
+		}
+		if skip {
+			for _, key := range []string{"fixedPayment", "remainingPayments", "lastPayment", "includedFees"} {
+				delete(args, key)
+			}
+		} else if hasInstallmentQuote(args) {
+			if summary, question := installmentQuote(args); question != "" {
+				return "Khoản " + label + ": " + strings.TrimSpace(summary+"\n"+question)
+			}
+		} else if args["interestExpected"] == nil && (args["apr"] == nil || args["apr"] == float64(0)) {
+			return "Khoản " + label + ": " + vnd(monthly) + " là mức cố định hay tối thiểu? Bạn còn mấy kỳ? Cho Cú biết nếu kỳ cuối khác hoặc có phí. Chưa rõ thì nói “lưu trước” nhé."
 		}
 	case "interest_only":
 		if monthly > 0 && interest > 0 && monthly != interest {
@@ -681,6 +701,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if call.Name == "record_debt" && hasInstallmentQuote(args) {
+			action.Preview = []string{installmentAnswer(args)}
+		}
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}

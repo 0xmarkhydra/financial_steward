@@ -2319,6 +2319,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
               'set_cash_opening' => 'Đang kiểm tra số dư…',
               'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
+              'estimate_installment_interest' => 'Đang tính lãi trả góp…',
               'estimate_debt_payoff' => 'Đang tính số tiền tất toán…',
               'get_phuong_projection' => 'Đang tính các kỳ phường…',
               _ => 'Đang kiểm tra: ${toolLabels[tool] ?? 'Thông tin tài chính'}…',
@@ -2528,6 +2529,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_transaction': 'Ghi thu chi',
     'create_cash_plan': 'Lập kế hoạch',
     'list_financial_records': 'Tra cứu sổ',
+    'estimate_installment_interest': 'Tính lãi trả góp',
     'estimate_debt_payoff': 'Ước tính tất toán',
     'get_phuong_projection': 'Dự tính kỳ phường',
     'update_debt': 'Sửa khoản nợ',
@@ -3536,8 +3538,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             );
     final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
     final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
+    final fixed = args['fixedPayment'] != null;
     final summary = debt == null ? title : [
-      ...? (action['preview'] as List?)?.cast<String>(),
       [
         if (args['lender'] != null && args['lender'].toString().trim().toLowerCase() != debt.trim().toLowerCase())
           args['lender'],
@@ -3546,12 +3548,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (args['origin'] != null) values[args['origin']],
       ].join(' · '),
       [
-        if (monthly > 0) 'Tối thiểu ${cash(monthly)}/tháng',
+        if (monthly > 0) '${fixed ? 'Cố định' : 'Tối thiểu'} ${cash(monthly)}/tháng',
         if (args['dueDate'] == null && numOf(args['dueDay']) > 0) monthly > 0
             ? 'Ngày ${args['dueDay']}' : 'Ngày ${args['dueDay']} hằng tháng',
       ].join(' · '),
+      if (!fixed || !hide) ...? (action['preview'] as List?)?.cast<String>(),
       if (args['interestExpected'] == 0) 'Không tính lãi',
-      if (args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
+      if (!fixed && args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
         'Chưa rõ tiền lãi',
       if (numOf(args['interestExpected']) > 0) 'Lãi ${cash(numOf(args['interestExpected']))}/tháng',
       if ((args['apr'] as num? ?? 0) > 0) 'Lãi suất ${args['apr']}%/năm',

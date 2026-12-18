@@ -94,7 +94,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
 			scopes := []string{oauthReadScope}
-			if isMCPExtra(tool["name"].(string)) {
+			if isMCPExtra(tool["name"].(string)) && tool["name"] != "estimate_installment_interest" {
 				scopes = append(scopes, oauthWriteScope)
 			}
 			schemes := []any{map[string]any{"type": "oauth2", "scopes": scopes}}
@@ -119,6 +119,14 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Invalid params"}})
 			return
+		}
+		if p.Name == "estimate_installment_interest" {
+			if err := validateExtra(p.Name, p.Arguments); err != nil {
+				result = mcpToolResult(map[string]any{"error": err.Error()}, true)
+			} else {
+				result = mcpToolResult(map[string]any{"message": installmentAnswer(p.Arguments)}, false)
+			}
+			break
 		}
 		if p.Name == "query_spending" {
 			result = a.querySpending(r.Context(), s.user.ID, p.Arguments)

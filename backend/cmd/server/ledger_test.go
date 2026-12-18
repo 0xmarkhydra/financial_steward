@@ -159,6 +159,45 @@ func testLedger(t *testing.T, a *server, owner string) {
 	if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Revision != 14 || report.Pairs != 101 {
 		t.Fatal(report, err)
 	}
+	today := time.Now().In(spendZone).Format(time.DateOnly)
+	photos := stateInput{Revision: 14, Owner: owner, PhotoExpenses: []photoExpense{
+		{ID: "photo-1", Date: today, Amount: 70000, Category: "Ăn uống"},
+		{ID: "photo-2", Date: "2020-01-01", Amount: 98000, Category: "Đi lại"},
+	}}
+	save := func(want int) {
+		t.Helper()
+		raw, _ := json.Marshal(photos)
+		r := httptest.NewRequest("PUT", "/api/v1/state", strings.NewReader(string(raw)))
+		w := httptest.NewRecorder()
+		a.putState(w, r, session{user: user{ID: owner}})
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if _, err := a.db.Exec("ALTER TABLE ai_chats ADD CONSTRAINT reject_photos CHECK (false) NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer a.db.Exec("ALTER TABLE ai_chats DROP CONSTRAINT reject_photos")
+		save(500)
+	}()
+	save(200)
+	save(409)
+	photos.Revision++
+	save(400)
+	photos.PhotoExpenses = photos.PhotoExpenses[:1]
+	photos.PhotoExpenses[0].ID = "photo-3"
+	save(200)
+	var ok bool
+	if err := a.db.QueryRow(`SELECT jsonb_array_length(messages)=6 AND messages->1->'card'->>'detail'='Ví 1'
+ AND messages->3->'card'->>'id'='photo-2' AND NOT (messages->3->'card' ? 'detail')
+ AND messages->5->'transactionIds'->>0='photo-3'
+ FROM ai_chats WHERE user_id=$1`, owner).Scan(&ok); err != nil || !ok {
+		t.Fatal("photo history", ok, err)
+	}
+	if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Pairs != 104 {
+		t.Fatal(report, err)
+	}
 	if _, err := a.db.Exec("DELETE FROM users WHERE id=$1", owner); err != nil {
 		t.Fatal(err)
 	}

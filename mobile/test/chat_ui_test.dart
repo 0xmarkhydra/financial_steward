@@ -358,9 +358,20 @@ void main() {
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client:MockClient((req) async {
         expect(req.method,'PUT');
+        final body = jsonDecode(utf8.decode(req.bodyBytes));
+        final item = body['photoExpenses'].single;
+        expect(item.keys, unorderedEquals(['id','amount','date','category']));
+        expect(body.keys, unorderedEquals(['owner','revision','photoExpenses']));
         expect(req.body,isNot(contains('private-asset')));
         if(attempts == 1) sent.complete();
-        return ++attempts == 1 ? http.Response('{}',503) : http.Response('{"revision":2}',200);
+        return ++attempts == 1 ? http.Response('{}',503) : http.Response.bytes(utf8.encode(jsonEncode({
+          'revision':body['revision']+1, 'transactions':[{...item,'type':'expense'}],
+          'conversationId':'today',
+          'messages':[
+            {'role':'user','deviceEvent':true,'content':'Tự nhận diện'},
+            {'role':'assistant','content':'Đã ghi chi','transactionIds':[item['id']]},
+          ],
+        })),200);
       }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -415,6 +426,9 @@ void main() {
     await t.pumpAndSettle();
     expect(await keeping, false);
     expect(deleted,['private-asset']);
+    expect(home.conversationId, 'today');
+    expect(home.chat, isNot(contains('Bạn · Tự nhận diện')));
+    expect(home.transactionCards[home.chat.indexOf('Đã ghi chi')], ['a']);
     expect(home.pendingPhotos.single['id'],'b');
     expect(home.chat.last,contains('Đã chuyển 1 ảnh'));
     expect(home.chat.last,contains('Còn 1 ảnh chờ xử lý'));
@@ -423,6 +437,23 @@ void main() {
     expect(attempts,2);
     expect(deleted,['private-asset']);
     expect(book.items('transactions'),hasLength(1));
+    final linked = {...row,'id':'linked','asset':'matched'};
+    final changed = {...row,'id':'changed','asset':'mismatch'};
+    home.pendingPhotos.add(linked);
+    home.pendingPhotos.add(changed);
+    await home.dismissPhoto(linked, result:{'record':{'id':'a','type':'expense'}});
+    await home.dismissPhoto(changed, result:{'record':{'id':'edited','type':'expense'}});
+    expect(home.savedPhotos, hasLength(2));
+    book.data['transactions'].add({...row,'id':'edited','amount':90000,'type':'expense'});
+    final clean = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
+    expect(find.text('Xóa 1 ảnh khỏi thư viện?'),findsOneWidget);
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    await clean;
+    expect(deleted,['private-asset','matched']);
+    expect(home.pendingPhotos,hasLength(2));
+    expect(home.chat,contains('Cú giữ lại 1 ảnh không còn khớp với sổ.'));
   });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();

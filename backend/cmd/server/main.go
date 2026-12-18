@@ -64,9 +64,18 @@ type stateResponse struct {
 	Revision int64        `json:"revision"`
 	Data     finance.Data `json:"data"`
 }
+type photoExpense struct {
+	ID       string  `json:"id"`
+	Amount   float64 `json:"amount"`
+	Date     string  `json:"date"`
+	Category string  `json:"category"`
+}
+
 type stateInput struct {
-	Revision int64           `json:"revision"`
-	Data     json.RawMessage `json:"data"`
+	PhotoExpenses []photoExpense  `json:"photoExpenses,omitempty"`
+	Owner         string          `json:"owner,omitempty"`
+	Revision      int64           `json:"revision"`
+	Data          json.RawMessage `json:"data,omitempty"`
 }
 
 func main() {
@@ -598,10 +607,19 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, "Phiên bản dữ liệu không hợp lệ.")
 		return
 	}
-	data, err := finance.Decode(in.Data)
-	if err != nil {
-		fail(w, 400, "Dữ liệu tài chính không hợp lệ: "+err.Error())
-		return
+	var data finance.Data
+	var err error
+	if in.PhotoExpenses != nil {
+		if len(in.PhotoExpenses) == 0 || in.Owner != s.user.ID || in.Data != nil {
+			fail(w, 400, "Yêu cầu ghi ảnh không hợp lệ.")
+			return
+		}
+	} else {
+		data, err = finance.Decode(in.Data)
+		if err != nil {
+			fail(w, 400, "Dữ liệu tài chính không hợp lệ: "+err.Error())
+			return
+		}
 	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -624,6 +642,25 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	if err != nil {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
+	}
+	if in.PhotoExpenses != nil {
+		data = previous
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		for _, p := range in.PhotoExpenses {
+			if p.Date > today || !strings.HasPrefix(p.ID, "photo-") {
+				fail(w, 400, "Ngày hoặc mã khoản chi không hợp lệ.")
+				return
+			}
+			row := finance.Transaction{ID: p.ID, Date: p.Date, Amount: p.Amount, Category: p.Category, Type: "expense"}
+			if p.Date == today {
+				row.Wallet = previous.Preferences.DefaultWallet
+			}
+			data.Transactions = append(data.Transactions, row)
+		}
+		if err := data.Validate(); err != nil {
+			fail(w, 400, "Danh sách khoản chi không hợp lệ.")
+			return
+		}
 	}
 	if duplicateBudget(previous.Budgets, data.Budgets) {
 		fail(w, 400, "Nhóm này đã có ngân sách. Hãy sửa hạn mức hiện có.")
@@ -701,9 +738,19 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 	}
+	result := map[string]any{"revision": revision, "spendingAlerts": alerts}
+	if in.PhotoExpenses != nil {
+		rows := data.Transactions[len(previous.Transactions):]
+		thread, turns, err := savePhotoChat(r.Context(), tx, s.user.ID, rows, revision)
+		if err != nil {
+			fail(w, 500, "Chưa lưu được lịch sử và khoản chi.")
+			return
+		}
+		result["conversationId"], result["messages"], result["transactions"] = thread, turns, rows
+	}
 	if err = tx.Commit(); err != nil {
 		fail(w, 500, "Không thể hoàn tất lưu dữ liệu.")
 		return
 	}
-	response(w, 200, map[string]any{"revision": revision, "spendingAlerts": alerts})
+	response(w, 200, result)
 }

@@ -324,46 +324,66 @@ extension Receipts on Home {
         fresh.add(e);
       }
     }
+    if (done.isNotEmpty && fresh.isEmpty) {
+      final revision = b.revision;
+      await b.reload();
+      if (!current() || revision != b.revision) return;
+    }
     if (fresh.isNotEmpty) {
+      if (aiBusy || entryPhoto != null) {
+        scanAfterChat = true;
+        return;
+      }
+      final revision = b.revision, epoch = aiEpoch;
       try {
-        await b.edit((data) {
-          final transactions = data['transactions'] ??= [];
-          for (final e in fresh) {
-            transactions.add({
-              'id': e['id'],
-              'date': e['date'],
-              'amount': e['amount'],
-              'type': 'expense',
-              'category': e['category'],
-              'note': '',
-            });
-          }
+        final result = await b.api('state', method: 'PUT', body: {
+          'owner': owner,
+          'revision': revision,
+          'photoExpenses': [
+            for (final e in fresh)
+              {for (final k in ['id','date','amount','category']) k: e[k]},
+          ],
         });
+        if (!b.isReminderSession(generation, owner) || b.revision != revision) return;
+        final rows = list(result, 'transactions');
+        final turns = list(result, 'messages');
+        if (result['revision'] != revision + 1 || rows.length != fresh.length ||
+            turns.length != fresh.length * 2 || result['conversationId'] is! String) {
+          throw const FormatException();
+        }
+        (b.data['transactions'] ??= []).addAll(rows);
+        b.revision = result['revision'];
+        if (!current()) return;
+        if (!aiBusy && !viewingHistory && epoch == aiEpoch &&
+            (conversationId.isEmpty || conversationId == result['conversationId'])) {
+          update(() {
+            aiGeneration = generation;
+            conversationId = result['conversationId'];
+            for (final turn in turns) {
+              aiMessages.add({'role':turn['role'], 'content':turn['content']});
+              if (turn['deviceEvent'] == true) continue;
+              linkTransactions(turn);
+              chat.add(turn['content']);
+            }
+            if (aiMessages.length > 10) aiMessages.removeRange(0, aiMessages.length - 10);
+          });
+        }
+        final alerts = list(result,'spendingAlerts');
+        if (alerts.isNotEmpty) b.onSpendAlerts?.call(alerts);
       } catch (_) {
-        if (current())
-          update(
-            () =>
-                error =
-                    'Chưa ghi được khoản chi. Cú sẽ thử lại khi mở ứng dụng.',
-          );
+        if (current()) update(() => error =
+            'Chưa xác minh được khoản chi. Cú giữ ảnh để đối chiếu khi mở lại.');
         return;
       }
       done.addAll(fresh);
     }
     if (!current() || done.isEmpty) return;
+    final savedRevision = b.revision;
     await saveQueue({
       ...receipts,
       'pending': pendingPhotos.where((e) => !done.contains(e)).toList(),
     });
-    if (!current()) return;
-    update(() {
-      for (final e in done) {
-        transactionCards[chat.length] = [e['id'] as String];
-        chat.add(
-          'Đã ghi chi ${cash(e["amount"])} · ${e["category"]} · ${e["date"]} từ ảnh chuyển khoản.',
-        );
-      }
-    });
+    if (!current() || b.revision != savedRevision) return;
     if (fresh.isNotEmpty) celebrate();
     await deleteRecorded(done);
   }
@@ -373,9 +393,9 @@ extension Receipts on Home {
     bool recorded = false,
   }) async {
     final owner = b.userId, generation = b.sessionGeneration;
-    final ids = assets.toSet();
+    final ids = assets.toSet(), revision = b.revision;
     bool safe() =>
-        mounted &&
+        mounted && (!recorded || revision == b.revision) &&
         !deviceLocked &&
         !obscured &&
         b.isReminderSession(generation, owner) &&
@@ -472,7 +492,7 @@ extension Receipts on Home {
 
   void photoSettings() => sheet('Ảnh trên iPhone', [
     txt(
-      'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và bản nháp ở trên iPhone. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
+      'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và chữ nhận diện ở trên iPhone. Khoản đã ghi đồng bộ vào sổ và lịch sử chat. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),
@@ -649,22 +669,57 @@ extension Receipts on Home {
     ]);
   }
 
-  Future<void> dismissPhoto(J item, {bool recorded = false}) async {
+  List<J> get savedPhotos => (receipts['savedAssets'] as List? ?? []).whereType<J>().toList();
+
+  Future<void> dismissPhoto(J item, {J? result}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final pending = pendingPhotos.where((e) => e['id'] != item['id']).toList();
-    final saved = [
-      ...?receipts['savedAssets'] as List?,
-      if (recorded && item['asset'] != null) item['asset'],
-    ];
-    await saveQueue({
-      ...receipts,
-      'pending': pending,
-      'savedAssets': pending.isEmpty ? [] : saved,
-    });
+    final record = result?['record'];
+    final row = record is J ? record['personal'] ?? record : null;
+    final saved = savedPhotos;
+    if (item['asset'] != null && row is J && row['id'] is String) {
+      saved.add({
+        'asset':item['asset'], 'id':row['id'], 'date':item['date'],
+        'amount':item['amount'], 'type':row['type'] ?? 'transfer',
+      });
+    }
+    await saveQueue({...receipts, 'pending':pending, 'savedAssets':saved});
     if (mounted && b.isReminderSession(generation, owner) &&
         pending.isEmpty && saved.isNotEmpty) {
-      await deleteRecorded([for (final asset in saved) {'asset':asset}]);
+      await cleanSavedPhotos(refresh: result == null);
     }
+  }
+
+  Future<void> cleanSavedPhotos({bool refresh = true}) async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() => mounted && active && !deviceLocked && !obscured &&
+        b.isReminderSession(generation, owner);
+    if (!current()) return;
+    if (refresh) await b.reload();
+    if (!current()) return;
+    final saved = savedPhotos;
+    final ids = saved.map((e) => e['id']).toSet();
+    final totals = <String,int>{};
+    for (final share in b.items('receivables')) {
+      final id = share['billId'];
+      if (ids.contains(id)) totals[id] = (totals[id] ?? 0) + numOf(share['amount']);
+    }
+    final matches = {
+      for (final t in b.items('transactions'))
+        if (ids.contains(t['id']))
+          (t['id'],t['date'],t['type'],numOf(t['amount']) + (totals[t['id']] ?? 0)),
+      for (final t in b.items('transfers'))
+        if (ids.contains(t['id'])) (t['id'],t['date'],'transfer',numOf(t['amount'])),
+    };
+    final verified = saved.where((e) =>
+        matches.contains((e['id'],e['date'],e['type'],e['amount']))).toList();
+    final revision = b.revision;
+    await saveQueue({...receipts, 'savedAssets':[]});
+    if (!current() || b.revision != revision) return;
+    if (verified.length != saved.length) {
+      update(() => chat.add('Cú giữ lại ${saved.length - verified.length} ảnh không còn khớp với sổ.'));
+    }
+    if (verified.isNotEmpty) await deleteRecorded(verified);
   }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
@@ -824,6 +879,11 @@ extension Receipts on Home {
           ),
         ),
         if (index == count - 1) ...[
+          if (savedPhotos.isNotEmpty)
+            TextButton(
+              onPressed: busy || aiBusy || scanning ? null : () => run(() => cleanSavedPhotos()),
+              child: Text('Dọn ${savedPhotos.length} ảnh đã ghi'),
+            ),
           if (receipts['report'] is String)
             txt(receipts['report'], 12, chatMuted),
           gap(6),

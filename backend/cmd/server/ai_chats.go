@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"financialsteward/backend/internal/finance"
 )
 
 const chatMidnight = `(date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')`
@@ -61,6 +63,31 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, question string,
 		memory.WriteByte('\n')
 	}
 	return memory.String(), rows.Err()
+}
+
+// Keep the device event distinct from typed input, preserving chat turn pairs.
+func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance.Transaction, revision int64) (string, json.RawMessage, error) {
+	turns := make([]map[string]any, 0, len(rows)*2)
+	for _, row := range rows {
+		turns = append(turns, map[string]any{"role": "user", "deviceEvent": true, "content": "Ảnh thanh toán · Tự nhận diện trên thiết bị"},
+			map[string]any{"role": "assistant", "content": "Đã ghi chi " + vnd(row.Amount) + " · " + row.Category + " · " + row.Date,
+				"transactionIds": []string{row.ID}, "card": transactionReceipt(row, "record_transaction", revision)})
+	}
+	raw, err := json.Marshal(turns)
+	if err != nil {
+		return "", nil, err
+	}
+	var thread string
+	err = tx.QueryRowContext(ctx, `UPDATE ai_chats SET messages=messages || $2::jsonb,updated_at=greatest(updated_at,now())
+ WHERE user_id=$1 AND id=(SELECT id FROM ai_chats WHERE user_id=$1 AND updated_at >= `+chatMidnight+`
+ ORDER BY updated_at DESC,id LIMIT 1) RETURNING id`, owner, raw).Scan(&thread)
+	if errors.Is(err, sql.ErrNoRows) {
+		thread, err = id()
+		if err == nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,now())", thread, owner, raw)
+		}
+	}
+	return thread, raw, err
 }
 
 // Append only the new turn. Never persist client-supplied history or executable actions.

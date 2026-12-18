@@ -282,9 +282,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       if (restored) {
         checkChatDay();
-        unawaited(run(() => openChat("latest")).then((_) => offerCheckIn()));
+        unawaited(run(() => openChat("latest")).then((_) async {
+          await scanPhotos();
+          await offerCheckIn();
+        }));
         unawaited(refreshNotifications());
-        unawaited(scanPhotos());
       }
     } catch (e) {
       if (attempt != _restoreAttempt) return;
@@ -2781,7 +2783,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         final content = item['content'] as String;
         if (item['role'] == 'user') {
-          chat.add('Bạn · $content');
+          if (item['deviceEvent'] != true) chat.add('Bạn · $content');
         } else {
           linkTransactions(item);
           linkReport(item);
@@ -3869,9 +3871,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
       celebrate();
+      await b.reload();
+      if (!current()) return;
       if (matchesPhoto) {
         try {
-          await dismissPhoto(photo, recorded: true);
+          await dismissPhoto(photo, result: result);
         } catch (_) {
           if (current()) {
             update(
@@ -3881,7 +3885,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         if (!current()) return;
       }
-      await b.reload();
       if (current())
         update(() {
           linkTransactions(result);

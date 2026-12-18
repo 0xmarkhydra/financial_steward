@@ -2527,6 +2527,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   static const toolLabels = {
     'record_transactions': 'Ghi nhiều giao dịch',
     'record_transaction': 'Ghi thu chi',
+    'record_refund': 'Ghi hoàn tiền',
     'create_cash_plan': 'Lập kế hoạch',
     'list_financial_records': 'Tra cứu sổ',
     'estimate_installment_interest': 'Tính lãi trả góp',
@@ -3259,6 +3260,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (ids != null && ids.isNotEmpty) transactionCards[chat.length] = ids;
   }
 
+  Widget refundAction(Event e) {
+    final left = e.value.abs() - total(b.items('transactions')
+        .where((t) => t['refundOf'] == e.raw['id']).map((t) => numOf(t['amount'])));
+    if (left <= 0) return txt('Đã hoàn đủ', 14, muted);
+    return action('Ghi hoàn tiền', Icons.south_west_rounded, () {
+      if (aiBusy || busy || entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
+        ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Hoàn tất tin nhắn hiện tại trước nhé.')));
+        return;
+      }
+      startTool('record_refund', {'id': e.raw['id'], 'name': '${e.name} · ${dm(DateTime.parse(e.day))}'});
+    }, 'Tối đa ${cash(left)} · Chỉ ghi khi đã nhận lại tiền');
+  }
+
   Widget savedTransaction(String id, {J? receipt}) {
     final row = b.items('transactions').where((x) => x['id'] == id).firstOrNull;
     if (row == null) {
@@ -3273,6 +3287,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       composerFocus.unfocus();
       sheet('${e.name} · ${signed(e.value)}', [
+        if (row['type'] == 'expense' && !b.demo) refundAction(e),
         action('Sửa bằng AI', Icons.auto_awesome_rounded, () {
           if (!current()) return;
           if (entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
@@ -3316,7 +3331,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ]),
       );
     }
-    final income = item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
+    final income = item.label == 'Ghi hoàn tiền' || item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
     final deleting = item.label.startsWith('Xóa');
     final accent = deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
     void choose(bool save) {

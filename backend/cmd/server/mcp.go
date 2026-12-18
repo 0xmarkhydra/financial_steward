@@ -235,10 +235,10 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			if len(v.Date) < 7 || v.Date[:7] != month {
 				continue
 			}
-			if v.Type == "income" {
+			if v.Spending() == 0 {
 				income += v.Amount
 			} else {
-				expense += v.Amount
+				expense += v.Spending()
 			}
 		}
 		for _, v := range d.Payments {

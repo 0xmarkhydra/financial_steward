@@ -12,6 +12,7 @@ export interface CalendarEvent{
  title:string;
  amount:number;
  interestReceived?:number;
+ refundOf?:string;
  kind:CalendarCategory;
  source:CalendarSource;
  detail:string;
@@ -108,7 +109,7 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
  }
  for(const t of data.transactions){
   if(monthKey(t.date)!==month)continue;
-  push({id:'actual:transaction:'+t.id,date:t.date,title:t.category,amount:t.amount,kind:t.type==='income'?'actual-in':'actual-out',
+  push({id:'actual:transaction:'+t.id,date:t.date,title:t.refundOf?'Hoàn tiền · '+t.category:t.category,refundOf:t.refundOf,amount:t.amount,kind:t.type==='income'?'actual-in':'actual-out',
    source:'transaction',target:'transactions',addToExpected:false,detail:t.note||'Giao dịch thu/chi đã ghi.'});
  }
  for(const p of data.payments){
@@ -141,7 +142,8 @@ export function calendarTotals(events:CalendarEvent[]):DayCashSummary{
   if(e.kind==='actual-out')result.actualOut+=e.amount;
   if(e.kind==='actual-in')result.actualIn+=e.amount;
   if(e.source==='transaction'&&e.kind==='actual-out')result.livingExpense+=e.amount;
-  if(e.kind==='actual-in')result.otherIncome+=e.source==='transaction'?e.amount:(e.interestReceived??0);
+  if(e.refundOf)result.livingExpense-=e.amount;
+  else if(e.kind==='actual-in')result.otherIncome+=e.source==='transaction'?e.amount:(e.interestReceived??0);
   if(e.source==='payment')result.debtPayments+=e.amount;
   if(e.source==='phuong-entry'&&e.kind==='actual-out')result.phuongExpense+=e.amount;
   if(e.source==='phuong-entry'&&e.kind==='actual-in')result.phuongIncome+=e.amount;

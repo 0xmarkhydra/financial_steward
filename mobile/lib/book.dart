@@ -46,6 +46,10 @@ String short(int n) {
 }
 
 int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
+int spending(J t) => t['refundOf'] != null ? -numOf(t['amount']) :
+    t['type'] == 'expense' ? numOf(t['amount']) : 0;
+String transactionTitle(J t) => t['refundOf'] == null ? t['category'] : 'Hoàn tiền · ${t["category"]}';
+
 int numOf(dynamic x) => (x as num?)?.round() ?? 0;
 List<J> list(J d, String k) => (d[k] as List? ?? []).cast<J>();
 
@@ -1039,7 +1043,7 @@ class Book {
       add(
         x,
         'transactions',
-        x['category'],
+        transactionTitle(x),
         x['date'],
         numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1),
       );
@@ -1313,14 +1317,14 @@ class Book {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';
     }
     final expenses = items('transactions').where((t) =>
-        t['type'] == 'expense' && t['date'] != null &&
+        spending(t) != 0 && t['date'] != null &&
         (t['date'] as String).startsWith(date.substring(0, 7)) &&
         (t['date'] as String).compareTo(date) <= 0);
-    final spent = total(expenses.where((t) => t['date'] == date).map((t) => numOf(t['amount'])));
+    final spent = total(expenses.where((t) => t['date'] == date).map(spending));
     if (now.hour < 18) {
       for (final budget in items('budgets')) {
         final limit = numOf(budget['limit']);
-        final used = total(expenses.where((t) => t['category'] == budget['category']).map((t) => numOf(t['amount'])));
+        final used = total(expenses.where((t) => t['category'] == budget['category']).map(spending));
         if (limit > 0 && used >= limit * .8) {
           return 'Tháng này, ${budget['category']} đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }

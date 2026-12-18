@@ -4,6 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Hoàn tiền tăng số dư, giảm chi và giữ tên khoản chi', () {
+    final book = Book();
+    book.data['transactions'] = [
+      {'id':'a','type':'expense','category':'Giày','date':'2026-10-01','amount':100000},
+      {'id':'r','type':'income','refundOf':'a','category':'Giày','date':'2026-10-02','amount':40000},
+    ];
+    final events = book.events(DateTime(2026, 10));
+    expect(events.singleWhere((e) => e.name == 'Hoàn tiền · Giày').value, 40000);
+    expect(total(events.map((e) => spending(e.raw))), 60000);
+    expect(total(events.map((e) => e.value)), -60000);
+  });
+
   test('Lịch cộng cả lãi thực nhận, chỉ giảm gốc phải thu', () {
     final book = Book();
     book.data['receivables'] = [

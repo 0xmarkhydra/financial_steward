@@ -1663,6 +1663,10 @@ extension Panels on Home {
     DateTime? date,
     Event? old,
   }) {
+    if (old?.raw['refundOf'] != null) {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Sửa khoản hoàn bằng Cú trong chat.')));
+      return;
+    }
     final planned = old != null && !old.done;
     final k = planned ? 'cashPlans' : 'transactions';
     form(
@@ -1746,7 +1750,7 @@ extension Panels on Home {
 
   Event transactionEvent(J x) => Event(
       x['date'],
-      x['category'],
+      transactionTitle(x),
       numOf(x['amount']) * (x['type'] == 'income' ? 1 : -1),
       true,
       'transactions',
@@ -1844,6 +1848,10 @@ extension Panels on Home {
   }
 
   void confirmDeletion(Event e) {
+    if (e.kind == 'transactions' && b.items('transactions').any((t) => t['refundOf'] == e.raw['id'])) {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Cần xóa khoản hoàn liên kết trước khi xóa khoản chi gốc.')));
+      return;
+    }
     final generation = b.sessionGeneration, revision = b.revision;
     sheet('Xác nhận xóa', [
       box(
@@ -1978,7 +1986,9 @@ extension Panels on Home {
             }),
           );
         }),
-      if (editable)
+      if (e.kind == 'transactions' && e.raw['type'] == 'expense' && !b.demo)
+        refundAction(e),
+      if (editable && e.raw['refundOf'] == null)
         action('Chỉnh sửa', Icons.edit_outlined, () => entry(old: e)),
       if (editable)
         action(
@@ -2497,13 +2507,8 @@ extension Panels on Home {
   Widget record(String k, J x) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
-      final spent =
-          -sum(
-            month.where(
-              (e) => e.done && e.kind == 'transactions' && e.name == name,
-            ),
-            -1,
-          );
+      final spent = total(month.where((e) => e.done && e.kind == 'transactions' &&
+          e.raw['category'] == name).map((e) => spending(e.raw)));
       final limit = numOf(x['limit']);
       final remaining = limit - spent;
       final color = remaining < 0 ? red : incomeColor;

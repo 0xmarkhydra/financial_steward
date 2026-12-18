@@ -50,9 +50,9 @@ function validDebt(d:unknown): d is Debt {
   return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&(d.dueDay>=1||(d.dueDay===0&&d.repaymentType==='flexible'&&d.minimum===0&&d.kind!=='card'&&d.kind!=='installment'&&!d.installments))&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&validCardStatements(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
 }
 function validTransaction(t:unknown):t is Transaction {
-  return obj(t)&&id(t.id)&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
-    (t.need===undefined||(t.type==='expense'&&['essential','flexible'].includes(String(t.need))))&&
-    (t.trigger===undefined||(t.type==='expense'&&['planned','impulse','promotion','emotion','social'].includes(String(t.trigger))));
+  return obj(t)&&id(t.id)&&(t.refundOf===undefined||(t.type==='income'&&id(t.refundOf)))&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
+    (t.need===undefined||((t.type==='expense'||t.refundOf!==undefined)&&['essential','flexible'].includes(String(t.need))))&&
+    (t.trigger===undefined||((t.type==='expense'||t.refundOf!==undefined)&&['planned','impulse','promotion','emotion','social'].includes(String(t.trigger))));
 }
 function validPayment(p:unknown):p is Payment {
   return obj(p)&&id(p.id)&&id(p.debtId)&&date(p.date)&&(p.period===undefined||(str(p.period,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.period)))&&num(p.principal)&&num(p.interest)&&num(p.fee)&&p.principal+p.interest+p.fee>0&&str(p.note,2000)&&(p.cardMethod===undefined||(!!p.period&&(p.cardMethod==='minimum'||(p.cardMethod==='rollover'&&p.principal===0&&p.interest===0))));
@@ -83,7 +83,7 @@ const backupFields:Record<string,string[]>={
   debts:['fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
-  transactions:['id','type','amount','category','date','note','need','trigger'],payments:['id','debtId','date','period','principal','interest','fee','note','cardMethod'],
+  transactions:['id','refundOf','type','amount','category','date','note','need','trigger'],payments:['id','debtId','date','period','principal','interest','fee','note','cardMethod'],
   budgets:['category','limit'],preferences:['monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
@@ -152,6 +152,12 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!input.debts.every(validDebt)||!input.transactions.every(validTransaction)||!input.payments.every(validPayment)||!input.budgets.every(validBudget))throw new Error('Tệp có dữ liệu không hợp lệ.');
   const debts=input.debts as Debt[];const transactions=input.transactions as Transaction[];const payments=input.payments as Payment[];const budgets=input.budgets as Budget[];
   const uniques=(ids:string[])=>new Set(ids).size===ids.length;
+  const available=new Map(transactions.filter(t=>t.type==='expense').map(t=>[t.id,{...t}]));
+  for(const t of transactions)if(t.refundOf){
+    const source=available.get(t.refundOf);
+    if(!source||source.date>t.date||source.amount<t.amount||!Number.isSafeInteger(t.amount)||source.category!==t.category||source.need!==t.need||source.trigger!==t.trigger)throw new Error('Khoản hoàn không khớp giao dịch gốc.');
+    source.amount-=t.amount;
+  }
   if(!uniques(debts.map(d=>d.id))||!uniques(transactions.map(t=>t.id))||!uniques(payments.map(p=>p.id))||!uniques(budgets.map(b=>b.category)))throw new Error('Tệp có bản ghi trùng lặp.');
   if(payments.some(p=>!debts.some(d=>d.id===p.debtId)))throw new Error('Có thanh toán không thuộc khoản nợ nào.');
   const rollovers=input.rollovers===undefined?[]:input.rollovers;

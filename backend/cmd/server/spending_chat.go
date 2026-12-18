@@ -176,6 +176,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		return "", nil, err
 	}
 	status := fmt.Sprintf("%s · %d khoản", spendPeriod[c.period], count)
+	if sum < 0 {
+		status += " · Tiền hoàn vượt chi"
+	}
 	if c.op == "set" {
 		if limit == 0 && len(rules) >= 12 {
 			return "Đã có 12 hạn mức. Hãy tắt một nhắc trước khi thêm.", nil, nil

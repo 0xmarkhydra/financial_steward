@@ -1,5 +1,5 @@
 import type { FinanceData, Debt, Installment } from './types';
-import { debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
+import { spending, debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -141,7 +141,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
   }
   const month=monthKey(asOf);
   for(const b of data.budgets){
-    const expense=total(data.transactions.filter(t=>t.type==='expense'&&t.category===b.category&&monthKey(t.date)===month&&t.date<=asOf).map(t=>t.amount));
+    const expense=total(data.transactions.filter(t=>t.category===b.category&&monthKey(t.date)===month&&t.date<=asOf).map(spending));
     if(expense<=0 || (b.limit>0&&expense/b.limit<.8))continue;
     const pct=b.limit>0?Math.round(expense/b.limit*100):100;
     out.push({
@@ -188,7 +188,7 @@ export function financialLedger(data:FinanceData):LedgerEvent[]{
   const debtNames=new Map(data.debts.map(d=>[d.id,d.name]));
   const records:LedgerEvent[]=[];
   for(const t of data.transactions)records.push({
-    id:'txn:'+t.id,date:t.date,kind:t.type,title:(t.type==='income'?'Thu: ':'Chi: ')+t.category,
+    id:'txn:'+t.id,date:t.date,kind:t.type,title:(t.refundOf?'Hoàn tiền: ':t.type==='income'?'Thu: ':'Chi: ')+t.category,
     amount:t.amount,direction:t.type==='income'?'in':'out',
     detail:t.type==='expense'?(t.need==='essential'?'Thiết yếu':t.need==='flexible'?'Linh hoạt':'Chưa phân loại'):'Tiền vào',
     note:t.note,sourceId:t.id,
@@ -225,12 +225,12 @@ export function financialLedger(data:FinanceData):LedgerEvent[]{
 
 export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):FinancialJudgement[]{
   const month=monthKey(asOf);
-  const expenses=data.transactions.filter(t=>t.type==='expense'&&monthKey(t.date)===month&&t.date<=asOf);
-  const income=data.transactions.filter(t=>t.type==='income'&&monthKey(t.date)===month&&t.date<=asOf);
+  const expenses=data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
+  const income=data.transactions.filter(t=>t.type==='income'&&!t.refundOf&&monthKey(t.date)===month&&t.date<=asOf);
   const out:FinancialJudgement[]=[];
   const monthlyIncome=total(income.map(t=>t.amount))+total((data.receivables??[]).flatMap(l=>l.receipts)
     .filter(p=>monthKey(p.date)===month&&p.date<=asOf).map(p=>p.interest??0));
-  const monthExpenses=total(expenses.map(t=>t.amount));
+  const monthExpenses=total(expenses.map(spending));
   const paid=monthStats(data,month).debtPaid;
   const active=data.debts.filter(d=>d.balance>0);
   const minimum=total(active.map(d=>debtPeriod(data,d,month).due));
@@ -249,7 +249,7 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
     action:'Đối soát khoản thu còn thiếu; nếu đúng là âm, tạm hoãn các khoản chi có thể cân nhắc.'
   });
   const impulse=expenses.filter(t=>['impulse','promotion','emotion'].includes(t.trigger||''));
-  const impulseAmount=total(impulse.map(t=>t.amount));
+  const impulseAmount=total(impulse.map(spending));
   if(impulse.length>=2 && monthExpenses>0 && impulseAmount/monthExpenses>=.25)out.push({
     level:'caution',headline:'Xu hướng mua theo cảm xúc/khuyến mãi',
     evidence:impulse.length+' khoản được chính bạn gắn nhãn, chiếm '+Math.round(impulseAmount/monthExpenses*100)+'% tổng chi tháng.',

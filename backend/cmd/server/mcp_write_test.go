@@ -25,6 +25,34 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 		t.Fatal("accepted overpayment")
 	}
 }
+func TestRefundMonth(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{ID: "buy", Date: "2026-11-30", Amount: 100000, Type: "expense", Category: "Giày", Need: "flexible"}}
+	day := "2026-12-01"
+	now, _ := time.Parse(time.DateOnly, day)
+	for _, id := range []string{"part1", "part2"} {
+		if id == "part2" {
+			if _, left := refundBalance(d, "buy"); left != 50000 {
+				t.Fatal(left)
+			}
+			if q := paymentQuestion(d, "record_refund", map[string]any{"transactionId": "buy", "amount": 50001.0}, day); !strings.Contains(q, "50.000") {
+				t.Fatal(q)
+			}
+		}
+		_, err := applyMCPWrite(&d, "record_refund", map[string]any{"transactionId": "buy", "amount": 5e4, "requestKey": "refund-" + id}, id, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	if s["monthIncomeRecorded"] != 0.0 || s["monthExpenseRecorded"] != -1e5 || s["monthNetRecorded"] != 1e5 || finance.CashMovement(d, day, day).Net != 1e5 || finance.CashMovement(d, "2026-11-30", day).Net != 0 {
+		t.Fatal(s)
+	}
+	d.Transactions[1].Date = "2026-11-29"
+	if d.Validate() == nil {
+		t.Fatal("early refund accepted")
+	}
+}
 func TestLoanInterestAccounting(t *testing.T) {
 	d := finance.Empty()
 	day := "2026-12-12"

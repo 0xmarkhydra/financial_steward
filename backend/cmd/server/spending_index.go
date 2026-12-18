@@ -36,6 +36,7 @@ func spendGroup(category string) string {
 type spendItem struct {
 	ID, Day, Category, Parent string
 	Amount                    int64
+	Refund                    bool
 }
 
 // Called with the financial_states row locked. Existing accounts backfill only
@@ -48,7 +49,7 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 		}
 	} else {
 		for _, v := range old {
-			if v.Type == "expense" {
+			if v.Spending() != 0 {
 				before[v.ID] = v
 			}
 		}
@@ -59,16 +60,16 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 	}
 	var up []spendItem
 	for _, v := range next {
-		if v.Type != "expense" {
+		if v.Spending() == 0 {
 			continue
 		}
 		prior, ok := before[v.ID]
 		delete(before, v.ID)
-		if ok && prior.Amount == v.Amount && prior.Date == v.Date && prior.Category == v.Category {
+		if ok && prior.Spending() == v.Spending() && prior.Date == v.Date && prior.Category == v.Category {
 			continue
 		}
 		key := spendKey(v.Category)
-		up = append(up, spendItem{v.ID, v.Date, key, spendGroup(key), int64(v.Amount)})
+		up = append(up, spendItem{v.ID, v.Date, key, spendGroup(key), int64(v.Amount), v.RefundOf != ""})
 	}
 	if len(before) > 0 {
 		ids := make([]string, 0, len(before))
@@ -86,10 +87,10 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO spend_items(user_id,record_id,spent_on,category,group_key,amount)
- SELECT $1,"ID","Day","Category","Parent","Amount" FROM jsonb_to_recordset($2::jsonb)
- AS v("ID" text,"Day" date,"Category" text,"Parent" text,"Amount" bigint)
- ON CONFLICT(user_id,record_id) DO UPDATE SET spent_on=excluded.spent_on,category=excluded.category,group_key=excluded.group_key,amount=excluded.amount`, owner, payload)
+	_, err = tx.ExecContext(ctx, `INSERT INTO spend_items(user_id,record_id,spent_on,category,group_key,amount,is_refund)
+ SELECT $1,"ID","Day","Category","Parent","Amount","Refund" FROM jsonb_to_recordset($2::jsonb)
+ AS v("ID" text,"Day" date,"Category" text,"Parent" text,"Amount" bigint,"Refund" boolean)
+ ON CONFLICT(user_id,record_id) DO UPDATE SET spent_on=excluded.spent_on,category=excluded.category,group_key=excluded.group_key,amount=excluded.amount,is_refund=excluded.is_refund`, owner, payload)
 	return err
 }
 
@@ -146,7 +147,7 @@ func spendLabel(key string) string {
 func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) (int64, int, error) {
 	var sum int64
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(amount),0),count(*) FROM spend_items
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN is_refund THEN -amount ELSE amount END),0),count(*) FROM spend_items
  WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR group_key=$4 OR category=$4)`, owner, start, end, key).Scan(&sum, &count)
 	return sum, count, err
 }

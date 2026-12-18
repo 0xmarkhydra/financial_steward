@@ -11,7 +11,7 @@ export interface CardStatement { period:string; dueDate:string; overdueDate?:str
 export interface Debt { interestFree?:boolean; fixedPlan?:{months:number;lastPayment:number;fees:number;estimatedAnnualRate:number;firstDueDate?:string}; cardStatements?:CardStatement[]; origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
 export type SpendingNeed = 'essential' | 'flexible';
 export type SpendingTrigger = 'planned' | 'impulse' | 'promotion' | 'emotion' | 'social';
-export interface Transaction { id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
+export interface Transaction { refundOf?:string; id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
 export interface Payment { cardMethod?:CardPaymentMethod; id: string; debtId: string; date: string; period?: string; principal: number; interest: number; fee: number; note: string; }
 export interface Budget { category: string; limit: number; }
 export interface Preferences { monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }

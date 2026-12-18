@@ -31,7 +31,9 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 	}
 	for _, t := range d.Transactions {
 		title := "Chi: " + t.Category
-		if t.Type == "income" {
+		if t.RefundOf != "" {
+			title = "Hoàn tiền: " + t.Category
+		} else if t.Type == "income" {
 			title = "Thu: " + t.Category
 		}
 		add("transaction", t.ID, title, t.Amount, t)

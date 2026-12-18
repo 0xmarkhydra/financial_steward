@@ -168,6 +168,8 @@ func finishChatAction(ctx context.Context, tx *sql.Tx, owner string, act aiActio
 		text += " " + vnd(amount)
 	}
 	switch act.Name {
+	case "record_refund":
+		text = "Đã ghi hoàn tiền " + vnd(act.Args["amount"].(float64)) + " · Giảm chi tiêu, không tính thu nhập."
 	case "record_transaction":
 		direction := "Chi"
 		if act.Args["type"] == "income" {

@@ -39,7 +39,8 @@ func mcpExtraTools() []any {
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
 	add("list_financial_records", "List recorded debts, receivables, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("debt", "receivable", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
-	add("record_transaction", "Record actual income or expense only; never use for loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
+	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
+	add("record_transaction", "Record actual income or expense only; never use for refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
@@ -358,6 +359,16 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	amount := n("amount")
 	var output any
 	switch name {
+	case "record_refund":
+		for _, orig := range d.Transactions {
+			if orig.ID != s("transactionId") || orig.Type != "expense" {
+				continue
+			}
+			v := finance.Transaction{ID: recordID, Type: "income", RefundOf: orig.ID, Amount: amount, Category: orig.Category, Need: orig.Need, Trigger: orig.Trigger, Date: date}
+			d.Transactions = append(d.Transactions, v)
+			output = v
+			break
+		}
 	case "record_transaction":
 		v := finance.Transaction{ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
 		d.Transactions = append(d.Transactions, v)
@@ -1093,7 +1104,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if len(alerts) > 0 {
 		result["spendingAlerts"] = alerts
 	}
-	if isTransaction && (name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
+	if isTransaction && (name == "record_refund" || name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
 		card := transactionReceipt(transaction, name, revision)
 		card.Rows = alerts
 		result["card"] = card
@@ -1173,7 +1184,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	case "settle_cash_plan":
 		result["transactionIds"] = []string{recordID}
-	case "record_transaction":
+	case "record_transaction", "record_refund":
 		result["transactionIds"] = []string{record.(finance.Transaction).ID}
 	case "record_transactions":
 		var ids []string

@@ -44,8 +44,8 @@ func aiWritable(name string) bool {
 }
 
 var entryTargets = map[string]string{
-	"correct_transaction": "transactionId",
-	"record_debt":         "", "create_phuong_group": "", "record_debt_payment": "debtId",
+	"correct_transaction": "transactionId", "record_refund": "transactionId",
+	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
 	"set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
 }
 
@@ -586,6 +586,23 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 	return ""
 }
 
+func refundBalance(d finance.Data, id string) (finance.Transaction, float64) {
+	if id == "" {
+		return finance.Transaction{}, 0
+	}
+	var original finance.Transaction
+	var refunded float64
+	for _, v := range d.Transactions {
+		if v.ID == id && v.Type == "expense" {
+			original = v
+		}
+		if v.RefundOf == id {
+			refunded += v.Amount
+		}
+	}
+	return original, original.Amount - refunded
+}
+
 func paymentQuestion(d finance.Data, tool string, args map[string]any, today string) string {
 	date, _ := args["date"].(string)
 	if date == "" {
@@ -596,6 +613,21 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	}
 	amount, _ := args["amount"].(float64)
 	switch tool {
+	case "record_refund":
+		id, _ := args["transactionId"].(string)
+		original, left := refundBalance(d, id)
+		if original.ID == "" {
+			return "Khoản chi gốc là khoản nào, ngày nào?"
+		}
+		if date < original.Date {
+			return "Ngày nhận hoàn đang trước ngày mua. Bạn nhận tiền ngày nào?"
+		}
+		if left == 0 {
+			return "Khoản này đã được hoàn đủ. Bạn muốn kiểm tra khoản nào khác?"
+		}
+		if amount <= 0 || amount > left {
+			return "Khoản này còn có thể hoàn " + vnd(left) + ". Bạn thực nhận bao nhiêu?"
+		}
 	case "record_loan_given":
 		if due, _ := args["dueDate"].(string); due != "" && due < date {
 			return "Hạn thu hồi đang trước ngày cho vay. Bạn kiểm tra lại ngày nào cần sửa nhé?"
@@ -716,7 +748,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "record_transaction" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "record_transaction" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		if call.Name == "record_transactions" {
@@ -919,6 +951,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if err.Error() == "refund does not match expense" {
+		return "Khoản chi và tiền hoàn đang không khớp. Bạn kiểm tra lại ngày, số tiền và các lần hoàn trước nhé. Chưa thay đổi sổ."
+	}
 	if interest, ok := args["interestExpected"].(float64); tool == "update_debt" && ok && interest > 0 && args["dueDay"] == nil {
 		return "Bạn trả lãi vào ngày nào hằng tháng?"
 	}

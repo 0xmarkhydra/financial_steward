@@ -1,4 +1,5 @@
-import type { Debt, FinanceData, Strategy } from './types';
+import type { Debt, FinanceData, Transaction, Strategy } from './types';
+export const spending=(t:Transaction)=>t.refundOf?-t.amount:t.type==='expense'?t.amount:0;
 export const money = (n: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number.isFinite(n) ? Math.round(n) : 0) + ' ₫';
 export const shortMoney = (n: number) => Math.abs(n)>=1e9 ? (n/1e9).toLocaleString('vi-VN',{maximumFractionDigits:1})+' tỷ' : Math.abs(n)>=1e6 ? (n/1e6).toLocaleString('vi-VN',{maximumFractionDigits:1})+' tr' : money(n);
 export const dateLabel = (date: string) => { const [y,m,d] = date.split('-'); return y && m && d ? [d,m,y].join('/') : date; };
@@ -46,8 +47,8 @@ export function monthStats(data: FinanceData, month: string) {
   const pay = data.payments.filter(p=>monthKey(p.date)===month);
   const loans=data.receivables||[];
   const receipts=loans.flatMap(l=>l.receipts).filter(p=>monthKey(p.date)===month);
-  const income=total(trans.filter(t=>t.type==='income').map(t=>t.amount))+total(receipts.map(p=>p.interest??0));
-  const expense=total(trans.filter(t=>t.type==='expense').map(t=>t.amount));
+  const income=total(trans.filter(t=>t.type==='income'&&!t.refundOf).map(t=>t.amount))+total(receipts.map(p=>p.interest??0));
+  const expense=total(trans.map(spending));
   const debtPaid=total(pay.map(p=>p.principal+p.interest+p.fee));
   const phuong=(data.phuongEntries||[]).filter(e=>monthKey(e.date)===month);
   const phuongReceived=total(phuong.filter(e=>e.kind==='payout').map(e=>e.amount));
@@ -92,7 +93,7 @@ export function forecast(debts:Debt[], income:number, essentials:number, reserve
 }
 export function spendByCategory(data:FinanceData,month:string) {
   const sums=new Map<string,number>();
-  data.transactions.filter(t=>t.type==='expense'&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+t.amount));
+  data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+spending(t)));
   return [...sums.entries()].map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
 }
 export function lastMonths(data:FinanceData,month:string,count=6) {return Array.from({length:count},(_,i)=>{const m=addMonths(month,i-count+1);return {month:m,label:m.split('-').reverse().join('/'),...monthStats(data,m)};});}

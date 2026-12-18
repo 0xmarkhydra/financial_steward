@@ -49,6 +49,7 @@ type Debt struct {
 	Note             string          `json:"note"`
 }
 type Transaction struct {
+	RefundOf string  `json:"refundOf,omitempty"`
 	ID       string  `json:"id"`
 	Type     string  `json:"type"`
 	Amount   float64 `json:"amount"`
@@ -58,6 +59,18 @@ type Transaction struct {
 	Need     string  `json:"need,omitempty"`
 	Trigger  string  `json:"trigger,omitempty"`
 }
+
+// Refunds are cash inflows, but reverse spending rather than earning income.
+func (t Transaction) Spending() float64 {
+	if t.RefundOf != "" {
+		return -t.Amount
+	}
+	if t.Type == "expense" {
+		return t.Amount
+	}
+	return 0
+}
+
 type Payment struct {
 	CardMethod string  `json:"cardMethod,omitempty"`
 	ID         string  `json:"id"`
@@ -276,11 +289,36 @@ func (d Data) Validate() error {
 		}
 	}
 	ids = map[string]bool{}
+	refunds := map[string]int64{}
 	for _, v := range d.Transactions {
+		if v.RefundOf != "" {
+			if v.Type != "income" || !amount(v.Amount) {
+				return errors.New("invalid refund")
+			}
+			refunds[v.RefundOf] = 0
+		}
 		if !unique(ids, v.ID) || !validDate(v.Date) || !amount(v.Amount) || v.Amount == 0 || len(v.Note) > 2000 || v.Category == "" || len(v.Category) > 100 || (v.Type != "income" && v.Type != "expense") ||
-			(v.Need != "" && (v.Type != "expense" || (v.Need != "essential" && v.Need != "flexible"))) ||
-			(v.Trigger != "" && (v.Type != "expense" || (v.Trigger != "planned" && v.Trigger != "impulse" && v.Trigger != "promotion" && v.Trigger != "emotion" && v.Trigger != "social"))) {
+			(v.Need != "" && (v.Spending() == 0 || (v.Need != "essential" && v.Need != "flexible"))) ||
+			(v.Trigger != "" && (v.Spending() == 0 || (v.Trigger != "planned" && v.Trigger != "impulse" && v.Trigger != "promotion" && v.Trigger != "emotion" && v.Trigger != "social"))) {
 			return errors.New("invalid transaction record")
+		}
+	}
+	if len(refunds) > 0 {
+		originals := map[string]Transaction{}
+		for _, v := range d.Transactions {
+			if _, ok := refunds[v.ID]; ok && v.Type == "expense" {
+				originals[v.ID] = v
+			}
+		}
+		for _, v := range d.Transactions {
+			if v.RefundOf == "" {
+				continue
+			}
+			orig, ok := originals[v.RefundOf]
+			refunds[v.RefundOf] += int64(v.Amount)
+			if !ok || v.Date < orig.Date || v.Category != orig.Category || v.Trigger != orig.Trigger || v.Need != orig.Need || refunds[v.RefundOf] > int64(orig.Amount) {
+				return errors.New("refund does not match expense")
+			}
 		}
 	}
 	ids = map[string]bool{}

@@ -25,7 +25,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	historySum := make(map[string]float64)
 	historyCount := make(map[string]bool)
 	for _, t := range d.Transactions {
-		if t.Type != "expense" || len(t.Date) < 7 {
+		if t.Spending() == 0 || len(t.Date) < 7 {
 			continue
 		}
 		ym := t.Date[:7]
@@ -35,18 +35,18 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 				tagged++
 			}
 			if t.Need == "essential" {
-				essentialSpent += t.Amount
+				essentialSpent += t.Spending()
 			} else {
-				flexibleSpent += t.Amount // conservative for unclassified purchases
+				flexibleSpent += t.Spending() // conservative for unclassified purchases
 			}
 			if t.Trigger == "impulse" || t.Trigger == "promotion" || t.Trigger == "emotion" {
-				impulseSpent += t.Amount
+				impulseSpent += t.Spending()
 			}
 		}
 		if historyMonths[ym] {
 			historyCount[ym] = true
 			if t.Need != "essential" {
-				historySum[t.Category] += t.Amount
+				historySum[t.Category] += t.Spending()
 			}
 		}
 	}
@@ -77,9 +77,12 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	var top []category
 	allHistorical := 0.0
 	for _, value := range historySum {
-		allHistorical += value
+		allHistorical += math.Max(0, value)
 	}
 	for name, value := range historySum {
+		if value <= 0 {
+			continue
+		}
 		target := 0.0
 		if allHistorical > 0 && income > 0 {
 			target = math.Floor(flexibleCap*value/allHistorical/10000) * 10000
@@ -121,23 +124,25 @@ func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
 	today, start, recent, prior := day(0), day(89), day(29), day(59)
 	byCategory := map[string]spendingPattern{}
 	for _, row := range d.Transactions {
-		if row.Type != "expense" || row.Date < start || row.Date > today || row.Category == "" {
+		if row.Spending() == 0 || row.Date < start || row.Date > today || row.Category == "" {
 			continue
 		}
 		v := byCategory[row.Category]
 		v.Category = row.Category
-		v.Count++
-		v.Average += row.Amount
+		if row.RefundOf == "" {
+			v.Count++
+		}
+		v.Average += row.Spending()
 		if row.Date >= recent {
-			v.Recent += row.Amount
+			v.Recent += row.Spending()
 		} else if row.Date >= prior {
-			v.Prior += row.Amount
+			v.Prior += row.Spending()
 		}
 		byCategory[row.Category] = v
 	}
 	var top []spendingPattern
 	for _, v := range byCategory {
-		if v.Count < 2 {
+		if v.Count < 2 || v.Average <= 0 {
 			continue
 		}
 		v.Average = math.Round(v.Average / float64(v.Count))

@@ -64,7 +64,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 			t.Fatal(got)
 		}
 	}
-	expense("initial-coffee", 100000)
+	coffee := expense("initial-coffee", 100000)["record"].(map[string]any)["id"]
 	ask(token, 100000)
 	ask(read, 0)
 	rule := spendCommand{"set", "day", "ăn uống", 150000}
@@ -98,6 +98,22 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if expense("cross-again", 20000)["spendingAlerts"] != nil {
 		t.Fatal("duplicate alert")
 	}
+	ask(token, 170000)
+	args := map[string]any{"requestKey": "coffee-refund", "transactionId": coffee, "amount": 40000}
+	refund := send(token, "record_refund", args)
+	send(token, "record_refund", args)
+	ask(token, 130000)
+	ask(read, 0)
+	if _, err := call(token, "record_refund", map[string]any{"requestKey": "over-refund", "transactionId": coffee, "amount": 60001}); err == nil {
+		t.Fatal("over-refund accepted")
+	}
+	remove := map[string]any{"kind": "transaction", "requestKey": "remove-coffee", "reason": "test", "confirmed": true, "recordId": coffee}
+	if _, err := call(token, "void_financial_record", remove); err == nil {
+		t.Fatal("orphan refund accepted")
+	}
+	remove["recordId"] = refund["record"].(map[string]any)["id"]
+	remove["requestKey"] = "void-coffee-refund"
+	send(token, "void_financial_record", remove)
 	ask(token, 170000)
 	rule.op = "stop"
 	if _, _, err := a.spendReply(ctx, owner, rule, now); err != nil {

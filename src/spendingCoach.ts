@@ -1,4 +1,4 @@
-import { debtPeriod, addMonths, localISO, monthKey, total } from './finance';
+import { spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
 import type { FinanceData, Transaction } from './types';
 import { phuongMonthlyCommitment } from './phuong';
 
@@ -33,7 +33,7 @@ export interface SpendingAdvice {
   alerts: { level: 'high' | 'medium' | 'info'; title: string; detail: string }[];
 }
 
-const sum=(xs:Transaction[])=>total(xs.map(t=>t.amount));
+const sum=(xs:Transaction[])=>total(xs.map(spending));
 const rounded=(n:number)=>n<=0?0:Math.floor(n/10000)*10000;
 export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvice {
   const month=monthKey(asOf);
@@ -41,7 +41,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const [year,m]=month.split('-').map(Number);
   const daysInMonth=new Date(Date.UTC(year,m,0)).getUTCDate();
   const daysLeft=daysInMonth-day+1;
-  const current=data.transactions.filter(t=>t.type==='expense'&&monthKey(t.date)===month&&t.date<=asOf);
+  const current=data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
   const flexible=current.filter(t=>t.need!=='essential');
@@ -57,14 +57,15 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const triggerRecords=current.filter(t=>Boolean(t.need)&&Boolean(t.trigger));
   const impulseTotal=sum(current.filter(t=>t.trigger==='impulse'||t.trigger==='promotion'||t.trigger==='emotion'));
   const historicalMonths=[addMonths(month,-3),addMonths(month,-2),addMonths(month,-1)];
-  const historical=data.transactions.filter(t=>t.type==='expense'&&historicalMonths.includes(monthKey(t.date)));
+  const historical=data.transactions.filter(t=>spending(t)&&historicalMonths.includes(monthKey(t.date)));
   const completedMonths=new Set(historical.map(t=>monthKey(t.date))).size;
   const baseline=completedMonths?historical:current;
   const count=completedMonths||1;
   const categories=new Map<string,number>();
   for(const t of baseline.filter(t=>t.need!=='essential')){
-    categories.set(t.category,(categories.get(t.category)||0)+t.amount);
+    categories.set(t.category,(categories.get(t.category)||0)+spending(t));
   }
+  for(const [key,value] of categories)if(value<=0)categories.delete(key);
   const totalHistory=total([...categories.values()]);
   const categoryGuidance=[...categories.entries()]
     .sort((a,b)=>b[1]-a[1])

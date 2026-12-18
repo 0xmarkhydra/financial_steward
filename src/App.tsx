@@ -144,6 +144,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     setData(prev=>({...prev,cashOpening:{date,amount}}));success('Đã lưu mốc số dư tiền đầu ngày.');
   }
   function onTransactionSubmit(e:FormEvent<HTMLFormElement>){
+    if(editingTransaction&&(editingTransaction.refundOf||data.transactions.some(t=>t.refundOf===editingTransaction.id))){e.preventDefault();setToast('Dùng chat để sửa giao dịch có hoàn tiền.');return;}
     e.preventDefault();const fd=new FormData(e.currentTarget);
     const amount=n(fd,'amount'),date=s(fd,'date');
     if(!Number.isFinite(amount)||amount<=0||!date){setToast('Vui lòng nhập số tiền và ngày hợp lệ.');return;}
@@ -210,7 +211,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     setData(prev=>({...prev,budgets:[...prev.budgets.filter(b=>b.category!==category),{category,limit}]}));success('Đã lưu ngân sách.');
   }
   function removeDebt(d:Debt){if(!window.confirm('Xóa khoản nợ "'+d.name+'" và toàn bộ lịch sử thanh toán của khoản này? Không thể hoàn tác.'))return;setData(prev=>({...prev,debts:prev.debts.filter(x=>x.id!==d.id),payments:prev.payments.filter(p=>p.debtId!==d.id),rollovers:(prev.rollovers||[]).filter(r=>r.debtId!==d.id)}));setToast('Đã xóa khoản nợ.');}
-  function removeTransaction(t:Transaction){if(!window.confirm('Xóa giao dịch này?'))return;setData(prev=>({...prev,transactions:prev.transactions.filter(x=>x.id!==t.id)}));setToast('Đã xóa giao dịch.');}
+  function removeTransaction(t:Transaction){if(data.transactions.some(x=>x.refundOf===t.id)){setToast('Cần xóa khoản hoàn liên kết trước.');return;}if(!window.confirm('Xóa giao dịch này?'))return;setData(prev=>({...prev,transactions:prev.transactions.filter(x=>x.id!==t.id)}));setToast('Đã xóa giao dịch.');}
   function removePayment(id:string){const p=data.payments.find(p=>p.id===id);if(!p||!window.confirm('Xóa thanh toán này? Phần gốc sẽ được cộng lại vào dư nợ.'))return;setData(prev=>({...prev,payments:prev.payments.filter(x=>x.id!==id),debts:prev.debts.map(d=>d.id===p.debtId?{...d,balance:d.balance+p.principal}:d)}));setToast('Đã hoàn tác thanh toán.');}
   async function importBackup(file:File|undefined){
     if(!file)return;
@@ -314,5 +315,5 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
 }
 function TransactionList({transactions,onEdit,onRemove,displayMoney}:{transactions:Transaction[];onEdit:(t:Transaction)=>void;onRemove:(t:Transaction)=>void;displayMoney:(n:number)=>string}){
   if(!transactions.length)return <EmptyState icon={<ReceiptText size={29}/>} heading="Chưa có giao dịch nào" description="Ghi lại khoản thu hoặc chi để bắt đầu theo dõi dòng tiền."/>;
-  return <div className="rows">{transactions.map(t=><div className="data-row" key={t.id}><div className={'transaction-icon '+t.type}>{categoryIcons[t.category]||<ArrowLeftRight size={18}/>}</div><div className="row-name"><strong>{t.category}</strong><span>{dateLabel(t.date)}{t.note?' · '+t.note:''}</span></div><strong className={'amount '+(t.type==='income'?'positive-amount':'negative-amount')}>{t.type==='income'?'+':'−'}{displayMoney(t.amount)}</strong><div className="row-actions"><button className="icon-btn" title="Sửa giao dịch" aria-label="Sửa giao dịch" onClick={()=>onEdit(t)}><Pencil size={16}/></button><button className="icon-btn danger-hover" title="Xóa giao dịch" aria-label="Xóa giao dịch" onClick={()=>onRemove(t)}><Trash2 size={16}/></button></div></div>)}</div>;
+  return <div className="rows">{transactions.map(t=><div className="data-row" key={t.id}><div className={'transaction-icon '+t.type}>{categoryIcons[t.category]||<ArrowLeftRight size={18}/>}</div><div className="row-name"><strong>{t.refundOf?'Hoàn tiền · ':''}{t.category}</strong><span>{dateLabel(t.date)}{t.note?' · '+t.note:''}</span></div><strong className={'amount '+(t.type==='income'?'positive-amount':'negative-amount')}>{t.type==='income'?'+':'−'}{displayMoney(t.amount)}</strong><div className="row-actions"><button className="icon-btn" title="Sửa giao dịch" aria-label="Sửa giao dịch" onClick={()=>onEdit(t)}><Pencil size={16}/></button><button className="icon-btn danger-hover" title="Xóa giao dịch" aria-label="Xóa giao dịch" onClick={()=>onRemove(t)}><Trash2 size={16}/></button></div></div>)}</div>;
 }

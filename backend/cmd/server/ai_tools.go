@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
-	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -153,13 +152,10 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 		fail(w, 400, "Đề xuất không hợp lệ hoặc đã hết hạn.")
 		return
 	}
-	result, err := a.writeMCP(r.Context(), s.user.ID, act.Name, act.Args, act.Revision)
+	result, err := a.writeWithTurn(r.Context(), s.user.ID, act.Name, act.Args, act.Revision, nil, &act)
 	if err != nil {
 		fail(w, 409, "Không thể xác nhận ghi sổ. Hãy kiểm tra lại dữ liệu.")
 		return
-	}
-	if err := a.finishChatAction(r.Context(), s.user.ID, act); err != nil {
-		log.Print("ai: saved action but failed to update chat history")
 	}
 	response(w, 200, result)
 }

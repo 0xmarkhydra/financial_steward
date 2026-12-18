@@ -76,7 +76,7 @@ func (a *server) receiptCommand(w http.ResponseWriter, r *http.Request, s sessio
 		fail(w, 400, "Cần chỉ rõ một giao dịch và thao tác.")
 		return
 	}
-	result, err := a.writeWithTurn(r.Context(), s.user.ID, name, args, &turn.Revision, &turn)
+	result, err := a.writeWithTurn(r.Context(), s.user.ID, name, args, &turn.Revision, &turn, nil)
 	if err != nil {
 		fail(w, 409, "Hãy kiểm tra lại giao dịch trong sổ.")
 		return

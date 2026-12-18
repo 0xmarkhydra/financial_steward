@@ -54,7 +54,15 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		t.Fatal(raw)
 	}
 	for _, uid := range []string{other, owner, owner} {
-		if err := a.finishChatAction(ctx, uid, act); err != nil {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := finishChatAction(ctx, tx, uid, act); err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
 		got := call(owner, "GET", thread, 200)

@@ -937,10 +937,10 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 }
 
 func (a *server) writeMCP(ctx context.Context, userID, name string, args map[string]any, expected *int64) (any, error) {
-	return a.writeWithTurn(ctx, userID, name, args, expected, nil)
+	return a.writeWithTurn(ctx, userID, name, args, expected, nil, nil)
 }
 
-func (a *server) writeWithTurn(ctx context.Context, userID, name string, args map[string]any, expected *int64, turn *receiptTurn) (any, error) {
+func (a *server) writeWithTurn(ctx context.Context, userID, name string, args map[string]any, expected *int64, turn *receiptTurn, action *aiAction) (any, error) {
 	key, _ := args["requestKey"].(string)
 	if len(key) < 8 || len(key) > 100 || strings.TrimSpace(key) != key {
 		return nil, fmt.Errorf("invalid requestKey")
@@ -952,6 +952,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		return nil, fmt.Errorf("cannot begin write")
 	}
 	defer tx.Rollback()
+	commit := func(out any) (any, error) {
+		if action != nil {
+			if err := finishChatAction(ctx, tx, userID, *action); err != nil {
+				return nil, fmt.Errorf("cannot save chat receipt: %w", err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit uncertain; retry with same requestKey")
+		}
+		return out, nil
+	}
 	var raw []byte
 	var revision int64
 	if err = tx.QueryRowContext(ctx, "SELECT revision,data FROM financial_states WHERE user_id=$1 FOR UPDATE", userID).Scan(&revision, &raw); err != nil {
@@ -964,7 +975,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		if fingerprint != storedFingerprint {
 			return nil, fmt.Errorf("requestKey already used with different arguments")
 		}
-		return json.RawMessage(stored), nil
+		return commit(json.RawMessage(stored))
 	}
 	if err != sql.ErrNoRows {
 		return nil, fmt.Errorf("cannot check request receipt")
@@ -1107,10 +1118,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if _, err = tx.ExecContext(ctx, "INSERT INTO mcp_write_receipts(user_id,request_key,fingerprint,result) VALUES($1,$2,$3,$4)", userID, key, fingerprint, raw); err != nil {
 		return nil, fmt.Errorf("cannot store receipt")
 	}
-	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit uncertain; retry with same requestKey")
-	}
-	return result, nil
+	return commit(result)
 }
 
 func readMCPRecords(d finance.Data, name string, args map[string]any) (any, error) {

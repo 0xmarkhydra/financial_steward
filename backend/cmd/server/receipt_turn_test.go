@@ -76,11 +76,8 @@ func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := a.writeMCP(ctx, owner, act.Name, act.Args, nil)
+	out, err := a.writeWithTurn(ctx, owner, act.Name, act.Args, nil, nil, &act)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err = a.finishChatAction(ctx, owner, act); err != nil {
 		t.Fatal(err)
 	}
 	c := out.(map[string]any)["card"].(financeCard)

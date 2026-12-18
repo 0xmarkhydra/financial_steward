@@ -374,10 +374,27 @@ func TestChatMCPConfirm(t *testing.T) {
 			t.Fatalf("transactions %v %d", err, n)
 		}
 	}
+	thread, err := a.saveChat(context.Background(), owner.ID, "", "Ăn trưa 85k", got.Proposal, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reject the history update only. A failed confirmation must not move money.
+	if _, err = db.Exec("ALTER TABLE ai_chats ADD CONSTRAINT fail_history CHECK (false) NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	post("confirm", string(payload), 409)
 	count(0)
+	if _, err = db.Exec("ALTER TABLE ai_chats DROP CONSTRAINT fail_history"); err != nil {
+		t.Fatal(err)
+	}
 	post("confirm", string(payload), 200)
 	post("confirm", string(payload), 200)
 	count(1)
+	var receiptSaved bool
+	if err = db.QueryRow(`SELECT jsonb_array_length(messages)=2 AND messages->1->'card'->>'amount'='-85000'
+		AND NOT (messages->1 ? 'pendingKey') FROM ai_chats WHERE id=$1`, thread).Scan(&receiptSaved); err != nil || !receiptSaved {
+		t.Fatalf("missing receipt after retry: %v", err)
+	}
 	ordinary := strings.NewReplacer("mcp", "chat", "Ăn trưa 85k", "5-1").Replace(input)
 	if !bytes.Contains(post("reminder-proposal", ordinary, 200), []byte(`"message":"4"`)) {
 		t.Fatal("missing answer")

@@ -158,7 +158,7 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 	response(w, 200, map[string]any{"conversationId": thread, "messages": raw})
 }
 
-func (a *server) finishChatAction(ctx context.Context, owner string, act aiAction) error {
+func finishChatAction(ctx context.Context, tx *sql.Tx, owner string, act aiAction) error {
 	key, ok := act.Args["requestKey"].(string)
 	if !ok || key == "" {
 		return nil
@@ -185,7 +185,7 @@ func (a *server) finishChatAction(ctx context.Context, owner string, act aiActio
 	case "correct_transaction":
 		text = "Đã sửa giao dịch đã chọn."
 	}
-	_, err := a.db.ExecContext(ctx, `UPDATE ai_chats SET messages=(
+	_, err := tx.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
 			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',COALESCE((SELECT result->>'debtReceipt' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),$3::text),
                 'spendingAlerts',(SELECT result->'spendingAlerts' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),

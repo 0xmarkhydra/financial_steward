@@ -542,6 +542,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			financeContext = []string{"", "document", input.Document}
 			if importFile {
 				financeContext[1] = "import"
+				if onlyNew {
+					financeContext[0] = strconv.Itoa(len(table.rows))
+				}
 			}
 			// Earlier clients sent unrelated chat turns. Only keep contiguous document exchanges.
 			start := len(input.Messages) - 1
@@ -1129,7 +1132,9 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	if emit == nil {
 		prompt += "\nNếu không gọi hàm, chỉ trả JSON gồm bốn chuỗi message, title, dueAt, timeZone. Chỉ điền ba trường cuối cho lần nhắc đầu tiên khi đủ nội dung, ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh); còn lại để rỗng."
 	}
-	if !extended && len(financeContext) > 0 && financeContext[0] != "" {
+	if importFile && financeContext[0] != "" {
+		prompt += "\nMáy chủ đã đối chiếu với sổ và lọc trùng. Tất cả " + financeContext[0] + " dòng dữ liệu dưới tiêu đề đều là dòng mới của lượt này. Không hỏi lại dòng nào mới. Phân loại từng dòng theo nội dung, Ghi nợ là chi, Ghi có là thu. Nếu đủ thông tin, gọi hàm cho toàn bộ nhóm."
+	} else if !extended && len(financeContext) > 0 && financeContext[0] != "" {
 		prompt += "\nTổng hợp tài khoản (VND): " + financeContext[0]
 	}
 	input := []aiMessage{{Role: "system", Content: prompt}}

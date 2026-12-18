@@ -3182,7 +3182,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ? 'Ví dụ: Ăn trưa 85k'
                                 : entryScope != null
                                 ? 'Nhập hoặc giữ Cú để nói…'
-                                : 'Nhắn Cú một câu…',
+                                : 'Nhắn hoặc giữ Cú để nói…',
                         hintStyle: TextStyle(
                           color: chatMuted,
                           fontSize: 16,
@@ -3208,51 +3208,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ((chatFiles.isEmpty ||
                                         fileMessages.isNotEmpty) &&
                                     value.text.trim().isEmpty));
-                        return _VoiceHighlight(
-                          enabled: mic,
-                          child: IconButton.filled(
-                            tooltip:
-                                dictating
-                                    ? 'Dừng nghe'
-                                    : mic
-                                    ? 'Cú lắng nghe'
-                                    : 'Gửi tin nhắn',
-                            onPressed:
-                                aiBusy || loadingFile
-                                    ? null
-                                    : mic
-                                    ? dictate
-                                    : () => ask(value.text),
-                            style: IconButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size.square(48),
-                              backgroundColor: dictating
-                                  ? red
-                                  : mic
-                                  ? (dark ? const Color(0xff302952) : const Color(0xfff1edff))
-                                  : const Color(0xff673ee3),
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: chatLine,
-                              disabledForegroundColor: chatMuted,
-                            ),
-                            icon: AnimatedSwitcher(
-                              duration:
-                                  MediaQuery.disableAnimationsOf(context)
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 160),
-                              child: mic && !dictating
-                                  ? Image.asset(
-                                      'assets/cu-listen.png',
-                                      width: 44,
-                                      height: 44,
-                                      excludeFromSemantics: true,
-                                    )
-                                  : Icon(
-                                      dictating ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                                      key: ValueKey(dictating),
-                                    ),
-                            ),
+                        if (mic) return voiceButton();
+                        return IconButton.filled(
+                          tooltip: 'Gửi tin nhắn',
+                          onPressed: aiBusy || loadingFile ? null : () => ask(value.text),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(48),
+                            backgroundColor: const Color(0xff673ee3),
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: chatLine,
+                            disabledForegroundColor: chatMuted,
                           ),
+                          icon: const Icon(Icons.arrow_upward_rounded),
                         );
                       },
                     ),

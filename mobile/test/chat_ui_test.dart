@@ -890,6 +890,17 @@ void main() {
     await t.pumpAndSettle();
     expect(home.chat, isEmpty);
     expect(home.message.text, isEmpty);
+    final mic = await t.startGesture(t.getCenter(find.byTooltip('Cú lắng nghe')));
+    await t.pump(const Duration(milliseconds: 600));
+    await notify('notifyStatus','listening');
+    await words(0, 'Bỏ bản nháp');
+    expect(find.byTooltip('Dừng nghe'), findsOneWidget);
+    await mic.moveBy(const Offset(0, -90));
+    await t.pump();
+    await mic.up();
+    await t.pumpAndSettle();
+    expect(home.chat, isEmpty);
+    expect(home.message.text, isEmpty);
     home.message.text = 'Không gửi phần này';
     final owl = await t.startGesture(t.getCenter(find.bySemanticsLabel('Chào Cú')));
     await t.pump(const Duration(milliseconds: 600));

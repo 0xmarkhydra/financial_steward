@@ -5,8 +5,8 @@ extension OwlEffects on Home {
     final still = MediaQuery.disableAnimationsOf(page);
     return RepaintBoundary(
       child: TweenAnimationBuilder<double>(
-        duration: still ? Duration.zero : const Duration(seconds: 48),
-        tween: Tween(begin: 0, end: still ? 0 : math.pi * 32),
+        duration: still ? Duration.zero : const Duration(seconds: 96),
+        tween: Tween(begin: 0, end: still ? 0 : math.pi * 80),
         child: status,
         builder: (_, phase, label) {
           final wave = math.sin(phase);
@@ -283,6 +283,21 @@ class _OwlSky extends CustomPainter {
     canvas.drawRect(bounds, paint);
     paint.shader = null;
     final small = size.height < 65;
+    // Keep the aurora behind the text; the brighter pulse travels along the waves.
+    for (var i = 0; i < 3; i++) {
+      final t = phase + i * 2.1;
+      final center = Offset(
+        size.width * (.5 + .45 * math.cos(t)),
+        size.height * (.5 + .46 * math.sin(t)),
+      );
+      final radius = size.height * 1.35;
+      final color = colors[(i + (working ? 3 : 0)) % 4];
+      paint.shader = RadialGradient(
+        colors: [color.withAlpha(75), color.withAlpha(0)],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+    paint.shader = null;
     for (var i = 0; i < (small ? 4 : 10); i++) {
       final t = phase + i * 2.4;
       final x =
@@ -332,6 +347,15 @@ class _OwlSky extends CustomPainter {
         ..strokeWidth = i == 0 ? 2 : 1
         ..color = Colors.white.withAlpha(235 - i * 65);
       canvas.drawPath(path, paint);
+      if (i == 0) {
+        final metric = path.computeMetrics().first;
+        final distance = metric.length * ((phase / (2 * math.pi)) % 1);
+        final point = metric.getTangentForOffset(distance)?.position;
+        if (point != null) {
+          canvas.drawCircle(point, 6, Paint()..color = const Color(0x66ffffff));
+          canvas.drawCircle(point, 2.5, Paint()..color = Colors.white);
+        }
+      }
     }
   }
 

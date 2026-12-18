@@ -65,6 +65,65 @@ class _VoiceHighlightState extends State<_VoiceHighlight> {
 }
 
 extension ChatVoice on Home {
+  Widget voiceButton() {
+    final recording = dictating && micReady;
+    final label = dictating ? 'Dừng nghe' : 'Cú lắng nghe';
+    return holdOwl(
+      Tooltip(
+        triggerMode: TooltipTriggerMode.manual,
+        message: label,
+        child: Semantics(
+          hint: dictating ? 'Dừng để xem lại' : 'Chạm để đọc chính tả. Giữ để nói, thả để gửi.',
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(page)
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: recording
+                    ? const [Color(0xffff6681), Color(0xffc82255)]
+                    : const [Color(0xff45dafa), Color(0xff6451ed), Color(0xffab49ed)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (recording ? red : const Color(0xff6540ea)).withAlpha(65),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: IconButton(
+              onPressed: dictate,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 52, height: 52),
+              color: Colors.white,
+              icon: dictating
+                  ? const Icon(Icons.stop_rounded, size: 32)
+                  : Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const CircleAvatar(radius: 23, backgroundColor: Color(0xfff6f3ff)),
+                        Image.asset('assets/cu-listen.png', width: 43, height: 43, excludeFromSemantics: true),
+                        const Positioned(
+                          bottom: 0, right: 0,
+                          child: CircleAvatar(
+                            radius: 10, backgroundColor: Color(0xff4e30c9),
+                            child: Icon(Icons.mic_rounded, size: 15, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+      dictate,
+    );
+  }
+
   Widget holdOwl(Widget child, VoidCallback tap) => Listener(
     onPointerCancel: (e) {
       if (holdResult != null) update(stopVoice);
@@ -106,7 +165,12 @@ extension ChatVoice on Home {
     final pending = holdResult;
     if (pending == null || released) return;
     if (cancelHold || !micReady) {
-      update(stopVoice);
+      final tooSoon = !cancelHold;
+      if (tooSoon) {
+        voiceError('Mic chưa sẵn sàng. Giữ Cú đến khi nút chuyển đỏ rồi nói.');
+      } else {
+        update(stopVoice);
+      }
       return;
     }
     update(() => released = true);
@@ -144,7 +208,7 @@ extension ChatVoice on Home {
             : !micReady
             ? 'Đang mở mic…'
             : holdResult == null
-            ? 'Đang nghe · Dừng để xem lại'
+            ? 'Cú đang nghe · Dừng để xem lại'
             : 'Thả để gửi · Vuốt lên để hủy';
     return Semantics(
       liveRegion: true,
@@ -158,7 +222,7 @@ extension ChatVoice on Home {
                   ? const LinearGradient(
                     colors: [Color(0xffb22245), Color(0xffae3321)],
                   )
-                  : StewardDesign.blue,
+                  : const LinearGradient(colors: [Color(0xff4823b1), Color(0xff6636d5), Color(0xff12648b)]),
           borderRadius: BorderRadius.circular(24),
         ),
         child: Row(
@@ -351,7 +415,7 @@ extension ChatVoice on Home {
       );
       if (current()) {
         update(() => micReady = true);
-        if (hold) HapticFeedback.lightImpact();
+        HapticFeedback.lightImpact();
       }
     } catch (_) {
       if (current()) {

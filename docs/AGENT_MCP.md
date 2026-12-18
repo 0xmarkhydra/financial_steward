@@ -46,3 +46,15 @@ The agent currently calculates warnings on screen only. Server-side scheduled ch
 
 ## Data safety
 MCP can write financial records with expanded consent but cannot perform a bank transfer. The financial numbers are estimates from user-entered records. Never request card PAN, CVV, bank password or OTP.
+
+### Tìm lịch sử giao dịch
+
+`list_financial_records` với quyền mở rộng, `kind=transaction`. Không có tham số khác giữ danh sách 100 giao dịch ghi gần nhất theo thứ tự lưu. Thêm bộ lọc hoặc chỉ `limit` để tìm trên toàn sổ hiện tại theo ngày giao dịch giảm dần, trùng ngày sắp ID giảm dần. Ví dụ:
+
+```json
+{"kind":"transaction","fromDate":"2025-09-01","toDate":"2025-09-30","wallet":"tien mat","query":"do uong","direction":"expense","limit":10}
+```
+
+- Hai mốc ngày đều tính. query tìm chuỗi con theo nhánh danh mục, tên thẻ hoặc người chia hóa đơn, không phân biệt dấu và chữ hoa. wallet khớp đủ tên ví sau chuẩn hóa. Không tìm ghi chú riêng. amount khớp VND nguyên hoặc tổng hóa đơn chia. direction nhận expense, income hoặc refund; bỏ trống để tính cả ba.
+- matchCount và tổng VND dạng chuỗi số nguyên cho tất cả kết quả lọc: expenseVND (chỉ phần cá nhân), incomeVND, refundVND, netExpenseVND = expenseVND trừ refundVND. Không tự tính khoản hoàn nếu bộ lọc đã loại nó. Với từng khoản chi, alreadyRefunded là tổng đã hoàn không giới hạn ngày, mặc định 0. billTotal gồm phần cá nhân và billShares. Đây là giao dịch, không bao gồm phí chuyển ví ghi riêng, trả nợ hay phường.
+- Trang mặc định 10, tối đa 25. Lặp lại tham số và truyền nextAfterId thành afterId. Mỗi lượt đọc sổ hiện tại; nếu ID mốc không còn trong kết quả, tra lại từ đầu. Chat chỉ cho phép thao tác trên ID đã trả về trong lượt đó. Không cộng lại tổng giữa các trang.

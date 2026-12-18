@@ -44,7 +44,11 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List wallet balances (null means unknown, not zero), recorded debts, receivables, internal transfers, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
+	add("list_financial_records", "List recorded data. Requires expanded consent. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
+		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget"),
+		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
+		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
+	}, []string{"kind"}, false)
 	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
 	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
@@ -233,6 +237,19 @@ func validateExtra(name string, args map[string]any) error {
 				n, ok := v.(float64)
 				if !ok || n < 0 || n > 9000000000000000 || (p["type"] == "integer" && n != float64(int64(n))) {
 					return fmt.Errorf("invalid %s", k)
+				}
+			}
+		}
+		if name == "list_financial_records" && len(args) > 1 {
+			from, _ := args["fromDate"].(string)
+			to, _ := args["toDate"].(string)
+			limit, limited := args["limit"].(float64)
+			if args["kind"] != "transaction" || to != "" && from > to || limited && (limit < 1 || limit > 25) || args["amount"] == float64(0) {
+				return fmt.Errorf("invalid transaction filters")
+			}
+			for _, key := range []string{"query", "wallet", "afterId"} {
+				if v, ok := args[key].(string); ok && (len(v) > 140 || searchText(v) == "") {
+					return fmt.Errorf("invalid %s", key)
 				}
 			}
 		}
@@ -1580,26 +1597,10 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	case "receivable":
 		records = d.Receivables
 	case "transaction":
-		rows := d.Transactions[max(0, len(d.Transactions)-100):]
-		type listedTransaction struct {
-			finance.Transaction
-			Shares []finance.Receivable `json:"billShares,omitempty"`
+		if len(args) > 1 {
+			return searchTransactions(d, args)
 		}
-		byBill := map[string][]finance.Receivable{}
-		for _, l := range d.Receivables {
-			if l.BillID != "" {
-				byBill[l.BillID] = append(byBill[l.BillID], l)
-			}
-		}
-		if len(byBill) == 0 {
-			records = rows
-		} else {
-			listed := make([]listedTransaction, len(rows))
-			for i, t := range rows {
-				listed[i] = listedTransaction{t, byBill[t.ID]}
-			}
-			records = listed
-		}
+		records = transactionRows(d.Transactions[max(0, len(d.Transactions)-100):], d)
 	case "cash_plan":
 		records = d.CashPlans
 	case "phuong_group":

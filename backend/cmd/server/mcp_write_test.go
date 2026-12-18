@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -353,5 +354,67 @@ func TestSelectedSharedCard(t *testing.T) {
 	}
 	if _, err := applyMCPWrite(&d, call.Name, p.Action.Args, "bill", p.Action.Args["date"].(string)); err != nil || d.Debts[0].Balance != 0 || d.Debts[1].Balance != 350000 {
 		t.Fatal(err, d)
+	}
+}
+
+func TestFullTransactionSearch(t *testing.T) {
+	d := finance.Empty()
+	const date = "2026-11-08"
+	for _, id := range []string{"a", "b"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{ID: id, Type: "expense", Date: date, Wallet: "Tiền mặt", Category: "Đồ uống", Amount: 80000, Note: "private"})
+	}
+	for i := range 110 {
+		d.Transactions = append(d.Transactions, finance.Transaction{ID: strconv.Itoa(i), Type: "expense", Date: "2026-12-09", Category: "Taxi", Amount: 9000})
+	}
+	d.Transactions = append(d.Transactions, finance.Transaction{ID: "refund", RefundOf: "b", Type: "income", Date: "2026-12-10", Category: "Đồ uống", Amount: 50000})
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	const tool = "list_financial_records"
+	args := map[string]any{"kind": "transaction", "wallet": "tien mat", "fromDate": date, "toDate": date, "direction": "expense", "amount": float64(80000), "query": "DO UONG", "limit": float64(1)}
+	find := func() map[string]any {
+		t.Helper()
+		if err := validateExtra(tool, args); err != nil {
+			t.Fatal(err)
+		}
+		out, err := readMCPRecords(d, tool, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(map[string]any)
+	}
+	page := find()
+	seen := map[string]string{}
+	text := agentRecords(page, seen)
+	if page["nextAfterId"] != "b" || page["matchCount"] != 2 || page["expenseVND"] != "160000" || seen["b"] == "" || len(seen) != 1 || strings.Contains(text, "private") || page["records"].([]foundTransaction)[0].Refunded != 50000 {
+		t.Fatal(page, seen)
+	}
+	args["afterId"] = "b"
+	page = find()
+	if page["nextAfterId"] != nil || page["records"].([]foundTransaction)[0].ID != "a" || d.Transactions[0].Note != "private" {
+		t.Fatal(page)
+	}
+	args["afterId"] = "not-visible"
+	if _, err := readMCPRecords(d, tool, args); err == nil {
+		t.Fatal("unknown cursor")
+	}
+	args = map[string]any{"kind": "transaction", "query": "đồ uống"}
+	page = find()
+	if page["netExpenseVND"] != "110000" || page["incomeVND"] != "0" || page["refundVND"] != "50000" {
+		t.Fatal(page)
+	}
+	d.Transactions[1].Category = "Cà phê"
+	d.Transactions[len(d.Transactions)-1].Category = "Cà phê"
+	if got := find(); got["matchCount"] != 3 {
+		t.Fatal("missing drink subcategory", got)
+	}
+	args["query"] = "cafe"
+	if got := find(); got["netExpenseVND"] != "30000" {
+		t.Fatal("missing coffee alias", got)
+	}
+	for _, bad := range []map[string]any{{"kind": "transaction", "fromDate": "2026-02-29"}, {"kind": "transaction", "fromDate": "2026-03-01", "toDate": "2026-02-28"}, {"kind": "debt", "query": "name"}, {"kind": "transaction", "limit": float64(0)}, {"kind": "transaction", "limit": float64(26)}, {"kind": "transaction", "owner": "other"}} {
+		if validateExtra(tool, bad) == nil {
+			t.Fatal("accepted", bad)
+		}
 	}
 }

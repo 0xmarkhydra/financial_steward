@@ -375,6 +375,17 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if got := send("get_financial_summary", map[string]any{}); got["debtBalance"] != 8e5 || got["monthExpenseRecorded"] != 4e5 {
 			t.Fatal(got)
 		}
+		filter := map[string]any{"kind": "transaction", "query": "taxi", "amount": 800000}
+		found := send("list_financial_records", filter)
+		if found["matchCount"] != float64(1) || found["expenseVND"] != "200000" || found["records"].([]any)[0].(map[string]any)["id"] != target {
+			t.Fatal(found)
+		}
+		if _, err := call(read, "list_financial_records", filter); err == nil {
+			t.Fatal("missing extended consent")
+		}
+		if other, err := call(write, "list_financial_records", filter); err != nil || other["matchCount"] != float64(0) {
+			t.Fatal("cross-account match", other, err)
+		}
 		del["recordId"], del["requestKey"], del["kind"] = target, "void-bill", "transaction"
 		if _, err := call(token, "void_financial_record", del); err == nil {
 			t.Fatal("partial bill deletion")

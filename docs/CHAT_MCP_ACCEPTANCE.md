@@ -88,3 +88,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 ### Đo AI trên dữ liệu thử · 19/12/2026
 
 Chạy TestLiveSteward với bộ lọc `-run '^TestLiveSteward$/(minimum|installment|batch)$'`. Ba lượt: hỏi lại khi thiếu kỳ trả góp, đề xuất Shinhan 30 kỳ, ghi ba khoản cùng lúc. Cả ba đúng loại thao tác, một câu hỏi lại, p95 9,86 giây (chỉ 3 mẫu, chính là giá trị lớn nhất). 3/3 lần gọi có usage: 42.962 token vào, trong đó 17.664 cache, 199 token ra. Chưa có đơn giá của dịch vụ đang dùng. Không suy rộng thành độ chính xác hay chi phí của toàn bộ chat.
+
+### Tra giao dịch lịch sử
+
+TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày đứng trước 110 dòng taxi và một lần hoàn sau đó. Kiểm tra lọc không dấu, ví, ngày, số tiền, phân trang không lặp, tổng chi ròng và tiền đã hoàn ngoài khoảng, bí mật ghi chú và ID chưa xem. TestMCPPostgresIntegration: tìm hóa đơn bằng tổng sau sửa phần cá nhân, kiểm tra tài khoản khác không thấy và quyền đọc cơ bản không truy cập được. Truy vấn chạy trên snapshot JSONB đã tải, chưa phải chỉ mục tìm kiếm riêng.

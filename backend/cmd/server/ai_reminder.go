@@ -297,6 +297,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 	}
+	if chatWrite && document && statementRequest.MatchString(normalizedQuestion(last)) {
+		if len(input.Images) > 0 {
+			finish(aiProposal{Message: "Để đối chiếu từng dòng, hãy gửi riêng bảng sao kê VND dạng CSV, TSV hoặc Excel. Chưa ghi sổ."}, false)
+			return
+		}
+		if !loadBook() {
+			return
+		}
+		finish(aiProposal{Message: compareStatement(input.Document, d)}, false)
+		return
+	}
 	importFile := input.Agent && chatWrite && document && importRequest(last)
 	reminding, recurring := reminderThread(input.Messages)
 	reminding = reminding && chatWrite && !document && input.EntryTool == ""
@@ -573,8 +584,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		if importFile {
 			proposal.call.revision = &revision
-			if !validImport(*proposal.call, d) {
-				proposal = aiProposal{Message: "Có khoản thiếu ngày, số tiền hoặc trùng ngày, số tiền và loại thu chi. Mình chưa ghi khoản nào. Bạn kiểm tra lại hoặc chọn riêng các dòng mới nhé."}
+			if problem := importCheck(*proposal.call, d, input.Document); problem != "" {
+				proposal = aiProposal{Message: problem}
 				break
 			}
 		}
@@ -817,40 +828,6 @@ const stewardTools = `
 - Lời kể ngắn về khoản chi vừa phát sinh như “xong 15k bú bò húc” là yêu cầu đề xuất ghi chi 15.000 ₫, danh mục Ăn uống. Dùng record_transaction với số tiền thực trong tin mới, không dùng số dư hoặc khoản nợ trong lịch sử. Nếu chỉ hỏi giá, dự tính hoặc giả định thì không đề xuất ghi.
 - Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng reconcile_ledger khi người dùng yêu cầu đối soát nội bộ sổ, không dùng để so với sao kê. Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
 - Chỉ đề xuất một thao tác ghi khi người dùng yêu cầu rõ và đủ dữ liệu. Câu giả định, ví dụ, câu hỏi và lời than không phải lệnh ghi. Thiếu gì hỏi đúng phần đó. Không ghi tiền vay thành thu chi. Không lặp lại thao tác đã ghi hoặc hủy. Gọi hàm ghi chỉ tạo đề xuất chờ xác nhận.`
-
-func validImport(call aiCall, d finance.Data) bool {
-	var args map[string]any
-	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
-		return false
-	}
-	rows := []any{args}
-	if call.Name == "record_transactions" {
-		rows, _ = args["items"].([]any)
-		if len(rows) < 2 || len(rows) > 12 {
-			return false
-		}
-	}
-	type key struct {
-		date, kind string
-		amount     float64
-	}
-	seen := map[key]bool{}
-	for _, t := range d.Transactions {
-		seen[key{t.Date, t.Type, t.Amount}] = true
-	}
-	for _, v := range rows {
-		m, _ := v.(map[string]any)
-		date, _ := m["date"].(string)
-		kind, _ := m["type"].(string)
-		n, _ := m["amount"].(float64)
-		k := key{date, kind, n}
-		if date == "" || n <= 0 || seen[k] {
-			return false
-		}
-		seen[k] = true
-	}
-	return true
-}
 
 func importRequest(last string) bool {
 	q := normalizedQuestion(last)

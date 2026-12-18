@@ -494,6 +494,7 @@ extension Attachments on Home {
       );
     if (chatFiles.isEmpty) return const SizedBox.shrink();
     final count = chatFiles.length;
+    final table = count == 1 && RegExp(r'\.(xlsx|csv|tsv)$', caseSensitive: false).hasMatch(chatFiles.single.name);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
@@ -518,7 +519,7 @@ extension Attachments on Home {
                 children: [
                   Expanded(
                     child: TextButton.icon(
-                      icon: const Icon(Icons.manage_search_rounded, size: 18),
+                      icon: table ? null : const Icon(Icons.manage_search_rounded, size: 18),
                       label: const Text('Phân tích'),
                       onPressed:
                           aiBusy
@@ -528,9 +529,16 @@ extension Attachments on Home {
                               ),
                     ),
                   ),
+                  if (table)
+                    Expanded(
+                      child: TextButton(
+                        onPressed: aiBusy ? null : () => ask('Đối chiếu sao kê với sổ'),
+                        child: const Text('Đối chiếu'),
+                      ),
+                    ),
                   Expanded(
                     child: FilledButton.icon(
-                      icon: const Icon(Icons.table_chart_outlined, size: 18),
+                      icon: table ? null : const Icon(Icons.table_chart_outlined, size: 18),
                       label: const Text('Ghi sổ'),
                       onPressed:
                           aiBusy

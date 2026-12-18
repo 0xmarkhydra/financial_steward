@@ -2337,6 +2337,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'list_upcoming_payments' => 'Lịch thanh toán',
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
+      'reconcile_ledger' => 'Đối soát sổ',
       'analyze_spending_behavior' => 'Phân tích chi tiêu',
       _ => toolLabels[tool] ?? 'Kiểm tra thông tin',
     }).toSet().join(' · ');
@@ -2378,6 +2379,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'list_financial_records' => 'Đang xem lại sổ thu chi…',
               'get_financial_summary' => 'Đang tổng hợp thu chi…',
               'suggest_spending_budget' => 'Đang tính ngân sách…',
+              'reconcile_ledger' => 'Đang đối soát sổ…',
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
               'set_wallet_balance' || 'set_cash_opening' => 'Đang kiểm tra số dư…',
               'record_card_purchase' => 'Đang kiểm tra thẻ…',

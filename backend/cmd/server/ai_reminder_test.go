@@ -746,11 +746,11 @@ func TestAgentConfirmedBatchAndLookup(t *testing.T) {
 func TestImportRequiresExplicitRequest(t *testing.T) {
 	d := finance.Empty()
 	call := aiCall{Name: "record_transaction", Arguments: `{"date":"2026-12-12","type":"expense","amount":50000,"category":"Ăn uống"}`}
-	if !validImport(call, d) {
+	if importCheck(call, d, "") != "" {
 		t.Fatal("new transaction")
 	}
 	d.Transactions = []finance.Transaction{{Date: "2026-12-12", Type: "expense", Amount: 50000}}
-	if validImport(call, d) {
+	if importCheck(call, d, "") == "" {
 		t.Fatal("duplicate import")
 	}
 

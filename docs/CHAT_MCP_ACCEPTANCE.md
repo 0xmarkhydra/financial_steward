@@ -49,3 +49,10 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Ưu tiên lãi suất hợp đồng do người dùng cung cấp. “Lãi suất khoản Shinhan theo hợp đồng là 12,5%/năm” cập nhật đúng ID sau xác nhận, không tạo nợ mới. Miễn lãi và chưa biết lãi suất là hai trạng thái khác nhau.
 - Với trả góp cố định theo tháng, ước tính lãi suất danh nghĩa năm bằng 12 lần lãi suất tháng sao cho giá trị hiện tại của các kỳ trả bằng dư gốc lúc lập kế hoạch. Giả định kỳ đầu sau một tháng và phí phân bổ theo số tiền từng kỳ. Không phải lãi suất hiệu dụng năm. 50 triệu, 30 kỳ 2 triệu, không phí: ≈ 14,63%/năm. Nếu chưa rõ phí, chỉ hiển thị tỷ lệ chi phí gồm lãi và phí, hỏi tiếp trước khi ghi. Mức tối thiểu và ngày trả không đủ suy ra lãi suất.
 - Lưu số tháng, số tiền kỳ cuối và tổng phí trong fixedPlan. Tính lại tỷ lệ từ điều kiện gốc khi tải. Khoản đã lưu thiếu dữ kiện không suy lãi suất từ mức tối thiểu. Lãi theo kế hoạch còn lại trừ đúng lãi đã trả, không trừ gốc/phí; đối chiếu lại khi tổng lãi hoặc phí vượt kế hoạch.
+
+### Đối chiếu bảng giao dịch VND
+
+- Chọn một CSV, TSV hoặc XLSX một trang, tiêu đề trên dòng đầu. Bấm **Đối chiếu** hoặc hỏi “Đối chiếu sao kê với sổ”. Máy chủ so trực tiếp phần chữ đã chọn, không gọi mô hình, không ghi giao dịch. Lịch sử chỉ lưu câu hỏi và kết quả, không chép mô tả từng dòng.
+- Dùng Ngày + Ghi nợ/Ghi có hoặc Ngày + Loại (thu/chi) + Số tiền. Ngày ISO hoặc ngày/tháng/năm. Excel đọc ô ngày theo hệ 1900 hoặc 1904. Không coi số dương không dấu, không có chiều là tiền vào.
+- Khớp sơ bộ theo ngày, chiều, số tiền trên tất cả ví. Nhiều dòng cùng khóa ở một bên thì cần phân biệt. Không kết luận khớp ngân hàng, không trừ tiền hai lần cho gốc/lãi/phí của cùng lần trả. Không dùng sao kê thẻ tín dụng như sao kê tiền mặt.
+- Khi yêu cầu ghi bảng đã đọc được, đề xuất phải khớp đủ ngày, chiều và số tiền, không được bỏ dòng hay ghi trùng. Thử sai chiều, sai số tiền, lặp một dòng và trùng giao dịch đã ghi: không tạo đề xuất. Giới hạn ghi 12 dòng/lần. Đối chiếu chỉ xét các dòng tệp đã gửi, không suy ra các dòng sổ ngoài phạm vi tệp.

@@ -33,6 +33,15 @@ void main() {
       readOffice(('xlsx', xls)).trim(),
       'sheet1\nA1: Tiền thuê | C1: 5600000',
     );
+    for (final mode in ['0', '1']) {
+      final dated = office({
+        'xl/workbook.xml': '<workbook><workbookPr date1904="$mode"/></workbook>',
+        'xl/styles.xml': '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>',
+        'xl/worksheets/sheet1.xml':
+            '<worksheet><row><c r="A2" s="1"><v>${mode == "0" ? 45292 : 43830}.5</v></c><c r="B2"><v>45292</v></c></row></worksheet>',
+      });
+      expect(readOffice(('xlsx', dated)).trim(), 'sheet1\nA2: 2024-01-01 | B2: 45292');
+    }
     expect(() => readOffice(('docx', xls)), throwsFormatException);
     expect(
       transferDraft(
@@ -178,6 +187,9 @@ void main() {
     await t.tap(find.byTooltip('Ngừng phân tích tệp').last);
     await t.pumpAndSettle();
     expect(h.chatFiles.single.name, 'Tháng 1.xlsx');
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(find.text('Đối chiếu').hitTestable(), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

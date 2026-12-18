@@ -33,6 +33,35 @@ String readOffice((String, Uint8List) file) {
       shared == null
           ? <String>[]
           : nodes(xml(shared), 'si').map((e) => e.innerText).toList();
+  final workbook = zip.findFile('xl/workbook.xml');
+  final uses1904 = workbook != null &&
+      {'1', 'true'}.contains(nodes(xml(workbook), 'workbookPr').firstOrNull?.getAttribute('date1904'));
+  final dateStyles = <int>{};
+  final styles = zip.findFile('xl/styles.xml');
+  if (styles != null) {
+    final doc = xml(styles);
+    final formats = {'14', '15', '16', '17', '22'};
+    for (final fmt in nodes(doc, 'numFmt')) {
+      final code = (fmt.getAttribute('formatCode') ?? '').toLowerCase();
+      final id = fmt.getAttribute('numFmtId');
+      if (id != null && code.contains('y') && code.contains('d')) formats.add(id);
+    }
+    final cells = nodes(doc, 'cellXfs').firstOrNull;
+    if (cells != null) {
+      for (final (i, xf) in nodes(cells, 'xf').indexed) {
+        if (formats.contains(xf.getAttribute('numFmtId'))) dateStyles.add(i);
+      }
+    }
+  }
+  String cellValue(XmlElement c, String value) {
+    final style = int.tryParse(c.getAttribute('s') ?? '0');
+    if (!dateStyles.contains(style)) return value;
+    final serial = double.tryParse(value);
+    if (serial == null || !serial.isFinite || serial < (uses1904 ? 0 : 61) || serial > 2957000) return value;
+    final epoch = uses1904 ? DateTime.utc(1904) : DateTime.utc(1899, 12, 30);
+    return epoch.add(Duration(days: serial.floor())).toIso8601String().split('T').first;
+  }
+
   final out = StringBuffer();
   for (final f in zip.where(
     (f) => RegExp(r'^xl/worksheets/sheet\d+\.xml$').hasMatch(f.name),
@@ -49,6 +78,8 @@ String readOffice((String, Uint8List) file) {
                 ? strings[int.parse(value)]
                 : type == 'inlineStr'
                 ? nodes(c, 't').map((n) => n.innerText).join()
+                : type == null || type == 'n'
+                ? cellValue(c, value)
                 : value;
         if (text.isNotEmpty) cells.add('${c.getAttribute("r") ?? ""}: $text');
       }

@@ -2358,6 +2358,12 @@ extension Panels on Home {
     if (list(x, 'installments').isNotEmpty) return scheduleRate(x) ?? 0;
     return monthlyInterest(x) * 1200 / numOf(x['original']);
   }
+  bool needsRate(J x) => x['repaymentType'] == 'installment' &&
+      x['fixedPlan'] == null && list(x, 'installments').isEmpty &&
+      x['interestFree'] != true && apr(x) == 0 && numOf(x['balance']) > 0;
+
+  void askRate(J x) => chatBalance('Tính lãi và %/năm cho khoản ${x["name"]} đã lưu. Còn ');
+
   bool expensive(J x) => numOf(x['balance']) > 0 && apr(x) >= highRate;
 
   String rateLabel(num rate) => rate.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
@@ -2479,10 +2485,9 @@ extension Panels on Home {
           }
           sheet(x['name'], [
             debtTile(x, next[x['id']], detail: true),
-            if (x['repaymentType'] == 'installment' && x['fixedPlan'] == null && list(x, 'installments').isEmpty &&
-                x['interestFree'] != true && apr(x) == 0 && numOf(x['balance']) > 0)
+            if (needsRate(x))
               action('Tính lãi và %/năm', Icons.chat_bubble_outline,
-                  () => chatBalance('Tính lãi và %/năm cho khoản ${x["name"]} đã lưu. Còn '),
+                  () => askRate(x),
                   'Cho Cú biết số kỳ, tiền trả cố định và phí.'),
             action(
               'Ghi trả nợ với Cú',
@@ -2568,8 +2573,7 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
-          if (detail && plan == null && rows.isEmpty && balance > 0 && x['repaymentType'] == 'installment' &&
-              x['interestFree'] != true && apr(x) == 0) ...[
+          if (detail && needsRate(x)) ...[
             gap(6),
             txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
           ],

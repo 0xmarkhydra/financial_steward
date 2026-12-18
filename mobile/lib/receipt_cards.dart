@@ -4,11 +4,13 @@ final _receiptCommand = RegExp(
   r'^(?:(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) (?:[0-9]+(?:[.,][0-9]{1,2})? *(?:k|nghìn|ngàn|(?:tr|triệu|tỷ|tỉ)[0-9]{0,3})(?: *(?:đồng|đ|₫|vnd))?|[0-9]+(?:[., ][0-9]{3})* *(?:đ|đồng|₫|vnd))|(?:xóa|xoá|hủy|huỷ) (?:khoản|giao dịch) (?:vừa rồi|vừa ghi|vừa thêm|vừa sửa|này|đó)|hoàn tác(?: xóa)?|khôi phục khoản vừa xóa)[.!]*$',
 );
 
+final _annualLine = RegExp(r'^(?:Lãi suất|Không tính lãi)[^\n%]*?(\d+(?:[,.]\d+)?)%/năm.*$', multiLine: true);
+
 extension ReceiptConversation on Home {
   Widget loanTerms(String text, Color color) {
     text = text.replaceFirst(RegExp(r'^Không tính lãi(?= · Trả linh hoạt|$)', multiLine: true), 'Không tính lãi · 0%/năm');
     final style = TextStyle(color: color, fontSize: 14, height: 1.45);
-    final rate = RegExp(r'^(?:Lãi suất|Không tính lãi)[^\n%]*?(\d+(?:[,.]\d+)?)%/năm.*$', multiLine: true).firstMatch(text);
+    final rate = _annualLine.firstMatch(text);
     if (rate == null) return Text(text, style: style);
     final high = double.parse(rate[1]!.replaceAll(',', '.')) >= Panels.highRate;
     final tone = high ? red : chatInk;
@@ -303,24 +305,32 @@ extension ReceiptConversation on Home {
     if (card['type'] == 'debt') {
       final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
       var terms = card['detail'] as String? ?? '';
-      if (!hide && debt != null && (debt['apr'] as num? ?? 0) > 0 && terms.contains('Lãi suất ≈')) {
-        terms = terms.split('\n').where((line) => !line.startsWith('Lãi suất ≈')).join('\n');
-      }
-      if (!hide && debt != null && !RegExp(r'\d%/năm').hasMatch(terms) && !terms.contains('Không tính lãi')) {
+      final ask = !hide && debt != null && needsRate(debt);
+      if (!hide && debt != null) {
         final rate = apr(debt);
-        if (rate > 0 || debt['interestFree'] == true || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0) {
-          final estimate = (debt['apr'] as num? ?? 0) == 0 && debt['interestFree'] != true;
+        final free = debt['interestFree'] == true;
+        final known = rate > 0 || free || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0;
+        if (known || ask) {
+          final old = _annualLine.firstMatch(terms);
+          final estimate = (debt['apr'] as num? ?? 0) == 0 && !free;
+          final unchanged = old != null && double.tryParse(old[1]!.replaceAll(',', '.')) == rate &&
+              old[0]!.contains('≈') == estimate && old[0]!.startsWith('Không tính lãi') == free;
           terms = terms.split('\n').where((line) =>
               !line.startsWith('Chưa rõ tiền lãi') &&
               !line.startsWith('Chưa rõ lãi suất') &&
-              !line.startsWith('Để tính lãi suất')).join('\n');
-          terms += '\nLãi suất hiện tại ${estimate ? "≈ " : ""}${rateLabel(rate)}%/năm';
+              !line.startsWith('Để tính lãi suất') &&
+              (known && unchanged || !_annualLine.hasMatch(line) && !line.startsWith('Không tính lãi'))).join('\n');
+          if (known && !unchanged) {
+            terms += free ? '\nKhông tính lãi · 0%/năm' :
+                '\nLãi suất hiện tại ${estimate ? "≈ " : ""}${rateLabel(rate)}%/năm';
+          }
         }
       }
       return compactReceipt(
         card['title'], numOf(card['amount']), card['date'], card['status'],
         debt == null || aiBusy || busy ? null : () => manage('debts', debt),
         debtTerms: hide ? '' : terms,
+        onRate: ask && !aiBusy && !busy ? () => askRate(debt) : null,
       );
     }
     final last = receiptCards.values.lastWhere((item) => item['id'] == key);
@@ -356,6 +366,7 @@ extension ReceiptConversation on Home {
     String status,
     VoidCallback? onTap, {
     String? debtTerms,
+    VoidCallback? onRate,
   }) {
     final deleted = status == 'Đã xóa';
     final tone = debtTerms != null ? ink :
@@ -423,6 +434,14 @@ extension ReceiptConversation on Home {
                   const SizedBox(height: 4),
                   if (debtTerms != null && debtTerms.isNotEmpty)
                     loanTerms(debtTerms, ink),
+                  if (onRate != null) ...[
+                    Text('Cần số kỳ còn lại, mức trả cố định và phí.', style: TextStyle(color: muted)),
+                    TextButton.icon(
+                      onPressed: onRate,
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('Tính lãi và %/năm'),
+                    ),
+                  ],
                   Text(
                     '$status · ${localDate(day)}',
                     style: TextStyle(color: muted, fontSize: 13),

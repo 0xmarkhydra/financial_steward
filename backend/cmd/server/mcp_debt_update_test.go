@@ -86,7 +86,7 @@ func TestAskOnlyMissingDetails(t *testing.T) {
 		t.Fatal(answer)
 	}
 	a := server{}
-	reply, err := a.runAITool(nil, session{}, d, nil, "", aiCall{Name: "record_transaction", Arguments: `{"type":"expense","amount":85000}`}, nil, "")
+	reply, err := a.runAITool(nil, session{}, d, nil, nil, aiCall{Name: "record_transaction", Arguments: `{"type":"expense","amount":85000}`}, nil, "")
 	if err != nil || reply.Action != nil || !strings.Contains(reply.Message, "85.000 ₫") || !strings.Contains(reply.Message, "việc gì?") {
 		t.Fatal(err, reply)
 	}

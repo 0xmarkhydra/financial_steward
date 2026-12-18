@@ -445,7 +445,13 @@ func TestChatMCPConfirm(t *testing.T) {
 		turns++
 		body, _ := io.ReadAll(r.Body)
 		name, args := "list_financial_records", map[string]any{"kind": "debt"}
-		if turns > 1 {
+		if turns == 1 {
+			name, args = "get_financial_summary", map[string]any{}
+		} else if turns == 2 {
+			if !bytes.Contains(body, []byte("calendarRemainingPayable")) || !bytes.Contains(body, []byte(`"name":"set_card_statement"`)) || bytes.Contains(body, []byte(`"name":"get_financial_summary"`)) {
+				t.Fatal("summary must retain writes and not repeat")
+			}
+		} else {
 			if !bytes.Contains(body, []byte("card-VPBank")) || !bytes.Contains(body, []byte("2026-11-25")) || bytes.Contains(body, []byte(`"enum":["debt","receivable"`)) {
 				t.Fatal("missing statements or repeated lookup offered")
 			}
@@ -458,8 +464,17 @@ func TestChatMCPConfirm(t *testing.T) {
 	})}
 	got.Proposal = aiProposal{}
 	cardQuery := fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"owner":"%s","messages":[{"role":"user","content":"Ghi sao kê VPBank, không phải Techcombank"},{"role":"assistant","content":"VPBank dư nợ 100 triệu, đóng tối thiểu 20 triệu ngày 25/12?"},{"role":"user","content":"Đúng rồi"}]}`, owner.ID)
-	if json.Unmarshal(post("chat", cardQuery, 200), &got) != nil || turns != 2 || got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank" || got.Proposal.Action.Name != "set_card_statement" {
+	if json.Unmarshal(post("chat", cardQuery, 200), &got) != nil || turns != 3 || got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank" || got.Proposal.Action.Name != "set_card_statement" {
 		t.Fatal(turns, got)
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", string(payload), 200)
+	if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rawBook); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := finance.Decode(rawBook)
+	if err != nil || len(saved.Debts) != 2 || len(saved.Debts[0].CardStatements) != 1 || len(saved.Debts[1].CardStatements) != 2 || saved.Debts[1].CardStatements[1].MinimumDue != 2e7 || len(saved.Payments) != 0 {
+		t.Fatal("incorrect statement or unexpected payment", err)
 	}
 }
 

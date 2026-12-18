@@ -65,6 +65,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if extended && slices.Contains(lookedUp, name) {
+			continue
+		}
 		if extended && name == "list_financial_records" && len(lookedUp) > 0 {
 			kind := schema["properties"].(map[string]any)["kind"].(map[string]any)
 			remaining := slices.DeleteFunc(kind["enum"].([]string), func(k string) bool { return slices.Contains(lookedUp, k) })
@@ -344,7 +347,7 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 	return strings.TrimSpace(answer.String())
 }
 
-func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, summary string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
+func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, financeContext []string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil || args == nil {
@@ -405,6 +408,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if raw.(map[string]any)["name"] != call.Name || len(args) != 0 {
 			continue
 		}
+		summary := financeContext[0]
 		result := mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
 			result["calendarRemainingPayable"] = upcomingOutflows(paymentSchedule(d, now, true))[now.Format("2006-01")]
@@ -434,8 +438,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if err != nil {
 			return aiProposal{}, err
 		}
-		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, nil, summary+"\nKết quả "+call.Name+" (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): "+string(data))
-		if reply.Title != "" || reply.call != nil {
+		financeContext[0] = summary + "\nKết quả " + call.Name + " (đã ẩn tên; tổng cả tháng có thể bao gồm ngày tương lai): " + string(data)
+		extended := len(financeContext) > 1 && financeContext[1] == "agent"
+		if !extended {
+			financeContext = financeContext[:1]
+		}
+		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, nil, financeContext...)
+		if reply.Title != "" || (!extended && reply.call != nil) {
 			return aiProposal{}, invalid
 		}
 		return reply, err

@@ -549,7 +549,7 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 				return "Khoản " + label + ": " + strings.TrimSpace(summary+"\n"+question)
 			}
 		} else if args["interestExpected"] == nil && (args["apr"] == nil || args["apr"] == float64(0)) {
-			return "Khoản " + label + ": " + vnd(monthly) + " là mức cố định hay tối thiểu? Để tính lãi suất (%/năm), bạn còn mấy kỳ? Cho Cú biết nếu kỳ cuối khác hoặc có phí. Chưa rõ thì nói “lưu trước” nhé."
+			return "Khoản " + label + ": " + vnd(monthly) + " mỗi tháng chưa đủ để tính lãi suất (%/năm). Bạn còn mấy kỳ và phải trả cố định bao nhiêu mỗi kỳ, gồm cả gốc và lãi? Nếu kỳ cuối khác hoặc có phí, cho Cú biết thêm nhé. Chưa rõ thì nói “lưu trước”."
 		}
 	case "interest_only":
 		if monthly > 0 && interest > 0 && monthly != interest {

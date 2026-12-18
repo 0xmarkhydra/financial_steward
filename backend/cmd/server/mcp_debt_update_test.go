@@ -255,7 +255,7 @@ func TestInstallmentQuote(t *testing.T) {
 		extra, want string
 		preview     bool
 	}{
-		{`"minimum":2000000`, "còn mấy kỳ", false},
+		{`"minimum":2000000`, "lãi suất (%/năm). Bạn còn mấy kỳ và phải trả cố định bao nhiêu", false},
 		{`"minimum":2000000,"remainingPayments":30`, "cố định bao nhiêu", false},
 		{`"fixedPayment":2000000,"remainingPayments":30`, "10.000.000 ₫ (lãi và phí)\nChi phí gồm lãi và phí ≈ 14,63%/năm", false},
 		{`"fixedPayment":2000000,"remainingPayments":30,"includedFees":0`, "Lãi còn lại: 10.000.000 ₫", true},

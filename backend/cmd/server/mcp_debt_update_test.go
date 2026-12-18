@@ -99,8 +99,8 @@ func TestShinhanDebtClarification(t *testing.T) {
 		{`,"repaymentType":"installment"`, "tổng cộng bao nhiêu"},
 		{`,"repaymentType":"interest_only"`, "bao nhiêu tiền lãi"},
 		{`,"repaymentType":"installment","minimum":3000000`, "còn mấy kỳ"},
-		{`,"repaymentType":"installment","minimum":3000000,"skipEstimate":true`, ""},
-		{`,"repaymentType":"installment","fixedPayment":3000000,"skipEstimate":true`, ""},
+		{`,"repaymentType":"installment","minimum":3000000,"skipEstimate":true`, "còn mấy kỳ"},
+		{`,"repaymentType":"installment","fixedPayment":3000000,"skipEstimate":true`, "còn bao nhiêu kỳ"},
 		{`,"repaymentType":"installment","minimum":3000000,"interestExpected":0`, ""},
 		{`,"repaymentType":"installment","minimum":3000000,"apr":13`, ""},
 		{`,"repaymentType":"interest_only","interestExpected":500000`, ""},
@@ -277,6 +277,25 @@ func TestInstallmentQuote(t *testing.T) {
 		}
 		if !strings.Contains(text, tc.want) {
 			t.Fatal(tc.extra, text)
+		}
+	}
+}
+
+func TestSkipInstallmentEstimateNeedsUserIntent(t *testing.T) {
+	for _, tc := range []struct {
+		reply string
+		skip  bool
+	}{
+		{"Ghi khoản vay cũ này vào sổ.", false},
+		{"Ờ đúng rồi 25 hàng tháng", false},
+		{"Lưu trước được không?", false},
+		{"Lưu trước nhé", true},
+		{"Chưa rõ, bổ sung sau", true},
+	} {
+		args := map[string]any{"name": "Shinhan", "kind": "bank", "amount": 50e6, "minimum": 2e6, "repaymentType": "installment", "dueDay": 25.0, "skipEstimate": true}
+		question := clarifyDebt(args, []aiMessage{{"assistant", "Bạn có muốn lưu trước?"}, {"user", tc.reply}})
+		if (question == "") != tc.skip || args["skipEstimate"] != nil {
+			t.Fatal(tc, question)
 		}
 	}
 }

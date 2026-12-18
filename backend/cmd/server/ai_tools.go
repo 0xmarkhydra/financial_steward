@@ -97,7 +97,6 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			}
 			if name == "record_debt" {
 				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
-				props["skipEstimate"] = map[string]any{"type": "boolean", "description": "True only if user cannot provide remaining terms or wants to save without an estimate"}
 				delete(props, "minimumDue")
 				delete(props, "dueDate")
 			}
@@ -466,7 +465,9 @@ func debtTerms(d finance.Data, messages []aiMessage, args map[string]any) string
 	return ""
 }
 
-func clarifyDebt(args map[string]any) string {
+var saveWithoutEstimate = regexp.MustCompile(`(^|[ ,;])(lưu trước|ghi trước|lưu tạm|ghi tạm|chưa rõ|không biết|chưa biết|không nhớ|chưa nhớ|không cần tính lãi|bổ sung sau)([ ,;.!]|$)`)
+
+func clarifyDebt(args map[string]any, messages []aiMessage) string {
 	if args["origin"] == "new_cash" {
 		if date, _ := args["date"].(string); date == "" {
 			return "Bạn nhận tiền giải ngân vào ngày nào?"
@@ -479,8 +480,13 @@ func clarifyDebt(args map[string]any) string {
 	} else if cash, _ := args["cashReceived"].(float64); cash > 0 {
 		return "Bạn vừa nhận tiền giải ngân hay đây là khoản vay cũ đã có trong số dư?"
 	}
-	skip := args["skipEstimate"] == true
+	// A model cannot opt out of clarification on the user's behalf.
 	delete(args, "skipEstimate")
+	skip := false
+	if n := len(messages); n > 0 && messages[n-1].Role == "user" {
+		last := messages[n-1].Content
+		skip = !strings.Contains(last, "?") && saveWithoutEstimate.MatchString(normalizedQuestion(last))
+	}
 	if args["kind"] == "card" {
 		return ""
 	}
@@ -661,7 +667,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		if call.Name == "record_debt" {
-			if question := clarifyDebt(args); question != "" {
+			if question := clarifyDebt(args, messages); question != "" {
 				return aiProposal{Message: question}, nil
 			}
 		}

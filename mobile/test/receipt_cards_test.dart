@@ -8,6 +8,41 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 void main() {
+  testWidgets('Chuyển nội bộ không hiện như thu nhập và bấm được đúng khoản', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 812);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web:false, apiUrl:'https://api.example.test',deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      book.token='test';
+      book.userId='test-user';
+      book.data['transfers']=[
+        {'id':'a','from':'Bank','to':'Ví','amount':2000000,'fee':3000,'date':'2026-12-16'},
+      ];
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    h.update(() {
+      h.linkTransactions({'card':{'type':'transfer','id':'a','version':1,'title':'Bank → Ví',
+        'currency':'VND','amount':2000000,'date':'2026-12-16','status':'Đã ghi chuyển nội bộ'}});
+      h.chat.add('Đã ghi');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Phí 3.000 ₫'), findsOneWidget);
+    await t.tap(find.text('Bank → Ví'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('−2.003.000 ₫'),findsOneWidget);
+    expect(find.text('Sửa chuyển nội bộ'),findsOneWidget);
+    expect(t.takeException(),isNull);
+  });
+
   testWidgets('Chat changes only the last receipt and restores its ID', (
     t,
   ) async {

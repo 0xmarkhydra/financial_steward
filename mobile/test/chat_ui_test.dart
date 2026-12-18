@@ -326,6 +326,13 @@ void main() {
       book.data['transactions']=[];
       home.receipts={'pending':[row,{'id':'b','asset':'unclassified'}]};
     });
+    book.data['transfers'] = [
+      {'id':'m', 'from':'Bank','to':'Ví','amount':82000,'fee':3000,'date':'2026-12-16'},
+    ];
+    await home.recordPhotos();
+    expect(attempts,0);
+    expect(home.possibleDuplicate({...row,'amount':82000}),isTrue);
+    book.data['transfers'] = [];
     await home.recordPhotos();
     expect(deleted,isEmpty);
     expect(home.pendingPhotos,hasLength(2));

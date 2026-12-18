@@ -73,6 +73,9 @@ int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
           .where((p) => p['cardMethod'] == 'rollover')
           .map((p) => numOf(p['fee']))));
 
+Event transferEvent(J x) => Event(x['date'], '${x["from"]} → ${x["to"]}',
+    -numOf(x['fee']), true, 'transfers', x);
+
 class Event {
   final String day, name, kind;
   final int value;
@@ -1044,7 +1047,7 @@ class Book {
     }
 
     for (final x in items('transfers')) {
-      out.add(Event(x['date'], '${x["from"]} → ${x["to"]}', -numOf(x['fee']), true, 'transfers', x));
+      out.add(transferEvent(x));
     }
     for (final x in items('transactions')) {
       add(

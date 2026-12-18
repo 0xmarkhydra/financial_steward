@@ -247,6 +247,16 @@ extension ReceiptConversation on Home {
 
   Widget receiptView(J card) {
     final key = card['id'];
+    if (card['type'] == 'transfer') {
+      final row = b.items('transfers').where((t) => t['id'] == key).firstOrNull;
+      if (row == null) return txt('Lần chuyển này không còn trong sổ', 13, muted);
+      final event = transferEvent(row);
+      return compactReceipt(
+        event.name, event.displayAmount, event.day, 'Đã ghi chuyển nội bộ',
+        aiBusy || busy ? null : () => showEvent(event),
+        debtTerms: event.value == 0 ? 'Số dư không đổi' : 'Phí ${cash(-event.value)}',
+      );
+    }
     if (card['type'] == 'debt') {
       final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
       return compactReceipt(

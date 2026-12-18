@@ -3255,7 +3255,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         (w) => w['label'] is String && w['amount'] is num,
       ).toList();
     }
-    if (card is J && const {'transaction', 'debt'}.contains(card['type']) && card['version'] == 1 &&
+    if (card is J && const {'transaction', 'debt', 'transfer'}.contains(card['type']) && card['version'] == 1 &&
         card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
         card['amount'] is num && card['date'] is String && card['status'] is String) {
       receiptCards[chat.length] = card;
@@ -3674,7 +3674,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     pendingExpenses = null;
-    if (onlyExpenses && matchesPhoto && possibleDuplicate(photo) &&
+    if ((onlyExpenses || action['name'] == 'record_transfer') && matchesPhoto && possibleDuplicate(photo) &&
         !text.contains('khoản mới')) {
       update(() {
         entryDay = DateTime.parse(photo['date']);

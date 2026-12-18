@@ -185,6 +185,10 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		args := map[string]any{"requestKey": "transfer-one", "from": "Bank", "to": "Tiền mặt", "amount": 2000000, "fee": 3000}
 		receipt := send("record_transfer", args)
+		card := receipt["card"].(map[string]any)
+		if card["type"] != "transfer" || card["amount"] != 2e6 || card["title"] != "Bank → Tiền mặt" {
+			t.Fatal(card)
+		}
 		changes := receipt["accountChanges"].(map[string]any)
 		if changes["Bank"] != -2003000.0 || changes["Tiền mặt"] != 2000000.0 {
 			t.Fatal(changes)

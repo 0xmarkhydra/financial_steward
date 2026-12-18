@@ -286,13 +286,8 @@ extension Receipts on Home {
         ready
             .where(
               (e) =>
-                  !rows.any(
-                    (x) =>
-                        x['id'] == e['id'] ||
-                        (x['date'] == e['date'] &&
-                            x['amount'] == e['amount'] &&
-                            x['type'] == 'expense'),
-                  ) &&
+                  !possibleDuplicate(e) &&
+                  !rows.any((x) => x['id'] == e['id']) &&
                   ready
                           .where(
                             (x) =>
@@ -666,13 +661,15 @@ extension Receipts on Home {
   }
 
   bool possibleDuplicate(J item) => b.items('transactions').any((t) =>
-      t['type'] == 'expense' && t['date'] == item['date'] && t['amount'] == item['amount']);
+      t['type'] == 'expense' && t['date'] == item['date'] && t['amount'] == item['amount']) ||
+      b.items('transfers').any((t) => t['date'] == item['date'] &&
+          (t['amount'] == item['amount'] || numOf(t['amount']) + numOf(t['fee']) == item['amount']));
 
   String receiptQuestion(J item) {
     final time = item['time'];
     final when = [if (time != null) 'lúc $time', 'ngày ${dm(DateTime.parse(item['date']))}'].join(' ');
     if (possibleDuplicate(item)) {
-      return 'Sổ đã có khoản chi ${money(item['amount'])} cùng ngày. Nếu đây là khoản khác, nhắn “Khoản mới, ăn trưa” hoặc bỏ qua ảnh trùng.';
+      return 'Sổ đã có giao dịch ${money(item['amount'])} cùng ngày. Nếu đây là khoản khác, nhắn “Khoản mới, ăn trưa” hoặc bỏ qua ảnh trùng.';
     }
     return 'Khoản ${money(item['amount'])} $when ' +
         (item['outgoing'] == true ? 'bạn chi cho việc gì?' : 'là tiền thu hay chi, dùng cho việc gì?');

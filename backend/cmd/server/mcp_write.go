@@ -1165,12 +1165,13 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		changes := v.Postings()
 		result["accountChanges"] = changes
 		text := fmt.Sprintf("Đã ghi chuyển nội bộ · %s\n%s −%s · %s +%s\n", v.Date, v.From, vnd(float64(-changes[v.From])), v.To, vnd(float64(changes[v.To])))
+		detail := "Tổng số dư không đổi."
 		if v.Fee > 0 {
-			text += "Chỉ tính phí " + vnd(float64(v.Fee)) + " vào chi tiêu."
-		} else {
-			text += "Tổng số dư không đổi."
+			detail = "Chỉ tính phí " + vnd(float64(v.Fee)) + " vào chi tiêu."
 		}
-		result["debtReceipt"] = text
+		result["debtReceipt"] = text + detail
+		amount := float64(v.Amount)
+		result["card"] = financeCard{Version: 1, Type: "transfer", Currency: "VND", ID: v.ID, Revision: revision, Status: "Đã ghi chuyển nội bộ", Title: v.From + " → " + v.To, Date: v.Date, Amount: &amount, Detail: detail, Rows: alerts}
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
 		left := l.Amount

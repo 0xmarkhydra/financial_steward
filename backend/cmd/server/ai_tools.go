@@ -169,6 +169,28 @@ var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ gi�
 // Never parse an assistant reply, a question, or a hypothetical as a write.
 var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(?:([0-9]{1,6})[,.]([0-9]{1,2}) *(?:tr|triệu)|([0-9]{1,6}) *(?:tr|triệu)([0-9]{0,3})|([0-9]{1,3}(?:[. ][0-9]{3})+|[0-9]{4,12}|0)) *(?:đồng|đ|₫|vnd)?(?: thôi)?$`)
 
+var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:tôi|mình|tớ|em) [0-9]`)
+
+// Resolve only explicit incoming repayments. The model still parses the split
+// and the user reviews the proposed receipt before any money moves.
+func repaymentCandidates(d finance.Data, text string) []finance.Receivable {
+	if strings.Contains(text, "?") {
+		return nil
+	}
+	q := normalizedQuestion(text)
+	match := namedRepayment.FindStringSubmatch(q)
+	if match == nil || (!strings.Contains(q, "gốc") && !strings.Contains(q, "lãi") && !strings.Contains(q, "vay")) {
+		return nil
+	}
+	var loans []finance.Receivable
+	for _, l := range d.Receivables {
+		if normalizedQuestion(l.Borrower) == match[1] {
+			loans = append(loans, l)
+		}
+	}
+	return loans
+}
+
 func normalizedQuestion(s string) string {
 	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(s), " ")), "?!. ")
 }

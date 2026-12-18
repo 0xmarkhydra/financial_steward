@@ -244,6 +244,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	last := input.Messages[len(input.Messages)-1].Content
+	finish := func(reply aiProposal, saved bool) {
+		result := map[string]any{"proposal": reply, "balanceSaved": saved}
+		if input.Conversation != nil {
+			thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply, sentAt)
+			if err != nil {
+				result["historySaved"] = false
+			} else {
+				result["conversationId"] = thread
+			}
+		}
+		response(w, 200, result)
+	}
 	cash, save, clarify := contextualCash(input.Messages)
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
 	if chatWrite && !document && input.EntryTool == "" {
@@ -282,18 +294,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	if !reminding && !document && input.EntryTool == "" && chatWrite && (save || clarify) {
-		finish := func(reply aiProposal, saved bool) {
-			result := map[string]any{"proposal": reply, "balanceSaved": saved}
-			if input.Conversation != nil {
-				thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply, sentAt)
-				if err != nil {
-					result["historySaved"] = false
-				} else {
-					result["conversationId"] = thread
-				}
-			}
-			response(w, 200, result)
-		}
 		if !loadBook() {
 			return
 		}
@@ -364,6 +364,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var proposal aiProposal
 	var report *financeCard
 	var memory string
+	seen := map[string]string{}
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	monthly := monthlyQuestion.MatchString(question)
 	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (monthly || upcomingQuestion.MatchString(question))
@@ -391,6 +392,26 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if extended {
 			if !loadBook() {
 				return
+			}
+			loans := repaymentCandidates(d, last)
+			if len(loans) > 0 {
+				if len(loans) > 1 {
+					message := "Có nhiều khoản cho " + loans[0].Borrower + " vay. Bạn đang thu khoản nào?"
+					for _, l := range loans[:min(4, len(loans))] {
+						message += "\n- " + l.Date + " · " + vnd(l.Amount)
+					}
+					finish(aiProposal{Message: message}, false)
+					return
+				}
+				l := loans[0]
+				input.EntryTool, input.Target = "record_loan_repayment", l.ID
+				financeContext = []string{"Còn phải thu gốc: ", "mcp", input.EntryTool}
+				left := l.Amount
+				for _, p := range l.Receipts {
+					left -= p.Amount
+				}
+				seen[l.ID] = l.Borrower + " · " + l.Date + " · Còn phải thu " + vnd(left)
+				financeContext[0] += vnd(left)
 			}
 			var debts []map[string]any
 			for _, v := range d.Debts {
@@ -444,6 +465,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}()
 
+		if extended && input.EntryTool == "record_loan_repayment" && event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
+			return
+		}
 		proposal, err = aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, memory, input.Images, financeContext...)
 	}
 	if reminding && proposal.call != nil {
@@ -466,7 +490,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if document && (proposal.Title != "" || (proposal.call != nil && (!importFile || (proposal.call.Name != "record_transaction" && proposal.call.Name != "record_transactions")))) {
 		err = errors.New("unexpected document action")
 	}
-	seen := map[string]string{}
 	for step := 0; err == nil && proposal.call != nil; step++ {
 		if step > 3 {
 			proposal = aiProposal{Message: "Mình chưa hoàn tất đối chiếu sổ. Các thông tin bạn vừa xác nhận vẫn còn trong cuộc trò chuyện. Chưa thay đổi sổ."}

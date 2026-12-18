@@ -306,6 +306,58 @@ func TestAIConfigRejectsUnsafeEndpoint(t *testing.T) {
 	}
 }
 
+func TestNamedRepaymentChat(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"loan@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses"}
+	calls := 0
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		var payload struct {
+			Tools []struct {
+				Name       string
+				Parameters json.RawMessage
+			}
+		}
+		if json.NewDecoder(r.Body).Decode(&payload) != nil || calls > 1 || len(payload.Tools) != 1 || payload.Tools[0].Name != "record_loan_repayment" || bytes.Contains(payload.Tools[0].Parameters, []byte("loanId")) {
+			t.Fatal("repeated or unscoped lookup", calls, len(payload.Tools))
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"record_loan_repayment","arguments":"{\"amount\":1000000,\"interest\":50000}"}]}`))}, nil
+	})}
+	d := finance.Empty()
+	for _, id := range []string{"a", "b"} {
+		d.Receivables = append(d.Receivables, finance.Receivable{ID: id, Borrower: "Tú", Date: "2026-01-01", Amount: 3000000})
+		raw, _ := json.Marshal(d)
+		if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Hôm nay Tú trả tôi 1 triệu gốc và 50k lãi"}]}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		var got struct{ Proposal aiProposal }
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &got) != nil {
+			t.Fatal(out.Code, out.Body)
+		}
+		act := got.Proposal.Action
+		if id == "a" && (act == nil || act.Args["loanId"] != "a" || act.Args["interest"] != 5e4 || len(act.Preview) == 0 || act.Revision == nil) {
+			t.Fatal(out.Body)
+		}
+		if id == "b" && (act != nil || !strings.Contains(got.Proposal.Message, "khoản nào")) {
+			t.Fatal(out.Body)
+		}
+	}
+}
 func TestChatMCPConfirm(t *testing.T) {
 	base, url := reminderTestServer(t)
 	status, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"mcp-chat@example.invalid","password":"test-only-password-123!"}`)

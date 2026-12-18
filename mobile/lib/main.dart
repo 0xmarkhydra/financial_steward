@@ -3560,6 +3560,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'essentials': 'Thiết yếu',
       'reserve': 'Dự phòng',
       'minimum': 'Tối thiểu',
+      'interestExpected': 'Lãi mỗi tháng',
       'cashReceived': 'Thực nhận',
       'minimumDue': 'Tối thiểu',
       'rolloverFee': 'Phí đáo',
@@ -3588,7 +3589,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['date'] != null && args['dueDate'] != null)
         'Hạn ${args["dueDate"]}',
       for (final e in fields.entries)
-        if (args[e.key] != null)
+        if (args[e.key] != null && (e.key != 'apr' || (args[e.key] as num) > 0))
           '${e.value}: ${values[args[e.key]] ?? args[e.key]}',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
@@ -3750,10 +3751,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (current())
         update(() {
           linkTransactions(result);
-          if (!transactionCards.containsKey(chat.length)) {
+          if (result["debtReceipt"] == null && !transactionCards.containsKey(chat.length)) {
             financeCards[chat.length] = item;
           }
-          chat.add('Đã ghi sổ.\n$detail');
+          chat.add(result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
         });
     } catch (e) {
       if (e is SessionApiError && e.status == 401) rethrow;

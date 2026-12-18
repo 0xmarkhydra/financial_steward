@@ -2084,14 +2084,24 @@ extension Panels on Home {
   }
 
   static const highRate = 20;
-  num apr(J x) => x['apr'] as num? ?? 0;
+  int monthlyInterest(J x) => numOf(x['interestExpected']) > 0
+      ? numOf(x['interestExpected'])
+      : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
+
+  bool missingSchedule(J x) => x['kind'] != 'card' && numOf(x['balance']) > 0 &&
+      numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
+      (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
+
+  num apr(J x) {
+    final rate = (x['apr'] as num? ?? 0);
+    if (rate > 0 || numOf(x['original']) <= 0) return rate;
+    return monthlyInterest(x) * 1200 / numOf(x['original']);
+  }
   bool expensive(J x) => numOf(x['balance']) > 0 && apr(x) >= highRate;
 
   Widget rateBadge(J x) {
     final high = expensive(x);
-    final rate = apr(
-      x,
-    ).toString().replaceFirst(RegExp(r'\.0$'), '').replaceAll('.', ',');
+    final rate = apr(x).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -2099,9 +2109,9 @@ extension Panels on Home {
         borderRadius: BorderRadius.circular(20),
       ),
       child: txt(
-        x['apr'] == null
+        apr(x) <= 0
             ? 'Chưa rõ lãi suất'
-            : '${high ? "Lãi cao · " : ""}$rate%/năm',
+            : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm',
         12,
         high ? red : muted,
         FontWeight.w700,
@@ -2158,6 +2168,14 @@ extension Panels on Home {
     for (final e in due) {
       next.putIfAbsent(e.raw['id'], () => e);
     }
+    final following = DateTime(b.today.year, b.today.month + 1);
+    for (final e in b.events(following)) {
+      if (e.kind == 'debts' && !e.done && e.value < 0 &&
+          e.day.startsWith(iso(following).substring(0, 7))) {
+        next.putIfAbsent(e.raw['id'], () => e);
+      }
+    }
+    final missing = rows.where(missingSchedule).length;
     final ordered =
         rows.toList()..sort((a, z) {
           final active = numOf(
@@ -2171,8 +2189,12 @@ extension Panels on Home {
         'Tổng dư nợ',
         value,
         'Còn trả tháng ${b.today.month}',
-        cash(-sum(due)),
+        missing > 0 && due.isEmpty ? 'Chưa rõ' : cash(-sum(due)),
       ),
+      if (missing > 0) ...[
+        gap(8),
+        txt('$missing khoản chưa có lịch trả, chưa tính vào tổng tháng này.', 13, muted),
+      ],
       gap(14),
       if (count > 0) ...[
         txt(
@@ -2263,6 +2285,12 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
+          if (!isCard && balance > 0 && monthlyInterest(x) > 0) ...[
+            gap(8),
+            txt('Lãi ${cash(monthlyInterest(x))}/tháng · ngày ${x["interestDueDay"] ?? x["dueDay"]}', 14, ink, FontWeight.w700),
+            if (detail && (x['apr'] as num? ?? 0) == 0)
+              txt('Lãi suất ước tính từ 12 tháng tiền lãi trên gốc ban đầu.', 12, muted),
+          ],
           if (!isCard && original > 0 && !hide) ...[
             gap(10),
             LinearProgressIndicator(
@@ -2283,7 +2311,7 @@ extension Panels on Home {
           if (due != null)
             row(
               txt(
-                '${late ? "Đã qua hạn" : "Hạn"} ${localDate(due.day)}${isCard && due.name.startsWith("Phí đáo")
+                '${late ? "Đã qua hạn" : due.day.substring(0, 7) != iso(b.today).substring(0, 7) ? "Kỳ tới" : "Hạn" } ${localDate(due.day)}${isCard && due.name.startsWith("Phí đáo")
                     ? " · Phí đáo"
                     : isCard
                     ? " · Tối thiểu"
@@ -2303,7 +2331,7 @@ extension Panels on Home {
             txt(
               balance == 0
                   ? 'Không còn dư nợ'
-                  : 'Không có khoản chờ trả tháng ${b.today.month}',
+                  : missingSchedule(x) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
               13,
               muted,
             ),

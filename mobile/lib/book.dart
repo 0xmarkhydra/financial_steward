@@ -1242,12 +1242,15 @@ class Book {
           (x['repaymentType'] == 'interest_only'
               ? minimum
               : min(minimum, numOf(x['balance']))) -
-          paidTotal;
+          (x['repaymentType'] == 'interest_only'
+              ? total(paid.map((p) => numOf(p['interest'])))
+              : paidTotal);
       final date = due(x['dueDay']);
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {
         add(x, 'debts', x['name'], date, -remaining, false);
       }
-      if (remaining <= 0 && x['interestDueDay'] != null) {
+      if (remaining <= 0 && x['interestDueDay'] != null &&
+          due(x['interestDueDay']).compareTo(x['createdAt']) >= 0) {
         final interest =
             numOf(x['interestExpected']) -
             total(paid.map((p) => numOf(p['interest'])));

@@ -43,6 +43,37 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Nợ: phân biệt thiếu lịch và kỳ lãi tháng sau', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['debts'] = [
+      for (final known in [true, false])
+        {
+          'name': 'Vay $known', 'id': '$known', 'kind': 'personal',
+          'apr': 0, 'balance': 1000000000, 'original': 1000000000,
+          'createdAt': '2026-12-18', 'dueDay': 15,
+          if (known) ...{
+            'minimum': 5000000, 'repaymentType': 'interest_only',
+            'interestExpected': 5000000, 'interestDueDay': 15,
+          },
+        },
+    ];
+    h.module('debts');
+    await t.pumpAndSettle();
+    expect(find.text('≈ 6%/năm'), findsOneWidget);
+    expect(find.textContaining('Kỳ tới'), findsOneWidget);
+    expect(find.text('Chưa rõ lãi suất'), findsOneWidget);
+    expect(find.text('Chưa có lịch trả'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Thu chi nhóm theo ngày và tính lại tổng khi tìm kiếm', (
     t,
   ) async {

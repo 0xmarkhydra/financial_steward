@@ -192,6 +192,7 @@ func finishChatAction(ctx context.Context, tx *sql.Tx, owner string, act aiActio
 	_, err := tx.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
 			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',COALESCE((SELECT result->>'debtReceipt' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),$3::text),
+                'importSummary',(SELECT result->'importSummary' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'spendingAlerts',(SELECT result->'spendingAlerts' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'card',(SELECT result->'card' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'transactionIds',(SELECT result->'transactionIds' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2))) ELSE m END ORDER BY n)

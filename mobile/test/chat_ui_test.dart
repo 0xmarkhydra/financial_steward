@@ -538,7 +538,9 @@ void main() {
       if (fixed) {
         expect(find.textContaining('Cố định 2.000.000 ₫/tháng'), findsOneWidget);
         expect(find.textContaining('Lãi còn lại: 10.000.000 ₫'), findsOneWidget);
-        expect(find.textContaining('14,63%/năm'), findsOneWidget);
+        expect(find.text('Lãi suất ≈ 14,63%/năm · Dư nợ giảm dần'), findsOneWidget);
+        expect(t.getTopLeft(find.textContaining('14,63%/năm')).dy,
+            lessThan(t.getTopLeft(find.textContaining('Lãi còn lại:')).dy));
         expect(find.textContaining('Chưa rõ tiền lãi'), findsNothing);
       } else {
         expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25\nKhông tính lãi'), findsOneWidget);

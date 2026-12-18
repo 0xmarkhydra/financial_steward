@@ -501,7 +501,7 @@ extension Attachments on Home {
         children: [
           if (!compact || chatFiles.any((f) => f.image != null)) ...[
             Text(
-              'Mỗi câu hỏi gửi kèm ảnh và chữ đã chọn cho AI.',
+              table ? 'Máy chủ lọc bảng, chỉ gửi dòng mới đủ rõ cho AI.' : 'Mỗi câu hỏi gửi kèm ảnh và chữ đã chọn cho AI.',
               textAlign: TextAlign.center,
               style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
             ),
@@ -539,11 +539,11 @@ extension Attachments on Home {
                   Expanded(
                     child: FilledButton.icon(
                       icon: table ? null : const Icon(Icons.table_chart_outlined, size: 18),
-                      label: const Text('Ghi sổ'),
+                      label: Text(table ? 'Ghi mới' : 'Ghi sổ'),
                       onPressed:
                           aiBusy
                               ? null
-                              : () => ask('Ghi sổ các giao dịch trong tệp.'),
+                              : () => ask(table ? 'Chỉ ghi dòng mới' : 'Ghi sổ các giao dịch trong tệp.'),
                     ),
                   ),
                 ],

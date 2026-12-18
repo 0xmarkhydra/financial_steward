@@ -146,6 +146,13 @@ void main() {
     expect(mixed['messages'].last['content'], startsWith('[Tài liệu] Ghi sổ'));
     expect(mixed['images'], [base64Encode(h.chatFiles.last.image!)]);
     expect(mixed['document'], contains('456'));
+    h.selectFiles([(name: 'bank.csv', text: 'Date,Amount', image: null)]);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ghi mới'));
+    await t.pumpAndSettle();
+    final table = jsonDecode(calls.last);
+    expect(table['messages'].last['content'], '[Tài liệu] Chỉ ghi dòng mới');
+    expect(table['document'], 'Date,Amount');
     h.newChat();
     await t.pumpAndSettle();
     expect(h.chatFiles, isEmpty);
@@ -190,6 +197,7 @@ void main() {
     t.view.resetViewInsets();
     await t.pumpAndSettle();
     expect(find.text('Đối chiếu').hitTestable(), findsOneWidget);
+    expect(find.text('Ghi mới').hitTestable(), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

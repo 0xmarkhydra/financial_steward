@@ -44,13 +44,13 @@ func statementAmount(raw string) (int64, bool) {
 }
 
 type statement struct {
-	refs     []string
-	redacted string
-	linked   map[string]string
-	tagged   map[string]bool
-	rows     []movement
-	lines    []int
-	invalid  []int
+	refs    []string
+	fields  [][]string
+	linked  map[string]string
+	tagged  map[string]bool
+	rows    []movement
+	lines   []int
+	invalid []int
 }
 
 func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
@@ -151,7 +151,7 @@ func parseStatement(doc string) (statement, bool) {
 			table = append(table, row)
 		}
 	}
-	if len(table) < 2 {
+	if len(table) < 2 || len(table[0]) > 128 {
 		return result, false
 	}
 	cols := map[string]string{}
@@ -185,46 +185,60 @@ func parseStatement(doc string) (statement, bool) {
 		return result, false
 	}
 	refCol := cols["ref"]
+	var columns []string
+	for key := range table[0] {
+		if key != refCol {
+			columns = append(columns, key)
+		}
+	}
+	slices.Sort(columns)
+	for _, r := range table {
+		fields := make([]string, len(columns))
+		for i, k := range columns {
+			fields[i] = r[k]
+		}
+		result.fields = append(result.fields, fields)
+	}
+	movementFor := func(row map[string]string) (movement, bool) {
+		m, ok := parseMovement(row[cols["date"]], row[cols["out"]], row[cols["in"]], row[cols["amount"]], row[cols["kind"]])
+		return m, ok && (cols["currency"] == "" || strings.EqualFold(row[cols["currency"]], "VND"))
+	}
+	invalidRefs := map[string]bool{}
 	if refCol != "" {
-		table[0][refCol] = "Dòng nguồn"
+		for _, row := range table[1:] {
+			if _, ok := movementFor(row); !ok {
+				invalidRefs[strings.ToUpper(row[refCol])] = true
+			}
+		}
 	}
 	for i, row := range table[1:] {
-		m, ok := parseMovement(row[cols["date"]], row[cols["out"]], row[cols["in"]], row[cols["amount"]], row[cols["kind"]])
-		if !ok || (cols["currency"] != "" && !strings.EqualFold(row[cols["currency"]], "VND")) {
+		ref := strings.ToUpper(row[refCol])
+		m, ok := movementFor(row)
+		if !ok || (invalidRefs[ref] && referencePattern.MatchString(ref)) {
 			result.invalid = append(result.invalid, i+1)
 			continue
 		}
 		result.rows = append(result.rows, m)
 		result.lines = append(result.lines, i+1)
 		if refCol != "" {
-			ref := strings.ToUpper(row[refCol])
 			if !referencePattern.MatchString(ref) {
 				ref = ""
 			}
 			result.refs = append(result.refs, ref)
-			row[refCol] = strconv.Itoa(i + 1)
 		}
-	}
-	if refCol != "" && len(result.invalid) == 0 {
-		// Rebuild the table instead of replacing substrings that may occur in amounts.
-		var columns []string
-		for key := range table[0] {
-			columns = append(columns, key)
-		}
-		slices.Sort(columns)
-		var buf strings.Builder
-		w := csv.NewWriter(&buf)
-		for _, r := range table {
-			fields := make([]string, len(columns))
-			for i, k := range columns {
-				fields[i] = r[k]
-			}
-			w.Write(fields)
-		}
-		w.Flush()
-		result.redacted = buf.String()
 	}
 	return result, true
+}
+
+func (s statement) document() string {
+	var buf strings.Builder
+	w := csv.NewWriter(&buf)
+	w.Write(append([]string{"Dòng nguồn"}, s.fields[0]...))
+	for i, line := range s.lines {
+		w.Write(append([]string{strconv.Itoa(i + 1)}, s.fields[line]...))
+	}
+	w.Flush()
+	return buf.String()
 }
 
 func cashCandidates(d finance.Data) map[movement]int {
@@ -501,4 +515,67 @@ func (s statement) validateCall(call *aiCall, d finance.Data) ([]string, string)
 }
 func duplicateMovement(m movement) string {
 	return fmt.Sprintf("Chưa ghi dòng nào. Khoản %s ngày %s có thể trùng trong tệp hoặc trong sổ. Bạn kiểm tra lại rồi chỉ gửi các dòng mới nhé.", vnd(float64(m.delta)), m.day)
+}
+
+// Only an explicit request may import a subset. Omit both sides of an
+// ambiguous match, even when one is listed later in the document.
+var newRowsRequest = regexp.MustCompile(`^\[tài liệu\] (cú ơi |cú |hãy )?(chỉ )?(ghi|ghi sổ|lưu|nhập|thêm) (các |những )?(dòng|khoản|giao dịch) (mới|chưa có trong sổ)( trong (tệp|file|bảng|sao kê)( này)?)?$`)
+
+func (s statement) newRows(d finance.Data, today string) (statement, string) {
+	next := statement{fields: s.fields, linked: s.linked, tagged: s.tagged}
+	current := map[string]movement{}
+	for _, t := range d.Transactions {
+		if s.tagged[t.ID] {
+			current[t.ID] = transactionMovement(t)
+		}
+	}
+	unknown := s.candidates(d, true)
+	all := cashCandidates(d)
+	refs := map[string]int{}
+	counts := map[movement]int{}
+	untagged := map[movement]bool{}
+	for i, m := range s.rows {
+		refs[s.ref(i)]++
+		counts[m]++
+		if s.ref(i) == "" {
+			untagged[m] = true
+		}
+	}
+	review := slices.Clone(s.invalid)
+	matched := 0
+	for i, m := range s.rows {
+		ref := s.ref(i)
+		id, known := s.linked[ref]
+		switch {
+		case ref != "" && refs[ref] > 1:
+		case known && current[id] == m:
+			matched++
+			continue
+		case known, m.day > today, unknown[m] > 0, ref == "" && all[m] > 0, counts[m] > 1 && untagged[m]:
+		default:
+			next.rows = append(next.rows, m)
+			next.lines = append(next.lines, s.lines[i])
+			if len(s.refs) > 0 {
+				next.refs = append(next.refs, ref)
+			}
+			continue
+		}
+		review = append(review, s.lines[i])
+	}
+	var parts []string
+	if matched > 0 {
+		parts = append(parts, fmt.Sprintf("%d dòng đã có", matched))
+	}
+	if len(review) > 0 {
+		slices.Sort(review)
+		numbers := []string{}
+		for _, line := range review[:min(12, len(review))] {
+			numbers = append(numbers, strconv.Itoa(line))
+		}
+		if len(review) > len(numbers) {
+			numbers = append(numbers, "…")
+		}
+		parts = append(parts, fmt.Sprintf("%d dòng cần kiểm tra: %s", len(review), strings.Join(numbers, ", ")))
+	}
+	return next, strings.Join(parts, " · ")
 }

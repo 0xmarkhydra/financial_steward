@@ -5,6 +5,25 @@ final _receiptCommand = RegExp(
 );
 
 extension ReceiptConversation on Home {
+  Widget loanTerms(String text, Color color) {
+    final style = TextStyle(color: color, fontSize: 14, height: 1.45);
+    final rate = RegExp(r'^Lãi suất[^\n%]*?(\d+(?:[,.]\d+)?)%/năm.*$', multiLine: true).firstMatch(text);
+    if (rate == null) return Text(text, style: style);
+    final high = double.parse(rate[1]!.replaceAll(',', '.')) >= Panels.highRate;
+    final tone = high ? red : chatInk;
+    final rest = text.replaceRange(rate.start, rate.end, '').replaceAll('\n\n', '\n').trim();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: tone.withAlpha(20), borderRadius: BorderRadius.circular(10)),
+        child: Text((high ? 'Lãi cao · ' : '') + rate[0]!,
+            style: style.copyWith(color: tone, fontWeight: FontWeight.w700)),
+      ),
+      if (rest.isNotEmpty) Text(rest, style: style),
+    ]);
+  }
+
   bool handleReceiptTurn(String raw) {
     final command = raw.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
     if (!_receiptCommand.hasMatch(command) || b.demo) return false;
@@ -226,6 +245,18 @@ extension ReceiptConversation on Home {
   }
 
   Widget withSpendWarnings(int index, Widget receipt) {
+    if (importSummaries[index] case final String summary) {
+      receipt = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: txt(summary, 13, muted, FontWeight.w600),
+          ),
+          receipt,
+        ],
+      );
+    }
     final warnings = spendWarnings[index];
     if (warnings == null || warnings.isEmpty || hide) return receipt;
     return Column(
@@ -372,7 +403,7 @@ extension ReceiptConversation on Home {
                   ),
                   const SizedBox(height: 4),
                   if (debtTerms != null && debtTerms.isNotEmpty)
-                    Text(debtTerms, style: TextStyle(color: ink, fontSize: 14, height: 1.4)),
+                    loanTerms(debtTerms, ink),
                   Text(
                     '$status · ${localDate(day)}',
                     style: TextStyle(color: muted, fontSize: 13),

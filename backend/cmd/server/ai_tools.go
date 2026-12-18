@@ -27,6 +27,7 @@ type aiCall struct {
 }
 
 type aiAction struct {
+	ImportSummary string         `json:"importSummary,omitempty"`
 	StatementRefs []string       `json:"statementRefs,omitempty"`
 	Name          string         `json:"name"`
 	Args          map[string]any `json:"arguments"`
@@ -816,6 +817,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				quote = strings.TrimSpace(debtReceiptTerms(debt, quote))
 			}
 			action.Preview = []string{quote, "Kỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate}
+		} else if ok && call.Name == "update_debt" {
+			if rate := debtRate(debt); rate != "" {
+				action.Preview = []string{rate}
+			}
 		}
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil

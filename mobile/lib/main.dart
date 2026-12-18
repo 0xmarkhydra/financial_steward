@@ -103,6 +103,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final receiptCards = <int, J>{};
   final spendWarnings = <int, List<J>>{};
   final transactionCards = <int, List<String>>{};
+  final importSummaries = <int, String>{};
   final financeCards =
       <int?, ({String label, String title, String date, int amount, String? debt})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
@@ -189,6 +190,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     decision = null;
     financeCards.clear();
     transactionCards.clear();
+    importSummaries.clear();
     receiptCards.clear();
     spendWarnings.clear();
     reportCards.clear();
@@ -3312,6 +3314,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void linkTransactions(J result) {
+    if (result['importSummary'] case final String summary) {
+      importSummaries[chat.length] = summary;
+    }
     final card = result['card'];
     final warnings = result['spendingAlerts'] ?? (card is J ? card['rows'] : null);
     if (warnings is List) {
@@ -3431,7 +3436,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ],
             if (item.title.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text(item.title, style: TextStyle(color: chatMuted, fontSize: 14, height: 1.45)),
+              loanTerms(item.title, chatMuted),
             ],
             ...[
               const SizedBox(height: 10),
@@ -3515,7 +3520,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'lender': 'Bên cho vay',
       'kind': 'Loại',
       'dueDay': 'Hạn ngày',
-      'apr': 'Lãi suất (%/năm)',
       'origin': 'Nguồn',
       'repaymentType': 'Trả nợ',
       'organizer': 'Chủ phường',
@@ -3608,13 +3612,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['date'] != null && args['dueDate'] != null)
         'Hạn ${args["dueDate"]}',
       for (final e in fields.entries)
-        if (args[e.key] != null && (e.key != 'apr' || (args[e.key] as num) > 0))
+        if (args[e.key] != null)
           '${e.value}: ${values[args[e.key]] ?? args[e.key]}',
       if (action['name'] == 'record_loan_repayment')
         'Gốc: ${cash(numOf(args["amount"]))}',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
-    ].join(' · ');
+    ].join(action['name'] == 'update_debt' ? '\n' : ' · ');
     final amount = action['name'] == 'record_loan_repayment'
         ? numOf(args['amount']) + numOf(args['interest'])
         : action['name'] == 'record_debt_payment'
@@ -3815,7 +3819,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (result["debtReceipt"] == null && !transactionCards.containsKey(chat.length)) {
             financeCards[chat.length] = item;
           }
-          chat.add(result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
+          chat.add(result['importSummary'] ?? result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
         });
     } catch (e) {
       if (e is SessionApiError && e.status == 401) rethrow;

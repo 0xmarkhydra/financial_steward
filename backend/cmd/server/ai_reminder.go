@@ -298,11 +298,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	compare := chatWrite && document && statementRequest.MatchString(normalizedQuestion(last))
-	importFile := input.Agent && chatWrite && document && importRequest(last)
+	onlyNew := newRowsRequest.MatchString(normalizedQuestion(last)) && !strings.ContainsAny(last, "?？")
+	importFile := input.Agent && chatWrite && document && (onlyNew || importRequest(last))
+	var importSummary string
 	var table statement
 	var statementRefs []string
 	if compare || importFile {
-		if compare && len(input.Images) > 0 {
+		if (compare || onlyNew) && len(input.Images) > 0 {
 			finish(aiProposal{Message: "Để đối chiếu từng dòng, hãy gửi riêng bảng sao kê VND dạng CSV, TSV hoặc Excel. Chưa ghi sổ."}, false)
 			return
 		}
@@ -318,12 +320,29 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(aiProposal{Message: table.compare(d)}, false)
 			return
 		}
+		if onlyNew {
+			input.Messages = input.Messages[len(input.Messages)-1:]
+			if len(table.rows) == 0 {
+				finish(aiProposal{Message: table.compare(d)}, false)
+				return
+			}
+			var skipped string
+			table, skipped = table.newRows(d, sentAt.In(spendZone).Format(time.DateOnly))
+			if len(table.rows) == 0 {
+				finish(aiProposal{Message: "Không có dòng mới đủ rõ để ghi. " + skipped}, false)
+				return
+			}
+			importSummary = strconv.Itoa(len(table.rows)) + " dòng mới"
+			if skipped != "" {
+				importSummary += " · " + skipped
+			}
+		}
 		if problem := table.preflight(input.Document, d); problem != "" {
 			finish(aiProposal{Message: problem}, false)
 			return
 		}
-		if table.redacted != "" {
-			input.Document = table.redacted
+		if onlyNew || len(table.refs) > 0 {
+			input.Document = table.document()
 		}
 	}
 	reminding, recurring := reminderThread(input.Messages)
@@ -741,7 +760,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext = append(financeContext, tool)
 			}
 			proposal, err = a.runAITool(r, s, d, input.Messages, financeContext, *proposal.call, emit, memory)
-			if len(statementRefs) > 0 && proposal.Action != nil {
+			if (len(statementRefs) > 0 || importSummary != "") && proposal.Action != nil {
+				if importSummary != "" {
+					proposal.Action.ImportSummary = importSummary
+					proposal.Action.Preview = append(proposal.Action.Preview, importSummary)
+				}
 				proposal.Action.StatementRefs = statementRefs
 				proposal.Action.Signature = a.signAction(s, *proposal.Action)
 			}

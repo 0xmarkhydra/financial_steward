@@ -1293,6 +1293,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	case "correct_transaction":
 		result["transactionIds"] = []any{args["transactionId"]}
 	}
+	if action != nil && action.ImportSummary != "" {
+		result["importSummary"] = "Đã ghi " + action.ImportSummary
+	}
 	if action != nil && len(action.StatementRefs) > 0 {
 		ids, ok := result["transactionIds"].([]string)
 		if !ok || len(ids) != len(action.StatementRefs) || (name != "record_transaction" && name != "record_transactions") {

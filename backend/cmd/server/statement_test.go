@@ -71,7 +71,7 @@ func testStatementRefs(t *testing.T, a *server, owner, other string) {
 	const doc = "Ngày,Loại,Số tiền,Nội dung,Mã giao dịch\n2026-01-01,Chi,50000,Ăn,REF001\n2026-01-01,Chi,50000,Taxi,REF002"
 	load := func(user string, d finance.Data) statement {
 		table, ok := parseStatement(doc)
-		if !ok || strings.Contains(table.redacted, "REF00") || !strings.Contains(table.redacted, "Dòng nguồn") {
+		if !ok || strings.Contains(table.document(), "REF00") || !strings.Contains(table.document(), "Dòng nguồn") {
 			t.Fatal(table)
 		}
 		if err := a.linkStatement(ctx, user, d, &table); err != nil {
@@ -134,5 +134,49 @@ func testStatementRefs(t *testing.T, a *server, owner, other string) {
 	}
 	if msg := load(owner, finance.Empty()).compare(finance.Empty()); !strings.Contains(msg, "2 mã cần kiểm tra") || strings.Count(msg, "Đã xóa khỏi sổ") != 2 {
 		t.Fatal("deleted transactions must not silently reappear")
+	}
+}
+
+func TestSelectNewStatementRows(t *testing.T) {
+	const day = "2026-12-19"
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{ID: "old", Date: day, Type: "expense", Amount: 50e3},
+		{ID: "edited", Date: day, Type: "expense", Amount: 55e3},
+		{ID: "unlinked", Date: day, Type: "expense", Amount: 70e3},
+	}
+	doc := "Ngày,Loại,Số tiền,Nội dung,Mã giao dịch\n" +
+		"2026-12-19,Chi,50000,OLD,REF001\n" +
+		"2026-12-19,Chi,50000,NEW,REF002\n" +
+		"2026-12-19,Chi,50000,EDITED,REF003\n" +
+		"2026-12-19,Chi,70000,UNLINKED,REF004\n" +
+		"2026-12-19,Chi,80000,DELETED,REF005\n" +
+		"2026-12-19,Chi,95000,REPEAT,REF006\n" +
+		"2026-12-19,Chi,95000,REPEAT,REF006\n" +
+		"2026-12-20,Chi,65000,FUTURE,REF007\n" +
+		"31/02/2026,Chi,55000,INVALID,REF008\n2026-12-19,Chi,65000,ALSO,REF008"
+	s, ok := parseStatement(doc)
+	if !ok {
+		t.Fatal(doc)
+	}
+	s.tagged = map[string]bool{"old": true, "edited": true}
+	s.linked = map[string]string{"REF001": "old", "REF003": "edited", "REF005": "gone"}
+	next, summary := s.newRows(d, day)
+	if len(next.rows) != 1 || next.lines[0] != 2 || next.ref(0) != "REF002" || summary != "1 dòng đã có · 8 dòng cần kiểm tra: 3, 4, 5, 6, 7, 8, 9, 10" {
+		t.Fatal(next, summary)
+	}
+	if text := next.document(); !strings.Contains(text, "NEW") || strings.Contains(text, "REF") || strings.Count(text, "\n") != 2 {
+		t.Fatal(text)
+	}
+	if problem := next.preflight(doc, d); problem != "" {
+		t.Fatal(problem)
+	}
+	call := aiCall{Name: "record_transaction", Arguments: `{"sourceRow":1,"amount":50000,"date":"2026-12-19","type":"expense","category":"Ăn"}`}
+	refs, problem := next.validateCall(&call, d)
+	if problem != "" || len(refs) != 1 || refs[0] != "REF002" {
+		t.Fatal(refs, problem)
+	}
+	if !newRowsRequest.MatchString(normalizedQuestion("[Tài liệu] Chỉ ghi dòng mới")) || newRowsRequest.MatchString("[tài liệu] đừng ghi dòng mới") {
+		t.Fatal("intent")
 	}
 }

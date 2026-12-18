@@ -294,7 +294,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { result(nil); return }
         DispatchQueue.global(qos: .utility).async {
-          let batch = Self.receipts(after: since)
+          let batch = Self.receipts(after: since, limited: status == .limited)
           DispatchQueue.main.async { result(batch) }
         }
       } else { result(FlutterMethodNotImplemented) }
@@ -584,7 +584,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
 }
 
 extension AppDelegate {
-  private static func receipts(after since: Double) -> [String: Any] {
+  private static func receipts(after since: Double, limited: Bool) -> [String: Any] {
     let options = PHFetchOptions()
     let end = Date()
     options.predicate = NSPredicate(format:
@@ -630,7 +630,7 @@ extension AppDelegate {
       }
     }
     return ["cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts, "scanned": scanned,
-            "limited": PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited]
+            "limited": limited]
   }
 }
 

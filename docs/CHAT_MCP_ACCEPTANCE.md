@@ -25,7 +25,7 @@ Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain servic
 ### Phạm vi bản thử đầu tiên
 - Flutter dùng biên nhận phiên bản 1 với ID và revision. Lệnh “đổi thành 50k”, “xóa khoản vừa rồi”, “hoàn tác” áp dụng cho đúng giao dịch đơn vừa ghi trong cuộc chat. Chỉ khôi phục ngay sau lệnh xóa qua luồng này. Tên trùng, nhiều khoản hoặc thay đổi sổ ở thiết bị khác cần được làm rõ. Sửa khoản tùy chọn và nghiệp vụ nhạy cảm vẫn giữ bước xác nhận.
 - Khi xóa, giao dịch rời danh sách đang hoạt động. Backend giữ bản gốc trong mcp_write_receipts và nhật ký riêng theo người dùng. Lệnh khôi phục lấy bản gốc từ máy chủ. Các lệnh tiếp nối ghi sổ, lịch sử chat và biên nhận trong cùng một giao dịch PostgreSQL.
-- MCP gắn card với record_transaction, correct_transaction, void_financial_record (giao dịch đơn), get_financial_summary, analyze_spending_behavior và list_upcoming_payments. Client cũ tiếp tục đọc JSON trong content[0]. Flutter đọc tổng chi và số dư từ sổ đã tải về máy. Thẻ lịch chi trực tiếp lấy từ backend. Bản này chưa có công cụ MCP hoàn tác riêng hoặc cây danh mục mới.
+- MCP gắn card với record_transaction, record_transfer, record_refund, correct_transaction, void_financial_record (giao dịch đơn), get_financial_summary, analyze_spending_behavior và list_upcoming_payments. Client cũ tiếp tục đọc JSON trong content[0]. Flutter đọc tổng chi và số dư từ sổ đã tải về máy. Thẻ lịch chi trực tiếp lấy từ backend. Bản này chưa có công cụ MCP hoàn tác riêng hoặc cây danh mục mới.
 - Chạy kiểm tra giao diện với Playwright đã cài bằng `node scripts/finance-card.check.mjs`. Kiểm tra vòng đời dữ liệu với PostgreSQL cô lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./backend/cmd/server` và kiểm thử ứng dụng bằng `flutter test` trong mobile.
 
 ## Gate

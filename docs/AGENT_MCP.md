@@ -4,19 +4,22 @@
 
 | Tình huống | Hành vi mong đợi |
 |---|---|
-| “Alo”, “cảm ơn” | Khi đăng nhập, gửi thẳng đến AI cùng hội thoại gần đây, không tự tải sổ. Bản mẫu dùng quy tắc. |
-| “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Cộng giao dịch chi trên máy theo ngày Việt Nam, không gửi AI. “Nay tôi tiêu gì rồi?” kèm chi tiết theo danh mục, không kèm ghi chú. Chỉ tính khoản đã ghi đến hôm nay. |
-| “40k tiền cacao” khi bắt đầu chat | Mở khoản chi 40.000 ₫ để xem lại. Chỉ lưu khi xác nhận. |
+| “Alo”, “cảm ơn” | Không ghi giao dịch. Chế độ trợ lý có thể dùng ngữ cảnh tài chính đã cấp quyền. |
+| “Hôm nay chi bao nhiêu?”, tiếp theo “Còn tháng này?” | Với câu hỏi khớp bộ phân tích chi tiêu, máy chủ cộng từ chỉ mục theo ngày Việt Nam, trừ tiền hoàn, tính phí chuyển nội bộ. “Nay tôi tiêu gì rồi?” kèm chi tiết theo danh mục, không kèm ghi chú. Chỉ tính khoản đã ghi đến hôm nay. |
+| “40k tiền cacao” khi bắt đầu chat | Tự ghi nếu Cú nhận đúng khoản chi rõ ràng, không trùng, không phải câu hỏi hoặc lời sửa. Chỉ hiện biên nhận khi máy chủ báo thành công. |
 | “Nếu chi 40k thì có đủ không?” | Trả lời giả định, không ghi sổ. |
 | Bàn phím mở, tin nhiều dòng, chạm gợi ý | Giữ ô nhập và nút gửi trong màn hình, không xóa nháp khi chọn gợi ý. |
 | Mạng lỗi trước khi có đề xuất | Khôi phục câu vừa gửi nếu chưa có nháp mới. Không tự gửi lại. |
 | Đổi phiên hoặc tạo hội thoại mới | Xóa ngữ cảnh cũ. |
 
 ## Implemented
-- Flutter: sau đăng nhập, Trợ lý dùng chung hàm nghiệp vụ MCP trong Go. Không cần kết nối OAuth ChatGPT riêng. Bản demo và ghi nhanh dạng “chi ăn trưa 85k” dùng quy tắc cục bộ.
+- Flutter: sau đăng nhập, Trợ lý dùng chung hàm nghiệp vụ MCP trong Go. Không cần kết nối OAuth ChatGPT riêng. Bản demo dùng quy tắc cục bộ.
 - Cấu hình trên backend hoặc trong `.env` ở thư mục gốc khi chạy Docker Compose: `AI_REMINDERS_ENABLED=1`, `OPENAI_MODEL` và `OPENAI_API_KEY`. Khởi động lại API sau khi cấu hình. Mặc định dùng OpenAI Responses. Với API tương thích, đặt `OPENAI_BASE_URL` (HTTPS, gồm /v1) và `OPENAI_API_MODE=chat_completions`. Model cần hỗ trợ function calling và JSON. Không đặt khóa trong Flutter hoặc VITE.
-- Chế độ `chat`: nút gửi chuyển câu hỏi và tối đa 5 cặp hội thoại gần nhất tới AI. Không đính kèm sổ ở lần gọi đầu. Backend chỉ đọc sổ khi nhận lệnh công cụ. AI có thể gọi một trong bốn công cụ đọc tổng quan, lịch 30 ngày (tối đa 60 mục, ẩn tên), ngân sách, hành vi. Kết quả đọc được gửi lại để diễn giải, tối đa hai lần gọi model mỗi lượt. Không chia sẻ ghi chú trong sổ, tên từ bản ghi hoặc ID. Tin nhắn do người dùng nhập vẫn được gửi nguyên văn.
-- Ghi thu chi, cho vay, kế hoạch thu chi và ngân sách chỉ tạo đề xuất. Sau khi người dùng duyệt, `POST /api/v1/ai/confirm` kiểm tra chữ ký, phiên và hạn 5 phút, dùng chung nhật ký và chống trùng MCP. Các lệnh sửa/xóa và đọc bản ghi chi tiết chưa mở cho chat. Đã thử API giả và PostgreSQL tạm; chưa kiểm chứng nhà cung cấp thật.
+- Flutter gửi tối đa 5 cặp tin gần nhất và tin mới. Khi chat có lịch sử, backend ghép phần trước đó của luồng hiện tại cùng trích đoạn tối đa 10 luồng cũ của chính tài khoản. Sang ngày mới theo giờ Việt Nam, bắt đầu luồng mới. File đính kèm dùng luồng ngữ cảnh tài liệu riêng.
+- Trong chế độ trợ lý, model có thể nhận tên và điều khoản nợ, mẫu chi 90 ngày và dữ liệu tra cứu theo công cụ, kể cả ID bản ghi dùng cho đề xuất. Không gửi mật khẩu, OTP hoặc thông tin thẻ vào chat. Tự quét ảnh màn hình dùng OCR trên thiết bị; ảnh người dùng chủ động đính kèm chat có thể được gửi để phân tích.
+- Với đề xuất ghi, `POST /api/v1/ai/confirm` kiểm tra chữ ký, phiên và hạn 5 phút. Ứng dụng tự xác nhận khoản chi rõ ràng và một số khoản thu xác định; sửa/xóa cần xem lại. Thao tác dùng chung sổ, nhật ký và khóa chống ghi trùng. Không dùng lại khóa cho nội dung mới.
+- Chuyển giữa ví của mình: `record_transfer` ghi một sự kiện, `amount` là tiền đến ví nhận, `fee` là phí trả thêm. `accountChanges` ghi thay đổi từng ví, không phải số dư. Tra cứu bằng `list_financial_records` với `kind=transfer`. Không thực hiện chuyển tiền ngân hàng.
+- Hoàn tiền: `record_refund` liên kết khoản chi qua `transactionId`. Thu hồi cho vay: `record_loan_repayment` tách `amount` (gốc) và `interest` (thu nhập lãi). Không ghi thêm giao dịch thu cho hai trường hợp này.
 - Rollover planner: track due dates, fees, funding sources and status. Completing a rollover does NOT change principal automatically.
 - Go JSON-RPC endpoint POST /mcp has four read-only summary tools and additional detailed-read and financial-write tools. Expanded tools require `finance:write`; they can change the authenticated account's records.
 - OAuth grants are scoped to an account; the legacy app bearer is limited to read scope. Never expose bearer tokens in prompts, logs or public repositories.

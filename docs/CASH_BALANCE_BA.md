@@ -16,6 +16,9 @@ Số dư đầu ngày là tổng tiền mặt, ngân hàng, ví do người dùn
 | CASH-04 | Thay thế mốc đối chiếu | Giữ lịch sử giao dịch; tính lại từ mốc mới |
 | CASH-05 | Giao dịch trước mốc hoặc sau hôm nay | Không tính vào số dư hiện tại |
 | CASH-06 | Dự kiến thu/chi | Không tính vào số dư cho đến khi ghi nhận thực tế |
+| CASH-07 | Chuyển 2 triệu giữa hai ví, phí 3.000 ₫ | Nguồn giảm 2.003.000 ₫, đích tăng 2 triệu. Tổng tiền giảm 3.000 ₫. Thu nhập không đổi, chi tiêu chỉ tính phí. |
+| CASH-08 | Mua 100.000 ₫, hoàn 40.000 ₫ rồi 60.000 ₫ | Tiền hoàn tăng số dư và giảm chi vào ngày nhận. Cùng kỳ: chi ròng 0, một lần mua. Không ghi vượt số tiền đã mua. |
+| CASH-09 | Thu hồi 1 triệu gốc và 50.000 ₫ lãi | Số dư tăng 1.050.000 ₫, phải thu giảm 1 triệu, thu nhập tăng 50.000 ₫. |
 | MIG-01 | Dữ liệu nợ cũ thiếu origin | Chưa phân loại, không tự tạo tiền |
 ## Phạm vi giai đoạn đầu
 Số dư tổng hợp do người dùng xác nhận, không kết nối ngân hàng. Mốc đầu ngày, không phải snapshot tức thời giữa ngày. Dữ liệu vay mới nhập qua web hiện dùng ngày hôm nay; MCP nhận ngày giải ngân thực tế. Các khoản vay cũ cần phân loại rõ ràng khi đối chiếu, không tự suy đoán. Dashboard và MCP dùng cùng quy tắc. Các hạn mức thanh toán là tham khảo; lịch tất toán/đảo nợ và dòng tiền theo từng tài khoản cần nghiệp vụ riêng.

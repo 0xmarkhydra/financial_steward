@@ -63,6 +63,8 @@ func TestLiveSteward(t *testing.T) {
 		{"csv", "record_transactions", []string{"[Tài liệu] Ghi sổ các khoản chi từ tệp"}},
 		{"photo", "", []string{"[Ảnh] Đọc số tiền và ngày thanh toán trên ảnh."}},
 		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
+		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
+		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var msgs []aiMessage
@@ -150,6 +152,10 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "transfer":
+				if len(d.Transfers) != 1 || d.Transfers[0].Amount != 2000000 || d.Transfers[0].Fee != 3000 {
+					t.Fatal("wrong transfer or duplicate")
+				}
 			case "installment":
 				if len(d.Debts) != 1 || d.Debts[0].Balance != 55e6 || d.Debts[0].CashReceived != 0 || d.Debts[0].DueDay != 15 || d.Debts[0].RepaymentType != "installment" {
 					t.Error("invalid opening debt")

@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type spendCommand struct {
+	op, period, key string
+	amount          int64
+}
+
+var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
+var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
+var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
+var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tháng này|tháng trước)$`)
+var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
+var spendName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} &/\-]{0,48}$`)
+
+func spendCategory(text string) (string, bool) {
+	s := strings.TrimSpace(text)
+	switch s {
+	case "", "chi", "chi tiêu", "tiêu", "tổng", "tổng chi", "tổng chi tiêu", "tất cả", "xài":
+		return "", true
+	}
+	for _, p := range []string{"tôi chi ", "mình chi ", "chi tiêu ", "chi ", "tiêu ", "cho "} {
+		if strings.HasPrefix(s, p) {
+			s = strings.TrimPrefix(s, p)
+			break
+		}
+	}
+	if strings.HasPrefix(s, "danh mục ") {
+		s = strings.TrimPrefix(s, "danh mục ")
+		return s, spendName.MatchString(s)
+	}
+	switch s {
+	case "ăn uống", "đi lại", "nhà ở", "hiếu hỉ", "mua sắm", "giải trí", "sức khỏe", "giáo dục", "gia đình", "công nghệ", "khác", "du lịch", "học phí", "điện thoại", "quần áo", "làm đẹp", "thú cưng", "y tế":
+		return s, true
+	}
+	return s, spendName.MatchString(s) && spendGroup(s) != s
+}
+
+func parseSpend(text string) (spendCommand, bool) {
+	q := normalizedQuestion(spendKey(text))
+	if q == "xem nhắc chi tiêu" || q == "các hạn mức chi tiêu" || q == "xem hạn mức chi tiêu" {
+		return spendCommand{op: "list"}, true
+	}
+	if !strings.ContainsAny(text, "?？") {
+		if m := spendStop.FindStringSubmatch(q); m != nil {
+			key, ok := spendCategory(m[1])
+			if !ok {
+				return spendCommand{op: "help"}, true
+			}
+			return spendCommand{"stop", spendWhen[m[2]], key, 0}, true
+		}
+		if m := spendSet.FindStringSubmatch(q); m != nil {
+			if m[1] == "" {
+				m = m[4:]
+			}
+			key, ok := spendCategory(m[1])
+			whole, fraction, _ := strings.Cut(m[2], ",")
+			if strings.Contains(whole, ".") && (m[3] == "tr" || m[3] == "triệu" || m[3] == "k" || m[3] == "nghìn" || m[3] == "ngàn") {
+				return spendCommand{op: "help"}, true
+			}
+			n, err := strconv.ParseInt(strings.ReplaceAll(whole, ".", "")+fraction, 10, 64)
+			if err != nil {
+				return spendCommand{op: "help"}, true
+			}
+			switch m[3] {
+			case "nghìn", "ngàn", "k":
+				n *= 1000
+			case "triệu", "tr":
+				n *= 1000000
+			default:
+				if fraction != "" {
+					return spendCommand{op: "help"}, true
+				}
+			}
+			for range fraction {
+				n /= 10
+			}
+			if !ok || n <= 0 || n > 9000000000000000 {
+				return spendCommand{op: "help"}, true
+			}
+			return spendCommand{"set", spendWhen[m[4]], key, n}, true
+		}
+	}
+	if strings.Contains(q, "nhắc") && (strings.Contains(q, "vượt ") || strings.Contains(q, "quá ") || strings.Contains(q, "trên ")) && (strings.Contains(q, "chi ") || strings.Contains(q, "ăn uống")) {
+		return spendCommand{op: "help"}, true
+	}
+	m := spendTime.FindStringSubmatch(q)
+	if m == nil {
+		return spendCommand{}, false
+	}
+	period, ask := m[1], m[2]
+	if period == "" {
+		period, ask = m[4], m[3]
+	}
+	ask = strings.TrimSuffix(ask, " rồi")
+	match := spendAsk.FindStringSubmatch(ask)
+	if match == nil || (match[1] != "" && match[2] != "") {
+		return spendCommand{}, false
+	}
+	key, ok := spendCategory(match[1] + match[2])
+	if key == "" && !strings.Contains(ask, "chi") && !strings.Contains(ask, "tiêu") && !strings.Contains(ask, "xài") {
+		return spendCommand{}, false
+	}
+	return spendCommand{"query", spendWhen[period], key, 0}, ok
+}
+
+func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand, now time.Time) (string, *financeCard, error) {
+	if cmd.op == "help" {
+		return "Chưa đổi hạn mức. Bạn có thể nói “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày” hoặc “Tắt nhắc ăn uống mỗi ngày”.", nil, nil
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+	if err = ensureSpendIndex(ctx, tx, owner); err != nil {
+		return "", nil, err
+	}
+	message, card, err := cmd.execute(ctx, tx, owner, now)
+	if err != nil {
+		return "", nil, err
+	}
+	return message, card, tx.Commit()
+}
+func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now time.Time) (string, *financeCard, error) {
+	rules, err := spendRules(ctx, tx, owner)
+	if err != nil {
+		return "", nil, err
+	}
+	if c.op == "list" {
+		if len(rules) == 0 {
+			return "Chưa đặt nhắc chi tiêu. Thử nói “Nhắc tôi khi chi quá 200k mỗi ngày”.", nil, nil
+		}
+		var lines []string
+		for _, r := range rules {
+			start, end := spendRange(now, r.period)
+			n, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
+			if err != nil {
+				return "", nil, err
+			}
+			lines = append(lines, fmt.Sprintf("%s · %s · %s / %s", spendPeriod[r.period], spendLabel(r.key), vnd(float64(n)), vnd(float64(r.limit))))
+		}
+		return strings.Join(lines, "\n"), nil, nil
+	}
+	if _, ok := spendPeriod[c.period]; !ok {
+		return "", nil, errors.New("invalid period")
+	}
+	var limit int64
+	for _, r := range rules {
+		if r.key == c.key && r.period == c.period {
+			limit = r.limit
+		}
+	}
+	label := spendLabel(c.key)
+	freq := map[string]string{"day": "ngày", "week": "tuần", "month": "tháng"}[c.period]
+	if c.op == "stop" {
+		if limit == 0 {
+			return "Chưa có nhắc " + label + " mỗi " + freq + ".", nil, nil
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM spend_rules WHERE user_id=$1 AND period=$2 AND group_key=$3", owner, c.period, c.key)
+		return "Đã tắt nhắc " + label + " mỗi " + freq + ".", nil, err
+	}
+	start, end := spendRange(now, c.period)
+	sum, count, err := spendTotal(ctx, tx, owner, c.key, start, end)
+	if err != nil {
+		return "", nil, err
+	}
+	status := fmt.Sprintf("%s · %d khoản", spendPeriod[c.period], count)
+	if c.op == "set" {
+		if limit == 0 && len(rules) >= 12 {
+			return "Đã có 12 hạn mức. Hãy tắt một nhắc trước khi thêm.", nil, nil
+		}
+		limit = c.amount
+		_, err = tx.ExecContext(ctx, `INSERT INTO spend_rules(user_id,period,group_key,limit_vnd,last_alert)
+  VALUES($1,$2,$3,$4,CASE WHEN $5 THEN $6::date END)
+  ON CONFLICT(user_id,period,group_key) DO UPDATE SET limit_vnd=excluded.limit_vnd,
+  last_alert=CASE WHEN spend_rules.limit_vnd=excluded.limit_vnd THEN coalesce(spend_rules.last_alert,excluded.last_alert) ELSE excluded.last_alert END`, owner, c.period, c.key, limit, sum > limit, start)
+		if err != nil {
+			return "", nil, err
+		}
+		status = "Đã bật nhắc trong chat mỗi " + freq
+	}
+	amount := float64(sum)
+	card := &financeCard{Version: 1, Type: "spending_limit", Currency: "VND", Date: end, Amount: &amount, Title: label, Status: status}
+	message := fmt.Sprintf("%s · %s · %s", status, label, vnd(amount))
+	if limit > 0 {
+		left, title := limit-sum, "Còn lại"
+		if left < 0 {
+			left = -left
+			title = "Vượt hạn mức"
+		}
+		card.Rows = []cardRow{{"Hạn mức", float64(limit), ""}, {title, float64(left), ""}}
+		message += " / " + vnd(float64(limit)) + " · " + title + " " + vnd(float64(left))
+	}
+	return message, card, nil
+}

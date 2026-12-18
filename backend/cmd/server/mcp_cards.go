@@ -107,7 +107,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 
 func cardTool(name string) bool {
 	switch name {
-	case "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_transaction", "correct_transaction", "void_financial_record":
+	case "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_transaction", "correct_transaction", "void_financial_record":
 		return true
 	}
 	return false

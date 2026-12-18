@@ -69,13 +69,16 @@ func (a *server) saveChat(ctx context.Context, owner, thread, question string, p
 	if proposal.Title != "" {
 		answer += "\n\nĐề xuất lời nhắc: " + proposal.Title + " · " + proposal.DueAt
 	}
-	reply := map[string]string{"role": "assistant", "content": answer}
+	reply := map[string]any{"role": "assistant", "content": answer}
+	if proposal.report != nil {
+		reply["report"] = proposal.report
+	}
 	if proposal.Action != nil {
 		if key, ok := proposal.Action.Args["requestKey"].(string); ok && key != "" {
 			reply["pendingKey"] = key
 		}
 	}
-	turn, err := json.Marshal([]map[string]string{{"role": "user", "content": question}, reply})
+	turn, err := json.Marshal([]map[string]any{{"role": "user", "content": question}, reply})
 	if err != nil {
 		return "", err
 	}
@@ -185,6 +188,7 @@ func (a *server) finishChatAction(ctx context.Context, owner string, act aiActio
 	_, err := a.db.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
 			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',COALESCE((SELECT result->>'debtReceipt' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),$3::text),
+                'spendingAlerts',(SELECT result->'spendingAlerts' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'card',(SELECT result->'card' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'transactionIds',(SELECT result->'transactionIds' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2))) ELSE m END ORDER BY n)
 		FROM jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n))

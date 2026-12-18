@@ -278,6 +278,12 @@ try {
       'Created transaction absent from journal');
     expected(!JSON.stringify(result.data.events).includes('Disposable staging smoke test'),'Sensitive note leaked in audit log');
   });
+  await check('MCP spending limit card reads today’s actual expenses', async () => {
+    const r = await request('/mcp','POST',{jsonrpc:'2.0',id:34,method:'tools/call',params:{name:'query_spending',arguments:{period:'day',category:'Khác'}}});
+    const card = r.data.result?.structuredContent?.card;
+    expected(card?.type === 'spending_limit' && card.amount === 12500 && card.date === today,'Incorrect spending card');
+    expected(!JSON.stringify(r.data).includes('Disposable staging smoke test'),'Spending query leaked notes');
+  });
   await check('MCP spending coach aggregates behavior without notes', async () => {
     const r=await request('/mcp','POST',{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'analyze_spending_behavior',arguments:{}}});
     expected(r.status===200 && r.data.result?.content?.[0]?.text,'MCP spending data missing');

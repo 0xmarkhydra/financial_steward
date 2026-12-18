@@ -1,0 +1,214 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"financialsteward/backend/internal/finance"
+	"golang.org/x/text/unicode/norm"
+)
+
+// Keep the original category searchable alongside a small, explicit set of parent groups.
+// No inference from private notes or merchants.
+func spendKey(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(s)), " "))
+}
+func spendGroup(category string) string {
+	root, _, _ := strings.Cut(category, ">")
+	switch root = spendKey(root); root {
+	case "ăn ngoài", "ăn nhà", "ăn tại nhà", "đồ ăn", "ăn sáng", "ăn trưa", "ăn tối", "ăn vặt", "đồ uống", "cà phê", "cafe", "trà sữa", "ca cao", "cacao", "thực phẩm":
+		return "ăn uống"
+	case "xăng", "xăng xe", "taxi", "xe buýt", "giao thông":
+		return "đi lại"
+	case "thuê nhà", "điện nước", "tiền nhà":
+		return "nhà ở"
+	case "cưới", "đám cưới", "đám tang", "mừng cưới":
+		return "hiếu hỉ"
+	}
+	return root
+}
+
+type spendItem struct {
+	ID, Day, Category, Parent string
+	Amount                    int64
+}
+
+// Called with the financial_states row locked. Existing accounts backfill only
+// once. A stale revision (e.g. after a rollback) forces a full rebuild.
+func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, old, next []finance.Transaction, rebuild bool) error {
+	before := make(map[string]finance.Transaction, len(old))
+	if rebuild {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM spend_items WHERE user_id=$1", owner); err != nil {
+			return err
+		}
+	} else {
+		for _, v := range old {
+			if v.Type == "expense" {
+				before[v.ID] = v
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision) VALUES($1,$2)
+ ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision`, owner, rev); err != nil {
+		return err
+	}
+	var up []spendItem
+	for _, v := range next {
+		if v.Type != "expense" {
+			continue
+		}
+		prior, ok := before[v.ID]
+		delete(before, v.ID)
+		if ok && prior.Amount == v.Amount && prior.Date == v.Date && prior.Category == v.Category {
+			continue
+		}
+		key := spendKey(v.Category)
+		up = append(up, spendItem{v.ID, v.Date, key, spendGroup(key), int64(v.Amount)})
+	}
+	if len(before) > 0 {
+		ids := make([]string, 0, len(before))
+		for id := range before {
+			ids = append(ids, id)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM spend_items WHERE user_id=$1 AND record_id=ANY($2::text[])", owner, ids); err != nil {
+			return err
+		}
+	}
+	if len(up) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(up)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO spend_items(user_id,record_id,spent_on,category,group_key,amount)
+ SELECT $1,"ID","Day","Category","Parent","Amount" FROM jsonb_to_recordset($2::jsonb)
+ AS v("ID" text,"Day" date,"Category" text,"Parent" text,"Amount" bigint)
+ ON CONFLICT(user_id,record_id) DO UPDATE SET spent_on=excluded.spent_on,category=excluded.category,group_key=excluded.group_key,amount=excluded.amount`, owner, payload)
+	return err
+}
+
+func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
+	var rev int64
+	var indexed sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT s.revision,i.revision FROM financial_states s LEFT JOIN spend_index i USING(user_id)
+ WHERE s.user_id=$1 FOR UPDATE OF s`, owner).Scan(&rev, &indexed)
+	if err != nil || indexed.Valid && indexed.Int64 == rev {
+		return err
+	}
+	var raw []byte
+	if err = tx.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+		return err
+	}
+	d, err := finance.Decode(raw)
+	if err != nil {
+		return err
+	}
+	return syncSpendIndex(ctx, tx, owner, rev, nil, d.Transactions, true)
+}
+
+var spendZone = time.FixedZone("ICT", 7*3600)
+
+func spendRange(now time.Time, period string) (string, string) {
+	end := now.In(spendZone)
+	start := end
+	switch period {
+	case "yesterday":
+		start = end.AddDate(0, 0, -1)
+		end = start
+	case "week":
+		start = end.AddDate(0, 0, -(int(end.Weekday())+6)%7)
+	case "month", "last_month":
+		start = end.AddDate(0, 0, 1-end.Day())
+		if period == "last_month" {
+			end = start.AddDate(0, 0, -1)
+			start = start.AddDate(0, -1, 0)
+		}
+	}
+	return start.Format(time.DateOnly), end.Format(time.DateOnly)
+}
+
+var spendPeriod = map[string]string{"day": "Hôm nay", "week": "Tuần này", "month": "Tháng này", "yesterday": "Hôm qua", "last_month": "Tháng trước"}
+
+func spendLabel(key string) string {
+	if key == "" {
+		return "Tổng chi"
+	}
+	r := []rune(key)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
+}
+
+func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) (int64, int, error) {
+	var sum int64
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(amount),0),count(*) FROM spend_items
+ WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR group_key=$4 OR category=$4)`, owner, start, end, key).Scan(&sum, &count)
+	return sum, count, err
+}
+
+type spendRule struct {
+	period, key string
+	limit       int64
+	notified    string
+}
+
+func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT period,group_key,limit_vnd,coalesce(to_char(last_alert,'YYYY-MM-DD'),'') FROM spend_rules WHERE user_id=$1 ORDER BY period,group_key`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rules []spendRule
+	for rows.Next() {
+		var r spendRule
+		if err = rows.Scan(&r.period, &r.key, &r.limit, &r.notified); err != nil {
+			return nil, err
+		}
+		rules = append(rules, r)
+	}
+	return rules, rows.Err()
+}
+
+// Return one notice per rule and period. A correction updates the displayed
+// total immediately without re-arming an already delivered warning.
+func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time) ([]cardRow, error) {
+	var indexed int64
+	err := tx.QueryRowContext(ctx, "SELECT revision FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = syncSpendIndex(ctx, tx, owner, rev, before.Transactions, after.Transactions, indexed != rev-1); err != nil {
+		return nil, err
+	}
+	rules, err := spendRules(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	var warnings []cardRow
+	for _, r := range rules {
+		start, end := spendRange(now, r.period)
+		if r.notified == start {
+			continue
+		}
+		total, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
+		if err != nil {
+			return nil, err
+		}
+		if total <= r.limit {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE spend_rules SET last_alert=$4 WHERE user_id=$1 AND period=$2 AND group_key=$3", owner, r.period, r.key, start); err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, cardRow{fmt.Sprintf("%s · %s vượt", spendPeriod[r.period], spendLabel(r.key)), float64(total - r.limit), "Hạn mức " + vnd(float64(r.limit))})
+	}
+	return warnings, nil
+}

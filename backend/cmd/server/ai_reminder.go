@@ -25,6 +25,7 @@ import (
 type aiProposal struct {
 	Monthly  bool `json:"monthly,omitempty"`
 	call     *aiCall
+	report   *financeCard
 	Action   *aiAction `json:"action,omitempty"`
 	Message  string    `json:"message"`
 	Title    string    `json:"title"`
@@ -245,6 +246,27 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	last := input.Messages[len(input.Messages)-1].Content
 	cash, save, clarify := contextualCash(input.Messages)
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
+	if chatWrite && !document && input.EntryTool == "" {
+		if cmd, ok := parseSpend(last); ok {
+			message, report, err := a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
+			if err != nil {
+				fail(w, 503, "Chưa xác nhận được hạn mức. Hãy kiểm tra lại sổ.")
+				return
+			}
+			reply := aiProposal{Message: message, report: report}
+			result := map[string]any{"proposal": reply, "report": report}
+			if input.Conversation != nil {
+				thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, reply, sentAt)
+				if err != nil {
+					result["historySaved"] = false
+				} else {
+					result["conversationId"] = thread
+				}
+			}
+			response(w, 200, result)
+			return
+		}
+	}
 	importFile := input.Agent && chatWrite && document && importRequest(last)
 	reminding, recurring := reminderThread(input.Messages)
 	reminding = reminding && chatWrite && !document && input.EntryTool == ""

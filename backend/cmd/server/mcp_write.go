@@ -1008,14 +1008,22 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
 	}
+	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("cannot update spending totals: %w", err)
+	}
 	transaction, isTransaction := record.(finance.Transaction)
 	debt, isDebt := record.(finance.Debt)
 	if name == "void_financial_record" || name == "correct_transaction" || name == "update_debt" || name == "remove_duplicate_debt" {
 		record = map[string]any{"affectedRecord": record, "reason": args["reason"], "operation": name}
 	}
 	result := map[string]any{"saved": true, "revision": revision, "record": record, "currency": "VND", "note": "Recorded only; no money transferred"}
+	if len(alerts) > 0 {
+		result["spendingAlerts"] = alerts
+	}
 	if isTransaction && (name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
 		card := transactionReceipt(transaction, name, revision)
+		card.Rows = alerts
 		result["card"] = card
 		if name == "restore_transaction" {
 			result["transactionIds"] = []string{transaction.ID}

@@ -90,6 +90,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		result = map[string]any{"contents": []any{cardResource(true)}}
 	case "tools/list":
 		tools := append(mcpReadTools(), mcpExtraTools()...)
+		tools = append(tools, spendTool())
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
 			scopes := []string{oauthReadScope}
@@ -118,6 +119,10 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Invalid params"}})
 			return
+		}
+		if p.Name == "query_spending" {
+			result = a.querySpending(r.Context(), s.user.ID, p.Arguments)
+			break
 		}
 		if isMCPExtra(p.Name) {
 			if !oauthHasScope(s.scope, oauthWriteScope) {

@@ -161,7 +161,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -631,6 +631,11 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Không thể cập nhật dữ liệu.")
 		return
 	}
+	alerts, err := spendAfterWrite(r.Context(), tx, s.user.ID, revision, previous, data, time.Now())
+	if err != nil {
+		fail(w, 500, "Không thể cập nhật tổng chi.")
+		return
+	}
 	for _, change := range financeStateChanges(previous, data) {
 		if _, err = tx.ExecContext(r.Context(), "INSERT INTO financial_journal (user_id,revision,event_type,action,record_id,title,amount) VALUES ($1,$2,$3,$4,$5,$6,$7)",
 			s.user.ID, revision, change.Kind, change.Action, change.ID, change.Title, change.Amount); err != nil {
@@ -642,5 +647,5 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Không thể hoàn tất lưu dữ liệu.")
 		return
 	}
-	response(w, 200, map[string]any{"revision": revision})
+	response(w, 200, map[string]any{"revision": revision, "spendingAlerts": alerts})
 }

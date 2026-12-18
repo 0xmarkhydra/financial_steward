@@ -174,6 +174,10 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
 		t.Fatal("cross-user write", rev, e)
 	}
+	t.Run("spend queries and limits", func(t *testing.T) {
+		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		testSpendDatabase(t, a, owner, token, read, call)
+	})
 	t.Run("chat receipt lifecycle", func(t *testing.T) {
 		owner, _ := seed("turn@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testReceiptLifecycle(t, a, owner, other)

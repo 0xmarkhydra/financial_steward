@@ -25,3 +25,8 @@ Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain servic
 
 ## Gate
 Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịch trùng tên; retry; mất mạng; quyền chỉ đọc; xuyên tenant; số dư sau sửa/xóa; lỗi tool; card mobile; kiểm thử thực tế từng MCP client. Chưa xác nhận tương thích hoặc hiệu năng. Triển khai từng PR, không đổi schema phá hủy hay deploy trước regression.
+## Hạn mức chi thực tế
+
+- “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày”, “Xem hạn mức chi tiêu”, “Tắt nhắc ăn uống mỗi ngày”. Tối đa 12 hạn mức mỗi tài khoản. Nhắc trong ứng dụng khi ghi vượt, không gửi push. Đúng bằng hạn mức chưa cảnh báo; sửa giảm rồi vượt lại không nhắc lần hai trong kỳ.
+- “Tuần này tôi đã chi bao nhiêu cho ăn uống?” gồm cả cà phê, trà sữa, ăn trưa…; hỏi “cà phê” chỉ tính danh mục đó. Không suy từ ghi chú. Tuần bắt đầu thứ hai, ngày theo giờ Việt Nam.
+- MCP `query_spending` chỉ đọc, nhận `period` (day, yesterday, week, month, last_month) và `category` tùy chọn. Thử trên hai tài khoản độc lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./...` từ backend.

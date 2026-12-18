@@ -101,6 +101,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
   final reportCards = <int, J>{};
   final receiptCards = <int, J>{};
+  final spendWarnings = <int, List<J>>{};
   final transactionCards = <int, List<String>>{};
   final financeCards =
       <int?, ({String label, String title, String date, int amount})>{};
@@ -189,6 +190,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     financeCards.clear();
     transactionCards.clear();
     receiptCards.clear();
+    spendWarnings.clear();
     reportCards.clear();
     pendingExpenses = null;
     checkInPrompt = null;
@@ -213,6 +215,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    b.onSpendAlerts = (rows) {
+      if (!mounted || !active || deviceLocked || obscured || hide) return;
+      final text = rows.map((row) => "${row['label']} ${cash(numOf(row['amount']))}").join('\n');
+      ScaffoldMessenger.maybeOf(page)?.showSnackBar(SnackBar(content: Text(text)));
+    };
     listenPaste((paste) {
       if (!mounted ||
           !composerFocus.hasFocus ||
@@ -289,6 +296,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     chatScroll.dispose();
     followChat.dispose();
     voiceLevel.dispose();
+    b.onSpendAlerts = null;
     b.dispose();
     mail.dispose();
     password.dispose();
@@ -2654,6 +2662,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           chat.add('Bạn · $content');
         } else {
           linkTransactions(item);
+          linkReport(item);
           markdownReplies.add(chat.length);
           chat.add(content);
         }
@@ -2818,10 +2827,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return reportView(report);
                   }
                   if (receiptCards[i] case final card?) {
-                    return receiptView(card);
+                    return withSpendWarnings(i, receiptView(card));
                   }
                   if (transactionCards[i] case final ids?) {
-                    return Column(children: [for (final id in ids) savedTransaction(id)]);
+                    return withSpendWarnings(i, Column(children: [for (final id in ids) savedTransaction(id)]));
                   }
                   if (financeCards.containsKey(i)) return financeCard(i);
                   if (i == chat.length) {
@@ -3219,8 +3228,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
+  void linkReport(J result) {
+    if (result['report'] case final J report) {
+      if (report['version'] == 1 && report['currency'] == 'VND' &&
+          const {'deadlines', 'spending_limit'}.contains(report['type'])) {
+        reportCards[chat.length] = report;
+      }
+    }
+  }
+
   void linkTransactions(J result) {
     final card = result['card'];
+    final warnings = result['spendingAlerts'] ?? (card is J ? card['rows'] : null);
+    if (warnings is List) {
+      spendWarnings[chat.length] = warnings.whereType<J>().where(
+        (w) => w['label'] is String && w['amount'] is num,
+      ).toList();
+    }
     if (card is J && card['type'] == 'transaction' && card['version'] == 1 &&
         card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
         card['amount'] is num && card['date'] is String && card['status'] is String) {
@@ -3864,7 +3888,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     lastWasSpending =
         file == null &&
         scope == null &&
-        (followUp || (period != null && spending));
+        (followUp || (period != null && spending &&
+            (b.demo || query.split(' ').every(const {
+              'hôm', 'nay', 'qua', 'tháng', 'này', 'trước', 'tôi', 'mình', 'đã',
+              'chi', 'tiêu', 'mua', 'xài', 'gì', 'bao', 'nhiêu', 'mấy', 'những',
+              'khoản', 'hết', 'liệt', 'kê', 'xem', 'tổng', 'tiền', 'rồi', 'tiết',
+              'các', 'vậy', 'thế', 'có', 'cho', 'của',
+            }.contains))));
     if (lastWasSpending) {
       final today = b.today;
       final monthly = period!.startsWith('tháng');
@@ -4108,11 +4138,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               entryDay = date;
               entryPhoto = photo;
             }
-            if (result['report'] case final J report) {
-              if (report['version']==1 && report['type']=='deadlines' && report['currency']=='VND') {
-                reportCards[chat.length] = report;
-              }
-            }
+            linkReport(result);
             markdownReplies.add(chat.length);
             aiGeneration = generation;
             turns.addAll([

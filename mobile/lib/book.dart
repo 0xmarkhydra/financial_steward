@@ -991,6 +991,8 @@ class Book {
     revision = r['revision'];
   }
 
+  void Function(List<J>)? onSpendAlerts;
+
   Future<void> edit(void Function(J) change) async {
     final generation = _sessionGeneration;
     final copy = jsonDecode(jsonEncode(data)) as J;
@@ -1003,6 +1005,12 @@ class Book {
       );
       if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
       revision = r['revision'];
+      if (r['spendingAlerts'] case final List alerts) {
+        final rows = alerts.whereType<J>().where(
+          (w) => w['label'] is String && w['amount'] is num,
+        ).toList();
+        if (rows.isNotEmpty) onSpendAlerts?.call(rows);
+      }
     }
     data = copy;
   }

@@ -90,6 +90,10 @@ void main() {
             'currency': 'VND',
             'title': 'Trà sữa',
             'status': rows[revision - 1],
+            if (revision == 1)
+              'rows': [
+                {'label': 'Hôm nay · Ăn uống vượt', 'amount': 10000},
+              ],
             'id': 'tea',
             'date': '2026-12-18',
             'revision': revision,
@@ -127,6 +131,9 @@ void main() {
       expect(h.receiptCards[h.chat.length - 1]?['status'], rows[i]);
       expect(find.textContaining('${rows[i]} ·'), findsOneWidget);
       expect(find.text('Xác nhận xóa'), findsNothing);
+      if (i == 0) {
+        expect(find.textContaining('Ăn uống vượt'), findsOneWidget);
+      }
       expect(t.takeException(), isNull);
     }
     expect(words, inputs.skip(1).toList());

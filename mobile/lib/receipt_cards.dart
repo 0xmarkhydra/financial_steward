@@ -198,6 +198,34 @@ extension ReceiptConversation on Home {
     );
   }
 
+  Widget withSpendWarnings(int index, Widget receipt) {
+    final warnings = spendWarnings[index];
+    if (warnings == null || warnings.isEmpty || hide) return receipt;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        receipt,
+        for (final item in warnings)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12, left: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.notifications_active_outlined, size: 18, color: design.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    "${item['label']} ${cash(numOf(item['amount']))}",
+                    style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget receiptView(J card) {
     final key = card['id'];
     final last = receiptCards.values.lastWhere((item) => item['id'] == key);
@@ -264,7 +292,7 @@ extension ReceiptConversation on Home {
                     children: [
                       Icon(
                         deleted
-                            ? Icons.undo_rounded
+                            ? Icons.history_rounded
                             : value > 0
                             ? Icons.south_west_rounded
                             : Icons.north_east_rounded,

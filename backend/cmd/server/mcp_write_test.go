@@ -257,3 +257,47 @@ func TestMCPAdditionalTools(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecurringPlans(t *testing.T) {
+	d := finance.Empty()
+	call := func(name, key string, args map[string]any, want bool) {
+		t.Helper()
+		args["requestKey"] = "schedule-" + key
+		_, err := applyMCPWrite(&d, name, args, key, "2027-01-01")
+		if (err == nil) != want {
+			t.Fatal(name, args, err)
+		}
+	}
+	args := map[string]any{"title": "Nhà", "direction": "out", "amount": 3e6, "dueDate": "2027-01-31", "frequency": "monthly"}
+	call("create_cash_plan", "missing", args, false)
+	args["occurrences"] = 4.
+	call("create_cash_plan", "jan", args, true)
+	call("create_cash_plan", "duplicate", args, false)
+	if len(d.CashPlans) != 4 || d.CashPlans[1].DueDate != "2027-02-28" || d.CashPlans[2].DueDate != "2027-03-31" || len(postings(d)) != 0 {
+		t.Fatal(d)
+	}
+	if got := calculateRoom(d, time.Date(2027, 1, 1, 12, 0, 0, 0, spendZone)); got.Due != 3e6 {
+		t.Fatal(got)
+	}
+	pay := map[string]any{"planId": "jan-3", "category": "Nhà", "amount": 2.9e6}
+	call("settle_cash_plan", "paid", pay, true)
+	call("settle_cash_plan", "again", pay, false)
+	stop := map[string]any{"planId": "jan-2", "following": true}
+	call("cancel_cash_plan", "stop", stop, false)
+	if d.CashPlans[1].Status != "planned" {
+		t.Fatal(d)
+	}
+	stop["confirmed"] = true
+	call("cancel_cash_plan", "stop", stop, true)
+	if d.CashPlans[0].Status != "planned" || d.CashPlans[1].Status != "cancelled" || d.CashPlans[2].LinkedTransactionID != "paid" || d.CashPlans[3].Status != "cancelled" || len(d.Transactions) != 1 || d.Transactions[0].Amount != 2.9e6 {
+		t.Fatal(d)
+	}
+	for freq, want := range map[string]string{"daily": "2028-03-01", "weekly": "2028-03-07", "yearly": "2029-02-28"} {
+		d = finance.Empty()
+		args["frequency"], args["dueDate"], args["occurrences"] = freq, "2028-02-29", 5.
+		call("create_cash_plan", "leap", args, true)
+		if d.CashPlans[1].DueDate != want || freq == "yearly" && d.CashPlans[4].DueDate != "2032-02-29" {
+			t.Fatal(d)
+		}
+	}
+}

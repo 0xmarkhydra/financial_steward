@@ -1956,7 +1956,13 @@ extension Panels on Home {
         !b
             .items('cashPlans')
             .any((x) => x['linkedTransactionId'] == e.raw['id']);
+    final series = e.kind == 'cashPlans' ? e.raw['seriesId'] : null;
+    final following = series == null ? <J>[] : b.items('cashPlans').where((p) =>
+        p['seriesId'] == series && p['status'] == 'planned' &&
+        (p['dueDate'] as String).compareTo(e.day) >= 0).toList();
+    final revision = b.revision, generation = b.sessionGeneration;
     sheet(e.name, [
+      if (series != null) txt('Lịch định kỳ · Còn ${following.length} kỳ từ ${localDate(e.day)}', 13, muted),
       box(
         Center(
           child: Column(
@@ -2036,10 +2042,30 @@ extension Panels on Home {
           }, initial:e.raw, start:DateTime.parse(e.day));
         }),
       if (editable && e.raw['refundOf'] == null)
-        action('Chỉnh sửa', Icons.edit_outlined, () => entry(old: e)),
+        action(series == null ? 'Chỉnh sửa' : 'Sửa riêng kỳ này', Icons.edit_outlined, () => entry(old: e)),
+      if (following.length > 1)
+        action('Hủy từ kỳ này trở đi', Icons.delete_outline, () async {
+          final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
+            title: Text('Hủy ${following.length} kỳ dự kiến?'),
+            content: Text('${e.name} từ ${localDate(e.day)}. Các kỳ đã thu hoặc trả vẫn giữ nguyên.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Quay lại')),
+              TextButton(onPressed: () => Navigator.pop(context, true), child: Text('Xác nhận hủy', style: TextStyle(color: red))),
+            ],
+          ));
+          if (ok != true || !mounted || b.sessionGeneration != generation) return;
+          close();
+          run(() => b.edit((data) {
+            if (revision != b.revision) throw 'Lịch đã thay đổi. Hãy chọn lại kỳ.';
+            final ids = following.map((p) => p['id']).toSet();
+            for (final p in list(data, 'cashPlans')) {
+              if (ids.contains(p['id']) && p['status'] == 'planned') p['status'] = 'cancelled';
+            }
+          }));
+        }),
       if (editable || e.transfer)
         action(
-          'Xóa giao dịch',
+          series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
           Icons.delete_outline,
           () => confirmDeletion(e),
         ),

@@ -60,7 +60,7 @@ func mcpExtraTools() []any {
 	add("set_debt_payoff_terms", "Record a percentage of remaining principal as early repayment fee; verified only with contract or lender quote.", map[string]any{"debtId": str, "percent": map[string]any{"type": "number", "minimum": 0, "maximum": 100}, "verified": map[string]any{"type": "boolean"}, "source": str}, []string{"debtId", "percent", "verified", "source"}, true)
 	add("estimate_debt_payoff", "Estimate current payoff with explicitly supplied accrued interest and other fees; not a lender quote. Missing amounts remain unknown.", map[string]any{"debtId": str, "accruedInterest": money, "otherFees": money}, []string{"debtId"}, false)
 	add("record_debt_payment", "Record actual debt payment; supply separate principal, interest and fees. Resolve debt ID first.", map[string]any{"debtId": str, "principal": money, "interest": money, "fee": money, "date": date, "period": str, "note": str, "cardMethod": enum("minimum", "rollover")}, []string{"debtId", "principal", "interest", "fee"}, true)
-	add("create_cash_plan", "Schedule expected future receipt or payment; not actual cash.", map[string]any{"title": str, "direction": enum("in", "out"), "amount": money, "dueDate": date, "note": str}, []string{"title", "direction", "amount", "dueDate"}, true)
+	add("create_cash_plan", "Schedule expected income or expense, never actual cash. For recurring payments require frequency and occurrences including the first dueDate. Ask for missing count, never assume one. Each period has a separate plan ID.", map[string]any{"frequency": enum("daily", "weekly", "monthly", "yearly"), "occurrences": map[string]any{"type": "integer", "minimum": 2, "maximum": 120}, "title": str, "direction": enum("in", "out"), "amount": money, "dueDate": date, "note": str}, []string{"title", "direction", "amount", "dueDate"}, true)
 	add("manage_savings_goal", "Reserve existing cash without a transfer, expense or income. Use exact goal name. create: target total VND, optional dueDate and amount already set aside only if explicit. add/withdraw: amount is the positive change only. edit: change target or dueDate. delete: ask first, require confirmed=true. Never treat monthly intentions as actual savings.", map[string]any{"name": str, "operation": enum("create", "add", "withdraw", "edit", "delete"), "target": money, "amount": money, "dueDate": date, "confirmed": map[string]any{"type": "boolean"}}, []string{"operation", "name"}, true)
 	add("set_budget", "Set or update monthly category budget.", map[string]any{"category": str, "amount": money}, []string{"category", "amount"}, true)
 	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
@@ -72,7 +72,7 @@ func mcpExtraTools() []any {
 	add("create_rollover", "Schedule a debt maturity/rollover marker, not a payment or refinance action. Resolve debt ID.", map[string]any{"debtId": str, "kind": enum("card", "loan"), "dueDate": date, "amount": money, "fee": money, "funding": enum("own", "bank_transfer", "refinance", "other"), "note": str}, []string{"debtId", "kind", "dueDate", "amount", "funding"}, true)
 	add("update_rollover_status", "Mark an existing rollover completed or cancelled, without recording cash or changing debt principal.", map[string]any{"rolloverId": str, "status": enum("completed", "cancelled"), "date": date}, []string{"rolloverId", "status"}, true)
 	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str}, []string{"planId", "amount", "category"}, true)
-	add("cancel_cash_plan", "Cancel an uncompleted expected cashflow only. No money movement.", map[string]any{"planId": str}, []string{"planId"}, true)
+	add("cancel_cash_plan", "Cancel one open plan after confirmation. With following=true cancel this and later open plans of the same series only. No money movement.", map[string]any{"planId": str, "following": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}}, []string{"planId", "confirmed"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
 	add("update_financial_preferences", "Update only requested preferences. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
@@ -667,6 +667,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		output = v
 	case "create_cash_plan":
 		v := finance.CashPlan{ID: recordID, Title: s("title"), Direction: s("direction"), Amount: amount, DueDate: s("dueDate"), Status: "planned", Note: s("note")}
+		if args["frequency"] != nil || args["occurrences"] != nil {
+			return scheduleSeries(d, v, s("frequency"), int(n("occurrences")), today)
+		}
 		d.CashPlans = append(d.CashPlans, v)
 		output = v
 	case "manage_savings_goal":
@@ -857,6 +860,24 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				return nil, fmt.Errorf("cash plan already closed")
 			}
 			if name == "cancel_cash_plan" {
+				if args["confirmed"] != true {
+					return nil, fmt.Errorf("confirmation required")
+				}
+				if args["following"] == true {
+					if v.SeriesID == "" {
+						return nil, fmt.Errorf("schedule: Đây là lịch một lần. Bạn muốn hủy riêng kỳ này không?")
+					}
+					var cancelled []finance.CashPlan
+					for j := range d.CashPlans {
+						p := &d.CashPlans[j]
+						if p.SeriesID == v.SeriesID && p.Status == "planned" && p.DueDate >= v.DueDate {
+							p.Status = "cancelled"
+							cancelled = append(cancelled, *p)
+						}
+					}
+					output = cancelled
+					break
+				}
 				v.Status = "cancelled"
 			} else {
 				typ := "expense"
@@ -1342,6 +1363,14 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 				}
 				break
 			}
+		}
+	case "create_cash_plan", "cancel_cash_plan":
+		if rows, ok := record.([]finance.CashPlan); ok {
+			verb := "Đã lên lịch " + vnd(rows[0].Amount) + "/kỳ ·"
+			if name == "cancel_cash_plan" {
+				verb = "Đã hủy lịch"
+			}
+			result["debtReceipt"] = verb + " " + rows[0].Title + " · " + seriesSummary(rows, args)
 		}
 	case "settle_cash_plan":
 		result["transactionIds"] = []string{recordID}

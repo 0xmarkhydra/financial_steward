@@ -166,6 +166,7 @@ type AgentMessage struct {
 	CreatedAt string `json:"createdAt"`
 }
 type CashPlan struct {
+	SeriesID            string  `json:"seriesId,omitempty"`
 	ID                  string  `json:"id"`
 	Title               string  `json:"title"`
 	Direction           string  `json:"direction"`
@@ -530,6 +531,9 @@ func (d Data) Validate() error {
 	}
 	ids = map[string]bool{}
 	for _, v := range d.CashPlans {
+		if len(v.SeriesID) > 100 || strings.TrimSpace(v.SeriesID) != v.SeriesID {
+			return errors.New("invalid plan series")
+		}
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Title) == "" || len(v.Title) > 140 || !amount(v.Amount) || v.Amount == 0 || !validDate(v.DueDate) || len(v.Note) > 2000 || (v.CompletedAt != "" && !validDate(v.CompletedAt)) || (v.LinkedTransactionID != "" && len(v.LinkedTransactionID) > 100) {
 			return errors.New("invalid planned cashflow")
 		}

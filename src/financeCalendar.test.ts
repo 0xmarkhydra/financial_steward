@@ -101,12 +101,13 @@ describe('finance calendar — cash obligations & daily spending',()=>{
   const d=base();d.cashPlans=[plan('in'),plan('out')];
   expect(calendarTotals(financeCalendarEvents(d,'2026-10')).plannedIn).toBe(3000000);
   expect(calendarTotals(financeCalendarEvents(d,'2026-10')).plannedOut).toBe(2500000);
-  d.cashPlans[0]={...d.cashPlans[0],status:'completed',completedAt:'2026-10-17',linkedTransactionId:'recorded'};
+  d.cashPlans[0]={...d.cashPlans[0],seriesId:'series',status:'completed',completedAt:'2026-10-17',linkedTransactionId:'recorded'};
   d.transactions=[{id:'recorded',type:'income',category:'Khác',amount:3000000,date:'2026-10-17',note:'Theo lịch'}];
   const totals=calendarTotals(financeCalendarEvents(d,'2026-10'));
   expect(totals.plannedIn).toBe(0);
   expect(totals.actualIn).toBe(3000000);
   expect(financeCalendarEvents(d,'2026-10').some(x=>x.kind==='completed')).toBe(true);
+  expect(parseData(d).cashPlans?.[0].seriesId).toBe('series');
   expect(parseData(d).cashPlans?.[0].linkedTransactionId).toBe('recorded');
  });
  it('can schedule a receivable through chat without prematurely recording income',async()=>{

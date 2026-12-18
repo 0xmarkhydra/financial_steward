@@ -4,6 +4,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Hủy từ kỳ đã chọn phải xác nhận và giữ kỳ đã thu', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['cashPlans'] = [
+      for (var i = 1; i <= 5; i++)
+        {'id':'p$i', 'seriesId':i == 5 ? 'other' : 'p1', 'title':'Lương', 'amount':1000000,
+         'dueDate':'2027-01-0$i', 'direction':'in','status':i == 3 ? 'completed' : 'planned'},
+    ];
+    h.showEvent(h.b.events(DateTime(2027,1)).firstWhere((e) => e.raw['id'] == 'p2'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Hủy từ kỳ này trở đi'));
+    await t.pumpAndSettle();
+    expect(find.text('Hủy 2 kỳ dự kiến?'), findsOneWidget);
+    expect(h.b.items('cashPlans')[1]['status'], 'planned');
+    await t.tap(find.text('Xác nhận hủy'));
+    await t.pumpAndSettle();
+    expect(h.b.items('cashPlans').map((p)=>p['status']), ['planned','cancelled','completed','cancelled','planned']);
+  });
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
     expect(inCategory('Ca cao','Đồ uống'), isTrue);
     expect(inCategory('Ăn ngoài > Ca cao','Ăn uống > Ăn ngoài > Đồ uống'), isTrue);

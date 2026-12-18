@@ -328,6 +328,33 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		send("void_financial_record", map[string]any{"kind": "transfer", "recordId": id, "reason": "nhầm", "confirmed": true, "requestKey": "void-approved"})
 		check(0)
 	})
+	t.Run("recurring plan replay and cancellation scope", func(t *testing.T) {
+		owner, token := seed("recurring@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		args := map[string]any{"requestKey": "schedule-jan", "title": "Nhà", "amount": 3e6, "direction": "out", "frequency": "monthly", "occurrences": 3, "dueDate": "2096-01-31"}
+		var planID string
+		for range 2 {
+			got, err := call(token, "create_cash_plan", args)
+			if err != nil || got["revision"] != float64(1) {
+				t.Fatal(got, err)
+			}
+			rows := got["record"].([]any)
+			if len(rows) != 3 || rows[1].(map[string]any)["dueDate"] != "2096-02-29" {
+				t.Fatal(rows)
+			}
+			planID = rows[1].(map[string]any)["id"].(string)
+		}
+		stop := map[string]any{"requestKey": "stop-feb", "planId": planID, "confirmed": true, "following": true}
+		if _, err := call(write, "cancel_cash_plan", stop); err == nil {
+			t.Fatal("cross-owner cancellation")
+		}
+		got, err := call(token, "cancel_cash_plan", stop)
+		if err != nil || len(got["record"].([]any)) != 2 {
+			t.Fatal(got, err)
+		}
+		if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Pairs != 0 || report.Revision != 2 {
+			t.Fatal(report, err)
+		}
+	})
 	t.Run("spend queries and limits", func(t *testing.T) {
 		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testSpendDatabase(t, a, owner, token, read, call)

@@ -780,7 +780,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if args["operation"] == "delete" {
 				args["confirmed"] = true
 			}
-		case "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
+		case "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
@@ -817,6 +817,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if rows, ok := record.([]finance.CashPlan); ok {
+			action.Preview = []string{seriesSummary(rows, args)}
+		}
 		if goal, ok := record.(finance.SavingsGoal); ok {
 			if args["operation"] == "delete" {
 				action.Preview = []string{"Bỏ khoản dành riêng " + vnd(goal.Saved) + ". Không xóa giao dịch hoặc thay đổi số dư."}
@@ -1038,6 +1041,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if q, ok := strings.CutPrefix(err.Error(), "schedule: "); ok {
+		return q
+	}
 	if tool == "manage_savings_goal" {
 		if strings.HasPrefix(err.Error(), "invalid ") || strings.HasPrefix(err.Error(), "unknown ") || strings.HasPrefix(err.Error(), "missing ") {
 			return "Bạn cho Cú biết tên mục tiêu, số tiền và thao tác cần thực hiện nhé?"

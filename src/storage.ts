@@ -75,7 +75,7 @@ function validAgentMessage(v:unknown):v is AgentMessage{
  return obj(v)&&id(v.id)&&['user','assistant'].includes(String(v.role))&&str(v.content,1200)&&Boolean(v.content)&&date(v.createdAt);
 }
 function validCashPlan(v:unknown):v is CashPlan {
- return obj(v)&&id(v.id)&&str(v.title,140)&&Boolean(v.title.trim())&&['in','out'].includes(String(v.direction))&&num(v.amount)&&v.amount>0&&date(v.dueDate)&&['planned','completed','cancelled'].includes(String(v.status))&&str(v.note,2000)&&(v.completedAt===undefined||date(v.completedAt))&&(v.linkedTransactionId===undefined||id(v.linkedTransactionId));
+ return obj(v)&&id(v.id)&&str(v.title,140)&&Boolean(v.title.trim())&&['in','out'].includes(String(v.direction))&&num(v.amount)&&v.amount>0&&date(v.dueDate)&&['planned','completed','cancelled'].includes(String(v.status))&&str(v.note,2000)&&(v.completedAt===undefined||date(v.completedAt))&&(v.seriesId===undefined||id(v.seriesId))&&(v.linkedTransactionId===undefined||id(v.linkedTransactionId));
 }
 function validReceivable(v:unknown):v is Receivable {
  return obj(v)&&id(v.id)&&str(v.borrower,140)&&!!v.borrower.trim()&&num(v.amount)&&v.amount>0&&date(v.date)&&str(v.note,2000)&&(v.dueDate===undefined||(date(v.dueDate)&&v.dueDate>=v.date))&&Array.isArray(v.receipts)&&v.receipts.length<=10000&&v.receipts.every(p=>obj(p)&&id(p.id)&&num(p.amount)&&Number.isInteger(p.amount)&&(p.interest===undefined||num(p.interest)&&Number.isInteger(p.interest))&&p.amount+(p.interest??0)>0&&date(p.date)&&p.date>=String(v.date))&&v.receipts.reduce((sum,p)=>sum+p.amount,0)<=v.amount;
@@ -96,7 +96,7 @@ const backupFields:Record<string,string[]>={
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
   phuongEntries:['wallet','id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
-  agentChat:['id','role','content','createdAt'],cashPlans:['id','title','direction','amount','dueDate','status','note','completedAt','linkedTransactionId'],
+  agentChat:['id','role','content','createdAt'],cashPlans:['id','seriesId','title','direction','amount','dueDate','status','note','completedAt','linkedTransactionId'],
 };
 const moneyFields=new Set(['statementBalance','minimumDue','rolloverFee','amount','original','balance','minimum','interestExpected','cashReceived','principal','interest','fee','limit','monthlyIncome','essentials','reserve','contribution','payoutExpected','expectedNet','expectedIncrement','expectedWithheld','postPayoutIncrement','withheldContribution']);
 function backupError(value:unknown,key='root',unknownOnly=false):string {

@@ -27,7 +27,8 @@ Lịch hiển thị màu phân biệt các nhóm, có bộ lọc **Tất cả / 
 - **Đáo thẻ** không cộng vào tổng chi dự kiến hoặc thực tế. Một kế hoạch đã xác nhận hoàn thành cũng không được cộng vào thực chi nếu không có giao dịch liên kết.
 - Tiền lĩnh phường có thể là **dòng tiền vào**, không đồng nghĩa thu nhập/lợi nhuận. Nếu chưa biết số tiền lĩnh, chỉ hiển thị lịch mà không đưa vào số tổng.
 - Mức trả nợ tương lai đang ước lượng từ dư nợ và mức tối thiểu hiện nhập, không phải lịch sao kê chính thức. Các khoản nợ theo kỳ được so sánh với bản ghi thanh toán gán cho kỳ, không theo ngày thực chi.
-- Lịch phải thu/phải chi mới hiện là **một lần**, chưa hỗ trợ định kỳ/nhắc trước tùy chỉnh; điều này có thể mở rộng khi cần.
+- Chat và MCP: `create_cash_plan` tạo lịch một lần hoặc lặp `frequency=daily|weekly|monthly|yearly` trong `occurrences` 2–120 kỳ, bao gồm ngày đầu. Ví dụ “Lập lịch chi tiền thuê nhà 5 triệu mỗi tháng, bắt đầu 31/01/2027, trong 12 kỳ”. Mỗi kỳ có ID riêng và chung seriesId. Ngày 31 qua tháng ngắn lấy ngày cuối tháng, tháng sau trở lại ngày 31. Không tự ghi tiền khi đến hạn.
+- `settle_cash_plan` theo ID từng kỳ, một lần với số thực trả/nhận. `cancel_cash_plan` cần confirmed=true, mặc định chỉ kỳ chọn; following=true hủy các kỳ đang mở cùng chuỗi từ ngày chọn. Ứng dụng cho sửa hoặc xóa riêng kỳ và xác nhận hủy phần còn lại. Không có lịch vô thời hạn hoặc thông báo trước tùy chỉnh.
 - Lịch hiện là **trong app khi mở trang**, chưa có push, lịch server-side hay thông báo lúc app đóng.
 - Đây là staging dữ liệu giả. Không nên nhập thông tin ngân hàng hoặc tài chính thật cho tới khi hoàn tất backup/PITR, tài khoản và các quy trình bảo vệ dữ liệu.
 

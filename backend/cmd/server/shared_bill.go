@@ -87,7 +87,7 @@ func recordSharedBill(d *finance.Data, args map[string]any, recordID, date strin
 			share = m["amount"].(float64)
 		}
 		left -= int64(share)
-		bill.Others = append(bill.Others, finance.Receivable{CardID: card, ID: fmt.Sprintf("%s-%d", recordID, i+1), Borrower: name, Amount: share, Date: date, Wallet: wallet, Note: "Chia hóa đơn · " + category, Receipts: []finance.LoanReceipt{}})
+		bill.Others = append(bill.Others, finance.Receivable{BillID: recordID, CardID: card, ID: fmt.Sprintf("%s-%d", recordID, i+1), Borrower: name, Amount: share, Date: date, Wallet: wallet, Note: "Chia hóa đơn · " + category, Receipts: []finance.LoanReceipt{}})
 	}
 	if left != 0 {
 		return nil, fmt.Errorf("bill: Tổng các phần chưa khớp %s. Bạn kiểm tra lại tiền của từng người nhé.", vnd(amount))
@@ -107,6 +107,59 @@ func recordSharedBill(d *finance.Data, args map[string]any, recordID, date strin
 	}
 	next.Transactions = append(d.Transactions[:len(d.Transactions):len(d.Transactions)], bill.Personal)
 	next.Receivables = append(d.Receivables[:len(d.Receivables):len(d.Receivables)], bill.Others...)
+	if err := next.Validate(); err != nil {
+		return nil, err
+	}
+	*d = next
+	return bill, nil
+}
+
+func (b sharedBill) deletionSummary() string {
+	gross := b.Personal.Amount
+	names := []string{}
+	for _, r := range b.Others {
+		gross += r.Amount
+		names = append(names, r.Borrower+": "+vnd(r.Amount))
+	}
+	effect := "Hủy khoản tiền ra đã ghi"
+	if b.Personal.CardID != "" {
+		effect = "Giảm dư nợ thẻ"
+	}
+	return fmt.Sprintf("%s · %s\nXóa phần của bạn %s và các khoản phải thu: %s\n%s %s. Không chuyển tiền thật.", b.Personal.Category, b.Personal.Date, vnd(b.Personal.Amount), strings.Join(names, " · "), effect, vnd(gross))
+}
+
+func voidSharedBill(d *finance.Data, target string) (any, error) {
+	i := slices.IndexFunc(d.Transactions, func(t finance.Transaction) bool { return t.ID == target && t.Type == "expense" })
+	if i < 0 {
+		return nil, fmt.Errorf("bill: Không tìm thấy hóa đơn cần xóa.")
+	}
+	bill := sharedBill{Personal: d.Transactions[i]}
+	gross := bill.Personal.Amount
+	for _, r := range d.Receivables {
+		if r.BillID != target {
+			continue
+		}
+		if len(r.Receipts) > 0 {
+			return nil, fmt.Errorf("bill: Đã nhận tiền từ %s. Hãy đối chiếu khoản đã thu trước khi xóa hóa đơn.", r.Borrower)
+		}
+		bill.Others = append(bill.Others, r)
+		gross += r.Amount
+	}
+	if len(bill.Others) == 0 {
+		return nil, fmt.Errorf("bill: Đây không phải hóa đơn đã chia.")
+	}
+	for _, t := range d.Transactions {
+		if t.RefundOf == target {
+			return nil, fmt.Errorf("bill: Hóa đơn có khoản hoàn. Hãy đối chiếu khoản hoàn trước.")
+		}
+	}
+	next := *d
+	next.Debts = slices.Clone(d.Debts)
+	if err := adjustCard(&next, bill.Personal.CardID, -gross); err != nil {
+		return nil, fmt.Errorf("bill: Dư nợ thẻ sẽ âm. Hãy đối chiếu khoản đã trả trước.")
+	}
+	next.Transactions = slices.Delete(slices.Clone(d.Transactions), i, i+1)
+	next.Receivables = slices.DeleteFunc(slices.Clone(d.Receivables), func(r finance.Receivable) bool { return r.BillID == target })
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}

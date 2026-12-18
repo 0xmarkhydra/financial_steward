@@ -192,6 +192,7 @@ type LoanReceipt struct {
 	Date     string  `json:"date"`
 }
 type Receivable struct {
+	BillID   string        `json:"billId,omitempty"`
 	CardID   string        `json:"cardId,omitempty"`
 	Wallet   string        `json:"wallet,omitempty"`
 	ID       string        `json:"id"`
@@ -236,6 +237,9 @@ type Data struct {
 func Empty() Data {
 	return Data{Version: 1, Debts: []Debt{}, Transactions: []Transaction{}, Payments: []Payment{}, Budgets: []Budget{}, Preferences: Preferences{Strategy: "avalanche"}}
 }
+
+var legacyShare = regexp.MustCompile(`^([1-9]|1[0-2])$`)
+
 func Decode(raw []byte) (Data, error) {
 	var d Data
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -246,6 +250,23 @@ func Decode(raw []byte) (Data, error) {
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		return d, errors.New("invalid trailing JSON")
+	}
+	// Early split bills used <transaction UUID>-<share number> without billId.
+	if len(d.Receivables) > 0 {
+		legacy := map[string]Transaction{}
+		for _, t := range d.Transactions {
+			if len(t.ID) == 36 && t.Note == "Chia hóa đơn" && t.Type == "expense" {
+				legacy[t.ID] = t
+			}
+		}
+		for i, r := range d.Receivables {
+			if r.BillID != "" || len(r.ID) < 38 || r.ID[36] != '-' || !strings.HasPrefix(r.Note, "Chia hóa đơn · ") {
+				continue
+			}
+			if t, ok := legacy[r.ID[:36]]; ok && t.Date == r.Date && t.Wallet == r.Wallet && t.CardID == r.CardID && legacyShare.MatchString(r.ID[37:]) {
+				d.Receivables[i].BillID = t.ID
+			}
+		}
 	}
 	if err := d.Validate(); err != nil {
 		return d, err
@@ -367,8 +388,17 @@ func (d Data) Validate() error {
 			cards[debt.ID] = debt.CreatedAt
 		}
 	}
+	bills := map[string]Transaction{}
+	for _, r := range d.Receivables {
+		if r.BillID != "" {
+			bills[r.BillID] = Transaction{}
+		}
+	}
 	refunds := map[string]int64{}
 	for _, v := range d.Transactions {
+		if _, ok := bills[v.ID]; ok {
+			bills[v.ID] = v
+		}
 		if v.CardID != "" {
 			if start, ok := cards[v.CardID]; !ok || v.Date < start || v.Wallet != "" || v.Spending() == 0 {
 				return errors.New("invalid credit card purchase")
@@ -591,6 +621,12 @@ func (d Data) Validate() error {
 		return errors.New("too many receivables")
 	}
 	for _, l := range d.Receivables {
+		if l.BillID != "" {
+			t := bills[l.BillID]
+			if t.Type != "expense" || t.Date != l.Date || t.CardID != l.CardID || t.Wallet != l.Wallet {
+				return errors.New("invalid shared bill link")
+			}
+		}
 		if !unique(ids, l.ID) || strings.TrimSpace(l.Borrower) == "" || len(l.Borrower) > 140 || !amount(l.Amount) || l.Amount <= 0 || !validDate(l.Date) || len(l.Note) > 2000 || (l.DueDate != "" && (!validDate(l.DueDate) || l.DueDate < l.Date)) || len(l.Receipts) > 10000 {
 			return errors.New("invalid receivable")
 		}

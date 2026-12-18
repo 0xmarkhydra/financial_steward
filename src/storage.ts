@@ -86,7 +86,7 @@ const backupFields:Record<string,string[]>={
   walletOpenings:['name','date','amount'],
   savingsGoals:['id','name','target','saved','dueDate'],
   root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
-  cashOpening:['date','amount'],receivables:['cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
+  cashOpening:['date','amount'],receivables:['billId','cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
@@ -192,6 +192,10 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   const receivables=input.receivables===undefined?[]:input.receivables;
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
   for(const l of receivables)if(l.cardId!==undefined&&(!id(l.cardId)||!cards.has(l.cardId)||l.date<cards.get(l.cardId)!||l.wallet!==undefined))throw new Error('Khoản phải thu qua thẻ không hợp lệ.');
+  for(const l of receivables)if(l.billId!==undefined){
+    const bill=available.get(l.billId);
+    if(!bill||l.date!==bill.date||l.cardId!==bill.cardId||l.wallet!==bill.wallet)throw new Error('Hóa đơn đã chia không khớp khoản phải thu.');
+  }
   const goals=input.savingsGoals;
   if(goals!==undefined&&(!Array.isArray(goals)||goals.length>100||!goals.every(g=>obj(g)&&str(g.id,100)&&g.id&&str(g.name,100)&&g.name&&g.name.trim().split(/\s+/).join(' ')===g.name&&num(g.target)&&g.target>0&&Number.isSafeInteger(g.target)&&num(g.saved)&&Number.isSafeInteger(g.saved)&&(g.dueDate===undefined||date(g.dueDate)))||!uniques(goals.map(g=>g.id))||!uniques(goals.map(g=>g.name.toLowerCase()))||goals.reduce((n,g)=>n+g.saved,0)>9e15))throw new Error('Mục tiêu tiết kiệm không hợp lệ.');
   const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;

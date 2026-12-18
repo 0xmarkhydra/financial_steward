@@ -151,12 +151,17 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     const amount=n(fd,'amount'),date=s(fd,'date');
     if(!Number.isFinite(amount)||amount<=0||!date){setToast('Vui lòng nhập số tiền và ngày hợp lệ.');return;}
     const type=s(fd,'type') as EntryType;
+    if(editingTransaction&&data.receivables?.some(l=>l.billId===editingTransaction.id)){
+      if(data.receivables.some(l=>l.billId===editingTransaction.id&&(l.receipts.some(r=>r.date<date)||(l.dueDate&&l.dueDate<date)))){setToast('Ngày hóa đơn phải trước hoặc trùng ngày thu tiền và hạn trả.');return;}
+      if(type!=='expense'){setToast('Hóa đơn đã chia phải là khoản chi.');return;}
+      if(!window.confirm('Sửa phần cá nhân thành '+money(amount)+' và cập nhật ngày, danh mục cho cả hóa đơn? Phần của người khác giữ nguyên.'))return;
+    }
     const need=s(fd,'need'),trigger=s(fd,'trigger');
     if(editingTransaction?.cardId&&(type!=='expense'||!data.debts.some(d=>d.id===editingTransaction.cardId&&d.createdAt<=date&&d.balance+amount>=editingTransaction.amount))){setToast('Kiểm tra ngày, loại giao dịch và dư nợ thẻ.');return;}
     const entry:Transaction={cardId:editingTransaction?.cardId,wallet:editingTransaction?.wallet,id:editingTransaction?.id||crypto.randomUUID(),type,amount,category:s(fd,'category'),date,note:s(fd,'note'),
       ...(type==='expense'&&['essential','flexible'].includes(need)?{need:need as NonNullable<Transaction['need']>}:{}),
       ...(type==='expense'&&['planned','impulse','promotion','emotion','social'].includes(trigger)?{trigger:trigger as NonNullable<Transaction['trigger']>}:{})};
-    setData(prev=>({...prev,debts:prev.debts.map(d=>d.id===entry.cardId?{...d,balance:d.balance+amount-editingTransaction!.amount}:d),transactions:editingTransaction?prev.transactions.map(t=>t.id===editingTransaction.id?entry:t):[...prev.transactions,entry]}));
+    setData(prev=>({...prev,receivables:prev.receivables?.map(l=>l.billId===entry.id?{...l,date,note:'Chia hóa đơn · '+entry.category}:l),debts:prev.debts.map(d=>d.id===entry.cardId?{...d,balance:d.balance+amount-editingTransaction!.amount}:d),transactions:editingTransaction?prev.transactions.map(t=>t.id===editingTransaction.id?entry:t):[...prev.transactions,entry]}));
     success(editingTransaction?'Đã cập nhật giao dịch.':'Đã thêm giao dịch.');
   }
   function onPaymentSubmit(e:FormEvent<HTMLFormElement>){
@@ -214,7 +219,10 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     setData(prev=>({...prev,budgets:[...prev.budgets.filter(b=>b.category!==category),{category,limit}]}));success('Đã lưu ngân sách.');
   }
   function removeDebt(d:Debt){if(data.transactions.some(t=>t.cardId===d.id)||data.receivables?.some(l=>l.cardId===d.id)){setToast('Thẻ còn giao dịch liên kết.');return;}if(!window.confirm('Xóa khoản nợ "'+d.name+'" và toàn bộ lịch sử thanh toán của khoản này? Không thể hoàn tác.'))return;setData(prev=>({...prev,debts:prev.debts.filter(x=>x.id!==d.id),payments:prev.payments.filter(p=>p.debtId!==d.id),rollovers:(prev.rollovers||[]).filter(r=>r.debtId!==d.id)}));setToast('Đã xóa khoản nợ.');}
-  function removeTransaction(t:Transaction){if(data.transactions.some(x=>x.refundOf===t.id)){setToast('Cần xóa khoản hoàn liên kết trước.');return;}const delta=t.refundOf?t.amount:-t.amount;if(t.cardId&&data.debts.some(d=>d.id===t.cardId&&d.balance+delta<0)){setToast('Hãy đối chiếu dư nợ thẻ trước khi xóa.');return;}if(!window.confirm('Xóa giao dịch này?'))return;setData(prev=>({...prev,debts:prev.debts.map(d=>d.id===t.cardId?{...d,balance:d.balance+delta}:d),transactions:prev.transactions.filter(x=>x.id!==t.id)}));setToast('Đã xóa giao dịch.');}
+  function removeTransaction(t:Transaction){if(data.transactions.some(x=>x.refundOf===t.id)){setToast('Cần xóa khoản hoàn liên kết trước.');return;}const shares=data.receivables?.filter(l=>l.billId===t.id)??[];
+    if(shares.some(l=>l.receipts.length)){setToast('Hóa đơn đã có tiền thu lại. Hãy đối chiếu trước khi xóa.');return;}
+    const gross=t.amount+total(shares.map(l=>l.amount));
+    const delta=t.refundOf?t.amount:-gross;if(t.cardId&&data.debts.some(d=>d.id===t.cardId&&d.balance+delta<0)){setToast('Hãy đối chiếu dư nợ thẻ trước khi xóa.');return;}if(!window.confirm(shares.length?'Xóa cả hóa đơn '+t.category+' ngày '+t.date+' tổng '+money(gross)+' và các khoản phải thu: '+shares.map(l=>l.borrower+' '+money(l.amount)).join(', ')+'?':'Xóa giao dịch này?'))return;setData(prev=>({...prev,receivables:prev.receivables?.filter(l=>l.billId!==t.id),debts:prev.debts.map(d=>d.id===t.cardId?{...d,balance:d.balance+delta}:d),transactions:prev.transactions.filter(x=>x.id!==t.id)}));setToast('Đã xóa giao dịch.');}
   function removePayment(id:string){const p=data.payments.find(p=>p.id===id);if(!p||!window.confirm('Xóa thanh toán này? Phần gốc sẽ được cộng lại vào dư nợ.'))return;setData(prev=>({...prev,payments:prev.payments.filter(x=>x.id!==id),debts:prev.debts.map(d=>d.id===p.debtId?{...d,balance:d.balance+p.principal}:d)}));setToast('Đã hoàn tác thanh toán.');}
   async function importBackup(file:File|undefined){
     if(!file)return;

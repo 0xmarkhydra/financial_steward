@@ -590,7 +590,7 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 				return "Khoản " + label + ": " + strings.TrimSpace(summary+"\n"+question)
 			}
 		} else if args["interestExpected"] == nil && (args["apr"] == nil || args["apr"] == float64(0)) {
-			return "Khoản " + label + ": " + vnd(monthly) + " mỗi tháng chưa đủ để tính lãi suất (%/năm). Bạn còn mấy kỳ và phải trả cố định bao nhiêu mỗi kỳ, gồm cả gốc và lãi? Nếu kỳ cuối khác hoặc có phí, cho Cú biết thêm nhé. Chưa rõ thì nói “lưu trước”."
+			return "Khoản " + label + ": " + vnd(monthly) + " mỗi tháng chưa đủ để tính lãi suất (%/năm). Bạn còn mấy kỳ và phải trả cố định bao nhiêu mỗi kỳ, gồm cả gốc và lãi? Hoặc cho Cú biết lãi suất hợp đồng bao nhiêu %/năm. Nếu kỳ cuối khác hoặc có phí, cho Cú biết thêm nhé. Chưa rõ thì nói “lưu trước”."
 		}
 	case "interest_only":
 		if monthly > 0 && interest > 0 && monthly != interest {
@@ -854,7 +854,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
-		if call.Name == "set_debt_installments" {
+		if call.Name == "correct_transaction" {
+			d.Transactions = slices.Clone(d.Transactions)
+			d.Receivables = slices.Clone(d.Receivables)
+		}
+		if call.Name == "set_debt_installments" || call.Name == "correct_transaction" {
 			d.Debts = slices.Clone(d.Debts)
 		}
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
@@ -866,10 +870,26 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
 		if bill, ok := record.(sharedBill); ok {
-			if !bill.namedIn(messages) {
+			if call.Name == "void_financial_record" {
+				action.Preview = []string{bill.deletionSummary()}
+			} else if !bill.namedIn(messages) {
 				return aiProposal{Message: "Ai cần gửi lại tiền cho bạn? Cho Cú tên từng người để theo dõi riêng nhé."}, nil
 			}
-			action.Preview = []string{bill.summary()}
+			if call.Name != "void_financial_record" {
+				action.Preview = []string{bill.summary()}
+			}
+		}
+		if call.Name == "correct_transaction" {
+			v := record.(finance.Transaction)
+			var due float64
+			for _, l := range d.Receivables {
+				if l.BillID == v.ID {
+					due += l.Amount
+				}
+			}
+			if due > 0 {
+				action.Preview = []string{"Phần của bạn: " + vnd(v.Amount) + " · Tổng hóa đơn: " + vnd(v.Amount+due) + " · Giữ nguyên phần người khác."}
+			}
 		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
@@ -1058,6 +1078,8 @@ func lookupKind(args map[string]any, seen map[string]string) string {
 			return pair[1]
 		}
 		switch args["kind"] {
+		case "shared_bill":
+			return "transaction"
 		case "loan_receipt":
 			return "receivable"
 		case "payment", "transaction", "transfer", "phuong_entry":

@@ -11,6 +11,8 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - “Tôi trả cả bữa tối 600k, chia đều với An và Bình, hai bạn chưa trả”: một lần xác nhận, giảm tiền 600k, ghi chi 200k và hai khoản phải thu 200k. Thu lại gốc không tăng thu nhập.
 - Nếu chia không đều, tổng các phần phải khớp từng đồng. Không tự làm tròn, không suy đoán người trả hoặc người còn nợ. Tối đa 12 người khác. Tiền mặt/chuyển khoản giảm ví theo tổng hóa đơn. Với thẻ tín dụng đã định danh, tăng dư nợ theo tổng hóa đơn, không động đến tiền mặt. Thu hồi gốc tăng tiền mặt, không tự giảm nợ thẻ.
 
+- Khi sửa phần cá nhân, giữ nguyên số tiền của từng người, đồng bộ ngày và ví. Chỉ xóa cả hóa đơn sau khi hiện tổng và từng khoản phải thu; từ chối nếu đã thu lại tiền, có hoàn tiền hoặc dư nợ thẻ sẽ âm. Gửi lại cùng yêu cầu không xóa thêm.
+
 ## Khoản nợ trong chat
 - Bảng từng kỳ: hiện tổng lãi và phí riêng. Ưu tiên lãi suất hợp đồng; nếu chưa có, chỉ ước tính bình quân năm khi lịch khớp ngày đến hạn từng tháng từ tháng kế tiếp (chặn ngày cuối tháng), giả định kỳ đầu một tháng. Công thức: 1.200 × tổng lãi / tổng dư gốc đầu các kỳ. Không ghi đè APR. Lịch bất thường vẫn hiện tổng lãi.
 - Khi trả một phần theo bảng, chỉ khấu trừ đúng thành phần gốc/lãi/phí, kỳ sớm trước trong cùng tháng. Ví dụ trả 600.000 đ gốc cho kỳ 500.000 gốc + 80.000 lãi + 20.000 phí vẫn còn 100.000 đ lãi và phí.

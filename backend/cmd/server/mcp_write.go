@@ -81,7 +81,7 @@ func mcpExtraTools() []any {
 	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
-	add("void_financial_record", "Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
+	add("void_financial_record", "For a split expense use kind=shared_bill and recordId of the personal transaction, only after explicit confirmation to remove the entire bill and every linked receivable. Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "shared_bill", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
 	return tools
 }
 func isMCPExtra(name string) bool {
@@ -1015,6 +1015,16 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				v.Note = s("note")
 				changed = true
 			}
+			for j := range d.Receivables {
+				l := &d.Receivables[j]
+				if l.BillID != v.ID {
+					continue
+				}
+				l.Date, l.Wallet = v.Date, v.Wallet
+				if args["category"] != nil {
+					l.Note = "Chia hóa đơn · " + v.Category
+				}
+			}
 			if !changed {
 				return nil, fmt.Errorf("provide at least one correction")
 			}
@@ -1068,18 +1078,18 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		}
 		target := s("recordId")
 		switch s("kind") {
-		case "transfer":
-			for i, v := range d.Transfers {
-				if v.ID == target {
-					output = v
-					d.Transfers = append(d.Transfers[:i], d.Transfers[i+1:]...)
-					break
-				}
-			}
-		case "transaction":
+		case "shared_bill", "transaction":
 			for _, p := range d.CashPlans {
 				if p.LinkedTransactionID == target {
 					return nil, fmt.Errorf("linked cash plan transaction cannot be voided separately")
+				}
+			}
+			if s("kind") == "shared_bill" {
+				return voidSharedBill(d, target)
+			}
+			for _, r := range d.Receivables {
+				if r.BillID == target {
+					return nil, fmt.Errorf("bill: Đây là hóa đơn đã chia. Bạn muốn xóa cả hóa đơn và các khoản phải thu liên quan không?")
 				}
 			}
 			for i, v := range d.Transactions {
@@ -1089,6 +1099,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 						return nil, err
 					}
 					d.Transactions = append(d.Transactions[:i], d.Transactions[i+1:]...)
+					break
+				}
+			}
+		case "transfer":
+			for i, v := range d.Transfers {
+				if v.ID == target {
+					output = v
+					d.Transfers = append(d.Transfers[:i], d.Transfers[i+1:]...)
 					break
 				}
 			}
@@ -1277,6 +1295,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err != nil {
 		return nil, fmt.Errorf("cannot update spending totals: %w", err)
 	}
+	bill, isBill := record.(sharedBill)
 	transaction, isTransaction := record.(finance.Transaction)
 	debt, isDebt := record.(finance.Debt)
 	if name == "void_financial_record" || name == "correct_transaction" || name == "update_debt" || name == "remove_duplicate_debt" {
@@ -1374,8 +1393,11 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		result["debtReceipt"] = text + detail
 		amount := float64(v.Amount)
 		result["card"] = financeCard{Version: 1, Type: "transfer", Currency: "VND", ID: v.ID, Revision: revision, Status: "Đã ghi chuyển nội bộ", Title: v.From + " → " + v.To, Date: v.Date, Amount: &amount, Detail: detail, Rows: alerts}
+	case "void_financial_record":
+		if isBill {
+			result["debtReceipt"] = "Đã xóa hóa đơn · " + bill.Personal.Category + " · " + bill.Personal.Date + " và các khoản phải thu liên quan."
+		}
 	case "record_shared_expense":
-		bill := record.(sharedBill)
 		result["debtReceipt"] = "Đã chia hóa đơn · " + bill.Personal.Category + " · " + vnd(args["amount"].(float64)) + "\n" + bill.summary()
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
@@ -1404,10 +1426,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		for _, v := range next.Debts {
 			if v.ID == payment.DebtID {
 				result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\nGốc %s · Lãi %s · Phí %s\nDư gốc còn %s", v.Name, payment.Date, vnd(payment.Principal), vnd(payment.Interest), vnd(payment.Fee), vnd(v.Balance))
+				if rate := debtRate(v); rate != "" {
+					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + rate
+				}
 				if v.Balance > 0 {
-					if rate := debtRate(v); rate != "" {
-						result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + rate
-					}
 					if left, ok := remainingInterest(v, next.Payments); ok {
 						result["debtReceipt"] = result["debtReceipt"].(string) + "\nLãi còn lại theo kế hoạch: " + vnd(left)
 					}
@@ -1510,10 +1532,25 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	case "receivable":
 		records = d.Receivables
 	case "transaction":
-		if len(d.Transactions) > 100 {
-			records = d.Transactions[len(d.Transactions)-100:]
+		rows := d.Transactions[max(0, len(d.Transactions)-100):]
+		type listedTransaction struct {
+			finance.Transaction
+			Shares []finance.Receivable `json:"billShares,omitempty"`
+		}
+		byBill := map[string][]finance.Receivable{}
+		for _, l := range d.Receivables {
+			if l.BillID != "" {
+				byBill[l.BillID] = append(byBill[l.BillID], l)
+			}
+		}
+		if len(byBill) == 0 {
+			records = rows
 		} else {
-			records = d.Transactions
+			listed := make([]listedTransaction, len(rows))
+			for i, t := range rows {
+				listed[i] = listedTransaction{t, byBill[t.ID]}
+			}
+			records = listed
 		}
 	case "cash_plan":
 		records = d.CashPlans

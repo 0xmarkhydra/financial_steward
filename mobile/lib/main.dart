@@ -3600,6 +3600,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'funding': 'Nguồn tiền',
     };
     const values = {
+      'shared_bill': 'Hóa đơn đã chia',
       'bank': 'Ngân hàng',
       'card': 'Thẻ',
       'personal': 'Cá nhân',

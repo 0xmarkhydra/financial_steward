@@ -625,6 +625,20 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
 	}
+	if len(previous.Receivables) > 0 && data.Receivables != nil {
+		links := map[string]string{}
+		for _, l := range previous.Receivables {
+			if l.BillID != "" {
+				links[l.ID] = l.BillID
+			}
+		}
+		for _, l := range data.Receivables {
+			if id, ok := links[l.ID]; ok && id != l.BillID {
+				fail(w, 409, "Liên kết hóa đơn đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+				return
+			}
+		}
+	}
 	// Older clients omit unknown collections. Only an explicit [] clears them.
 	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
 		if data.Preferences.ExpenseAliases == nil {

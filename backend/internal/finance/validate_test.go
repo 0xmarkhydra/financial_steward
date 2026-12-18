@@ -29,3 +29,19 @@ func TestEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLegacyBillLink(t *testing.T) {
+	d := Empty()
+	const id = "12345678-1234-1234-1234-123456789012"
+	d.Transactions = []Transaction{{ID: id, Type: "expense", Category: "Ăn", Amount: 50000, Date: "2026-12-18", Note: "Chia hóa đơn"}}
+	d.Receivables = []Receivable{{ID: id + "-1", Borrower: "Lan", Amount: 50000, Date: "2026-12-18", Note: "Chia hóa đơn · Ăn"}}
+	raw, _ := json.Marshal(d)
+	book, err := Decode(raw)
+	if err != nil || book.Receivables[0].BillID != id {
+		t.Fatalf("missing bill: %v", err)
+	}
+	book.Transactions = nil
+	if book.Validate() == nil {
+		t.Fatal("orphaned share accepted")
+	}
+}

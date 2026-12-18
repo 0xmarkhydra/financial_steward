@@ -303,6 +303,9 @@ extension ReceiptConversation on Home {
     if (card['type'] == 'debt') {
       final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
       var terms = card['detail'] as String? ?? '';
+      if (!hide && debt != null && (debt['apr'] as num? ?? 0) > 0 && terms.contains('Lãi suất ≈')) {
+        terms = terms.split('\n').where((line) => !line.startsWith('Lãi suất ≈')).join('\n');
+      }
       if (!hide && debt != null && !RegExp(r'\d%/năm').hasMatch(terms) && !terms.contains('Không tính lãi')) {
         final rate = apr(debt);
         if (rate > 0 || debt['interestFree'] == true || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0) {

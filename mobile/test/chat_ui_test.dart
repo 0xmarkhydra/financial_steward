@@ -87,6 +87,44 @@ void main() {
     expect(h.message.text, 'Bản nháp');
   });
 
+  testWidgets('Xóa cả hóa đơn trả thẻ: tìm theo tổng, hủy giữ sổ, xác nhận bỏ đúng khoản phải thu', (t) async {
+    var writes = 0;
+    final b = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((r) async {
+        expect(r.method,'PUT');
+        final data=jsonDecode(r.body)['data'];
+        expect(data['transactions'],isEmpty);
+        expect(data['receivables'].single['id'],'other');
+        expect(data['debts'].single['balance'],100000);
+        writes++;
+        return http.Response('{"revision":2}',200);
+      }));
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active=true;
+      b.token='test';
+      b.userId='user';
+      b.data['debts']=[{'id':'c','kind':'card','balance':700000,'name':'VCB','dueDay':20,'createdAt':iso(b.today)}];
+      b.data['transactions']=[{'id':'a','cardId':'c','type':'expense','category':'Ăn tối','amount':200000,'date':iso(b.today)}];
+      b.data['receivables']=[
+        for(final id in ['Lan','Bình','other']) {'id':id,if(id!='other') 'billId':'a','borrower':id,'amount':200000,'date':iso(b.today),'receipts':[]}
+      ];
+    });
+    for(final answer in ['Hủy','Xóa']){
+      h.ask('Xóa hóa đơn 600k');
+      await t.pumpAndSettle();
+      expect(find.textContaining('Xóa cả hóa đơn 600.000'),findsOneWidget);
+      expect(find.textContaining('Bỏ khoản phải thu từ Lan'),findsOneWidget);
+      expect(writes,0);
+      await t.ensureVisible(find.text(answer));
+      await t.tap(find.text(answer));
+      await t.pumpAndSettle();
+    }
+    expect(writes,1);
+  });
+
   testWidgets('Cho phép xóa chỉ ghi sổ sau khi xác nhận đúng khoản', (t) async {
     var writes = 0;
     final b=Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
@@ -509,6 +547,12 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(find.text('Lãi suất hiện tại 12,5%/năm'), findsOneWidget);
+    home.update(() {
+      home.receiptCards.values.single['detail'] = 'Lãi suất ≈ 14,63%/năm · Dư nợ giảm dần';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Lãi suất hiện tại 12,5%/năm'), findsOneWidget);
+    expect(find.textContaining('14,63'), findsNothing);
     expect(find.textContaining('Chưa rõ'), findsNothing);
   });
   for (final fixed in [false, true]) {

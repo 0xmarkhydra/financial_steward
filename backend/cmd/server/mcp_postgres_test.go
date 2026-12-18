@@ -360,6 +360,36 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		id := receipt["record"].(map[string]any)["others"].([]any)[0].(map[string]any)["id"]
 		send("record_loan_repayment", map[string]any{"requestKey": "reimburse", "loanId": id, "wallet": "VCB", "amount": 50000})
 		check(-55e4, 2)
+		personal := receipt["record"].(map[string]any)["personal"].(map[string]any)["id"]
+		del := map[string]any{"kind": "shared_bill", "recordId": personal, "reason": "nhầm", "confirmed": true, "requestKey": "paid-bill"}
+		if _, err := call(token, "void_financial_record", del); err == nil {
+			t.Fatal("deleted reimbursed shares")
+		}
+		check(-55e4, 2)
+		card := send("record_debt", map[string]any{"requestKey": "bill-credit", "name": "Card", "kind": "card", "amount": 0, "dueDay": 15})["record"].(map[string]any)["id"]
+		delete(args, "wallet")
+		args["requestKey"], args["amount"], args["debtId"] = "second-bill", 900000, card
+		split := send(tool, args)["record"].(map[string]any)
+		target := split["personal"].(map[string]any)["id"]
+		send("correct_transaction", map[string]any{"requestKey": "change-own", "transactionId": target, "confirmed": true, "reason": "phần tôi", "amount": 200000, "category": "Taxi"})
+		if got := send("get_financial_summary", map[string]any{}); got["debtBalance"] != 8e5 || got["monthExpenseRecorded"] != 4e5 {
+			t.Fatal(got)
+		}
+		del["recordId"], del["requestKey"], del["kind"] = target, "void-bill", "transaction"
+		if _, err := call(token, "void_financial_record", del); err == nil {
+			t.Fatal("partial bill deletion")
+		}
+		del["kind"], del["confirmed"] = "shared_bill", false
+		if _, err := call(token, "void_financial_record", del); err == nil {
+			t.Fatal("unconfirmed bill deletion")
+		}
+		del["confirmed"] = true
+		send("void_financial_record", del)
+		send("void_financial_record", del)
+		check(-55e4, 6)
+		if got := send("get_financial_summary", map[string]any{}); got["debtBalance"] != 0.0 || got["receivableBalance"] != 35e4 || send("reconcile_ledger", map[string]any{})["matched"] != true {
+			t.Fatal(got)
+		}
 	})
 	t.Run("transfer fee and retry", func(t *testing.T) {
 		_, token := seed("transfer@example.invalid", oauthReadScope+" "+oauthWriteScope)

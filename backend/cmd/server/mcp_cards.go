@@ -1,0 +1,146 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"fmt"
+	"sort"
+)
+
+const cardURI = "ui://financial-steward/finance-v1.html"
+const cardMIME = "text/html;profile=mcp-app"
+
+//go:embed finance_card.html
+var cardHTML string
+
+type financeCard struct {
+	Version  int       `json:"version"`
+	Type     string    `json:"type"`
+	Currency string    `json:"currency"`
+	Title    string    `json:"title"`
+	Status   string    `json:"status"`
+	Date     string    `json:"date"`
+	Amount   *float64  `json:"amount,omitempty"`
+	ID       string    `json:"id,omitempty"`
+	Revision int64     `json:"revision,omitempty"`
+	Rows     []cardRow `json:"rows,omitempty"`
+	More     int       `json:"more,omitempty"`
+}
+type cardRow struct {
+	Label  string  `json:"label"`
+	Amount float64 `json:"amount"`
+	Detail string  `json:"detail,omitempty"`
+}
+
+func transactionReceipt(v finance.Transaction, op string, rev int64) financeCard {
+	amount := v.Amount
+	if v.Type == "expense" {
+		amount = -amount
+	}
+	status := map[string]string{"record_transaction": "Đã ghi", "correct_transaction": "Đã sửa", "void_financial_record": "Đã xóa", "restore_transaction": "Đã khôi phục"}[op]
+	return financeCard{Version: 1, Type: "transaction", Currency: "VND", Title: v.Category, Status: status, Date: v.Date, Amount: &amount, ID: v.ID, Revision: rev}
+}
+
+func reportCard(name string, out map[string]any, d finance.Data) financeCard {
+	date, _ := out["asOf"].(string)
+	card := financeCard{Version: 1, Currency: "VND", Date: date}
+	switch name {
+	case "get_financial_summary":
+		card.Type, card.Title, card.Status = "balance", "Số dư theo sổ", "Chưa có số dư đầu kỳ"
+		if value, ok := out["cashBalanceRecorded"].(*float64); ok && value != nil {
+			card.Amount = value
+			card.Status = "Theo sổ"
+		}
+
+		card.Rows = []cardRow{{"Thu tháng này", out["monthIncomeRecorded"].(float64), ""}, {"Chi tháng này", out["monthExpenseRecorded"].(float64), ""}}
+	case "list_upcoming_payments":
+		card.Type, card.Title, card.Status = "deadlines", "Dự chi 30 ngày", "Theo lịch"
+		rows, _ := out["deadlines"].([]mcpDeadline)
+		var total float64
+		for _, n := range upcomingOutflows(rows) {
+			total += n
+		}
+		card.Amount = &total
+		labels := map[string]string{"loan_receivable": "Thu nợ", "scheduled_receivable": "Dự thu", "scheduled_payable": "Dự chi", "rollover": "Đáo hạn", "phuong_contribution": "Góp phường", "phuong_payout_expected": "Dự lĩnh", "card_rollover_fee": "Phí", "card_bank_minimum_check": "Đối soát", "card_minimum": "Tối thiểu", "contractual_installment": "Trả góp", "recurring_estimate": "Ước tính"}
+		for _, r := range rows {
+			label := labels[r.Kind]
+			if label == "" {
+				label = "Đến hạn"
+			}
+			card.Rows = append(card.Rows, cardRow{r.Name, r.Amount, r.Date + " · " + label})
+		}
+		if missing, ok := out["missingCardStatements"].([]string); ok && len(missing) > 0 {
+			card.Status = fmt.Sprintf("Thiếu %d sao kê", len(missing))
+		}
+	case "analyze_spending_behavior":
+		card.Type, card.Title, card.Status = "spending", "Chi theo danh mục", "Tháng này"
+		totals := map[string]float64{}
+		var total float64
+		if len(date) < 7 {
+			return financeCard{}
+		}
+		for _, v := range d.Transactions {
+			if v.Type == "expense" && v.Date >= date[:7]+"-01" && v.Date <= date {
+				totals[v.Category] += v.Amount
+				total += v.Amount
+			}
+		}
+		card.Amount = &total
+		for label, amount := range totals {
+			card.Rows = append(card.Rows, cardRow{label, amount, ""})
+		}
+		sort.Slice(card.Rows, func(i, j int) bool {
+			a, b := card.Rows[i], card.Rows[j]
+			if a.Amount == b.Amount {
+				return a.Label < b.Label
+			}
+			return a.Amount > b.Amount
+		})
+	}
+	if len(card.Rows) > 4 {
+		card.More = len(card.Rows) - 4
+		card.Rows = card.Rows[:4]
+	}
+	return card
+}
+
+func cardTool(name string) bool {
+	switch name {
+	case "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_transaction", "correct_transaction", "void_financial_record":
+		return true
+	}
+	return false
+}
+
+func cardResource(read bool) map[string]any {
+	r := map[string]any{"uri": cardURI, "mimeType": cardMIME, "name": "Quản gia tài chính", "_meta": map[string]any{"ui": map[string]any{"prefersBorder": false, "csp": map[string]any{"connectDomains": []string{}, "resourceDomains": []string{}}}}}
+	if read {
+		r["text"] = cardHTML
+	}
+	return r
+}
+func cardResult(name string, output any, data *finance.Data) any {
+	if !cardTool(name) {
+		return mcpToolResult(output, false)
+	}
+	var doc map[string]any
+	raw, err := json.Marshal(output)
+	if err != nil || json.Unmarshal(raw, &doc) != nil || doc == nil {
+		return mcpToolResult(output, false)
+	}
+	if data != nil {
+		card := reportCard(name, output.(map[string]any), *data)
+		if card.Version == 1 {
+			doc["card"] = card
+		}
+	}
+	// Keep the legacy JSON text intact for MCP clients reading content[0].
+	result := mcpToolResult(output, false).(map[string]any)
+	if card, ok := doc["card"]; ok {
+		result["structuredContent"] = map[string]any{"card": card}
+	} else if doc["saved"] == true {
+		result["structuredContent"] = map[string]any{"saved": true}
+	}
+	return result
+}

@@ -1,0 +1,140 @@
+import 'dart:convert';
+import 'package:app/book.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
+
+void main() {
+  testWidgets('Chat changes only the last receipt and restores its ID', (
+    t,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 812);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    var revision = 0;
+    final words = <String>[];
+    final rows = ['Đã ghi', 'Đã sửa', 'Đã xóa', 'Đã khôi phục'];
+    const row = {
+      'id': 'tea',
+      'category': 'Trà sữa',
+      'date': '2026-12-18',
+      'type': 'expense',
+    };
+    final book = Book(
+      web: false,
+      apiUrl: 'https://api.example.test',
+      deviceSession: NoDevice(),
+      client: MockClient((req) async {
+        http.Response response(J payload) => http.Response(
+          jsonEncode(payload),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+        if (req.url.path.endsWith('/state')) {
+          return response({
+            'revision': revision,
+            'data': {
+              'transactions': [
+                {...row, 'id': 'unrelated', 'amount': 60000},
+                if (revision != 3)
+                  {...row, 'amount': revision == 1 ? 60000 : 50000},
+              ],
+            },
+          });
+        }
+        final body = jsonDecode(utf8.decode(req.bodyBytes));
+        if (req.url.path.endsWith('/chat')) {
+          expect(revision, 0);
+          return response({
+            'conversationId': 'thread',
+            'proposal': {
+              'message': 'Kiểm tra',
+              'title': '',
+              'dueAt': '',
+              'timeZone': '',
+              'action': {
+                'name': 'record_transaction',
+                'arguments': {
+                  'type': 'expense',
+                  'category': 'Trà sữa',
+                  'date': '2026-12-18',
+                  'amount': 60000,
+                },
+                'signature': 'test',
+              },
+            },
+          });
+        }
+        if (req.url.path.endsWith('/receipt-turn')) {
+          expect(body['conversationId'], 'thread');
+          expect(body['transactionId'], 'tea');
+          expect(body['revision'], revision);
+          words.add(body['text']);
+        } else {
+          expect(req.url.path, endsWith('/confirm'));
+          expect(revision, 0);
+        }
+        revision++;
+        return response({
+          'revision': revision,
+          'saved': true,
+          if (revision != 3) 'transactionIds': ['tea'],
+          'card': {
+            'version': 1,
+            'type': 'transaction',
+            'currency': 'VND',
+            'title': 'Trà sữa',
+            'status': rows[revision - 1],
+            'id': 'tea',
+            'date': '2026-12-18',
+            'revision': revision,
+            'amount': revision == 1 ? -60000 : -50000,
+          },
+        });
+      }),
+    );
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      book.token = 'test';
+      book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    const inputs = [
+      '60k trà sữa',
+      'đổi thành 50k',
+      'xóa khoản vừa rồi',
+      'hoàn tác',
+    ];
+    for (var i = 0; i < inputs.length; i++) {
+      await t.enterText(
+        find.byKey(const ValueKey('assistant-input')),
+        inputs[i],
+      );
+      await t.pump();
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      expect(revision, i + 1, reason: h.chat.last);
+      expect(h.receiptCards[h.chat.length - 1]?['status'], rows[i]);
+      expect(find.textContaining('${rows[i]} ·'), findsOneWidget);
+      expect(find.text('Xác nhận xóa'), findsNothing);
+      expect(t.takeException(), isNull);
+    }
+    expect(words, inputs.skip(1).toList());
+    expect(book.items('transactions').last['amount'], 50000);
+    book.revision++;
+    h.ask('xóa khoản vừa rồi');
+    await t.pumpAndSettle();
+    expect(words.length, 3);
+    expect(h.chat.last, contains('khoản nào'));
+  });
+}

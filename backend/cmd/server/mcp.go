@@ -62,10 +62,32 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 	var result any
 	switch req.Method {
 	case "initialize":
-		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.2.1"}}
+		var init struct {
+			Version string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &init)
+		switch init.Version {
+		case "2025-06-18", "2025-11-25":
+		default:
+			init.Version = "2025-03-26"
+		}
+		result = map[string]any{"protocolVersion": init.Version, "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.2.1"}}
 	case "ping":
 		result = map[string]any{}
 
+	case "resources/list":
+		result = map[string]any{"resources": []any{cardResource(false)}}
+	case "resources/templates/list":
+		result = map[string]any{"resourceTemplates": []any{}}
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil || p.URI != cardURI {
+			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32002, "message": "Resource not found"}})
+			return
+		}
+		result = map[string]any{"contents": []any{cardResource(true)}}
 	case "tools/list":
 		tools := append(mcpReadTools(), mcpExtraTools()...)
 		for _, raw := range tools {
@@ -81,6 +103,10 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 				meta = map[string]any{}
 			}
 			meta["securitySchemes"] = schemes
+			if cardTool(tool["name"].(string)) {
+				meta["ui"] = map[string]any{"resourceUri": cardURI}
+				meta["openai/outputTemplate"] = cardURI
+			}
 			tool["_meta"] = meta
 		}
 		result = map[string]any{"tools": tools}
@@ -101,7 +127,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 				if err != nil {
 					result = mcpToolResult(map[string]any{"error": err.Error()}, true)
 				} else {
-					result = mcpToolResult(output, false)
+					result = cardResult(p.Name, output, nil)
 				}
 			}
 			break
@@ -121,8 +147,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 		output := mcpFinanceOutput(data, p.Name)
-		bytes, _ := json.Marshal(output)
-		result = map[string]any{"content": []any{map[string]any{"type": "text", "text": string(bytes)}}, "isError": false}
+		result = cardResult(p.Name, output, &data)
 	default:
 		response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32601, "message": "Method not found"}})
 		return

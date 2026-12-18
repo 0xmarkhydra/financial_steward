@@ -35,6 +35,7 @@ part 'attachments.dart';
 part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
+part 'receipt_cards.dart';
 
 void main() => runApp(const Steward());
 
@@ -98,6 +99,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool aiBusy = false;
   Completer<bool>? decision;
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
+  final reportCards = <int, J>{};
+  final receiptCards = <int, J>{};
   final transactionCards = <int, List<String>>{};
   final financeCards =
       <int?, ({String label, String title, String date, int amount})>{};
@@ -185,6 +188,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     decision = null;
     financeCards.clear();
     transactionCards.clear();
+    receiptCards.clear();
+    reportCards.clear();
     pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
@@ -2809,6 +2814,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 itemCount: count,
                 itemBuilder: (context, i) {
                   if (showPhoto && i >= chat.length) return photoQuestion(i - chat.length);
+                  if (reportCards[i] case final report?) {
+                    return reportView(report);
+                  }
+                  if (receiptCards[i] case final card?) {
+                    return receiptView(card);
+                  }
                   if (transactionCards[i] case final ids?) {
                     return Column(children: [for (final id in ids) savedTransaction(id)]);
                   }
@@ -3209,17 +3220,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     },
   );
   void linkTransactions(J result) {
+    final card = result['card'];
+    if (card is J && card['type'] == 'transaction' && card['version'] == 1 &&
+        card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
+        card['amount'] is num && card['date'] is String && card['status'] is String) {
+      receiptCards[chat.length] = card;
+    }
     final ids = (result['transactionIds'] as List?)?.whereType<String>().toList();
     if (ids != null && ids.isNotEmpty) transactionCards[chat.length] = ids;
   }
 
-  Widget savedTransaction(String id) {
+  Widget savedTransaction(String id, {J? receipt}) {
     final row = b.items('transactions').where((x) => x['id'] == id).firstOrNull;
     if (row == null) {
       return Align(alignment: Alignment.centerLeft, child: txt('Giao dịch không còn trong sổ', 13, muted));
     }
     final e = transactionEvent(row);
-    final color = e.value > 0 ? incomeColor : red;
     final linked = b.items('cashPlans').any((p) => p['linkedTransactionId'] == id);
     final generation = b.sessionGeneration, revision = b.revision;
     bool current() => mounted && !busy && !aiBusy && !deviceLocked && !obscured &&
@@ -3248,36 +3264,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ]);
     }
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 340),
-        margin: const EdgeInsets.only(bottom: 8),
-        child: Material(
-          color: dark ? Colors.white10 : const Color(0xfff5f7fa),
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: linked || aiBusy || busy ? null : options,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(children: [
-                Icon(Icons.check_circle_rounded, size: 19, color: incomeColor),
-                const SizedBox(width: 9),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                  txt('Đã ghi · ${localDate(e.day)}', 11, muted),
-                ])),
-                const SizedBox(width: 6),
-                Flexible(child: fit(signed(e.value), 15, color)),
-                if (!linked) Icon(Icons.chevron_right_rounded, size: 18, color: muted),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
+    final status = receipt != null && receipt['revision'] == b.revision
+        ? receipt['status'] as String : 'Đã ghi';
+    return compactReceipt(e.name, e.value, e.day, status, linked || aiBusy || busy ? null : options);
   }
 
   Widget financeCard(int? index) {
@@ -3665,12 +3654,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       return;
     }
-    if (onlyExpenses && (deviceLocked || obscured)) {
+    final clearIncome = single && args['type'] == 'income' && explicit &&
+        !fromFile && photo == null && !correction &&
+        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(text);
+    final autoRecord = onlyExpenses || clearIncome;
+    if (autoRecord && (deviceLocked || obscured)) {
       update(() => chat.add('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
       return;
     }
-    var confirmed = onlyExpenses;
-    if (!onlyExpenses) {
+    var confirmed = autoRecord;
+    if (!autoRecord) {
       composerFocus.unfocus();
       final response = Completer<bool>();
       update(() {
@@ -3814,6 +3807,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
     }
 
+    if (file == null && scope == null && photo == null && date == null &&
+        pending == null && handleReceiptTurn(raw)) {
+      return;
+    }
     if (input.trim().runes.length > 2000) {
       update(
         () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 2.000 ký tự nhé.'),
@@ -3835,6 +3832,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     followChat.value = true;
     chime('send');
     final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
+    if (file == null && scope == null && photo == null && date == null &&
+        const {'số dư','số dư hiện tại','số dư bao nhiêu','tôi còn bao nhiêu tiền','còn bao nhiêu tiền','mình còn bao nhiêu tiền'}.contains(query)) {
+      final today = b.today;
+      final value = b.cash(today, b.events(today));
+      lastWasSpending = false;
+      reportCards[chat.length + 1] = {
+        'type':'balance','title':'Số dư theo sổ','date':iso(today),
+        'status':value == null ? 'Chưa có số dư đầu kỳ' : 'Theo sổ','amount':value,
+      };
+      replyLocally(value == null ? 'Chưa có số dư đầu kỳ.' : 'Số dư theo sổ · ${cash(value)}');
+      return;
+    }
     final period =
         RegExp(
           r'(?:^| )(hôm nay|nay|hôm qua|tháng này|tháng trước)(?: |$)',
@@ -3899,6 +3908,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       };
       final details =
           sums.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      if (details.isNotEmpty) {
+        final limit = query.contains('liệt kê') || query.contains('chi tiết') ? details.length : 4;
+        reportCards[chat.length + 1] = {
+          'type':'spending','title':'Chi theo danh mục','date':to,'status':when,
+          'amount':total(sums.values),
+          'rows':[for (final row in details.take(limit)) {'label':row.key,'amount':row.value}],
+          'more':math.max(0,details.length-limit),
+        };
+      }
       replyLocally(
         sums.isEmpty
             ? '$when bạn chưa ghi khoản chi nào.'
@@ -4089,6 +4107,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (photo != null) {
               entryDay = date;
               entryPhoto = photo;
+            }
+            if (result['report'] case final J report) {
+              if (report['version']==1 && report['type']=='deadlines' && report['currency']=='VND') {
+                reportCards[chat.length] = report;
+              }
             }
             markdownReplies.add(chat.length);
             aiGeneration = generation;

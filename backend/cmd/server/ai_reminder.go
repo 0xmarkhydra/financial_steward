@@ -340,6 +340,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var err error
 	completed := false
 	var proposal aiProposal
+	var report *financeCard
 	var memory string
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	monthly := monthlyQuestion.MatchString(question)
@@ -539,6 +540,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			data := mcpFinanceOutputAt(d, tool, time.Now().In(time.FixedZone("ICT", 7*3600))).(map[string]any)
 			missing, _ := data["missingCardStatements"].([]string)
 			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), len(missing))}
+			// A spending question omits incoming money and non-additive checks.
+			var outgoing []mcpDeadline
+			for _, row := range data["deadlines"].([]mcpDeadline) {
+				if label := outflowLabels[row.Kind]; label != "" {
+					row.Name = label
+					outgoing = append(outgoing, row)
+				}
+			}
+			data["deadlines"] = outgoing
+			card := reportCard(tool, data, d)
+			report = &card
 		} else {
 			if extended {
 				financeContext = append(financeContext, tool)
@@ -556,6 +568,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	completed = err == nil
 	result := map[string]any{"proposal": proposal}
+	if report != nil {
+		result["report"] = report
+	}
 	if err == nil && input.Conversation != nil {
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, last, proposal, sentAt)
 		if saveErr != nil {

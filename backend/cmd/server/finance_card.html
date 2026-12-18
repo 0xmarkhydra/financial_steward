@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Quản gia tài chính</title>
+<style>
+:root { color-scheme:light dark; --ink:light-dark(#15233e,#eff4ff); --muted:light-dark(#5b6780,#a8bde6); --surface:light-dark(#fff,#18274d); --accent:light-dark(#194fc4,#97bcff); --out:light-dark(#b93832,#ffa58f); --in:light-dark(#087453,#71e3bc); --line:light-dark(#dde4f0,#3a4d74) }
+*{box-sizing:border-box}
+body{margin:0;font:500 14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main{padding:16px 18px;margin:auto;max-width:560px;background:var(--surface);border:1px solid var(--line);border-radius:22px}
+header,.row{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
+header{font-size:13px;color:var(--muted)}
+.status{color:var(--accent);font-weight:600}
+h1{font-size:16px;margin:10px 0 0;font-weight:600}
+.amount{font-size:clamp(22px,7vw,32px);font-weight:700;letter-spacing:-.025em}
+.out{color:var(--out)}.in{color:var(--in)}.removed{color:var(--muted);text-decoration:line-through}
+.row{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+small{display:block;color:var(--muted);font-size:13px}
+.more{margin-top:10px}
+progress{display:block;appearance:none;width:100%;height:5px;margin-top:6px;border:none;border-radius:5px;background:var(--line);accent-color:var(--accent)}
+progress::-webkit-progress-bar{background:var(--line);border-radius:5px}
+progress::-webkit-progress-value{background:var(--accent);border-radius:5px}
+</style>
+<main aria-live="polite">Đang lấy kết quả…</main>
+<script>
+'use strict';
+const root=document.querySelector('main');
+const add=(parent,tag,text,cls='')=>{
+  const el=document.createElement(tag);
+  el.className=cls; el.textContent=text; parent.append(el); return el;
+};
+const amount=n=>new Intl.NumberFormat('vi-VN').format(Math.abs(n))+' ₫';
+const date=s=>/^\d{4}-\d\d-\d\d$/.test(s)?s.split('-').reverse().join('/'):'';
+function render(result){
+  const c=result?.structuredContent?.card;
+  root.replaceChildren();
+  if(result?.isError){root.textContent='Chưa xác nhận được kết quả.';return}
+  if(c?.version!==1 || c.currency!=='VND'){
+    root.textContent=result?.structuredContent?.saved===true?'Đã cập nhật sổ.':'Xem kết quả trong cuộc trò chuyện.';return
+  }
+  const header=add(root,'header','');
+  add(header,'span',c.status,'status'); add(header,'time',date(c.date));
+  add(root,'h1',c.title);
+  const transaction=c.type==='transaction';
+  if(Number.isFinite(c.amount)){
+    const sign=c.amount<0?'−':transaction?'+':'';
+    const tone=c.status==='Đã xóa'?'removed':transaction?(c.amount<0?'out':'in'):'';
+    add(root,'div',sign+amount(c.amount),'amount '+tone);
+  }
+  for(const item of (c.rows||[])){
+    const row=add(root,'div','','row');
+    const label=add(row,'span',item.label);
+    if(item.detail)add(label,'small',item.detail.replace(/^\d{4}-\d\d-\d\d/,date));
+    add(row,'strong',amount(item.amount));
+    if(c.type==='spending' && c.amount>0){
+      const bar=add(root,'progress','');bar.max=c.amount;bar.value=item.amount;
+      bar.setAttribute('aria-label',item.label);
+    }
+  }
+  if(c.more>0)add(root,'small','Còn '+c.more+' mục','more');
+  if(!c.rows?.length && c.type==='deadlines')add(root,'small','Chưa có lịch trong sổ.','more');
+}
+function theme(ctx){
+  if(['light','dark'].includes(ctx?.theme))document.documentElement.style.colorScheme=ctx.theme;
+}
+let ready=false;
+const send=msg=>window.parent.postMessage({jsonrpc:'2.0',...msg},'*');
+function resize(){if(ready)send({method:'ui/notifications/size-changed',params:{height:Math.ceil(root.getBoundingClientRect().height)}})}
+window.addEventListener('message',e=>{
+  const m=e.data;
+  if(e.source!==parent || m?.jsonrpc!=='2.0')return;
+  if(m.id===1 && m.result && !ready){
+    ready=true;theme(m.result.hostContext);send({method:'ui/notifications/initialized',params:{}});resize();
+  }
+  if(m.method==='ui/notifications/host-context-changed')theme(m.params);
+  if(m.method==='ui/notifications/tool-result')render(m.params);
+  if(m.method==='ui/notifications/tool-cancelled')root.textContent='Đã hủy yêu cầu.';
+  if(m.method==='ui/resource-teardown'){ready=false;root.replaceChildren();send({id:m.id,result:{}})}
+});
+if(window.ResizeObserver)new ResizeObserver(resize).observe(root);
+if(window.openai?.toolOutput)render({structuredContent:window.openai.toolOutput});
+if(parent!==window)send({id:1,method:'ui/initialize',params:{appInfo:{name:'financial-steward',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+</script>
+</html>

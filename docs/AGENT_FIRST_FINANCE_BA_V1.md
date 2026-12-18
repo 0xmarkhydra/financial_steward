@@ -1,0 +1,68 @@
+# Quản gia tài chính — BA/Architecture v1 (18/12/2026)
+
+## 1. Tầm nhìn và phạm vi
+AI-native personal finance steward: một màn chat (text/voice, ảnh chứng từ khi cần), agent ghi nhận, truy vấn, giải thích và chủ động nhắc; không bắt người dùng thao tác dashboard, chọn danh mục hay nhập form. Bảng, biểu đồ, danh sách chỉ xuất hiện trong chat khi cần trả lời; thiết lập quyền, bảo mật, xuất dữ liệu vẫn có lối truy cập rõ ràng. Không tự chuyển tiền thật. Số liệu phải lấy từ backend, không phải trí nhớ LLM.
+
+## 2. Audit hiện trạng (đã đọc mã, chưa benchmark)
+- backend/cmd/server/migrations/001_init.sql: financial_states có một JSONB/user, revision; main.go:629 và mcp_write.go:989 cập nhật toàn khối; mcp.go:114 đọc toàn khối. Rủi ro write amplification, tranh chấp cùng user, truy vấn phân trang và thống kê khi lịch sử lớn; chưa kết luận chậm thực tế.
+- migrations/002_journal.sql: financial_journal lưu event_type, action, record_id, title, amount, revision; index user_id/id. Nhật ký này chưa thể hiện các posting cân bằng của sổ cái.
+- internal/finance/validate.go:50: Transaction có amount float64, category string, date, note, need, trigger; Budget cũng dùng category string. Chưa có account/currency/category ID trong struct giao dịch này. Debt, Payment, Rollover, PhuongGroup/Entry đã có mô hình riêng; không làm mất nghiệp vụ cũ.
+- ai_tools.go: đã có tool MCP dùng chung, ghi giao dịch, cho vay, ngân sách, kế hoạch tiền, các hành động nợ/phường, batch 2–12 giao dịch, đề xuất ký HMAC theo user/session, hạn dùng, revision và xác nhận server; không xây lại từ đầu. Cần đánh giá độ chính xác, phạm vi tìm kiếm, context dài, chi phí, latency và khả năng xử lý mơ hồ; chưa xác minh các hạn chế này bằng test.
+- Video đối thủ được nhắc trong cuộc trao đổi nhưng chưa có file video để xem trong phiên này; không tuyên bố đã đối chiếu từng màn hình.
+- Chưa chạy test, chưa sửa logic hoặc deploy.
+
+## 3. Taxonomy nghiệp vụ
+Tách loại sự kiện kinh tế (income, expense, transfer, borrow, lend, repay principal, receive principal, interest, fee, refund, adjustment, investment, contribution/payout) khỏi danh mục mục đích, tài khoản, đối tác, tag.
+Cây danh mục có ID ổn định, parent_id, owner, loại thu/chi, alias, archived; hỗ trợ nhiều cấp, chống vòng lặp, trùng tên cùng cấp; đổi tên không mất lịch sử; gộp có preview và audit.
+- Ăn uống > Ăn ngoài > Đồ uống > Cacao; Ăn uống > Ăn nhà > Thực phẩm; đồ uống chưa rõ nơi dùng thì không tự suy đoán.
+- Hiếu hỉ > Cưới / Tang / Quà biếu / Mừng tuổi; Nhà ở > Thuê / Điện nước; Đi lại > Xăng / Taxi; Sức khỏe > Khám / Thuốc; Giáo dục > Học phí; Gia đình; Giải trí; Công nghệ > Phần mềm / AI; Thu nhập > Lương / Thưởng / Freelance; có danh mục tùy chỉnh.
+- Các chiều độc lập: người nhận/người trả, merchant, tài khoản, tiền tệ, thời gian, dự án, nhu cầu, nguồn dữ liệu, giao dịch định kỳ. Khoản vay không gán mặc định là thu/chi.
+
+## 4. Kịch bản và tiêu chí nghiệm thu
+| User nói | Agent và backend |
+|---|---|
+| Nay 40k cacao | Nhận ngày theo timezone, 40.000 VND, đồ uống; nếu ví mặc định đã xác lập thì ghi, trả receipt; chưa rõ ăn nhà/ngoài thì để chưa phân loại sâu. |
+| 60k trà sữa, 20k ăn vặt | Hai giao dịch riêng, một nhóm request, không ghi trùng khi retry. |
+| Nhận lương 20 triệu | Tăng tiền và thu nhập; xác định ví. |
+| Chuyển 2 triệu từ bank sang tiền mặt | Hai posting cân bằng, không tính thu/chi. |
+| Vay 10 triệu | Tăng tiền và nợ phải trả; thiếu kỳ hạn thì có thể bổ sung sau, không suy đoán lãi. |
+| Cho Tú vay 3 triệu | Giảm tiền, tăng phải thu; không tính chi phí; có đối tác. |
+| Tú trả 1 triệu gốc và 50k lãi | Giảm phải thu 1 triệu, thu nhập lãi 50k, tăng tiền 1,05 triệu. |
+| Trả ngân hàng 2 triệu, gốc 1,7 triệu | Tách gốc và phần còn lại chỉ ghi là lãi/phí nếu xác nhận rõ. |
+| Mua bằng thẻ tín dụng, trả sao kê | Chi phí lúc mua; thanh toán giảm nợ, không đếm chi hai lần. |
+| Hoàn tiền đơn hôm qua | Liên kết giao dịch gốc, đảo phần hoàn, tránh đếm thu nhập giả. |
+| Đóng phường 1 triệu, thêm suất | Xác định nhóm, kỳ, suất; tách kế hoạch và thực tế; bảo toàn quy tắc hiện hữu. |
+| Tháng này ăn ngoài bao nhiêu? | Query cây danh mục + ngày + user; tổng bằng DB, drilldown trong chat. |
+| Còn bao nhiêu tiền tiêu được? | Phân biệt số dư đã xác minh, nghĩa vụ sắp đến, dự báo và dữ liệu thiếu. |
+| Sửa cacao hôm qua thành 45k | Tìm đúng ID, xử lý trùng tên, preview chênh lệch, đảo/sửa có audit. |
+| Tháng sau cần trả gì? | Lịch nợ, phường, định kỳ, ngân sách; không tự ghi giao dịch tương lai là thực tế. |
+| Nhập email/sao kê | Consent theo nguồn; parse như dữ liệu không tin cậy, đối soát và chống trùng, nguồn gốc rõ. |
+
+Bổ sung: nhiều tài khoản, số dư đầu kỳ/đối soát, ngân sách theo cây, tiết kiệm/mục tiêu, tài sản ròng, ngoại tệ và crypto (định giá có timestamp, không cộng số khác đơn vị), trả góp, khoản chia sẻ, tách hóa đơn, lịch lặp, báo cáo xu hướng, export/delete data.
+
+## 5. Kiến trúc đích (đề xuất)
+Chat -> intent/context resolver -> policy + typed tools -> domain services -> PostgreSQL -> receipt/aggregate -> chat.
+Event ingestion -> dedup/reconciliation -> ledger -> read models -> reminders/notifications.
+Giữ Go modular monolith trước; Flutter chat, REST/MCP dùng cùng service. Không cho LLM chạy SQL tùy ý, không đặt dữ liệu kế toán trong vector store làm nguồn sự thật.
+Tables: accounts(id,user_id,type,currency), categories(id,user_id,parent_id,kind,name), category_aliases, counterparties, transactions(id,user_id,kind,occurred_at,source,external_id,status), postings(id,user_id,transaction_id,account_id,amount_minor,currency,category_id), obligations, repayment_allocations, schedules, budgets, attachments, action_receipts, outbox, audit_events, chat_messages. Tách mục đích category khỏi tài khoản kế toán. Tenant FK/authorization bắt buộc. Integer minor units hoặc NUMERIC chính xác; FX rate decimal, tiền tệ ISO/asset metadata, không dùng float64 cho tiền mới. Posting cân bằng theo currency (FX qua tài khoản clearing), atomic, idempotent, immutable sau ghi; sửa bằng reversal/replacement, audit có actor/source.
+Category tree adjacency list + recursive CTE trước; chống cycle, cache đường dẫn nếu benchmark chứng minh cần. Không bắt model tạo category tùy ý; alias cá nhân, học từ sửa có kiểm soát.
+Ví dụ index: transactions(user_id,occurred_at DESC,id DESC), postings(user_id,account_id,transaction_id), categories(user_id,parent_id), obligations(user_id,status,due_at), unique receipts(user_id,request_key). Search normalized Vietnamese (dấu/không dấu) với pg_trgm sau đo; keyset pagination, date range, bounded result. Aggregate SQL theo thời gian và category; summary rollups khi cần, invalidation/outbox; không gửi toàn lịch sử vào model. Partition chỉ sau khi EXPLAIN và tải thực tế cho thấy lợi ích; không tách bảng theo mỗi user; nếu chia theo tháng cần chiến lược unique key/idempotency và retention.
+SLO đề xuất để kiểm chứng (không phải số đo): p95 truy vấn lịch sử dưới 200ms, ghi sổ dưới 300ms không gồm LLM; thử dữ liệu 100/10k/100k record/user, nhiều tenant, đọc/ghi đồng thời, EXPLAIN ANALYZE trên staging; đo CPU, I/O, WAL, lock, token và thời gian trả lời.
+
+## 6. AI gaps và thiết kế
+- Intent taxonomy, entity/date/amount resolution tiếng Việt (k/tr, hôm qua, tháng trước, timezone, tên người), phân biệt câu hỏi/giả định với lệnh ghi.
+- Tool contracts typed: search_records, resolve_account/category/person, get_balance/as_of, query_cashflow, query_net_worth, propose/commit/reverse_transaction, manage_obligation/schedule, categorize, reconcile. Tái sử dụng tools hiện có qua adapter; tool receipt là bằng chứng thành công.
+- Mức tin cậy: tự ghi khoản đơn giản khi có đủ dữ kiện và user opt-in; preview/xác nhận khoản mơ hồ, bulk, sửa/xóa, kết nối dữ liệu; không tự suy ra ví/lãi/ngày không rõ. Cho undo dễ thấy. Không tự chuyển tiền.
+- Context có giới hạn: truy vấn dữ liệu liên quan, tóm tắt hội thoại, preference có nguồn và quyền sửa, không học nhầm từ text chứng từ. Prompt injection trong email/ảnh không được điều khiển tool.
+- Chủ động: phát hiện hóa đơn đến hạn, vượt ngân sách, giao dịch bất thường, dự báo thiếu tiền; notification opt-in, quiet hours, dedup, phân biệt dự báo với thực tế.
+- Eval dataset ít nhất 100 ca tiếng Việt, kiểm tra intent, amount/currency, category, posting, tenant isolation, duplicate/retry, multi-turn correction, prompt injection, tool failure. Gate: không sai tiền/ghi trùng/xuyên tenant trong golden tests; đo accuracy phân loại, tỷ lệ hỏi lại, p95 latency và cost/chat. Không gọi mô hình để tính số khi SQL làm được.
+
+## 7. Migration và backlog
+P0: chốt schema/ledger semantics + category taxonomy, audit đầy đủ routes/tools/UI, baseline tests; feature flags, migrations additive, backfill theo user có checkpoint và idempotency, giữ JSONB cũ; đối soát số dư/thu chi/nợ/phường từng user; không tạo số dư/FX giả khi thiếu dữ liệu. P1: domain service + transactional posting, read APIs/index/search, agent tool contracts; shadow read compare, write cutover có rollback/replay, không dual-write phi atomic. P2: chat-only UX, receipts/undo, report inline, eval và security. P3: nhập sao kê/email, recurring, forecast và proactive; P4: load test, optimize dựa số đo, mở rộng đa tiền tệ/tài sản. Mỗi PR nhỏ có migration test, regression debt/phường, concurrency, auth; không deploy production trước đối soát.
+Bước triển khai đầu tiên: lập mapping từ struct và tất cả đường ghi hiện tại sang event/posting, fixtures, sau đó migration additive categories/accounts/ledger; không xóa financial_states.
+
+## 8. Nguồn tham khảo đã kiểm tra
+- Actual Budget API: https://actualbudget.org/docs/api/reference/ — nhóm danh mục, transfers liên kết, split, rules/schedules; học mô hình, không sao chép UI.
+- ActualQL: https://actualbudget.org/docs/api/actual-ql/ — chống đếm đôi split.
+- Firefly III: https://github.com/firefly-iii/firefly-iii — sổ kép, budgets, categories, tags, rules; tham khảo nguyên tắc, chưa audit từng file upstream hoặc giấy phép tích hợp.
+- PostgreSQL: https://www.postgresql.org/docs/current/indexes-multicolumn.html ; https://www.postgresql.org/docs/current/pgtrgm.html ; https://www.postgresql.org/docs/current/ddl-partitioning.html — thiết kế index, search, partition theo số đo, đối chiếu phiên bản DB thực tế.

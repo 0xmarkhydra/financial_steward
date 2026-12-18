@@ -1,0 +1,312 @@
+part of 'main.dart';
+
+final _receiptCommand = RegExp(
+  r'^(?:(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) [1-9][0-9]{0,11} *(?:k|nghìn|ngàn|tr|triệu|đ|đồng|₫|vnd)|(?:xóa|xoá|hủy|huỷ) (?:khoản|giao dịch) (?:vừa rồi|vừa ghi|vừa thêm|vừa sửa|này|đó)|hoàn tác(?: xóa)?|khôi phục khoản vừa xóa)[.!]*$',
+);
+
+extension ReceiptConversation on Home {
+  bool handleReceiptTurn(String raw) {
+    final command = raw.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!_receiptCommand.hasMatch(command) || b.demo) return false;
+    if (busy || aiBusy || deviceLocked || obscured) return true;
+    final card = receiptCards[chat.length - 1];
+    // Older servers only return transactionIds. Keep their correction flow.
+    if (card == null &&
+        transactionCards[chat.length - 1]?.length == 1 &&
+        RegExp(r'^(đổi|sửa|chỉnh) ').hasMatch(command)) {
+      return false;
+    }
+    final undo =
+        command.startsWith('hoàn tác') || command.startsWith('khôi phục');
+    message.clear();
+    dictatedText = null;
+    followChat.value = true;
+    if (card == null ||
+        card['id'] is! String ||
+        card['revision'] != b.revision ||
+        conversationId.isEmpty ||
+        undo != (card['status'] == 'Đã xóa')) {
+      update(
+        () => chat.addAll([
+          'Bạn · $raw',
+          undo
+              ? 'Chỉ có thể khôi phục ngay sau khi xóa một khoản trong chat.'
+              : 'Bạn muốn thay đổi khoản nào? Cho mình biết tên và số tiền nhé.',
+        ]),
+      );
+      return true;
+    }
+    unawaited(sendReceiptTurn(raw, card));
+    return true;
+  }
+
+  Future<void> sendReceiptTurn(String text, J card) async {
+    final epoch = aiEpoch, owner = b.userId, generation = b.sessionGeneration;
+    final thread = conversationId;
+    bool current() =>
+        mounted &&
+        epoch == aiEpoch &&
+        thread == conversationId &&
+        b.isReminderSession(generation, owner);
+    update(() {
+      aiBusy = true;
+      chat.add('Bạn · $text');
+    });
+    var saved = false;
+    try {
+      final result = await b.api(
+        'ai/receipt-turn',
+        method: 'POST',
+        body: {
+          'owner': owner,
+          'conversationId': thread,
+          'text': text,
+          'transactionId': card['id'],
+          'revision': card['revision'],
+        },
+      );
+      if (!current()) return;
+      final next = result['card'];
+      if (result['saved'] != true ||
+          next is! J ||
+          next['id'] != card['id'] ||
+          next['version'] != 1 ||
+          next['revision'] != result['revision']) {
+        throw const FormatException();
+      }
+      saved = true;
+      await b.reload();
+      if (!current()) return;
+      final summary =
+          "${next['status']} · ${next['title']} · ${money(numOf(next['amount']))}";
+      update(() {
+        linkTransactions(result);
+        chat.add(summary);
+        aiMessages.addAll([
+          {'role': 'user', 'content': text},
+          {'role': 'assistant', 'content': summary},
+        ]);
+      });
+    } catch (e) {
+      if (!current()) return;
+      if (e is SessionApiError && e.status == 401) {
+        await clearAndExit();
+        return;
+      }
+      update(
+        () => chat.add(
+          saved
+              ? 'Đã cập nhật sổ. Hãy tải lại để xem số liệu mới.'
+              : 'Chưa xác nhận được kết quả. Hãy kiểm tra sổ trước khi thử lại.',
+        ),
+      );
+    } finally {
+      if (current()) update(() => aiBusy = false);
+    }
+  }
+
+  Widget reportView(J report) {
+    final amount = report['amount'] as num?;
+    final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
+    final showBars =
+        report['type'] == 'spending' && amount != null && amount > 0 && !hide;
+    final more = numOf(report['more']);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 440),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: design.surface,
+          borderRadius: BorderRadius.circular(StewardDesign.radius),
+          border: Border.all(color: line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              "${report['status']} · ${localDate(report['date'])}",
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              report['title'],
+              style: TextStyle(
+                color: ink,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (amount != null)
+              Text(
+                cash(amount.toInt()),
+                style: TextStyle(
+                  fontSize: 26,
+                  color: ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            for (final row in rows) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 2,
+                children: [
+                  Text(
+                    row['label'],
+                    style: TextStyle(color: ink, fontSize: 14),
+                  ),
+                  Text(
+                    cash(numOf(row['amount'])),
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              if (row['detail'] is String)
+                Text(
+                  row['detail'],
+                  style: TextStyle(color: muted, fontSize: 13),
+                ),
+              if (showBars)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: LinearProgressIndicator(
+                    value:
+                        (numOf(row['amount']) / amount)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                    backgroundColor: line,
+                    color: design.accent,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+            ],
+            if (more > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text('Còn $more mục', style: TextStyle(color: muted)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget receiptView(J card) {
+    final key = card['id'];
+    final last = receiptCards.values.lastWhere((item) => item['id'] == key);
+    if (!identical(last, card)) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            "${card['title']} · ${signed(numOf(card['amount']))}",
+            style: TextStyle(
+              color: muted,
+              decoration: TextDecoration.lineThrough,
+            ),
+          ),
+        ),
+      );
+    }
+    if (card['status'] != 'Đã xóa') return savedTransaction(key, receipt: card);
+    return compactReceipt(
+      card['title'],
+      numOf(card['amount']),
+      card['date'],
+      'Đã xóa',
+      null,
+    );
+  }
+
+  Widget compactReceipt(
+    String title,
+    int value,
+    String day,
+    String status,
+    VoidCallback? onTap,
+  ) {
+    final deleted = status == 'Đã xóa';
+    final tone =
+        deleted
+            ? muted
+            : value > 0
+            ? incomeColor
+            : red;
+    final label = deleted ? cash(value.abs()) : signed(value);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 360),
+        margin: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: design.surface,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(StewardDesign.radius),
+            side: BorderSide(color: line),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        deleted
+                            ? Icons.undo_rounded
+                            : value > 0
+                            ? Icons.south_west_rounded
+                            : Icons.north_east_rounded,
+                        color: tone,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            color: design.ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 26,
+                      color: tone,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.5,
+                      decoration: deleted ? TextDecoration.lineThrough : null,
+                      fontFeatures: const [ui.FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$status · ${localDate(day)}',
+                    style: TextStyle(color: muted, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

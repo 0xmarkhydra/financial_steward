@@ -933,6 +933,10 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 }
 
 func (a *server) writeMCP(ctx context.Context, userID, name string, args map[string]any, expected *int64) (any, error) {
+	return a.writeWithTurn(ctx, userID, name, args, expected, nil)
+}
+
+func (a *server) writeWithTurn(ctx context.Context, userID, name string, args map[string]any, expected *int64, turn *receiptTurn) (any, error) {
 	key, _ := args["requestKey"].(string)
 	if len(key) < 8 || len(key) > 100 || strings.TrimSpace(key) != key {
 		return nil, fmt.Errorf("invalid requestKey")
@@ -977,7 +981,17 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 		return nil, fmt.Errorf("cannot generate record ID")
 	}
 	today := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("2006-01-02")
-	record, err := applyMCPWrite(&next, name, args, recordID, today)
+	var record any
+	if turn != nil {
+		if err = turn.check(ctx, tx, userID, name, revision); err != nil {
+			return nil, err
+		}
+	}
+	if name == "restore_transaction" && turn != nil {
+		record, err = turn.restore(ctx, tx, userID, &next)
+	} else {
+		record, err = applyMCPWrite(&next, name, args, recordID, today)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -994,11 +1008,24 @@ func (a *server) writeMCP(ctx context.Context, userID, name string, args map[str
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
 	}
+	transaction, isTransaction := record.(finance.Transaction)
 	debt, isDebt := record.(finance.Debt)
 	if name == "void_financial_record" || name == "correct_transaction" || name == "update_debt" || name == "remove_duplicate_debt" {
 		record = map[string]any{"affectedRecord": record, "reason": args["reason"], "operation": name}
 	}
 	result := map[string]any{"saved": true, "revision": revision, "record": record, "currency": "VND", "note": "Recorded only; no money transferred"}
+	if isTransaction && (name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
+		card := transactionReceipt(transaction, name, revision)
+		result["card"] = card
+		if name == "restore_transaction" {
+			result["transactionIds"] = []string{transaction.ID}
+		}
+		if turn != nil {
+			if err = turn.appendChat(ctx, tx, userID, card); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if isDebt && (name == "record_debt" || name == "update_debt") {
 		result["debtReceipt"] = debtReceipt(debt)
 	}

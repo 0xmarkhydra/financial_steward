@@ -1,0 +1,27 @@
+# Chat-first & MCP — yêu cầu nghiệm thu
+Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền thật.
+
+## UX
+- Ghi/sửa/xóa một giao dịch xác định rõ bằng lời, trong quyền đã cấp; không yêu cầu nút xác nhận lặp lại. Hỏi bằng chat nếu mơ hồ hoặc thao tác hàng loạt/rủi ro; tuân thủ xác nhận bắt buộc của client. Xóa logic có audit, hoàn tác bằng lời.
+- Card chỉ hiển thị sau receipt backend thành công; pending/error không được giả thành công. Một số tiền nổi bật, tiêu đề ngắn, danh mục và thời gian phụ; không lặp lại nội dung trong lời chat. Card thu/chi, chuyển khoản, nợ, số dư, báo cáo, lịch đến hạn; biểu đồ chỉ khi hữu ích. Chi tiết theo yêu cầu. Không bắt bấm card.
+- Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
+- Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
+
+## MCP
+Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain service. Remote MCP qua HTTPS, OAuth theo client, scope đọc/ghi tách biệt, tenant từ token, không nhận user ID tùy ý. Tool contracts có schema rõ, record ID, revision, request key, receipt, error code; search trước khi sửa/xóa nếu chưa có ID. Retry không ghi trùng. Card payload có version/type/data; client không hỗ trợ UI dùng text ngắn, không giả định mọi client render card giống nhau.
+
+### MCP Apps — chuẩn giao diện ưu tiên
+- Dùng MCP Apps (SEP-1865), khai báo UI resource URI dạng ui:// qua metadata của tool; phục vụ HTML resource theo chuẩn MCP Apps, kết nối host qua SDK/bridge chính thức. Kiểm tra phiên bản spec và SDK trước khi triển khai.
+- Dùng chung schema receipt/report và design tokens với Flutter; renderer HTML/CSS/JS riêng, responsive, dark/light theme, không phụ thuộc CSS của host. Card chỉ đọc kết quả, không yêu cầu thao tác nút; mọi CRUD qua hội thoại và domain service.
+- Chỉ gửi dữ liệu cần hiển thị; không đưa OAuth token hoặc secret vào iframe; CSP tối thiểu, escape nội dung người dùng, không tự gọi mạng ngoài. Tool result có structuredContent và text fallback; không giả định client hỗ trợ extension.
+- Pilot: card giao dịch thêm/sửa/xóa, số dư, tổng chi theo danh mục và khoản đến hạn. Kiểm thử ChatGPT và Claude thực tế, kiểm tra resource discovery, sandbox, theme, mobile, lỗi và fallback. Adapter riêng chỉ khi host yêu cầu; không cam kết pixel-perfect giữa các host.
+- Tham chiếu triển khai: https://github.com/modelcontextprotocol/ext-apps ; https://developers.openai.com/apps-sdk/ . Renderer v1 nằm trong backend/cmd/server/finance_card.html và được nhúng trong Go. Cần nghiệm thu riêng trên từng host.
+
+### Phạm vi bản thử đầu tiên
+- Flutter dùng biên nhận phiên bản 1 với ID và revision. Lệnh “đổi thành 50k”, “xóa khoản vừa rồi”, “hoàn tác” áp dụng cho đúng giao dịch đơn vừa ghi trong cuộc chat. Chỉ khôi phục ngay sau lệnh xóa qua luồng này. Tên trùng, nhiều khoản hoặc thay đổi sổ ở thiết bị khác cần được làm rõ. Sửa khoản tùy chọn và nghiệp vụ nhạy cảm vẫn giữ bước xác nhận.
+- Khi xóa, giao dịch rời danh sách đang hoạt động. Backend giữ bản gốc trong mcp_write_receipts và nhật ký riêng theo người dùng. Lệnh khôi phục lấy bản gốc từ máy chủ. Các lệnh tiếp nối ghi sổ, lịch sử chat và biên nhận trong cùng một giao dịch PostgreSQL.
+- MCP gắn card với record_transaction, correct_transaction, void_financial_record (giao dịch đơn), get_financial_summary, analyze_spending_behavior và list_upcoming_payments. Client cũ tiếp tục đọc JSON trong content[0]. Flutter đọc tổng chi và số dư từ sổ đã tải về máy. Thẻ lịch chi trực tiếp lấy từ backend. Bản này chưa có công cụ MCP hoàn tác riêng hoặc cây danh mục mới.
+- Chạy kiểm tra giao diện với Playwright đã cài bằng `node scripts/finance-card.check.mjs`. Kiểm tra vòng đời dữ liệu với PostgreSQL cô lập bằng `MCP_TEST_LOCAL_POSTGRES=1 go test ./backend/cmd/server` và kiểm thử ứng dụng bằng `flutter test` trong mobile.
+
+## Gate
+Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịch trùng tên; retry; mất mạng; quyền chỉ đọc; xuyên tenant; số dư sau sửa/xóa; lỗi tool; card mobile; kiểm thử thực tế từng MCP client. Chưa xác nhận tương thích hoặc hiệu năng. Triển khai từng PR, không đổi schema phá hủy hay deploy trước regression.

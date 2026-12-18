@@ -423,7 +423,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final sent = <String>[];
     var writes = 0;
-    final action = {
+    J action = {
       'name': 'record_transaction',
       'arguments': {'type': 'expense', 'amount': 85000, 'date': '2026-12-16', 'category': 'Ăn trưa'},
       'signature': 'test',
@@ -431,13 +431,18 @@ void main() {
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
       final path = request.url.path;
       if (path.endsWith('/state')) return http.Response(jsonEncode({'revision':2,'data':{'transactions':[
-        for (final id in ['other', 'chosen']) {'id':id, ...action['arguments'] as Map},
+        if (action['name'] == 'record_transactions')
+          for (final row in action['arguments']['items']) {'id':row['category'], ...row as Map}
+        else
+          for (final id in ['other', 'chosen']) {'id':id, ...action['arguments'] as Map},
       ]}}), 200, headers: {'content-type':'application/json; charset=utf-8'});
       final body = jsonDecode(utf8.decode(request.bodyBytes));
       if (path.endsWith('/confirm')) {
         expect(body, {'confirmed': true, 'action': action});
         writes++;
-        return http.Response('{"saved":true,"transactionIds":["chosen"]}', 200);
+        return http.Response(jsonEncode({'saved':true, 'transactionIds':
+          action['name'] == 'record_transactions' ? ['Cơm','Cà phê','Xe'] : ['chosen'],
+        }), 200, headers: {'content-type':'application/json; charset=utf-8'});
       }
       expect(body['mode'], 'chat');
       sent.add(body['messages'].last['content']);
@@ -458,6 +463,10 @@ void main() {
       expect(find.text('Xác nhận lưu'), findsNothing);
     }
     expect(home.mentionedAmounts('1,5 triệu, 85k, 20.000 đ'), [1500000,85000,20000]);
+    expect(home.expenseAmounts('ăn cơm 35.000 cà phê 65 nghìn đi xe ô tô hết 20'), [35000, 65000, 20000]);
+    expect(home.expenseAmounts('cà phê 65 nghìn ngày 20'), [65000]);
+    expect(home.expenseAmounts('cà phê 65k đi xe hết 20 phút'), [65000]);
+    expect(home.expenseAmounts('đi xe hết 20'), isEmpty);
     expect(home.isReceiptAnswer('sửa xe'), isTrue);
     await say('Chi ăn trưa 85k');
     expect(writes, 1);
@@ -498,6 +507,32 @@ void main() {
     expect(writes, 2, reason:'Không lưu khi AI trả sai số tiền trên ảnh');
     expect(home.pendingPhotos.single['id'],'other');
     expect(book.revision, 2);
+    home.update(() {
+      home.clearEntry();
+      home.receipts = {'pending': []};
+    });
+    action = {
+      'name': 'record_transactions',
+      'arguments': {'items': [
+        for (final (category, amount) in [('Cơm', 35000), ('Cà phê', 65000), ('Xe', 20000)])
+          {'category': category, 'amount': amount, 'date': '2026-12-16', 'type': 'expense'},
+      ]},
+      'signature': 'batch',
+    };
+    await say('Ăn cơm 35.000 cà phê 65 nghìn đi xe ô tô hết 20');
+    expect(writes, 2);
+    expect(home.chat.last, contains('đúng không?'));
+    await say('Đúng rồi');
+    expect(writes, 3);
+    await say('Tôi đã nói rõ rồi mà');
+    expect(writes, 3);
+    await say('Cơm 35k cà phê 65k đi xe');
+    expect(home.chat.last, contains('Khoản Xe'));
+    expect(writes, 3);
+    action['arguments']['items'].last['amount'] = 25000;
+    await say('25k');
+    expect(sent.last, contains('Xe 25000 ₫'));
+    expect(writes, 4);
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

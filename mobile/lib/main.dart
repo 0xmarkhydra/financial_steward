@@ -92,6 +92,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final chat = <String>[];
   bool aiBusy = false;
   Completer<bool>? decision;
+  ({List<J> known, J missing, bool inferred})? pendingExpenses;
   final transactionCards = <int, List<String>>{};
   final financeCards =
       <int?, ({String label, String title, String date, int amount})>{};
@@ -173,6 +174,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     decision = null;
     financeCards.clear();
     transactionCards.clear();
+    pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
     conversationId = '';
@@ -3469,6 +3471,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String? targetName,
     String raw, {
     required bool fromFile,
+    List<J>? previousExpenses,
   }) async {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
@@ -3639,12 +3642,51 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final amounts = mentionedAmounts(text);
-    final explicit = amounts.length == expenseRows.length &&
-        expenseRows.every((row) => amounts.remove(row['amount']));
+    if (previousExpenses != null) {
+      final remaining = [...expenseRows];
+      for (final old in previousExpenses) {
+        final index = remaining.indexWhere((row) =>
+            row['category'] == old['category'] && row['amount'] == old['amount'] &&
+            row['date'] == old['date'] && row['type'] == old['type']);
+        if (index < 0) break;
+        remaining.removeAt(index);
+      }
+      if (remaining.isNotEmpty || expenseRows.length != previousExpenses.length) {
+        update(() => chat.add('Các khoản chưa khớp với câu trả lời của bạn. Cú chưa ghi sổ.'));
+        return;
+      }
+      amounts.clear();
+      amounts.addAll(previousExpenses.map((row) => numOf(row['amount'])));
+    }
+    final supplied = [...amounts];
+    final unmatched = expenseRows.where((row) => !amounts.remove(row['amount'])).toList();
+    final explicit = amounts.isEmpty && unmatched.isEmpty;
     if (onlyExpenses && !fromFile && !matchesPhoto && !explicit) {
-      update(() => chat.add('Bạn nói rõ số tiền và mục đích từng khoản giúp mình nhé. Mình chưa ghi sổ.'));
+      if (batch && amounts.isEmpty && unmatched.length == 1) {
+        final known = expenseRows.where((row) => row != unmatched.single).toList();
+        final inferred = expenseAmounts(text);
+        final suggest = inferred.length == supplied.length + 1 &&
+            inferred.last == unmatched.single['amount'];
+        pendingExpenses = (known: known, missing: unmatched.single, inferred: suggest);
+        if (suggest) {
+          final summary = known.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(', ');
+          update(() => chat.add('$summary. Khoản ${unmatched.single["category"]} là ${cash(inferred.last)} đúng không?'));
+          return;
+        }
+      } else {
+        pendingExpenses = null;
+      }
+      final missing = unmatched.map((row) => row['category']).join(', ');
+      update(() => chat.add(
+        supplied.isEmpty && batch
+            ? 'Cú chưa ghi thêm khoản nào. Các khoản vừa nhắc: ${expenseRows.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(", ")}.'
+            : amounts.isNotEmpty
+            ? 'Cú chưa ghép được ${amounts.map(money).join(", ")} với khoản chi tương ứng. Khoản đó dùng cho việc gì?'
+            : 'Cú chưa ghi sổ. ${unmatched.length == 1 ? "Khoản" : "Các khoản"} $missing hết bao nhiêu tiền vậy?',
+      ));
       return;
     }
+    pendingExpenses = null;
     if (onlyExpenses && matchesPhoto && possibleDuplicate(photo) &&
         !text.contains('khoản mới')) {
       update(() {
@@ -3743,7 +3785,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final scope = entryScope;
     final typed = voice || raw == message.text;
     voice = voice || (typed && raw == dictatedText);
-    final replyToPhoto = typed && file == null && scope == null &&
+    final replyToPhoto = pendingExpenses == null && typed && file == null && scope == null &&
         entryDay == null && pendingPhotos.isNotEmpty && !scanning && !busy &&
         isReceiptAnswer(raw);
     final J? photo =
@@ -3759,8 +3801,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? entryDay
             : null;
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
+    final pending = pendingExpenses;
+    List<J>? previousExpenses;
+    if (pending != null && scope == null && file == null && date == null && photo == null) {
+      final answer = raw.trim().toLowerCase().replaceFirst(RegExp(r'[.!]+$'), '');
+      final yes = pending.inferred && RegExp(r'^(đúng|đúng rồi|ừ|ừ đúng rồi|ok|chuẩn|vâng|phải)$').hasMatch(answer);
+      final amount = RegExp(r'^\d[\d.,]*\s*(k|nghìn|ngàn|triệu|tr|đ|₫|đồng|vnd)?$').hasMatch(answer)
+          ? mentionedAmounts(answer).firstOrNull : null;
+      if (yes || amount != null) {
+        previousExpenses = [...pending.known, {...pending.missing, if (amount != null) 'amount': amount}];
+      }
+    }
     final input =
-        file != null
+        previousExpenses != null
+            ? 'Ghi các khoản chi: ${previousExpenses.map((row) => "${row['category']} ${row['amount']} ₫ ngày ${row['date']}").join("; ")}'
+            : file != null
             ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Tóm tắt nội dung và chỉ ra các điểm đáng chú ý." : raw.trim()}'
             : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
@@ -3776,6 +3831,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiGeneration = b.sessionGeneration;
 
     void consume() {
+      pendingExpenses = null;
       if (scope != null) entryScope = null;
       if (typed && (voice || message.text == raw)) {
         dictatedText = null;
@@ -4024,9 +4080,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             activeTool = 'set_cash_opening';
             celebrate();
           }
-          if (activeTool != null) usedTools[chat.length] = activeTool!;
           checkInPrompt = null;
           final action = proposal['action'];
+          if (action == null && activeTool != null &&
+              activeTool != 'record_transaction' && activeTool != 'record_transactions') {
+            usedTools[chat.length] = activeTool!;
+          }
           if (action != null) {
             await confirmFinance(
               action as J,
@@ -4037,6 +4096,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               scope?.name,
               raw,
               fromFile: file != null,
+              previousExpenses: previousExpenses,
             );
             if (mounted &&
                 epoch == aiEpoch &&

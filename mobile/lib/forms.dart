@@ -1706,6 +1706,17 @@ extension Panels on Home {
     );
   }
 
+  List<int> expenseAmounts(String text) {
+    final amounts = mentionedAmounts(text);
+    // Chỉ kế thừa đơn vị nghìn khi câu kết bằng một khoản chi rõ ràng.
+    final short = RegExp(r'(?:^|\s)(?:hết|tốn|mất|giá|chi|trả)\s+([1-9]\d{0,2})[.!]?$').firstMatch(text);
+    if (short != null && amounts.isNotEmpty &&
+        RegExp(r'\d\s*(?:nghìn|ngàn|k)(?:\s|[,;])').hasMatch(text.substring(0, short.start + 1))) {
+      amounts.add(int.parse(short[1]!) * 1000);
+    }
+    return amounts;
+  }
+
   List<int> mentionedAmounts(String query) {
     final moneyPattern = RegExp(
       r'(?:^|[^0-9.,])(\d{1,3}(?:[.,]\d{3})+|\d+[.,]\d{1,2}(?=\s*(?:tr|triệu|k|nghìn|ngàn))|\d+)\s*(nghìn|ngàn|triệu|tr|k|đồng|vnd|đ|₫)?(?![a-z0-9])',

@@ -4,6 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Chuyển giữa hai ví luôn hiện trên lịch, chỉ phí làm giảm số dư', () {
+    final book = Book();
+    book.data['cashOpening'] = {'date':'2026-10-01', 'amount':5000000};
+    book.data['transfers'] = [
+      for (final fee in [0, 3000])
+        {'id':'t$fee', 'from':'Bank', 'to':'Tiền mặt', 'date':'2026-10-02', 'amount':2000000, 'fee':fee},
+    ];
+    final events = book.events(DateTime(2026,10));
+    expect(events.map((e) => e.displayAmount), [2000000,2000000]);
+    expect(total(events.map((e) => e.spent)), 3000);
+    expect(book.cash(DateTime(2026,10,2),events), 4997000);
+  });
+
   test('Hoàn tiền tăng số dư, giảm chi và giữ tên khoản chi', () {
     final book = Book();
     book.data['transactions'] = [

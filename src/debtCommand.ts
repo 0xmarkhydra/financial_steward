@@ -1,5 +1,5 @@
 import type { FinanceData, Debt, Installment } from './types';
-import { spending, debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
+import { cashTransactions, spending, debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -141,7 +141,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
   }
   const month=monthKey(asOf);
   for(const b of data.budgets){
-    const expense=total(data.transactions.filter(t=>t.category===b.category&&monthKey(t.date)===month&&t.date<=asOf).map(spending));
+    const expense=total(cashTransactions(data).filter(t=>t.category===b.category&&monthKey(t.date)===month&&t.date<=asOf).map(spending));
     if(expense<=0 || (b.limit>0&&expense/b.limit<.8))continue;
     const pct=b.limit>0?Math.round(expense/b.limit*100):100;
     out.push({
@@ -225,7 +225,7 @@ export function financialLedger(data:FinanceData):LedgerEvent[]{
 
 export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):FinancialJudgement[]{
   const month=monthKey(asOf);
-  const expenses=data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
+  const expenses=cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
   const income=data.transactions.filter(t=>t.type==='income'&&!t.refundOf&&monthKey(t.date)===month&&t.date<=asOf);
   const out:FinancialJudgement[]=[];
   const monthlyIncome=total(income.map(t=>t.amount))+total((data.receivables??[]).flatMap(l=>l.receipts)

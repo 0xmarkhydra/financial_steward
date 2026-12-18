@@ -84,7 +84,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		if len(date) < 7 {
 			return financeCard{}
 		}
-		for _, v := range d.Transactions {
+		for _, v := range d.CashTransactions() {
 			if v.Spending() != 0 && v.Date >= date[:7]+"-01" && v.Date <= date {
 				totals[v.Category] += v.Spending()
 				total += v.Spending()

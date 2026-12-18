@@ -7,6 +7,17 @@ import type {Debt,FinanceData} from './types';
 import {EMPTY_DATA} from './types';
 const debt=(id:string,balance:number,apr:number,minimum=200000):Debt=>({id,name:id,lender:'',kind:'bank',original:balance,balance,apr,minimum,dueDay:31,createdAt:'2026-01-01',note:''});
 describe('financial accounting',()=>{
+ it('preserves internal transfers and counts only the fee',()=>{
+  const date='2026-12-01';
+  const load=(to:string)=>parseData({...structuredClone(EMPTY_DATA),cashOpening:{date,amount:5000000},transfers:[
+   {id:'a',date,amount:2000000,from:'Bank',to,fee:3000}
+  ]},structuredClone(EMPTY_DATA));
+  const d=load('Ví');
+  expect(d.transfers?.[0].amount).toBe(2000000);
+  expect(currentCash(d,date)).toBe(4997000);
+  expect(monthStats(d,'2026-12')).toMatchObject({income:0,expense:3000,remaining:-3000});
+  expect(()=>load('bank')).toThrow();
+ });
  it('refunds reverse spending without creating income or losing links on restore',()=>{
   const date='2026-12-01';
   const buy={id:'a',date,amount:90000,type:'expense',category:'Giày',note:''};

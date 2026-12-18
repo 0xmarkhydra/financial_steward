@@ -1519,9 +1519,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
   Widget transactionIcon(Event e) {
-    final color = e.value > 0 ? incomeColor : red;
+    final color = e.transfer ? muted : e.value > 0 ? incomeColor : red;
     final name = e.name.toLowerCase();
     final icon = switch (name) {
+      _ when e.transfer => Icons.compare_arrows_rounded,
       _ when name.contains('ăn') || name.contains('chợ') =>
         Icons.restaurant_rounded,
       _ when name.contains('cà phê') => Icons.local_cafe_rounded,
@@ -1545,7 +1546,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget transaction(Event e, {VoidCallback? onTap}) {
     final positive = e.value > 0;
-    final color = positive ? incomeColor : red;
+    final color = e.transfer ? ink : positive ? incomeColor : red;
     return tap(
       Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1565,7 +1566,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   txt(
-                    e.done
+                    e.transfer
+                        ? e.value == 0 ? 'Chuyển nội bộ' : 'Phí ${cash(-e.value)}'
+                        : e.done
                         ? 'Đã xong'
                         : positive
                         ? 'Chờ thu'
@@ -1579,7 +1582,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Flexible(
               child: Align(
                 alignment: Alignment.centerRight,
-                child: fit(signed(e.value), 14, color),
+                child: fit(e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
               ),
             ),
             Icon(Icons.chevron_right, size: 16, color: muted),
@@ -2527,6 +2530,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   static const toolLabels = {
     'record_transactions': 'Ghi nhiều giao dịch',
     'record_transaction': 'Ghi thu chi',
+    'record_transfer': 'Chuyển nội bộ',
     'record_refund': 'Ghi hoàn tiền',
     'create_cash_plan': 'Lập kế hoạch',
     'list_financial_records': 'Tra cứu sổ',
@@ -3520,6 +3524,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     };
     final title = [
       ...? (action['preview'] as List?)?.cast<String>(),
+      if (action['name'] == 'record_transfer')
+        '${args["from"]} → ${args["to"]} · ${numOf(args["fee"]) > 0 ? "Chỉ tính phí vào chi tiêu" : "Tổng số dư không đổi"}',
       if (targetName != null || args['category'] != null || args['borrower'] != null || args['title'] != null || args['name'] != null)
       (targetName ??
               args['category'] ??
@@ -3593,7 +3599,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ].join(' · ');
     final matchesPhoto =
         photo != null &&
-        action['name'] == 'record_transaction' &&
+        const {'record_transaction','record_transfer'}.contains(action['name']) &&
         args['amount'] == photo['amount'] &&
         args['date'] == photo['date'];
     final single = action['name'] == 'record_transaction';

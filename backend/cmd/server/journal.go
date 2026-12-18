@@ -29,6 +29,9 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 		b, _ := json.Marshal(item)
 		out[kind+":"+id] = auditRecord{Kind: kind, ID: id, Title: title, Amount: amount, Fingerprint: string(b)}
 	}
+	for _, t := range d.Transfers {
+		add("transfer", t.ID, "Chuyển nội bộ: "+t.From+" → "+t.To, float64(t.Amount), t)
+	}
 	for _, t := range d.Transactions {
 		title := "Chi: " + t.Category
 		if t.RefundOf != "" {

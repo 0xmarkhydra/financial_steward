@@ -1,4 +1,10 @@
 import type { Debt, FinanceData, Transaction, Strategy } from './types';
+export function cashTransactions(data:FinanceData):Transaction[]{
+ if(!data.transfers?.length)return data.transactions;
+ return data.transactions.concat(data.transfers.filter(t=>t.fee>0).map(t=>({
+  id:t.id,date:t.date,amount:t.fee,type:'expense' as const,category:'Phí chuyển tiền',note:''
+ })));
+}
 export const spending=(t:Transaction)=>t.refundOf?-t.amount:t.type==='expense'?t.amount:0;
 export const money = (n: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number.isFinite(n) ? Math.round(n) : 0) + ' ₫';
 export const shortMoney = (n: number) => Math.abs(n)>=1e9 ? (n/1e9).toLocaleString('vi-VN',{maximumFractionDigits:1})+' tỷ' : Math.abs(n)>=1e6 ? (n/1e6).toLocaleString('vi-VN',{maximumFractionDigits:1})+' tr' : money(n);
@@ -28,7 +34,7 @@ export function debtPeriod(data:FinanceData,d:Debt,month:string){
 // Opening cash is a start-of-day snapshot; only recorded cash events on or after that date count.
 export function cashMovement(data:FinanceData,from:string,to:string){
   const inRange=(date:string)=>date>=from&&date<=to;
-  const tx=total(data.transactions.filter(t=>inRange(t.date)).map(t=>t.type==='income'?t.amount:-t.amount));
+  const tx=total(cashTransactions(data).filter(t=>inRange(t.date)).map(t=>t.type==='income'?t.amount:-t.amount));
   const payments=total(data.payments.filter(p=>inRange(p.date)).map(p=>p.principal+p.interest+p.fee));
   const phuong=total((data.phuongEntries||[]).filter(e=>inRange(e.date)).map(e=>e.kind==='payout'?e.amount:-e.amount));
   const loans=data.receivables||[];
@@ -43,7 +49,7 @@ export function currentCash(data:FinanceData,today=localISO()):number|null{
   return opening.amount+cashMovement(data,opening.date,today).net;
 }
 export function monthStats(data: FinanceData, month: string) {
-  const trans = data.transactions.filter(t=>monthKey(t.date)===month);
+  const trans = cashTransactions(data).filter(t=>monthKey(t.date)===month);
   const pay = data.payments.filter(p=>monthKey(p.date)===month);
   const loans=data.receivables||[];
   const receipts=loans.flatMap(l=>l.receipts).filter(p=>monthKey(p.date)===month);
@@ -93,7 +99,7 @@ export function forecast(debts:Debt[], income:number, essentials:number, reserve
 }
 export function spendByCategory(data:FinanceData,month:string) {
   const sums=new Map<string,number>();
-  data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+spending(t)));
+  cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+spending(t)));
   return [...sums.entries()].map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
 }
 export function lastMonths(data:FinanceData,month:string,count=6) {return Array.from({length:count},(_,i)=>{const m=addMonths(month,i-count+1);return {month:m,label:m.split('-').reverse().join('/'),...monthStats(data,m)};});}

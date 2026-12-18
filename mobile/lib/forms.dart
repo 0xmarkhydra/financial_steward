@@ -1871,7 +1871,7 @@ extension Panels on Home {
               ),
             ),
             Flexible(
-              child: fit(signed(e.value), 18, e.value < 0 ? red : incomeColor),
+              child: fit(e.transfer ? cash(e.displayAmount) : signed(e.value), 18, e.transfer ? ink : e.value < 0 ? red : incomeColor),
             ),
           ],
         ),
@@ -1936,7 +1936,15 @@ extension Panels on Home {
             children: [
               transactionIcon(e),
               gap(8),
-              fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
+              if (e.transfer) ...[
+                fit(cash(e.displayAmount), 30, ink),
+                gap(6),
+                txt(e.value == 0 ? 'Chuyển nội bộ · Số dư không đổi' : 'Phí ${cash(-e.value)} · Chỉ phí tính vào chi tiêu', 13, muted),
+                gap(8),
+                fit('${e.raw["from"]}  ${signed(e.value - e.displayAmount)}', 15, ink),
+                fit('${e.raw["to"]}  ${signed(e.displayAmount)}', 15, ink),
+              ] else
+                fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
               if (e.kind == 'receipts' && numOf(e.raw['interest']) > 0)
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
@@ -1988,9 +1996,19 @@ extension Panels on Home {
         }),
       if (e.kind == 'transactions' && e.raw['type'] == 'expense' && !b.demo)
         refundAction(e),
+      if (e.transfer)
+        action('Sửa chuyển nội bộ', Icons.edit_outlined, () {
+          form('Sửa chuyển nội bộ', {'from':'Từ ví', 'to':'Đến ví', 'amount':'Số tiền chuyển', 'fee':'Phí'}, (v, date, data) {
+            if (v['from'].toLowerCase() == v['to'].toLowerCase()) throw 'Chọn hai ví khác nhau.';
+            if (iso(date).compareTo(iso(b.today)) > 0) throw 'Chỉ ghi lần chuyển đã thực hiện.';
+            final row = list(data, 'transfers').firstWhere((x) => x['id'] == e.raw['id']);
+            if (jsonEncode(row) != jsonEncode(e.raw)) throw 'Giao dịch đã thay đổi.';
+            row.addAll({...v, 'date':iso(date)});
+          }, initial:e.raw, start:DateTime.parse(e.day));
+        }),
       if (editable && e.raw['refundOf'] == null)
         action('Chỉnh sửa', Icons.edit_outlined, () => entry(old: e)),
-      if (editable)
+      if (editable || e.transfer)
         action(
           'Xóa giao dịch',
           Icons.delete_outline,
@@ -2507,8 +2525,7 @@ extension Panels on Home {
   Widget record(String k, J x) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
-      final spent = total(month.where((e) => e.done && e.kind == 'transactions' &&
-          e.raw['category'] == name).map((e) => spending(e.raw)));
+      final spent = total(month.where((e) => e.spendingCategory == name).map((e) => e.spent));
       final limit = numOf(x['limit']);
       final remaining = limit - spent;
       final color = remaining < 0 ? red : incomeColor;

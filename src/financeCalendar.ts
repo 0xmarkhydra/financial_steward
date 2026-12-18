@@ -5,7 +5,7 @@ import {installmentRemaining} from './debtCommand';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 
 export type CalendarCategory='planned-out'|'planned-in'|'actual-out'|'actual-in'|'rollover'|'completed';
-export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry'|'receivable';
+export type CalendarSource='debt'|'interest'|'rollover'|'phuong'|'cash-plan'|'transaction'|'payment'|'phuong-entry'|'receivable'|'transfer';
 export interface CalendarEvent{
  id:string;
  date:string;
@@ -107,6 +107,11 @@ export function financeCalendarEvents(data:FinanceData,month:string):CalendarEve
   if(monthKey(l.date)===month)push({id:'loan:given:'+l.id,date:l.date,title:'Cho vay: '+l.borrower,amount:l.amount,kind:'actual-out',source:'receivable',target:'calendar',addToExpected:false,detail:l.note||'Tiền gốc cho vay, không phải chi sinh hoạt.'});
   for(const p of l.receipts)if(monthKey(p.date)===month)push({id:'loan:receipt:'+p.id,date:p.date,title:'Thu hồi: '+l.borrower,amount:p.amount+(p.interest??0),interestReceived:p.interest,kind:'actual-in',source:'receivable',target:'calendar',addToExpected:false,detail:p.interest?'Gốc '+money(p.amount)+' · Lãi '+money(p.interest):'Thu hồi gốc, không phải thu nhập.'});
  }
+ for(const t of data.transfers??[]){
+  if(monthKey(t.date)!==month)continue;
+  push({id:'transfer:'+t.id,date:t.date,title:t.from+' → '+t.to+' · '+money(t.amount),amount:t.fee,kind:t.fee?'actual-out':'completed',
+   source:'transfer',target:'calendar',addToExpected:false,detail:t.fee?'Phí chuyển tiền: '+money(t.fee):'Chuyển nội bộ · Tổng số dư không đổi'});
+ }
  for(const t of data.transactions){
   if(monthKey(t.date)!==month)continue;
   push({id:'actual:transaction:'+t.id,date:t.date,title:t.refundOf?'Hoàn tiền · '+t.category:t.category,refundOf:t.refundOf,amount:t.amount,kind:t.type==='income'?'actual-in':'actual-out',
@@ -141,7 +146,7 @@ export function calendarTotals(events:CalendarEvent[]):DayCashSummary{
   if(e.kind==='planned-in'&&e.addToExpected)result.plannedIn+=e.amount;
   if(e.kind==='actual-out')result.actualOut+=e.amount;
   if(e.kind==='actual-in')result.actualIn+=e.amount;
-  if(e.source==='transaction'&&e.kind==='actual-out')result.livingExpense+=e.amount;
+  if((e.source==='transaction'||e.source==='transfer')&&e.kind==='actual-out')result.livingExpense+=e.amount;
   if(e.refundOf)result.livingExpense-=e.amount;
   else if(e.kind==='actual-in')result.otherIncome+=e.source==='transaction'?e.amount:(e.interestReceived??0);
   if(e.source==='payment')result.debtPayments+=e.amount;

@@ -24,7 +24,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
 	historyCount := make(map[string]bool)
-	for _, t := range d.Transactions {
+	for _, t := range d.CashTransactions() {
 		if t.Spending() == 0 || len(t.Date) < 7 {
 			continue
 		}
@@ -123,7 +123,7 @@ func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
 	day := func(n int) string { return now.AddDate(0, 0, -n).Format("2006-01-02") }
 	today, start, recent, prior := day(0), day(89), day(29), day(59)
 	byCategory := map[string]spendingPattern{}
-	for _, row := range d.Transactions {
+	for _, row := range d.CashTransactions() {
 		if row.Spending() == 0 || row.Date < start || row.Date > today || row.Category == "" {
 			continue
 		}

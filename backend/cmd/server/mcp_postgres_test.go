@@ -174,6 +174,39 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
 		t.Fatal("cross-user write", rev, e)
 	}
+	t.Run("transfer fee and retry", func(t *testing.T) {
+		_, token := seed("transfer@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(tool string, args map[string]any) map[string]any {
+			res, err := call(token, tool, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		args := map[string]any{"requestKey": "transfer-one", "from": "Bank", "to": "Tiền mặt", "amount": 2000000, "fee": 3000}
+		receipt := send("record_transfer", args)
+		changes := receipt["accountChanges"].(map[string]any)
+		if changes["Bank"] != -2003000.0 || changes["Tiền mặt"] != 2000000.0 {
+			t.Fatal(changes)
+		}
+		id := receipt["record"].(map[string]any)["id"]
+		send("record_transfer", args)
+		check := func(want float64) {
+			res := send("get_financial_summary", map[string]any{})
+			if res["monthIncomeRecorded"] != 0.0 || res["monthExpenseRecorded"] != want || res["monthNetRecorded"] != -want {
+				t.Fatal(res)
+			}
+			if got := send("query_spending", map[string]any{"period": "day"})["expense"]; got != want {
+				t.Fatal(got)
+			}
+		}
+		check(3000)
+		if _, err := call(token, "void_financial_record", map[string]any{"kind": "transfer", "recordId": id, "reason": "nhầm", "confirmed": false, "requestKey": "void-refused"}); err == nil {
+			t.Fatal("unconfirmed delete")
+		}
+		send("void_financial_record", map[string]any{"kind": "transfer", "recordId": id, "reason": "nhầm", "confirmed": true, "requestKey": "void-approved"})
+		check(0)
+	})
 	t.Run("spend queries and limits", func(t *testing.T) {
 		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testSpendDatabase(t, a, owner, token, read, call)

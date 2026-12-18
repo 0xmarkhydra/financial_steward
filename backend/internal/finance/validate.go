@@ -181,7 +181,16 @@ type CashOpening struct {
 	Date   string  `json:"date"`
 	Amount float64 `json:"amount"`
 }
+type Transfer struct {
+	ID     string `json:"id"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Amount int64  `json:"amount"`
+	Fee    int64  `json:"fee"`
+	Date   string `json:"date"`
+}
 type Data struct {
+	Transfers     []Transfer     `json:"transfers,omitempty"`
 	CashOpening   *CashOpening   `json:"cashOpening,omitempty"`
 	Receivables   []Receivable   `json:"receivables,omitempty"`
 	Version       int            `json:"version"`
@@ -301,6 +310,14 @@ func (d Data) Validate() error {
 			(v.Need != "" && (v.Spending() == 0 || (v.Need != "essential" && v.Need != "flexible"))) ||
 			(v.Trigger != "" && (v.Spending() == 0 || (v.Trigger != "planned" && v.Trigger != "impulse" && v.Trigger != "promotion" && v.Trigger != "emotion" && v.Trigger != "social"))) {
 			return errors.New("invalid transaction record")
+		}
+	}
+	if len(d.Transfers) > 10000 {
+		return errors.New("too many transfers")
+	}
+	for _, v := range d.Transfers {
+		if !unique(ids, v.ID) || !validDate(v.Date) || v.Amount <= 0 || v.Fee < 0 || v.Amount > 9000000000000000-v.Fee || !ValidTransferAccounts(v.From, v.To) {
+			return errors.New("invalid transfer")
 		}
 	}
 	if len(refunds) > 0 {

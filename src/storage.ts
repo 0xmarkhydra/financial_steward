@@ -1,4 +1,4 @@
-import type { FinanceData, Debt, Transaction, Payment, Budget, Preferences, Rollover, PhuongGroup, PhuongEntry, AgentMessage, CashPlan, Receivable } from './types';
+import type { FinanceData, Debt, Transaction, Payment, Budget, Preferences, Rollover, PhuongGroup, PhuongEntry, AgentMessage, CashPlan, Receivable, Transfer } from './types';
 import { EMPTY_DATA, DEBT_KINDS } from './types';
 export const STORAGE_KEY = 'financial-steward-v1';
 const obj=(x:unknown): x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
@@ -49,6 +49,11 @@ function validCardStatements(d:Record<string,unknown>):boolean {
 function validDebt(d:unknown): d is Debt {
   return obj(d)&&id(d.id)&&str(d.name,140)&&str(d.lender,140)&&typeof d.kind==='string'&&d.kind in DEBT_KINDS&&num(d.original)&&num(d.balance)&&d.balance<=d.original&&num(d.apr)&&d.apr<=1000&&num(d.minimum)&&(d.interestExpected===undefined||num(d.interestExpected))&&(d.interestDueDay===undefined||(typeof d.interestDueDay==='number'&&Number.isInteger(d.interestDueDay)&&d.interestDueDay>=1&&d.interestDueDay<=31))&&typeof d.dueDay==='number'&&Number.isInteger(d.dueDay)&&(d.dueDay>=1||(d.dueDay===0&&d.repaymentType==='flexible'&&d.minimum===0&&d.kind!=='card'&&d.kind!=='installment'&&!d.installments))&&d.dueDay<=31&&date(d.createdAt)&&str(d.note,2000)&&validInstallments(d)&&validCardStatements(d)&&(d.origin===undefined||['opening_spent','opening_remaining','new_cash','non_cash'].includes(String(d.origin)))&&(d.repaymentType===undefined||['interest_only','installment','flexible'].includes(String(d.repaymentType)))&&(d.origin==='new_cash'?(num(d.cashReceived)&&Number.isInteger(d.cashReceived)&&d.cashReceived>0&&d.cashReceived<=d.original):(d.cashReceived===undefined||d.cashReceived===0));
 }
+function validTransfer(t:unknown):t is Transfer {
+ const account=(v:unknown):v is string=>str(v,140)&&v.length>0&&v.trim().split(/\s+/).join(' ')===v&&new TextEncoder().encode(v).length<=140&&!v.includes('\0');
+ return obj(t)&&id(t.id)&&date(t.date)&&account(t.from)&&account(t.to)&&t.from.toLowerCase()!==t.to.toLowerCase()
+   &&typeof t.amount==='number'&&Number.isSafeInteger(t.amount)&&t.amount>0&&typeof t.fee==='number'&&Number.isSafeInteger(t.fee)&&t.fee>=0&&t.amount+t.fee<=9e15;
+}
 function validTransaction(t:unknown):t is Transaction {
   return obj(t)&&id(t.id)&&(t.refundOf===undefined||(t.type==='income'&&id(t.refundOf)))&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
     (t.need===undefined||((t.type==='expense'||t.refundOf!==undefined)&&['essential','flexible'].includes(String(t.need))))&&
@@ -77,7 +82,8 @@ function validReceivable(v:unknown):v is Receivable {
 }
 // ponytail: this mirrors the v1 server schema; update it when server fields change.
 const backupFields:Record<string,string[]>={
-  root:['version','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
+  transfers:['id','date','from','to','amount','fee'],
+  root:['version','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
@@ -134,6 +140,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
     if(input.format!=='financial-steward-finance'||Object.keys(input).some(key=>!['format','version','finance'].includes(key))||!obj(input.finance)||!Object.hasOwn(input.finance,'cashOpening')||!['receivables','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'].every(key=>Array.isArray((input.finance as Record<string,unknown>)[key])))throw new Error('Bản sao lưu không đầy đủ hoặc không hỗ trợ. Không thay đổi dữ liệu.');
     const error=backupError(input.finance);
     if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
+    if(current.transfers?.length&&!Array.isArray(input.finance.transfers))throw new Error('Bản sao lưu thiếu chuyển nội bộ. Không thay đổi dữ liệu.');
     const finance={...input.finance};
     if(finance.cashOpening===null)delete finance.cashOpening;
     return validateRestored(parseData(finance));
@@ -152,6 +159,8 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!input.debts.every(validDebt)||!input.transactions.every(validTransaction)||!input.payments.every(validPayment)||!input.budgets.every(validBudget))throw new Error('Tệp có dữ liệu không hợp lệ.');
   const debts=input.debts as Debt[];const transactions=input.transactions as Transaction[];const payments=input.payments as Payment[];const budgets=input.budgets as Budget[];
   const uniques=(ids:string[])=>new Set(ids).size===ids.length;
+  const transfers=input.transfers===undefined?[]:input.transfers;
+  if(!Array.isArray(transfers)||transfers.length>10000||!transfers.every(validTransfer)||!uniques([...transactions,...transfers].map(t=>t.id)))throw new Error('Chuyển nội bộ không hợp lệ.');
   const available=new Map(transactions.filter(t=>t.type==='expense').map(t=>[t.id,{...t}]));
   for(const t of transactions)if(t.refundOf){
     const source=available.get(t.refundOf);
@@ -176,7 +185,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
   const opening=input.cashOpening;
   if(opening!==undefined&&(!obj(opening)||!date(opening.date)||!num(opening.amount)||!Number.isInteger(opening.amount)))throw new Error('Số dư đầu ngày không hợp lệ.');
-  return {version:1,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
+  return {version:1,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
 }
 export function loadData():FinanceData {
   try {const raw=localStorage.getItem(STORAGE_KEY);return raw?parseData(JSON.parse(raw)):structuredClone(EMPTY_DATA);}
@@ -184,7 +193,7 @@ export function loadData():FinanceData {
 }
 export function saveData(data:FinanceData):void {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
 export function exportData(data:FinanceData):void {
-  const finance={...data,cashOpening:data.cashOpening===undefined?null:data.cashOpening,receivables:data.receivables===undefined?[]:data.receivables,rollovers:data.rollovers===undefined?[]:data.rollovers,phuongGroups:data.phuongGroups===undefined?[]:data.phuongGroups,phuongEntries:data.phuongEntries===undefined?[]:data.phuongEntries,agentChat:data.agentChat===undefined?[]:data.agentChat,cashPlans:data.cashPlans===undefined?[]:data.cashPlans};
+  const finance={...data,transfers:data.transfers??[],cashOpening:data.cashOpening===undefined?null:data.cashOpening,receivables:data.receivables===undefined?[]:data.receivables,rollovers:data.rollovers===undefined?[]:data.rollovers,phuongGroups:data.phuongGroups===undefined?[]:data.phuongGroups,phuongEntries:data.phuongEntries===undefined?[]:data.phuongEntries,agentChat:data.agentChat===undefined?[]:data.agentChat,cashPlans:data.cashPlans===undefined?[]:data.cashPlans};
   const backup={format:'financial-steward-finance',version:2,finance};
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='financial-steward-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

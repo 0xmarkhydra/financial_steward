@@ -37,7 +37,7 @@ type aiAction struct {
 
 func aiWritable(name string) bool {
 	switch name {
-	case "record_transaction", "record_loan_given", "set_budget", "create_cash_plan":
+	case "record_transaction", "record_transfer", "record_loan_given", "set_budget", "create_cash_plan":
 		return true
 	}
 	return false
@@ -613,6 +613,15 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	}
 	amount, _ := args["amount"].(float64)
 	switch tool {
+	case "record_transfer":
+		from, _ := args["from"].(string)
+		to, _ := args["to"].(string)
+		if !finance.ValidTransferAccounts(from, to) {
+			return "Bạn chuyển từ ví hoặc tài khoản nào sang ví nào của mình?"
+		}
+		if amount <= 0 {
+			return "Bạn đã chuyển bao nhiêu, chưa tính phí?"
+		}
 	case "record_refund":
 		id, _ := args["transactionId"].(string)
 		original, left := refundBalance(d, id)
@@ -748,7 +757,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "record_transaction" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		if call.Name == "record_transactions" {
@@ -878,7 +887,7 @@ func agentRecords(result any, seen map[string]string) string {
 		case map[string]any:
 			if id, ok := x["id"].(string); ok && id != "" {
 				var parts []string
-				for _, k := range []string{"name", "borrower", "title", "category", "date", "dueDate", "amount", "balance", "principal", "interest", "fee"} {
+				for _, k := range []string{"name", "from", "to", "borrower", "title", "category", "date", "dueDate", "amount", "balance", "principal", "interest", "fee"} {
 					switch val := x[k].(type) {
 					case string:
 						if val != "" {
@@ -912,7 +921,7 @@ func lookupKind(args map[string]any, seen map[string]string) string {
 		switch args["kind"] {
 		case "loan_receipt":
 			return "receivable"
-		case "payment", "transaction", "phuong_entry":
+		case "payment", "transaction", "transfer", "phuong_entry":
 			return args["kind"].(string)
 		}
 	}

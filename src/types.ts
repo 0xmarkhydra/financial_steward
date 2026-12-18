@@ -23,8 +23,9 @@ export interface PhuongEntry { id:string; groupId:string; date:string; round:num
 export interface AgentMessage {id:string; role:'user'|'assistant';content:string;createdAt:string;}
 export interface CashPlan {id:string;title:string;direction:'in'|'out';amount:number;dueDate:string;status:'planned'|'completed'|'cancelled';note:string;completedAt?:string;linkedTransactionId?:string;}
 export interface Receivable {id:string;borrower:string;amount:number;date:string;dueDate?:string;note:string;receipts:{id:string;amount:number;interest?:number;date:string}[];}
-export interface FinanceData { cashOpening?:CashOpening; receivables?:Receivable[]; version: 1; debts: Debt[]; transactions: Transaction[]; payments: Payment[]; budgets: Budget[]; preferences: Preferences; rollovers?:Rollover[]; phuongGroups?:PhuongGroup[]; phuongEntries?:PhuongEntry[]; agentChat?:AgentMessage[]; cashPlans?:CashPlan[]; }
+export interface Transfer {id:string;date:string;from:string;to:string;amount:number;fee:number;}
+export interface FinanceData { transfers?:Transfer[]; cashOpening?:CashOpening; receivables?:Receivable[]; version: 1; debts: Debt[]; transactions: Transaction[]; payments: Payment[]; budgets: Budget[]; preferences: Preferences; rollovers?:Rollover[]; phuongGroups?:PhuongGroup[]; phuongEntries?:PhuongEntry[]; agentChat?:AgentMessage[]; cashPlans?:CashPlan[]; }
 export const EXPENSE_CATEGORIES = ['Ăn uống','Nhà ở','Đi lại','Mua sắm','Sức khỏe','Gia đình','Học tập','Giải trí','Hóa đơn','Khác'];
 export const INCOME_CATEGORIES = ['Lương','Kinh doanh','Dự án','Đầu tư','Thưởng','Khác'];
-export const EMPTY_DATA: FinanceData = { version: 1, debts: [], transactions: [], payments: [], budgets: [], receivables:[], phuongGroups:[], phuongEntries:[], agentChat:[], cashPlans:[], preferences: {monthlyIncome: 0, essentials: 0, reserve: 0, strategy: 'avalanche'} };
+export const EMPTY_DATA: FinanceData = { version: 1, transfers: [], debts: [], transactions: [], payments: [], budgets: [], receivables:[], phuongGroups:[], phuongEntries:[], agentChat:[], cashPlans:[], preferences: {monthlyIncome: 0, essentials: 0, reserve: 0, strategy: 'avalanche'} };
 export const DEBT_KINDS: Record<DebtKind,string> = {bank:'Vay ngân hàng',card:'Thẻ tín dụng',personal:'Vay cá nhân',installment:'Trả góp',other:'Khoản khác'};

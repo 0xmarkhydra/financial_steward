@@ -38,9 +38,10 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List recorded debts, receivables, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("debt", "receivable", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
+	add("list_financial_records", "List recorded debts, receivables, internal transfers, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
+	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
-	add("record_transaction", "Record actual income or expense only; never use for refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
+	add("record_transaction", "Record actual income or expense only; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
@@ -68,7 +69,7 @@ func mcpExtraTools() []any {
 	add("update_financial_preferences", "Update only provided budget assumptions. Do not invent missing income or reserves.", map[string]any{"monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
-	add("void_financial_record", "Remove an erroneous standalone transaction, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
+	add("void_financial_record", "Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
 	return tools
 }
 func isMCPExtra(name string) bool {
@@ -359,6 +360,10 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	amount := n("amount")
 	var output any
 	switch name {
+	case "record_transfer":
+		v := finance.Transfer{ID: recordID, From: s("from"), To: s("to"), Amount: int64(amount), Fee: int64(n("fee")), Date: date}
+		d.Transfers = append(d.Transfers, v)
+		output = v
 	case "record_refund":
 		for _, orig := range d.Transactions {
 			if orig.ID != s("transactionId") || orig.Type != "expense" {
@@ -925,6 +930,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		}
 		target := s("recordId")
 		switch s("kind") {
+		case "transfer":
+			for i, v := range d.Transfers {
+				if v.ID == target {
+					output = v
+					d.Transfers = append(d.Transfers[:i], d.Transfers[i+1:]...)
+					break
+				}
+			}
 		case "transaction":
 			for _, p := range d.CashPlans {
 				if p.LinkedTransactionID == target {
@@ -1147,6 +1160,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	switch name {
+	case "record_transfer":
+		v := record.(finance.Transfer)
+		changes := v.Postings()
+		result["accountChanges"] = changes
+		text := fmt.Sprintf("Đã ghi chuyển nội bộ · %s\n%s −%s · %s +%s\n", v.Date, v.From, vnd(float64(-changes[v.From])), v.To, vnd(float64(changes[v.To])))
+		if v.Fee > 0 {
+			text += "Chỉ tính phí " + vnd(float64(v.Fee)) + " vào chi tiêu."
+		} else {
+			text += "Tổng số dư không đổi."
+		}
+		result["debtReceipt"] = text
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
 		left := l.Amount
@@ -1234,6 +1258,8 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	switch args["kind"] {
 	case "debt":
 		records = d.Debts
+	case "transfer":
+		records = d.Transfers
 	case "receivable":
 		records = d.Receivables
 	case "transaction":

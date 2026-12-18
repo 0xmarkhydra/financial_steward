@@ -231,7 +231,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	if tool == "get_financial_summary" {
 		income, expense, paid := 0.0, 0.0, 0.0
 		month := now.Format("2006-01")
-		for _, v := range d.Transactions {
+		for _, v := range d.CashTransactions() {
 			if len(v.Date) < 7 || v.Date[:7] != month {
 				continue
 			}

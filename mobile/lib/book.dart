@@ -78,6 +78,10 @@ class Event {
   final int value;
   final bool done;
   final J raw;
+  bool get transfer => kind == 'transfers';
+  int get displayAmount => transfer ? numOf(raw['amount']) : value;
+  int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
+  String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
   Event(this.day, this.name, this.value, this.done, this.kind, this.raw);
 }
 
@@ -1039,6 +1043,9 @@ class Book {
       if (value != 0) out.add(Event(day, name, value, done, type, x));
     }
 
+    for (final x in items('transfers')) {
+      out.add(Event(x['date'], '${x["from"]} → ${x["to"]}', -numOf(x['fee']), true, 'transfers', x));
+    }
     for (final x in items('transactions')) {
       add(
         x,
@@ -1316,15 +1323,13 @@ class Book {
     if (now.hour < 12 && data['cashOpening'] == null) {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';
     }
-    final expenses = items('transactions').where((t) =>
-        spending(t) != 0 && t['date'] != null &&
-        (t['date'] as String).startsWith(date.substring(0, 7)) &&
-        (t['date'] as String).compareTo(date) <= 0);
-    final spent = total(expenses.where((t) => t['date'] == date).map(spending));
+    final expenses = rows.where((e) => e.spent != 0 &&
+        e.day.startsWith(date.substring(0, 7)) && e.day.compareTo(date) <= 0);
+    final spent = total(expenses.where((e) => e.day == date).map((e) => e.spent));
     if (now.hour < 18) {
       for (final budget in items('budgets')) {
         final limit = numOf(budget['limit']);
-        final used = total(expenses.where((t) => t['category'] == budget['category']).map(spending));
+        final used = total(expenses.where((e) => e.spendingCategory == budget['category']).map((e) => e.spent));
         if (limit > 0 && used >= limit * .8) {
           return 'Tháng này, ${budget['category']} đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }

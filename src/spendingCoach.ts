@@ -1,4 +1,4 @@
-import { spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
+import { cashTransactions, spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
 import type { FinanceData, Transaction } from './types';
 import { phuongMonthlyCommitment } from './phuong';
 
@@ -41,7 +41,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const [year,m]=month.split('-').map(Number);
   const daysInMonth=new Date(Date.UTC(year,m,0)).getUTCDate();
   const daysLeft=daysInMonth-day+1;
-  const current=data.transactions.filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
+  const current=cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
   const flexible=current.filter(t=>t.need!=='essential');
@@ -57,7 +57,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const triggerRecords=current.filter(t=>Boolean(t.need)&&Boolean(t.trigger));
   const impulseTotal=sum(current.filter(t=>t.trigger==='impulse'||t.trigger==='promotion'||t.trigger==='emotion'));
   const historicalMonths=[addMonths(month,-3),addMonths(month,-2),addMonths(month,-1)];
-  const historical=data.transactions.filter(t=>spending(t)&&historicalMonths.includes(monthKey(t.date)));
+  const historical=cashTransactions(data).filter(t=>spending(t)&&historicalMonths.includes(monthKey(t.date)));
   const completedMonths=new Set(historical.map(t=>monthKey(t.date))).size;
   const baseline=completedMonths?historical:current;
   const count=completedMonths||1;

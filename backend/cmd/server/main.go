@@ -616,10 +616,18 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
 	}
-	// Older web/mobile clients do not know receivables. Preserve omitted records
-	// rather than silently deleting AI-recorded loans in a whole-state update.
-	if data.Receivables == nil {
-		data.Receivables = previous.Receivables
+	// Older clients omit unknown collections. Only an explicit [] clears them.
+	if data.Receivables == nil || data.Transfers == nil {
+		if data.Receivables == nil {
+			data.Receivables = previous.Receivables
+		}
+		if data.Transfers == nil {
+			data.Transfers = previous.Transfers
+		}
+		if err := data.Validate(); err != nil {
+			fail(w, 400, "Dữ liệu không khớp sổ hiện tại.")
+			return
+		}
 		raw, err = json.Marshal(data)
 		if err != nil {
 			fail(w, 500, "Không thể lưu dữ liệu.")

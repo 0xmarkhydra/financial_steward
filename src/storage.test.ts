@@ -52,9 +52,12 @@ describe('legacy backup import', () => {
 
   it('round-trips nonempty records and opening balance in the versioned envelope', async () => {
     const before = current();
+    before.transfers=[{id:'transfer1',date:'2026-02-01',amount:50,fee:2,from:'Bank',to:'Ví'}];
     const backup = await exported(before);
     expect(() => parseData(backup)).toThrow();
     expect(parseData(backup, before)).toEqual(before);
+    delete backup.finance.transfers;
+    expect(()=>parseData(backup,before)).toThrow(/thiếu chuyển nội bộ/);
   });
 
   it('restores a v2 snapshot even after an existing record gains an optional field', async () => {

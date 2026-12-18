@@ -110,7 +110,7 @@ func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	if err != nil {
 		return err
 	}
-	return syncSpendIndex(ctx, tx, owner, rev, nil, d.Transactions, true)
+	return syncSpendIndex(ctx, tx, owner, rev, nil, d.CashTransactions(), true)
 }
 
 var spendZone = time.FixedZone("ICT", 7*3600)
@@ -186,7 +186,7 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	if err != nil {
 		return nil, err
 	}
-	if err = syncSpendIndex(ctx, tx, owner, rev, before.Transactions, after.Transactions, indexed != rev-1); err != nil {
+	if err = syncSpendIndex(ctx, tx, owner, rev, before.CashTransactions(), after.CashTransactions(), indexed != rev-1); err != nil {
 		return nil, err
 	}
 	rules, err := spendRules(ctx, tx, owner)

@@ -25,6 +25,22 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 		t.Fatal("accepted overpayment")
 	}
 }
+func TestInternalTransfer(t *testing.T) {
+	day := "2026-12-05"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: day, Amount: 5000000}
+	args := map[string]any{"requestKey": "transfer-1", "from": "Ngân hàng", "to": "Tiền mặt", "amount": 2e6}
+	if _, err := applyMCPWrite(&d, "record_transfer", args, "transfer1", day); err != nil || len(d.CashTransactions()) != 0 || *finance.CurrentCash(d, day) != 5e6 {
+		t.Fatal(err, d)
+	}
+	for _, to := range []string{"", "ngân HÀNG", "Ngân  hàng"} {
+		args["to"] = to
+		bad := d
+		if _, err := applyMCPWrite(&bad, "record_transfer", args, "transfer2", day); err == nil {
+			t.Fatal("invalid destination", to)
+		}
+	}
+}
 func TestRefundMonth(t *testing.T) {
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{{ID: "buy", Date: "2026-11-30", Amount: 100000, Type: "expense", Category: "Giày", Need: "flexible"}}

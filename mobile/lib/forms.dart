@@ -695,7 +695,7 @@ extension Panels on Home {
       if (ok != true || !mounted || b.userId != owner) return;
       await prefs.setBool(key, !enabled);
       if (mounted && b.userId == owner) await refreshNotifications();
-    }), 'Hỏi theo lịch thanh toán, ngân sách và chi tiêu'),
+    }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
     if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(
@@ -2251,9 +2251,11 @@ extension Panels on Home {
   }
   bool expensive(J x) => numOf(x['balance']) > 0 && apr(x) >= highRate;
 
+  String rateLabel(num rate) => rate.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
+
   Widget rateBadge(J x) {
     final high = expensive(x);
-    final rate = apr(x).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
+    final rate = rateLabel(apr(x));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(

@@ -6,8 +6,9 @@ final _receiptCommand = RegExp(
 
 extension ReceiptConversation on Home {
   Widget loanTerms(String text, Color color) {
+    text = text.replaceFirst(RegExp(r'^Không tính lãi(?= · Trả linh hoạt|$)', multiLine: true), 'Không tính lãi · 0%/năm');
     final style = TextStyle(color: color, fontSize: 14, height: 1.45);
-    final rate = RegExp(r'^Lãi suất[^\n%]*?(\d+(?:[,.]\d+)?)%/năm.*$', multiLine: true).firstMatch(text);
+    final rate = RegExp(r'^(?:Lãi suất|Không tính lãi)[^\n%]*?(\d+(?:[,.]\d+)?)%/năm.*$', multiLine: true).firstMatch(text);
     if (rate == null) return Text(text, style: style);
     final high = double.parse(rate[1]!.replaceAll(',', '.')) >= Panels.highRate;
     final tone = high ? red : chatInk;
@@ -234,6 +235,8 @@ extension ReceiptConversation on Home {
                   style: TextStyle(color: muted, fontSize: 13, height: 1.4),
                 ),
               ),
+            if (report['type'] == 'savings' && !hide)
+              TextButton(onPressed: busy || aiBusy ? null : savingsGoals, child: const Text('Xem mục tiêu')),
             if (more > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -299,10 +302,18 @@ extension ReceiptConversation on Home {
     }
     if (card['type'] == 'debt') {
       final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
+      var terms = card['detail'] as String? ?? '';
+      if (!hide && debt != null && !terms.contains('%/năm') && !terms.contains('Không tính lãi')) {
+        final rate = apr(debt);
+        if (rate > 0 || debt['interestFree'] == true || debt['fixedPlan']?['estimatedAnnualRate'] == 0) {
+          final estimate = (debt['apr'] as num? ?? 0) == 0 && debt['interestFree'] != true;
+          terms += '\nLãi suất hiện tại ${estimate ? "≈ " : ""}${rateLabel(rate)}%/năm';
+        }
+      }
       return compactReceipt(
         card['title'], numOf(card['amount']), card['date'], card['status'],
         debt == null || aiBusy || busy ? null : () => manage('debts', debt),
-        debtTerms: hide ? '' : card['detail'] as String? ?? '',
+        debtTerms: hide ? '' : terms,
       );
     }
     final last = receiptCards.values.lastWhere((item) => item['id'] == key);

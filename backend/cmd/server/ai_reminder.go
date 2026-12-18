@@ -747,7 +747,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 		if tool == "query_savings_goals" {
-			c := savingsCard(d.SavingsGoals, sentAt.In(spendZone).Format(time.DateOnly))
+			c := savingsReport(d, sentAt)
 			proposal = reportReply(c)
 			report = &c
 		} else if tool == "query_net_worth" {

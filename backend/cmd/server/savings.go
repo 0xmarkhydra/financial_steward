@@ -114,7 +114,7 @@ func goalProgress(g finance.SavingsGoal, today string) string {
 
 func savingsCard(goals []finance.SavingsGoal, today string) financeCard {
 	var saved float64
-	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Title: "Đã dành cho mục tiêu", Status: "Tiết kiệm", Date: today, Detail: "Tiền vẫn thuộc số dư, đã trừ khỏi số có thể chi. Mức mỗi ngày tính cả hôm nay và ngày đến hạn."}
+	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Title: "Đã dành cho mục tiêu", Status: "Tiết kiệm", Date: today, Detail: "Tiền dành riêng vẫn thuộc số dư và không tính vào số có thể chi. Mức mỗi ngày tính cả hôm nay và ngày đến hạn."}
 	for _, g := range goals {
 		saved += g.Saved
 		c.Rows = append(c.Rows, cardRow{g.Name, g.Saved, "Mục tiêu " + strings.TrimPrefix(goalProgress(g, today), "Đã dành "+vnd(g.Saved)+" / ")})
@@ -123,5 +123,83 @@ func savingsCard(goals []finance.SavingsGoal, today string) financeCard {
 		c.Detail = "Chưa có mục tiêu. Thử nhắn “Tạo mục tiêu du lịch 10 triệu”."
 	}
 	c.Amount = &saved
+	return c
+}
+
+// A snapshot of what is affordable now, not a forecast of future income.
+func savingsNotice(d finance.Data, now time.Time) *financeCard {
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	week := now.AddDate(0, 0, 7).Format(time.DateOnly)
+	var upcoming, overdue []finance.SavingsGoal
+	for _, g := range d.SavingsGoals {
+		if g.Saved >= g.Target || g.DueDate == "" || g.DueDate > week {
+			continue
+		}
+		if g.DueDate < today {
+			overdue = append(overdue, g)
+		} else {
+			upcoming = append(upcoming, g)
+		}
+	}
+	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today}
+	if len(upcoming) == 0 {
+		if len(overdue) == 0 {
+			return nil
+		}
+		g := slices.MaxFunc(overdue, func(a, b finance.SavingsGoal) int { return strings.Compare(a.DueDate, b.DueDate) })
+		if g.DueDate < now.AddDate(0, 0, -1).Format(time.DateOnly) && now.Weekday() != time.Sunday {
+			return nil
+		}
+		c.Status = "Đã quá hạn"
+		c.Title = g.Name
+		c.Rows = []cardRow{{"Còn thiếu", g.Target - g.Saved, ""}}
+		c.Detail = "Bạn đã dành thêm tiền hay muốn đổi ngày hoàn thành?"
+		return &c
+	}
+	slices.SortStableFunc(upcoming, func(a, b finance.SavingsGoal) int { return strings.Compare(a.DueDate, b.DueDate) })
+	first := upcoming[0]
+	due, _ := time.Parse(time.DateOnly, first.DueDate)
+	c.Status = "Sắp đến hạn · " + due.Format("02/01")
+	if first.DueDate == today {
+		c.Status = "Đến hạn hôm nay"
+	}
+	c.Title = first.Name
+	left := first.Target - first.Saved
+	c.Rows = []cardRow{{"Còn thiếu", left, ""}}
+	total := left
+	for _, g := range upcoming[1:] {
+		total += g.Target - g.Saved
+	}
+	if len(upcoming) > 1 {
+		c.Title = fmt.Sprintf("%d mục tiêu · Gần nhất: %s", len(upcoming), first.Name)
+		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Cả %d mục tiêu trong 7 ngày tới", len(upcoming)), total, "Đã gồm khoản trên"})
+	}
+	r := calculateRoom(d, now)
+	switch {
+	case r.Cash == nil:
+		c.Detail = "Chưa có số dư tổng để tính phần có thể dành thêm. Bạn muốn cập nhật số dư không?"
+	case r.Spendable == nil:
+		c.Detail = "Cần kiểm tra lịch trả trước khi dành thêm tiền. " + r.question
+	default:
+		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", *r.Spendable, "Sau các khoản phải trả, thiết yếu và dự phòng"})
+		if total > *r.Spendable {
+			c.Status = "Có nguy cơ trễ · " + due.Format("02/01")
+			if len(upcoming) > 1 {
+				c.Status = "Có nguy cơ trễ · 7 ngày tới"
+			}
+			c.Detail = "Nếu chỉ dùng tiền có thể chi hiện tại, còn thiếu " + vnd(total-*r.Spendable) + ". Bạn muốn điều chỉnh mục tiêu nào?"
+		} else {
+			c.Detail = "Bạn đã dành thêm cho " + first.Name + " chưa?"
+		}
+	}
+	return &c
+}
+
+func savingsReport(d finance.Data, now time.Time) financeCard {
+	c := savingsCard(d.SavingsGoals, now.In(spendZone).Format(time.DateOnly))
+	if n := savingsNotice(d, now); n != nil {
+		c.Detail += "\n" + n.Status + " · " + n.Title + ". " + n.Detail
+	}
 	return c
 }

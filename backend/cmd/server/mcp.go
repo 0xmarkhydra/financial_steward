@@ -224,7 +224,7 @@ func mcpFinanceOutput(d finance.Data, tool string) any {
 func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	if tool == "query_savings_goals" {
 		today := now.In(spendZone).Format(time.DateOnly)
-		c := savingsCard(d.SavingsGoals, today)
+		c := savingsReport(d, now)
 		return map[string]any{"asOf": today, "currency": "VND", "goals": d.SavingsGoals, "allocatedSavings": c.Amount, "card": c}
 	}
 	if tool == "query_net_worth" {

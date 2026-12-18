@@ -1362,6 +1362,29 @@ class Book {
     }
   }
 
+  Future<J?> savingsCheckIn(DateTime now) async {
+    final today = iso(now);
+    final week = iso(now.add(const Duration(days: 7)));
+    final yesterday = iso(now.subtract(const Duration(days: 1)));
+    if (!items('savingsGoals').any((g) {
+      final due = g['dueDate'];
+      return due is String && due.isNotEmpty && due.compareTo(week) <= 0 &&
+          (due.compareTo(yesterday) >= 0 || now.weekday == DateTime.sunday) &&
+          numOf(g['saved']) < numOf(g['target']);
+    })) return null;
+    final owner = userId, generation = sessionGeneration, rev = revision;
+    try {
+      final response = await api('state?view=savings-check-in&owner=${Uri.encodeQueryComponent(owner)}');
+      final n = response['notice'];
+      if (isReminderSession(generation, owner) && revision == rev && response['revision'] == rev &&
+          n is J && n['date'] == today && n['type'] == 'savings' &&
+          n['title'] is String && n['status'] is String && n['detail'] is String) return n;
+    } catch (_) {
+      // Offline: keep the regular local check-in.
+    }
+    return null;
+  }
+
   String? checkIn(DateTime now) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);

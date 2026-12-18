@@ -151,3 +151,31 @@ func TestRoomIntent(t *testing.T) {
 		}
 	}
 }
+
+func TestSavingsNotice(t *testing.T) {
+	now := time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)
+	d := finance.Empty()
+	d.SavingsGoals = []finance.SavingsGoal{
+		{Name: "Đủ", Target: 1e6, Saved: 1e6, DueDate: "2026-12-31"},
+		{Name: "Du lịch", Target: 4e6, Saved: 1e6, DueDate: "2027-01-07"},
+		{Name: "Xe", Target: 3e6, DueDate: "2026-12-31"},
+		{Name: "Nhà", Target: 50e6, DueDate: "2027-01-08"},
+	}
+	if c := savingsNotice(d, now); c == nil || !strings.Contains(c.Detail, "số dư tổng") {
+		t.Fatal(c)
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-31", Amount: 8e6}
+	d.Preferences.Reserve = 1e6
+	c := savingsNotice(d, now)
+	if c == nil || c.Date != "2026-12-31" || !strings.Contains(c.Title, "Xe") || len(c.Rows) != 3 || c.Rows[1].Amount != 6e6 || c.Rows[2].Amount != 5e6 || !strings.Contains(c.Detail, "1.000.000") {
+		t.Fatal(c)
+	}
+	d.SavingsGoals = d.SavingsGoals[:1]
+	if savingsNotice(d, now) != nil {
+		t.Fatal("completed")
+	}
+	d.SavingsGoals[0].Saved = 0
+	if savingsNotice(d, now.AddDate(0, 0, 1)).Status != "Đã quá hạn" || savingsNotice(d, now.AddDate(0, 0, 2)) != nil {
+		t.Fatal("overdue cadence")
+	}
+}

@@ -502,7 +502,7 @@ void main() {
     expect(home.chat.first, contains('chưa có xác nhận'));
     expect(find.text('Shinhan'), findsOneWidget);
     expect(find.text('50.000.000 ₫'), findsOneWidget);
-    expect(find.text('Không tính lãi'), findsOneWidget);
+    expect(find.text('Không tính lãi · 0%/năm'), findsOneWidget);
   });
   for (final fixed in [false, true]) {
     testWidgets('Thẻ nợ hẹp (cố định: $fixed): không lặp tên, tách dư nợ, kỳ trả và lãi', (t) async {
@@ -543,7 +543,8 @@ void main() {
             lessThan(t.getTopLeft(find.textContaining('Lãi còn lại:')).dy));
         expect(find.textContaining('Chưa rõ tiền lãi'), findsNothing);
       } else {
-        expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25\nKhông tính lãi'), findsOneWidget);
+        expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25'), findsOneWidget);
+        expect(find.text('Không tính lãi · 0%/năm'), findsOneWidget);
       }
       await t.tap(find.text('Hủy'));
       await t.pumpAndSettle();

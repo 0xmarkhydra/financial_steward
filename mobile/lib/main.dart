@@ -130,32 +130,47 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   String? checkInPrompt;
   bool viewingHistory = false;
 
-  Future<void> offerCheckIn() async {
+  bool checkingIn = false;
+
+  Future<void> offerCheckIn({DateTime? at}) async {
     final owner = b.userId, generation = b.sessionGeneration;
-    if (owner.isEmpty || b.demo) return;
-    final prefs = await b.checkInPreferences();
-    if (prefs == null) return;
-    final key = 'cu.checkIn.$owner';
-    if (!mounted || !active || !b.isReminderSession(generation, owner) ||
+    if (checkingIn || owner.isEmpty || b.demo) return;
+    final now = at ?? DateTime.now().toUtc().add(const Duration(hours: 7));
+    if (now.hour < 8 || now.hour >= 22) return;
+    checkingIn = true;
+    try {
+      final prefs = await b.checkInPreferences();
+      if (prefs == null) return;
+      final key = 'cu.checkIn.$owner';
+      final epoch = aiEpoch, revision = b.revision, length = chat.length;
+      bool blocked() => epoch != aiEpoch || revision != b.revision || length != chat.length ||
+          !mounted || !active || !b.isReminderSession(generation, owner) ||
         prefs.getBool(key) == false || lifecycle != AppLifecycleState.resumed ||
         busy || aiBusy || deviceLocked || obscured || hide || viewingHistory ||
         tab != 2 || dictating || message.text.isNotEmpty || entryScope != null ||
         entryDay != null || chatFiles.isNotEmpty || pendingPhotos.isNotEmpty ||
-        composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true) return;
-    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
-    final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
-    if (prefs.getString('$key.slot') == slot ||
-        now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
-    final prompt = b.checkIn(now);
-    if (prompt == null || chat.lastOrNull == prompt) return;
-    update(() {
-      checkInPrompt = prompt;
-      chat.add(prompt);
-    });
-    await prefs.setString('$key.slot', slot);
-    await prefs.setInt('$key.last', now.millisecondsSinceEpoch);
+        composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
+      final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
+      if (blocked() || prefs.getString('$key.slot') == slot ||
+          now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
+      final notice = now.hour >= 12 && prefs.getString('$key.savings') != iso(now)
+          ? await b.savingsCheckIn(now) : null;
+      if (blocked()) return;
+      final prompt = notice == null ? b.checkIn(now)
+          : "Tiết kiệm · ${notice['title']} · ${notice['status']}. ${notice['detail']}";
+      if (prompt == null || chat.lastOrNull == prompt) return;
+      update(() {
+        checkInPrompt = prompt;
+        if (notice != null) reportCards[chat.length] = notice;
+        chat.add(prompt);
+      });
+      if (notice != null) await prefs.setString('$key.savings', iso(now));
+      await prefs.setString('$key.slot', slot);
+      await prefs.setInt('$key.last', now.millisecondsSinceEpoch);
+    } finally {
+      checkingIn = false;
+    }
   }
-
 
   void checkChatDay() {
     midnight?.cancel();
@@ -3688,7 +3703,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['interestExpected'] == 0) 'Không tính lãi · 0%/năm',
       if (!fixed && args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
         args['repaymentType'] == 'installment'
-            ? 'Để tính lãi suất (%/năm), cần mức trả cố định, số kỳ còn lại và phí.'
+            ? 'Để tính lãi suất (%/năm), bạn trả cố định bao nhiêu mỗi kỳ, còn mấy kỳ và có phí không?'
             : 'Chưa rõ lãi suất (%/năm)',
       if (numOf(args['interestExpected']) > 0) 'Lãi ${cash(numOf(args['interestExpected']))}/tháng',
       if ((args['apr'] as num? ?? 0) > 0)
@@ -4109,6 +4124,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             partial.value = buffer.toString();
         }
 
+        final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
         consume();
         update(() {
           aiBusy = true;
@@ -4155,7 +4171,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'consent': true,
               'mode': 'chat',
               'conversationId': conversationId,
-              if (file == null && scope == null && photo == null && checkInPrompt != null)
+              if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
               'toolEvents': true,
               if (b.nativeSession) 'monthlyReminders': true,

@@ -314,7 +314,7 @@ func debtReceiptTerms(v finance.Debt, quote string) string {
 		return text
 	}
 	if v.RepaymentType == "installment" {
-		return text + "\nĐể tính lãi suất (%/năm), cần mức trả cố định, số kỳ còn lại và phí."
+		return text + "\nĐể tính lãi suất (%/năm), bạn trả cố định bao nhiêu mỗi kỳ, còn mấy kỳ và có phí không?"
 	}
 	return text + "\nChưa rõ lãi suất (%/năm)"
 }

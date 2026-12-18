@@ -150,7 +150,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     if(!Number.isFinite(amount)||amount<=0||!date){setToast('Vui lòng nhập số tiền và ngày hợp lệ.');return;}
     const type=s(fd,'type') as EntryType;
     const need=s(fd,'need'),trigger=s(fd,'trigger');
-    const entry:Transaction={id:editingTransaction?.id||crypto.randomUUID(),type,amount,category:s(fd,'category'),date,note:s(fd,'note'),
+    const entry:Transaction={wallet:editingTransaction?.wallet,id:editingTransaction?.id||crypto.randomUUID(),type,amount,category:s(fd,'category'),date,note:s(fd,'note'),
       ...(type==='expense'&&['essential','flexible'].includes(need)?{need:need as NonNullable<Transaction['need']>}:{}),
       ...(type==='expense'&&['planned','impulse','promotion','emotion','social'].includes(trigger)?{trigger:trigger as NonNullable<Transaction['trigger']>}:{})};
     setData(prev=>({...prev,transactions:editingTransaction?prev.transactions.map(t=>t.id===editingTransaction.id?entry:t):[...prev.transactions,entry]}));

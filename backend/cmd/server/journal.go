@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"sort"
+	"strings"
 )
 
 // Journal entries are produced only after validated finance state updates.
@@ -85,6 +86,9 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 		add("receivable", l.ID, "Khoản phải thu: "+l.Borrower, left, l)
 	}
 	// Chat text is not replicated in the audit journal to minimize financial privacy exposure.
+	for _, w := range d.WalletOpenings {
+		add("wallet_opening", strings.ToLower(w.Name), "Số dư đầu ngày: "+w.Name, float64(w.Amount), w)
+	}
 	if d.CashOpening != nil {
 		add("cash_opening", "main", "Số dư tiền đầu ngày", d.CashOpening.Amount, d.CashOpening)
 	}

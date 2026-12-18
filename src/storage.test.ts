@@ -52,6 +52,7 @@ describe('legacy backup import', () => {
 
   it('round-trips nonempty records and opening balance in the versioned envelope', async () => {
     const before = current();
+    before.walletOpenings=[{name:"Bank",date:"2026-02-01",amount:52}];
     before.transfers=[{id:'transfer1',date:'2026-02-01',amount:50,fee:2,from:'Bank',to:'Ví'}];
     const backup = await exported(before);
     expect(() => parseData(backup)).toThrow();

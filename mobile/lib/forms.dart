@@ -1460,6 +1460,10 @@ extension Panels on Home {
                 for (final e in options.entries)
                   DropdownButtonFormField<String>(
                     initialValue: v[e.key],
+                    isExpanded: true,
+                    decoration: e.key == 'wallet'
+                        ? const InputDecoration(labelText: 'Ví')
+                        : const InputDecoration(),
                     items: [
                       for (final o in e.value)
                         DropdownMenuItem(value: o, child: Text(o)),
@@ -1669,6 +1673,8 @@ extension Panels on Home {
     }
     final planned = old != null && !old.done;
     final k = planned ? 'cashPlans' : 'transactions';
+    const none = '—';
+    final wallets = old == null || planned ? <String>[] : b.walletBalances(b.today, events).keys.toList();
     form(
       old == null ? 'Thêm giao dịch' : 'Sửa giao dịch',
       {'title': 'Tên giao dịch', 'amount': 'Số tiền', 'note': 'Ghi chú'},
@@ -1692,6 +1698,11 @@ extension Panels on Home {
             'status': 'planned',
           },
         };
+        if (v['wallet'] == none) {
+          record.remove('wallet');
+        } else if (v['wallet'] != null) {
+          record['wallet'] = v['wallet'];
+        }
         final rows = data[target] ??= [];
         if (old != null) rows.removeWhere((x) => x['id'] == old.raw['id']);
         rows.add(record);
@@ -1703,6 +1714,8 @@ extension Panels on Home {
       },
       start: old == null ? date : DateTime.parse(old.day),
       options: {
+        if (wallets.isNotEmpty)
+          'wallet': {old?.raw['wallet'] as String? ?? none, none, ...wallets}.toList(),
         'type':
             (old?.value ?? (income ? 1 : -1)) > 0
                 ? ['Thu', 'Chi']

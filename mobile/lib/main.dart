@@ -1569,7 +1569,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     e.transfer
                         ? e.value == 0 ? 'Chuyển nội bộ' : 'Phí ${cash(-e.value)}'
                         : e.done
-                        ? 'Đã xong'
+                        ? e.raw['wallet'] ?? 'Đã xong'
                         : positive
                         ? 'Chờ thu'
                         : 'Cần trả',
@@ -1792,6 +1792,40 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  void wallets() {
+    final balances = b.walletBalances(b.today, events);
+    void askWallet([String? name]) {
+      Navigator.pop(page);
+      if (aiBusy || message.text.isNotEmpty || chatFiles.isNotEmpty || entryPhoto != null) {
+        go(2);
+        return;
+      }
+      startTool('set_wallet_balance');
+      if (name != null) {
+        final prompt = 'Số dư $name hiện tại là ';
+        message.value = TextEditingValue(text: prompt,
+            selection: TextSelection.collapsed(offset: prompt.length));
+      }
+    }
+    sheet('Ví của tôi', [
+      txt('Số dư theo giao dịch đã gán ví. Cập nhật từng ví không thay đổi số dư tổng.', 13, muted),
+      for (final w in balances.entries)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(w.key, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: txt(w.value == null ? 'Chưa có số dư' : cash(w.value),
+              16, (w.value ?? 0) < 0 && !hide ? red : ink, FontWeight.w700),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => askWallet(w.key),
+        ),
+      gap(10),
+      FilledButton.icon(onPressed: () => askWallet(), icon: const Icon(Icons.add_rounded),
+          label: const Text('Cập nhật ví với Cú')),
+      gap(8),
+      txt('Ví dụ: “VCB còn 5 triệu” hoặc “Ăn sáng 40k từ tiền mặt”.', 13, muted),
+    ]);
+  }
+
   Widget ledger() {
     final a =
         month
@@ -1803,7 +1837,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     !x.done && x.value < 0,
                     x.done,
                   ][filter] &&
-                  x.name.toLowerCase().contains(query.toLowerCase()),
+                  '${x.name} ${x.raw['wallet'] ?? ''}'.toLowerCase().contains(query.toLowerCase()),
             )
             .toList();
     final groups = <String, List<Event>>{};
@@ -1832,6 +1866,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ),
         gap(10),
         ledgerOverview(income, expense),
+        if (!b.demo)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.account_balance_wallet_outlined),
+            title: const Text('Ví của tôi'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: wallets,
+          ),
         gap(18),
         modules(),
         gap(20),
@@ -2274,6 +2316,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   String toolSummary() => activeTools.map((tool) => switch (tool) {
+      'set_wallet_balance' => 'Cập nhật ví',
       'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
       'get_financial_summary' => 'Tổng hợp tài chính',
@@ -2320,7 +2363,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'get_financial_summary' => 'Đang tổng hợp thu chi…',
               'suggest_spending_budget' => 'Đang tính ngân sách…',
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
-              'set_cash_opening' => 'Đang kiểm tra số dư…',
+              'set_wallet_balance' || 'set_cash_opening' => 'Đang kiểm tra số dư…',
               'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
               'estimate_installment_interest' => 'Đang tính lãi trả góp…',
               'estimate_debt_payoff' => 'Đang tính số tiền tất toán…',
@@ -2538,6 +2581,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'estimate_debt_payoff': 'Ước tính tất toán',
     'get_phuong_projection': 'Dự tính kỳ phường',
     'update_debt': 'Sửa khoản nợ',
+    'set_wallet_balance': 'Số dư từng ví',
     'set_cash_opening': 'Số dư đầu ngày',
     'set_debt_installments': 'Lịch trả góp',
     'set_debt_payoff_terms': 'Phí tất toán',
@@ -3441,6 +3485,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
     final date = when == null ? '' : '${dm(when)}/${when.year}';
     const fields = {
+      'wallet': 'Ví',
       'reason': 'Lý do',
       'strategy': 'Chiến lược',
       'source': 'Nguồn xác minh',
@@ -3536,7 +3581,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (targetName != null && args['category'] != null)
         'Danh mục mới: ${args["category"]}',
       for (final row in (args['items'] as List? ?? []))
-        "${row['date']} · ${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
+        "${row['date']} · ${row['wallet'] == null ? '' : "${row['wallet']} · "}${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
       for (final row in (args['installments'] as List? ?? []))
         "${row['date']} · Gốc ${money(numOf(row['principal']))} · Lãi ${money(numOf(row['interest']))} · Phí ${money(numOf(row['fee']))}",
       if (args['date'] != null && args['dueDate'] != null)
@@ -3570,6 +3615,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (args['kind'] != null && args['kind'] != args['repaymentType']) values[args['kind']],
         if (args['repaymentType'] != null) values[args['repaymentType']],
         if (args['origin'] != null) values[args['origin']],
+        if (args['wallet'] != null) 'Ví: ${args['wallet']}',
       ].join(' · '),
       [
         if (monthly > 0) '${fixed ? 'Cố định' : 'Tối thiểu'} ${cash(monthly)}/tháng',

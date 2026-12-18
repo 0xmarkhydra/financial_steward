@@ -25,6 +25,44 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 		t.Fatal("accepted overpayment")
 	}
 }
+func TestWalletReconciliation(t *testing.T) {
+	d := finance.Empty()
+	day := "2026-12-10"
+	d.CashOpening = &finance.CashOpening{Date: day, Amount: 8e6}
+	write := func(name, id string, args map[string]any) {
+		t.Helper()
+		args["requestKey"] = "wallet-" + id
+		if _, err := applyMCPWrite(&d, name, args, id, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("record_transfer", "transfer", map[string]any{"from": "VCB", "to": "Ví", "amount": 2e6, "fee": 3000.0})
+	for _, name := range []string{"VCB", "vcb"} {
+		write("set_wallet_balance", name, map[string]any{"wallet": name, "amount": 5e6})
+	}
+	if len(d.WalletOpenings) != 1 || d.WalletOpenings[0].Amount != 7003000 || *finance.CurrentCash(d, day) != 7997000 {
+		t.Fatal(d)
+	}
+	write("record_transaction", "tea", map[string]any{"type": "expense", "category": "Trà", "amount": 4e4})
+	check := func(want int64) {
+		t.Helper()
+		rows := d.WalletBalances(day)
+		if len(rows) != 2 || rows[0].Name != "VCB" || *rows[0].Balance != want || rows[1].Balance != nil {
+			t.Fatal(rows)
+		}
+	}
+	check(5e6)
+	write("correct_transaction", "edit", map[string]any{"transactionId": "tea", "wallet": "vCb", "reason": "đúng ví", "confirmed": true})
+	check(4960000)
+	if *finance.CurrentCash(d, day) != 7957000 {
+		t.Fatal(d)
+	}
+	write("void_financial_record", "delete", map[string]any{"kind": "transaction", "recordId": "tea", "reason": "trùng", "confirmed": true})
+	check(5e6)
+	if d.SetWalletBalance("VCB 123456789", day, 5e6) == nil {
+		t.Fatal("accepted bank number")
+	}
+}
 func TestInternalTransfer(t *testing.T) {
 	day := "2026-12-05"
 	d := finance.Empty()

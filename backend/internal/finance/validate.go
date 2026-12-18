@@ -26,6 +26,7 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
+	Wallet           string          `json:"wallet,omitempty"`
 	FixedPlan        *FixedPlan      `json:"fixedPlan,omitempty"`
 	InterestFree     bool            `json:"interestFree,omitempty"`
 	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
@@ -49,6 +50,7 @@ type Debt struct {
 	Note             string          `json:"note"`
 }
 type Transaction struct {
+	Wallet   string  `json:"wallet,omitempty"`
 	RefundOf string  `json:"refundOf,omitempty"`
 	ID       string  `json:"id"`
 	Type     string  `json:"type"`
@@ -72,6 +74,7 @@ func (t Transaction) Spending() float64 {
 }
 
 type Payment struct {
+	Wallet     string  `json:"wallet,omitempty"`
 	CardMethod string  `json:"cardMethod,omitempty"`
 	ID         string  `json:"id"`
 	DebtID     string  `json:"debtId"`
@@ -133,6 +136,7 @@ type PhuongGroup struct {
 	Note           string             `json:"note"`
 }
 type PhuongEntry struct {
+	Wallet               string   `json:"wallet,omitempty"`
 	ID                   string   `json:"id"`
 	GroupID              string   `json:"groupId"`
 	ShareIndex           int      `json:"shareIndex,omitempty"`
@@ -163,12 +167,14 @@ type CashPlan struct {
 	LinkedTransactionID string  `json:"linkedTransactionId,omitempty"`
 }
 type LoanReceipt struct {
+	Wallet   string  `json:"wallet,omitempty"`
 	Interest float64 `json:"interest,omitempty"`
 	ID       string  `json:"id"`
 	Amount   float64 `json:"amount"`
 	Date     string  `json:"date"`
 }
 type Receivable struct {
+	Wallet   string        `json:"wallet,omitempty"`
 	ID       string        `json:"id"`
 	Borrower string        `json:"borrower"`
 	Amount   float64       `json:"amount"`
@@ -190,20 +196,21 @@ type Transfer struct {
 	Date   string `json:"date"`
 }
 type Data struct {
-	Transfers     []Transfer     `json:"transfers,omitempty"`
-	CashOpening   *CashOpening   `json:"cashOpening,omitempty"`
-	Receivables   []Receivable   `json:"receivables,omitempty"`
-	Version       int            `json:"version"`
-	Debts         []Debt         `json:"debts"`
-	Transactions  []Transaction  `json:"transactions"`
-	Payments      []Payment      `json:"payments"`
-	Budgets       []Budget       `json:"budgets"`
-	Rollovers     []Rollover     `json:"rollovers,omitempty"`
-	PhuongGroups  []PhuongGroup  `json:"phuongGroups,omitempty"`
-	PhuongEntries []PhuongEntry  `json:"phuongEntries,omitempty"`
-	AgentChat     []AgentMessage `json:"agentChat,omitempty"`
-	CashPlans     []CashPlan     `json:"cashPlans,omitempty"`
-	Preferences   Preferences    `json:"preferences"`
+	WalletOpenings []WalletOpening `json:"walletOpenings,omitempty"`
+	Transfers      []Transfer      `json:"transfers,omitempty"`
+	CashOpening    *CashOpening    `json:"cashOpening,omitempty"`
+	Receivables    []Receivable    `json:"receivables,omitempty"`
+	Version        int             `json:"version"`
+	Debts          []Debt          `json:"debts"`
+	Transactions   []Transaction   `json:"transactions"`
+	Payments       []Payment       `json:"payments"`
+	Budgets        []Budget        `json:"budgets"`
+	Rollovers      []Rollover      `json:"rollovers,omitempty"`
+	PhuongGroups   []PhuongGroup   `json:"phuongGroups,omitempty"`
+	PhuongEntries  []PhuongEntry   `json:"phuongEntries,omitempty"`
+	AgentChat      []AgentMessage  `json:"agentChat,omitempty"`
+	CashPlans      []CashPlan      `json:"cashPlans,omitempty"`
+	Preferences    Preferences     `json:"preferences"`
 }
 
 func Empty() Data {
@@ -254,6 +261,9 @@ func (d Data) Validate() error {
 	if d.CashOpening != nil && (!validDate(d.CashOpening.Date) || !amount(d.CashOpening.Amount)) {
 		return errors.New("invalid opening cash")
 	}
+	if err := d.validateWallets(); err != nil {
+		return err
+	}
 	p := d.Preferences
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
@@ -270,7 +280,7 @@ func (d Data) Validate() error {
 		}
 		switch v.Origin {
 		case "", "opening_spent", "opening_remaining", "non_cash":
-			if v.CashReceived != 0 {
+			if v.CashReceived != 0 || v.Wallet != "" {
 				return errors.New("historical or noncash debt must not create cash")
 			}
 		case "new_cash":

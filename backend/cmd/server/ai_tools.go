@@ -44,6 +44,7 @@ func aiWritable(name string) bool {
 }
 
 var entryTargets = map[string]string{
+	"set_wallet_balance":  "",
 	"correct_transaction": "transactionId", "record_refund": "transactionId",
 	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
 	"set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
@@ -613,10 +614,17 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	}
 	amount, _ := args["amount"].(float64)
 	switch tool {
+	case "set_wallet_balance":
+		if w, _ := args["wallet"].(string); !finance.ValidWallet(w) {
+			return "Bạn muốn cập nhật ví nào? Chỉ cần tên ví, không cần số tài khoản."
+		}
+		if args["amount"] == nil {
+			return "Số dư hiện tại của ví này là bao nhiêu?"
+		}
 	case "record_transfer":
 		from, _ := args["from"].(string)
 		to, _ := args["to"].(string)
-		if !finance.ValidTransferAccounts(from, to) {
+		if !finance.ValidTransferAccounts(from, to) || !finance.ValidWallet(from) || !finance.ValidWallet(to) {
 			return "Bạn chuyển từ ví hoặc tài khoản nào sang ví nào của mình?"
 		}
 		if amount <= 0 {
@@ -757,7 +765,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		if call.Name == "record_transactions" {
@@ -887,7 +895,7 @@ func agentRecords(result any, seen map[string]string) string {
 		case map[string]any:
 			if id, ok := x["id"].(string); ok && id != "" {
 				var parts []string
-				for _, k := range []string{"name", "from", "to", "borrower", "title", "category", "date", "dueDate", "amount", "balance", "principal", "interest", "fee"} {
+				for _, k := range []string{"name", "wallet", "from", "to", "borrower", "title", "category", "date", "dueDate", "amount", "balance", "principal", "interest", "fee"} {
 					switch val := x[k].(type) {
 					case string:
 						if val != "" {

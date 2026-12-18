@@ -83,17 +83,18 @@ function validReceivable(v:unknown):v is Receivable {
 // ponytail: this mirrors the v1 server schema; update it when server fields change.
 const backupFields:Record<string,string[]>={
   transfers:['id','date','from','to','amount','fee'],
-  root:['version','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
-  cashOpening:['date','amount'],receivables:['id','borrower','amount','date','dueDate','note','receipts'],receipts:['id','amount','interest','date'],
+  walletOpenings:['name','date','amount'],
+  root:['version','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
+  cashOpening:['date','amount'],receivables:['wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
-  debts:['fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
+  debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
-  transactions:['id','refundOf','type','amount','category','date','note','need','trigger'],payments:['id','debtId','date','period','principal','interest','fee','note','cardMethod'],
+  transactions:['wallet','id','refundOf','type','amount','category','date','note','need','trigger'],payments:['wallet','id','debtId','date','period','principal','interest','fee','note','cardMethod'],
   budgets:['category','limit'],preferences:['monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
-  phuongEntries:['id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
+  phuongEntries:['wallet','id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
   agentChat:['id','role','content','createdAt'],cashPlans:['id','title','direction','amount','dueDate','status','note','completedAt','linkedTransactionId'],
 };
 const moneyFields=new Set(['statementBalance','minimumDue','rolloverFee','amount','original','balance','minimum','interestExpected','cashReceived','principal','interest','fee','limit','monthlyIncome','essentials','reserve','contribution','payoutExpected','expectedNet','expectedIncrement','expectedWithheld','postPayoutIncrement','withheldContribution']);
@@ -140,6 +141,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
     if(input.format!=='financial-steward-finance'||Object.keys(input).some(key=>!['format','version','finance'].includes(key))||!obj(input.finance)||!Object.hasOwn(input.finance,'cashOpening')||!['receivables','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'].every(key=>Array.isArray((input.finance as Record<string,unknown>)[key])))throw new Error('Bản sao lưu không đầy đủ hoặc không hỗ trợ. Không thay đổi dữ liệu.');
     const error=backupError(input.finance);
     if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
+    if(current.walletOpenings?.length&&!Array.isArray(input.finance.walletOpenings))throw new Error('Bản sao lưu thiếu số dư ví.');
     if(current.transfers?.length&&!Array.isArray(input.finance.transfers))throw new Error('Bản sao lưu thiếu chuyển nội bộ. Không thay đổi dữ liệu.');
     const finance={...input.finance};
     if(finance.cashOpening===null)delete finance.cashOpening;
@@ -183,9 +185,14 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!Array.isArray(cashPlans)||cashPlans.length>10000||!cashPlans.every(validCashPlan)||!uniques(cashPlans.map(v=>v.id)))throw new Error('Lịch dự kiến thu/chi không hợp lệ.');
   const receivables=input.receivables===undefined?[]:input.receivables;
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
+  const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;
+  const validWallet=(w:unknown):w is string=>str(w,140)&&/\p{L}/u.test(w)&&!/\p{Cc}/u.test(w)&&w.trim().split(/\s+/).join(' ')===w&&(w.match(/\p{Nd}/gu)?.length??0)<=4;
+  if(!Array.isArray(walletOpenings)||walletOpenings.length>100||!walletOpenings.every(w=>obj(w)&&validWallet(w.name)&&date(w.date)&&typeof w.amount==='number'&&Number.isSafeInteger(w.amount)&&Math.abs(w.amount)<=9e15)||!uniques(walletOpenings.map(w=>w.name.toLowerCase())))throw new Error('Số dư ví không hợp lệ.');
+  const walletRows=[...transactions,...payments,...phuongEntries,...debts,...receivables,...receivables.flatMap(l=>l.receipts)];
+  if(walletRows.some(r=>r.wallet!==undefined&&!validWallet(r.wallet))||debts.some(d=>d.wallet&&d.origin!=='new_cash'))throw new Error('Ví giao dịch không hợp lệ.');
   const opening=input.cashOpening;
   if(opening!==undefined&&(!obj(opening)||!date(opening.date)||!num(opening.amount)||!Number.isInteger(opening.amount)))throw new Error('Số dư đầu ngày không hợp lệ.');
-  return {version:1,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
+  return {version:1,walletOpenings,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
 }
 export function loadData():FinanceData {
   try {const raw=localStorage.getItem(STORAGE_KEY);return raw?parseData(JSON.parse(raw)):structuredClone(EMPTY_DATA);}
@@ -193,7 +200,7 @@ export function loadData():FinanceData {
 }
 export function saveData(data:FinanceData):void {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
 export function exportData(data:FinanceData):void {
-  const finance={...data,transfers:data.transfers??[],cashOpening:data.cashOpening===undefined?null:data.cashOpening,receivables:data.receivables===undefined?[]:data.receivables,rollovers:data.rollovers===undefined?[]:data.rollovers,phuongGroups:data.phuongGroups===undefined?[]:data.phuongGroups,phuongEntries:data.phuongEntries===undefined?[]:data.phuongEntries,agentChat:data.agentChat===undefined?[]:data.agentChat,cashPlans:data.cashPlans===undefined?[]:data.cashPlans};
+  const finance={...data,walletOpenings:data.walletOpenings??[],transfers:data.transfers??[],cashOpening:data.cashOpening===undefined?null:data.cashOpening,receivables:data.receivables===undefined?[]:data.receivables,rollovers:data.rollovers===undefined?[]:data.rollovers,phuongGroups:data.phuongGroups===undefined?[]:data.phuongGroups,phuongEntries:data.phuongEntries===undefined?[]:data.phuongEntries,agentChat:data.agentChat===undefined?[]:data.agentChat,cashPlans:data.cashPlans===undefined?[]:data.cashPlans};
   const backup={format:'financial-steward-finance',version:2,finance};
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='financial-steward-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

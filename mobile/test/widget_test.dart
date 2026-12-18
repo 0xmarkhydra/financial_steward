@@ -15,6 +15,9 @@ void main() {
     expect(events.map((e) => e.displayAmount), [2000000,2000000]);
     expect(total(events.map((e) => e.spent)), 3000);
     expect(book.cash(DateTime(2026,10,2),events), 4997000);
+    book.data['walletOpenings'] = [{'name':'BANK', 'date':'2026-10-02', 'amount':5000000}];
+    expect(book.walletBalances(DateTime(2026,10,2),events), {'BANK':997000, 'Tiền mặt':null});
+    expect(book.walletBalances(DateTime(2026,10,1),events), isEmpty);
   });
 
   test('Hoàn tiền tăng số dư, giảm chi và giữ tên khoản chi', () {

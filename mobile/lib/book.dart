@@ -1346,6 +1346,40 @@ class Book {
         : 'Hôm nay mình đã ghi ${money(spent)} tiền chi. Còn khoản nào chưa vào sổ không?';
   }
 
+  Map<String, int?> walletBalances(DateTime date, List<Event> events) {
+    final end = iso(date);
+    final names = <String, String>{};
+    final starts = <String, String>{};
+    final balances = <String, int?>{};
+    for (final w in items('walletOpenings')) {
+      if (end.compareTo(w['date']) < 0) continue;
+      final name = w['name'] as String;
+      names[name.toLowerCase()] = name;
+      starts[name] = w['date'];
+      balances[name] = numOf(w['amount']);
+    }
+    void post(String? wallet, String day, int amount) {
+      if (wallet == null || wallet.isEmpty) return;
+      final name = names.putIfAbsent(wallet.toLowerCase(), () => wallet);
+      final start = starts[name];
+      if (start == null) {
+        balances[name] = null;
+      } else if (day.compareTo(start) >= 0) {
+        balances[name] = balances[name]! + amount;
+      }
+    }
+    for (final e in events) {
+      if (!e.done || e.day.compareTo(end) > 0) continue;
+      if (e.transfer) {
+        post(e.raw['from'], e.day, e.value - e.displayAmount);
+        post(e.raw['to'], e.day, e.displayAmount);
+      } else {
+        post(e.raw['wallet'], e.day, e.value);
+      }
+    }
+    return balances;
+  }
+
   int? cash(DateTime date, List<Event> events, {bool forecast = false}) {
     final opening = data['cashOpening'];
     if (opening == null || iso(date).compareTo(opening['date']) < 0) {

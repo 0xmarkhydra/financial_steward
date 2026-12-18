@@ -19,6 +19,9 @@ Số dư đầu ngày là tổng tiền mặt, ngân hàng, ví do người dùn
 | CASH-07 | Chuyển 2 triệu giữa hai ví, phí 3.000 ₫ | Nguồn giảm 2.003.000 ₫, đích tăng 2 triệu. Tổng tiền giảm 3.000 ₫. Thu nhập không đổi, chi tiêu chỉ tính phí. |
 | CASH-08 | Mua 100.000 ₫, hoàn 40.000 ₫ rồi 60.000 ₫ | Tiền hoàn tăng số dư và giảm chi vào ngày nhận. Cùng kỳ: chi ròng 0, một lần mua. Không ghi vượt số tiền đã mua. |
 | CASH-09 | Thu hồi 1 triệu gốc và 50.000 ₫ lãi | Số dư tăng 1.050.000 ₫, phải thu giảm 1 triệu, thu nhập tăng 50.000 ₫. |
+| CASH-10 | “VCB còn 5 triệu” sau khi đã chuyển 2 triệu, phí 3.000 ₫ | Mốc VCB đầu ngày 7.003.000 ₫; hiện tại 5 triệu. Không ghi thu, không sửa mốc tổng. |
+| CASH-11 | Chưa khai số dư ví nhận | Hiện chưa có số dư, không lấy tiền chuyển đến làm số dư. Không tự cộng các ví thành tổng. |
+| CASH-12 | Chi 40k chưa gán ví, sau đó đổi sang VCB, rồi xóa | Tổng trừ một lần; VCB chỉ giảm sau khi gán. Xóa có xác nhận khôi phục cả hai. |
 | MIG-01 | Dữ liệu nợ cũ thiếu origin | Chưa phân loại, không tự tạo tiền |
 ## Phạm vi giai đoạn đầu
-Số dư tổng hợp do người dùng xác nhận, không kết nối ngân hàng. Mốc đầu ngày, không phải snapshot tức thời giữa ngày. Dữ liệu vay mới nhập qua web hiện dùng ngày hôm nay; MCP nhận ngày giải ngân thực tế. Các khoản vay cũ cần phân loại rõ ràng khi đối chiếu, không tự suy đoán. Dashboard và MCP dùng cùng quy tắc. Các hạn mức thanh toán là tham khảo; lịch tất toán/đảo nợ và dòng tiền theo từng tài khoản cần nghiệp vụ riêng.
+Số dư tổng hợp do người dùng xác nhận, không kết nối ngân hàng. Mốc đầu ngày, không phải snapshot tức thời giữa ngày. Dữ liệu vay mới nhập qua web hiện dùng ngày hôm nay; MCP nhận ngày giải ngân thực tế. Các khoản vay cũ cần phân loại rõ ràng khi đối chiếu, không tự suy đoán. Dashboard và MCP dùng cùng quy tắc. Các hạn mức thanh toán là tham khảo; lịch tất toán/đảo nợ cần nghiệp vụ riêng. Dùng tên ví thay số tài khoản, không phân biệt chữ hoa/thường. Mốc ví bằng số dư hiện tại trừ biến động đã ghi của ngày tại thời điểm cập nhật. Chỉ giao dịch đã gán ví mới tác động đến số dư ví.

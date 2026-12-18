@@ -617,7 +617,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	// Older clients omit unknown collections. Only an explicit [] clears them.
-	if data.Receivables == nil || data.Transfers == nil {
+	if data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil {
+		if data.WalletOpenings == nil {
+			data.WalletOpenings = previous.WalletOpenings
+		}
 		if data.Receivables == nil {
 			data.Receivables = previous.Receivables
 		}

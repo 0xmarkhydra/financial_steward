@@ -133,6 +133,9 @@ func TestFinanceFollowUps(t *testing.T) {
 	d.Debts = []finance.Debt{{ID: "d", Name: "Bank", Balance: 3e6, CreatedAt: "2026-12-01"}}
 	d.CashPlans = []finance.CashPlan{{ID: "p", Title: "Học phí", Status: "completed"}}
 	for _, tc := range []struct{ tool, raw, want string }{
+		{"record_debt", `{"name":"Bank","kind":"bank","origin":"new_cash","date":"2026-12-01","amount":100000000,"dueDay":15,"repaymentType":"installment","minimum":5000000}`, "thực nhận"},
+		{"record_debt", `{"name":"Bank","kind":"bank","origin":"new_cash","amount":100000000,"cashReceived":99000000}`, "ngày nào"},
+		{"record_transactions", `{"items":[{"type":"expense","amount":50000,"category":"Lunch"},{"type":"expense","amount":90000,"category":"Dinner","date":"2099-01-01"}]}`, "chưa ghi khoản nào"},
 		{"record_loan_repayment", `{"loanId":"loan","amount":3200000}`, "200.000 ₫"},
 		{"record_debt_payment", `{"debtId":"d","principal":5000000,"interest":0,"fee":0}`, "3.000.000 ₫"},
 		{"settle_cash_plan", `{"planId":"p","amount":200000,"category":"Học phí"}`, "đã đóng"},

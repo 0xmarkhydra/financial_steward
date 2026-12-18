@@ -381,6 +381,18 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 }
 
 func clarifyDebt(args map[string]any) string {
+	if args["origin"] == "new_cash" {
+		if date, _ := args["date"].(string); date == "" {
+			return "Bạn nhận tiền giải ngân vào ngày nào?"
+		}
+		cash, _ := args["cashReceived"].(float64)
+		amount, _ := args["amount"].(float64)
+		if cash <= 0 || cash > amount {
+			return "Khoản vay " + vnd(amount) + " thực nhận bao nhiêu sau khi trừ phí?"
+		}
+	} else if cash, _ := args["cashReceived"].(float64); cash > 0 {
+		return "Bạn vừa nhận tiền giải ngân hay đây là khoản vay cũ đã có trong số dư?"
+	}
 	if args["kind"] == "card" {
 		return ""
 	}
@@ -537,8 +549,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "record_transactions" {
 			rows, _ := args["items"].([]any)
 			for _, v := range rows {
-				if m, ok := v.(map[string]any); ok && m["date"] == nil {
-					m["date"] = today
+				if m, ok := v.(map[string]any); ok {
+					if m["date"] == nil {
+						m["date"] = today
+					}
+					if date, _ := m["date"].(string); date > today {
+						return aiProposal{Message: "Có khoản ngày " + date + " chưa phát sinh. Mình chưa ghi khoản nào. Bạn muốn tách khoản dự kiến khỏi các khoản đã chi không?"}, nil
+					}
 				}
 			}
 		}

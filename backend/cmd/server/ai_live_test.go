@@ -1,0 +1,160 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+// Opt in explicitly: real model requests, synthetic user and isolated PostgreSQL.
+func TestLiveSteward(t *testing.T) {
+	if os.Getenv("STEWARD_LIVE_AI") != "1" {
+		t.Skip("requires STEWARD_LIVE_AI=1")
+	}
+	base, url := reminderTestServer(t)
+	code, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"synthetic@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if code != 201 || json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db}
+	a.configureAI()
+	if a.aiClient == nil {
+		t.Fatal("AI not configured")
+	}
+	readBook := func() finance.Data {
+		t.Helper()
+		var raw []byte
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		d, err := finance.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, tc := range []struct {
+		name, want string
+		turns      []string
+	}{
+		{"loan", "", []string{"Tôi nợ ngân hàng Shinhan 55 triệu", "Đến hạn ngày mấy?", "15 hàng"}},
+		{"installment", "record_debt", []string{"Tôi đang trả khoản vay cũ Shinhan, còn dư nợ 55 triệu, hạn ngày 15 hàng tháng", "Bạn trả theo cách nào?", "Trả góp cả gốc lẫn lãi, mỗi tháng 3 triệu"}},
+		{"card", "record_debt", []string{"Ghi sao kê thẻ VPBank dư nợ 100 triệu, trả tối thiểu 20 triệu ngày 25/12", "Chưa thể lưu vì không đối chiếu được thẻ VPBank.", "Làm tiếp giúp tôi"}},
+		{"hypothetical", "", []string{"Nếu ngày mai mua máy tính 20 triệu thì còn đủ tiền không?"}},
+		{"batch", "record_transactions", []string{"Trưa ăn cơm 50k, đổ xăng 100k, cà phê 35k"}},
+		{"balance", "", []string{"Tôi vay ngân hàng", "Bạn còn nợ bao nhiêu?", "Tôi còn 55 triệu"}},
+		{"lent", "record_loan_given", []string{"Tôi vừa cho An vay 5 triệu, chưa hẹn ngày trả"}},
+		{"repaid", "record_loan_repayment", []string{"An vừa trả tôi 2 triệu tiền gốc khoản vay 5 triệu"}},
+		{"outstanding", "", []string{"An còn nợ tôi bao nhiêu tiền gốc?"}},
+		{"ambiguous", "", []string{"Tôi vừa trả nợ Shinhan 3 triệu, chưa biết bao nhiêu gốc, bao nhiêu lãi"}},
+		{"newloan", "", []string{"Tôi vừa vay 100 triệu ngân hàng A, trả góp 5 triệu ngày 12 hàng tháng. Hôm nay đã giải ngân nhưng chưa rõ thực nhận sau phí."}},
+		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var msgs []aiMessage
+			for i, v := range tc.turns {
+				msgs = append(msgs, aiMessage{[]string{"user", "assistant"}[i%2], v})
+			}
+			raw, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "messages": msgs, "toolEvents": true, "conversationId": ""})
+			req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Accept", "application/x-ndjson")
+			out := httptest.NewRecorder()
+			a.withAuth(a.aiReminderProposal)(out, req)
+			var got struct {
+				Proposal     aiProposal
+				BalanceSaved bool
+			}
+			dec := json.NewDecoder(out.Body)
+			for dec.More() {
+				if err := dec.Decode(&got); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := got.Proposal
+			name := ""
+			if p.Action != nil {
+				name = p.Action.Name
+				t.Log(name, p.Action.Args["amount"], p.Action.Args["minimum"], p.Action.Args["minimumDue"])
+			}
+			t.Log(out.Code, p.Message)
+			if out.Code != 200 || got.BalanceSaved || name != tc.want || p.Message == "" {
+				t.Fail()
+			}
+			if tc.name == "loan" && !strings.Contains(strings.ToLower(p.Message), "góp") {
+				t.Error("missing repayment question")
+			}
+			if tc.name == "installment" && p.Action != nil && (p.Action.Args["minimum"] != 3e6 || p.Action.Args["amount"] != 55e6) {
+				t.Fail()
+			}
+			if tc.name == "card" && p.Action != nil && p.Action.Args["minimumDue"] != 2e7 {
+				t.Fail()
+			}
+			if tc.name == "outstanding" && !strings.Contains(p.Message, "3.000.000") && !strings.Contains(p.Message, "3 triệu") {
+				t.Fail()
+			}
+			if tc.name == "newloan" && !strings.Contains(p.Message, "?") {
+				t.Error("missing disbursement question")
+			}
+			if t.Failed() || p.Action == nil {
+				return
+			}
+			if tc.name == "batch" {
+				rows, _ := p.Action.Args["items"].([]any)
+				if len(rows) != 3 {
+					t.Fatal("missing expenses")
+				}
+			}
+			data, _ := json.Marshal(map[string]any{"action": p.Action, "confirmed": true})
+			for i := 0; i < 2; i++ {
+				req := httptest.NewRequest("POST", "/api/v1/ai/confirm", bytes.NewReader(data))
+				req.Header.Set("Authorization", "Bearer "+token)
+				w := httptest.NewRecorder()
+				a.withAuth(a.confirmAIAction)(w, req)
+				if w.Code != 200 {
+					t.Fatal("confirmation failed", w.Code)
+				}
+			}
+			d := readBook()
+			switch tc.name {
+			case "installment":
+				if len(d.Debts) != 1 || d.Debts[0].Balance != 55e6 || d.Debts[0].CashReceived != 0 || d.Debts[0].DueDay != 15 || d.Debts[0].RepaymentType != "installment" {
+					t.Error("invalid opening debt")
+				}
+			case "card":
+				if len(d.Payments) != 0 || len(d.Debts) == 0 || len(d.Debts[len(d.Debts)-1].CardStatements) != 1 {
+					t.Error("unexpected card or payment")
+				}
+			case "batch":
+				sum := 0.0
+				for _, row := range d.Transactions {
+					sum += row.Amount
+				}
+				if len(d.Transactions) != 3 || sum != 185000 {
+					t.Error("batch not exactly once")
+				}
+			case "lent":
+				if len(d.Receivables) != 1 || d.Receivables[0].Amount != 5e6 || d.Receivables[0].DueDate != "" {
+					t.Error("wrong receivable")
+				}
+			case "repaid":
+				if len(d.Receivables) != 1 || len(d.Receivables[0].Receipts) != 1 || d.Receivables[0].Receipts[0].Amount != 2e6 {
+					t.Error("wrong repayment")
+				}
+			}
+
+		})
+	}
+}

@@ -49,6 +49,47 @@ func TestNetWorth(t *testing.T) {
 	}
 }
 
+func TestSavingsGoals(t *testing.T) {
+	const day = "2026-12-19"
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: day, Amount: 10e6}
+	d.Preferences.Reserve = 1e6
+	change := func(op string, args map[string]any, want bool) {
+		t.Helper()
+		before, _ := json.Marshal(d)
+		args["requestKey"] = "goal-key"
+		args["operation"] = op
+		args["name"] = "Du lịch"
+		_, err := applyMCPWrite(&d, "manage_savings_goal", args, "goal", day)
+		after, _ := json.Marshal(d)
+		if (err == nil) != want || !want && string(before) != string(after) {
+			t.Fatal(op, err, string(after))
+		}
+		if len(d.Transactions) != 0 || *netWorth(d, day)["netWorthRecorded"].(*float64) != 10e6 || *calculateRoom(d, now).Forecast != 10e6 {
+			t.Fatal("allocation moved money")
+		}
+	}
+	change("create", map[string]any{"target": 5e6, "amount": 2e6, "dueDate": "2026-12-21"}, true)
+	change("create", map[string]any{"target": 6e6}, false)
+	change("withdraw", map[string]any{"amount": 3e6}, false)
+	change("add", map[string]any{"amount": 1e6}, true)
+	c := savingsCard(d.SavingsGoals, day)
+	if *c.Amount != 3e6 || !strings.Contains(c.Rows[0].Detail, "60%") || !strings.Contains(c.Rows[0].Detail, "666.667 ₫/ngày") || *calculateRoom(d, now).Spendable != 6e6 {
+		t.Fatal(c)
+	}
+	change("withdraw", map[string]any{"amount": 1e6}, true)
+	change("edit", map[string]any{"target": 2e6}, true)
+	if !strings.Contains(goalProgress(d.SavingsGoals[0], day), "Đã đạt") {
+		t.Fatal(d)
+	}
+	change("delete", map[string]any{}, false)
+	change("delete", map[string]any{"confirmed": true}, true)
+	if len(d.SavingsGoals) != 0 || *calculateRoom(d, now).Spendable != 9e6 {
+		t.Fatal(d)
+	}
+}
+
 func TestCashRoom(t *testing.T) {
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, spendZone)
 	d := finance.Empty()

@@ -86,6 +86,14 @@ type Payment struct {
 	Fee        float64 `json:"fee"`
 	Note       string  `json:"note"`
 }
+type SavingsGoal struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Target  float64 `json:"target"`
+	Saved   float64 `json:"saved"`
+	DueDate string  `json:"dueDate,omitempty"`
+}
+
 type Budget struct {
 	Category string  `json:"category"`
 	Limit    float64 `json:"limit"`
@@ -198,6 +206,7 @@ type Transfer struct {
 	Date   string `json:"date"`
 }
 type Data struct {
+	SavingsGoals   []SavingsGoal   `json:"savingsGoals,omitempty"`
 	WalletOpenings []WalletOpening `json:"walletOpenings,omitempty"`
 	Transfers      []Transfer      `json:"transfers,omitempty"`
 	CashOpening    *CashOpening    `json:"cashOpening,omitempty"`
@@ -262,6 +271,17 @@ func (d Data) Validate() error {
 	}
 	if d.CashOpening != nil && (!validDate(d.CashOpening.Date) || !amount(d.CashOpening.Amount)) {
 		return errors.New("invalid opening cash")
+	}
+	if len(d.SavingsGoals) > 100 {
+		return errors.New("too many savings goals")
+	}
+	goalIDs, names := map[string]bool{}, map[string]bool{}
+	var allocated float64
+	for _, g := range d.SavingsGoals {
+		allocated += g.Saved
+		if !unique(goalIDs, g.ID) || !unique(names, strings.ToLower(g.Name)) || strings.Join(strings.Fields(g.Name), " ") != g.Name || !amount(g.Target) || g.Target == 0 || !amount(g.Saved) || allocated > maxAmount || g.DueDate != "" && !validDate(g.DueDate) {
+			return errors.New("invalid savings goal")
+		}
 	}
 	if err := d.validateWallets(); err != nil {
 		return err

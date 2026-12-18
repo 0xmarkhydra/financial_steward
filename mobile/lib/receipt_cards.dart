@@ -207,7 +207,7 @@ extension ReceiptConversation on Home {
                   ),
                 ],
               ),
-              if (row['detail'] is String)
+              if (row['detail'] is String && !(hide && report['type'] == 'savings'))
                 Text(
                   row['detail'],
                   style: TextStyle(color: muted, fontSize: 13),
@@ -226,7 +226,7 @@ extension ReceiptConversation on Home {
                   ),
                 ),
             ],
-            if ((worth || report['type'] == 'spendable') && report['detail'] is String)
+            if ((worth || report['type'] == 'spendable' || report['type'] == 'savings') && report['detail'] is String)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(

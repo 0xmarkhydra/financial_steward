@@ -33,6 +33,7 @@ type mcpResponse struct {
 func mcpReadTools() []any {
 	return []any{
 		map[string]any{"name": "reconcile_ledger", "description": "Read-only internal consistency check of recorded financial events, wallet movements, outstanding debts and receivables. Does not access bank records or detect duplicate real-world payments.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "query_savings_goals", "description": "Read progress and remaining amounts of all recorded savings goals. Savings are earmarked within cash, not spending or additional assets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "query_net_worth", "description": "Current recorded net worth in VND. Use netWorthRecorded, not spendable money. Null means ask for total cash, never sum wallets. No historical or projected valuations.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days by default. Use period=next_month for the entire next calendar month in Vietnam. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"next_month"}}}, "additionalProperties": false}},
@@ -161,11 +162,11 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			}
 			break
 		}
-		if p.Name == "query_net_worth" && len(p.Arguments) > 0 {
-			result = mcpToolResult(map[string]any{"error": "only current net worth is available"}, true)
+		if (p.Name == "query_net_worth" || p.Name == "query_savings_goals") && len(p.Arguments) > 0 {
+			result = mcpToolResult(map[string]any{"error": "no arguments allowed"}, true)
 			break
 		}
-		if p.Name != "query_net_worth" && p.Name != "get_financial_summary" && p.Name != "list_upcoming_payments" && p.Name != "suggest_spending_budget" && p.Name != "analyze_spending_behavior" {
+		if p.Name != "query_savings_goals" && p.Name != "query_net_worth" && p.Name != "get_financial_summary" && p.Name != "list_upcoming_payments" && p.Name != "suggest_spending_budget" && p.Name != "analyze_spending_behavior" {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Unknown tool"}})
 			return
 		}
@@ -221,6 +222,11 @@ func mcpFinanceOutput(d finance.Data, tool string) any {
 
 // mcpFinanceOutputAt is intentionally pure so the date-sensitive rules can be tested.
 func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
+	if tool == "query_savings_goals" {
+		today := now.In(spendZone).Format(time.DateOnly)
+		c := savingsCard(d.SavingsGoals, today)
+		return map[string]any{"asOf": today, "currency": "VND", "goals": d.SavingsGoals, "allocatedSavings": c.Amount, "card": c}
+	}
 	if tool == "query_net_worth" {
 		return netWorth(d, now.In(spendZone).Format(time.DateOnly))
 	}

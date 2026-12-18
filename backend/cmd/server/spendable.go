@@ -10,6 +10,7 @@ import (
 var roomQuestion = regexp.MustCompile(`^(cuối tháng( này)?( tôi| mình)?( còn (lại )?bao nhiêu( tiền)?)?|(tháng này,? |từ giờ đến cuối tháng )?(tôi |mình |em |anh |chị )?((còn )?(được |có thể )(chi|tiêu|xài)( thêm)? bao nhiêu( tiền)?|còn (chi|tiêu|xài) được bao nhiêu( tiền)?|còn bao nhiêu( tiền)? (để (chi|tiêu|xài)|(chi|tiêu|xài) được))( nữa)?( tháng này| đến cuối tháng)?)$`)
 
 type cashRoom struct {
+	Saved      float64  `json:"allocatedSavings"`
 	Cash       *float64 `json:"cashBalanceRecorded"`
 	Due        float64  `json:"unpaidThroughMonthEnd"`
 	Overdue    float64  `json:"overdueIncluded"`
@@ -28,6 +29,9 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	today := now.Format(time.DateOnly)
 	first := today[:7] + "-01"
 	r := cashRoom{Cash: finance.CurrentCash(d, today), Reserve: d.Preferences.Reserve, question: missingPaymentQuestion(d, now)}
+	for _, g := range d.SavingsGoals {
+		r.Saved += g.Saved
+	}
 	for _, p := range d.CashPlans {
 		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
 			r.Due += p.Amount
@@ -58,7 +62,7 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	}
 	r.Essentials = max(0, d.Preferences.Essentials-max(0, net))
 	if r.Cash != nil {
-		left := *r.Cash - r.Due - r.Reserve - r.Essentials
+		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved
 		forecast := *r.Cash - r.Due + r.Incoming
 		r.Left, r.Forecast = &left, &forecast
 		if !r.Incomplete {
@@ -87,6 +91,9 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	} else {
 		if r.Essentials > 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiết yếu còn lại", r.Essentials, "Ngoài các khoản đã lên lịch"})
+		}
+		if r.Saved > 0 {
+			c.Rows = append(c.Rows, cardRow{"Đã dành cho mục tiêu", r.Saved, ""})
 		}
 		if r.Reserve > 0 {
 			c.Rows = append(c.Rows, cardRow{"Dự phòng", r.Reserve, ""})

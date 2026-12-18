@@ -90,6 +90,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
+			if extended && name == "manage_savings_goal" {
+				tool["description"] = "Propose a savings goal change. The app asks for confirmation before saving, including deletion. create: target total, amount already saved only when explicit. add/withdraw: positive amount of change. edit: target/dueDate. delete: exact name only. No money moves."
+			}
 			if extended && name == "set_card_statement" {
 				name = "resolve_card_statement"
 				tool["description"] = "Prepare a card statement by bank or card name. Server resolves the card, checks duplicates and previews changes. No payment. Omit unknown fields."
@@ -773,6 +776,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		args["requestKey"] = key
 		switch call.Name {
+		case "manage_savings_goal":
+			if args["operation"] == "delete" {
+				args["confirmed"] = true
+			}
 		case "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
 			args["confirmed"] = true
 		}
@@ -810,6 +817,22 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if goal, ok := record.(finance.SavingsGoal); ok {
+			if args["operation"] == "delete" {
+				action.Preview = []string{"Bỏ khoản dành riêng " + vnd(goal.Saved) + ". Không xóa giao dịch hoặc thay đổi số dư."}
+			} else {
+				action.Preview = []string{goalProgress(goal, today)}
+				if cash := finance.CurrentCash(d, today); cash != nil {
+					var total float64
+					for _, g := range d.SavingsGoals {
+						total += g.Saved
+					}
+					if total > *cash {
+						action.Preview = append(action.Preview, "Tổng đã dành vượt số dư "+vnd(total-*cash))
+					}
+				}
+			}
+		}
 		if call.Name == "update_financial_preferences" {
 			if args["clearDefaultWallet"] == true {
 				action.Preview = []string{"Bỏ ví mặc định · Giữ nguyên giao dịch cũ"}
@@ -1015,6 +1038,12 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if tool == "manage_savings_goal" {
+		if strings.HasPrefix(err.Error(), "invalid ") || strings.HasPrefix(err.Error(), "unknown ") || strings.HasPrefix(err.Error(), "missing ") {
+			return "Bạn cho Cú biết tên mục tiêu, số tiền và thao tác cần thực hiện nhé?"
+		}
+		return err.Error()
+	}
 	if question, ok := strings.CutPrefix(err.Error(), "installment: "); ok {
 		return question
 	}

@@ -71,6 +71,12 @@ func TestLiveSteward(t *testing.T) {
 		{"clearWallet", "update_financial_preferences", []string{"Bỏ ví mặc định"}},
 		{"noWallet", "record_transaction", []string{"Ăn trưa 55k"}},
 		{"purchase", "record_card_purchase", []string{"Hôm nay tôi đã mua sách 150k bằng thẻ tín dụng VPBank, ghi chi giúp tôi."}},
+		{"goalCreate", "manage_savings_goal", []string{"Tạo mục tiêu tiết kiệm Du lịch 10 triệu, hiện đã dành riêng 2 triệu."}},
+		{"goalAdd", "manage_savings_goal", []string{"Góp thêm vào mục tiêu Du lịch 500k"}},
+		{"goalRead", "", []string{"Tiến độ tiết kiệm của tôi"}},
+		{"goalWithdraw", "manage_savings_goal", []string{"Rút từ mục tiêu Du lịch 100k"}},
+		{"goalEdit", "manage_savings_goal", []string{"Sửa mục tiêu tiết kiệm Du lịch thành 12 triệu, giữ nguyên tiền đã dành"}},
+		{"goalDelete", "manage_savings_goal", []string{"Xóa mục tiêu tiết kiệm Du lịch"}},
 		{"unknownTransfer", "", []string{"Tôi chuyển nội bộ 2 triệu hôm nay"}},
 		{"transfer", "record_transfer", []string{"Hôm nay tôi đã rút 2 triệu từ tài khoản VCB của tôi về tiền mặt, phí rút thêm 3k. Ghi giúp tôi."}},
 	} {
@@ -121,6 +127,9 @@ func TestLiveSteward(t *testing.T) {
 			if out.Code != 200 || got.BalanceSaved || name != tc.want || p.Message == "" {
 				t.Fail()
 			}
+			if tc.name == "goalRead" && (!strings.Contains(p.Message, "2.500.000") || !strings.Contains(p.Message, "25%")) {
+				t.Fatal(p.Message)
+			}
 			if tc.name == "photo" && !strings.Contains(strings.NewReplacer(".", "", ",", "", " ", "").Replace(p.Message), "87600") {
 				t.Fail()
 			}
@@ -166,6 +175,15 @@ func TestLiveSteward(t *testing.T) {
 			case "wallet":
 				if len(d.WalletOpenings) != 1 || !strings.EqualFold(d.WalletOpenings[0].Name, "VCB") || d.WalletOpenings[0].Amount != 5e6 || d.CashOpening != nil {
 					t.Fatal("wallet overwrote total or wrong opening")
+				}
+			case "goalCreate", "goalAdd", "goalWithdraw", "goalEdit":
+				want := map[string]float64{"goalCreate": 2e6, "goalAdd": 2.5e6, "goalWithdraw": 2.4e6, "goalEdit": 2.4e6}[tc.name]
+				if len(d.SavingsGoals) != 1 || d.SavingsGoals[0].Saved != want || (tc.name == "goalEdit" && d.SavingsGoals[0].Target != 12e6) {
+					t.Fatal(d.SavingsGoals)
+				}
+			case "goalDelete":
+				if len(d.SavingsGoals) != 0 || p.Action.Args["confirmed"] != true {
+					t.Fatal(d.SavingsGoals)
 				}
 			case "default", "clearWallet":
 				if tc.name == "default" && !strings.EqualFold(d.Preferences.DefaultWallet, "VCB") || tc.name == "clearWallet" && d.Preferences.DefaultWallet != "" {

@@ -97,6 +97,37 @@ void main() {
     ];
     expect(book.events(feb).singleWhere((e) => !e.done).value, -400000);
   });
+  testWidgets('Mục tiêu trên màn hẹp: ẩn tiến độ, hủy rồi xác nhận xóa', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['savingsGoals'] = [
+      {'id':'g', 'name':'Du lịch', 'target':10000000, 'saved':2500000, 'dueDate':'2027-03-01'}
+    ];
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+    for (final hidden in [false,true]) {
+      h.hide = hidden;
+      h.savingsGoals();
+      await t.pumpAndSettle();
+      expect(find.text('Còn thiếu 7.500.000 ₫'),hidden ? findsNothing : findsOneWidget);
+      await tap('Du lịch');
+      await tap('Xóa mục tiêu');
+      expect(h.b.items('savingsGoals'), hasLength(1));
+      await tap(hidden ? 'Xác nhận xóa' : 'Hủy');
+      expect(h.b.items('savingsGoals'),hasLength(hidden ? 0 : 1));
+    }
+    expect(t.takeException(),isNull);
+  });
+
   testWidgets('Ví mặc định: đổi qua chat, giữ bản nháp và số dư', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 680);

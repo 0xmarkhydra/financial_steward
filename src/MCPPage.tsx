@@ -8,6 +8,18 @@ type OAuthStatus={configured:boolean;endpoint:string;oauthIssuer:string;authoriz
 
 const TOOLS = [
   {
+    name: 'query_savings_goals',
+    title: 'Tiến độ tiết kiệm',
+    detail: 'Xem số đã dành, còn thiếu và mức cần góp mỗi ngày.',
+    example: 'Xem mục tiêu tiết kiệm.',
+  },
+  {
+    name: 'manage_savings_goal',
+    title: 'Quản lý mục tiêu',
+    detail: 'Tạo, sửa, góp thêm, rút bớt hoặc xác nhận xóa mục tiêu. Không chuyển tiền.',
+    example: 'Tạo mục tiêu Du lịch 10 triệu, đã dành 2 triệu.',
+  },
+  {
     name: 'query_net_worth',
     title: 'Tài sản ròng theo sổ',
     detail: 'Tiền hiện có cộng gốc còn phải thu, trừ dư nợ vay và thẻ. Chưa tính giá trị các tài sản khác.',

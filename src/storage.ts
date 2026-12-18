@@ -84,7 +84,8 @@ function validReceivable(v:unknown):v is Receivable {
 const backupFields:Record<string,string[]>={
   transfers:['id','date','from','to','amount','fee'],
   walletOpenings:['name','date','amount'],
-  root:['version','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
+  savingsGoals:['id','name','target','saved','dueDate'],
+  root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
@@ -142,6 +143,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
     if(input.format!=='financial-steward-finance'||Object.keys(input).some(key=>!['format','version','finance'].includes(key))||!obj(input.finance)||!Object.hasOwn(input.finance,'cashOpening')||!['receivables','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'].every(key=>Array.isArray((input.finance as Record<string,unknown>)[key])))throw new Error('Bản sao lưu không đầy đủ hoặc không hỗ trợ. Không thay đổi dữ liệu.');
     const error=backupError(input.finance);
     if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
+    if(current.savingsGoals?.length&&!Array.isArray(input.finance.savingsGoals))throw new Error('Bản sao lưu thiếu mục tiêu tiết kiệm.');
     if(current.walletOpenings?.length&&!Array.isArray(input.finance.walletOpenings))throw new Error('Bản sao lưu thiếu số dư ví.');
     if(current.transfers?.length&&!Array.isArray(input.finance.transfers))throw new Error('Bản sao lưu thiếu chuyển nội bộ. Không thay đổi dữ liệu.');
     const finance={...input.finance};
@@ -188,6 +190,8 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(!Array.isArray(cashPlans)||cashPlans.length>10000||!cashPlans.every(validCashPlan)||!uniques(cashPlans.map(v=>v.id)))throw new Error('Lịch dự kiến thu/chi không hợp lệ.');
   const receivables=input.receivables===undefined?[]:input.receivables;
   if(!Array.isArray(receivables)||receivables.length>10000||!receivables.every(validReceivable)||!uniques(receivables.map(v=>v.id))||!uniques(receivables.flatMap(v=>v.receipts.map(p=>p.id))))throw new Error('Khoản phải thu không hợp lệ.');
+  const goals=input.savingsGoals;
+  if(goals!==undefined&&(!Array.isArray(goals)||goals.length>100||!goals.every(g=>obj(g)&&str(g.id,100)&&g.id&&str(g.name,100)&&g.name&&g.name.trim().split(/\s+/).join(' ')===g.name&&num(g.target)&&g.target>0&&Number.isSafeInteger(g.target)&&num(g.saved)&&Number.isSafeInteger(g.saved)&&(g.dueDate===undefined||date(g.dueDate)))||!uniques(goals.map(g=>g.id))||!uniques(goals.map(g=>g.name.toLowerCase()))||goals.reduce((n,g)=>n+g.saved,0)>9e15))throw new Error('Mục tiêu tiết kiệm không hợp lệ.');
   const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;
   const validWallet=(w:unknown):w is string=>str(w,140)&&/\p{L}/u.test(w)&&!/\p{Cc}/u.test(w)&&w.trim().split(/\s+/).join(' ')===w&&(w.match(/\p{Nd}/gu)?.length??0)<=4;
   if(input.preferences.defaultWallet!==undefined&&!validWallet(input.preferences.defaultWallet))throw new Error('Ví mặc định không hợp lệ.');
@@ -196,7 +200,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(walletRows.some(r=>r.wallet!==undefined&&!validWallet(r.wallet))||debts.some(d=>d.wallet&&d.origin!=='new_cash'))throw new Error('Ví giao dịch không hợp lệ.');
   const opening=input.cashOpening;
   if(opening!==undefined&&(!obj(opening)||!date(opening.date)||!num(opening.amount)||!Number.isInteger(opening.amount)))throw new Error('Số dư đầu ngày không hợp lệ.');
-  return {version:1,walletOpenings,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
+  return {version:1,...(goals===undefined?{}:{savingsGoals:goals}),walletOpenings,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
 }
 export function loadData():FinanceData {
   try {const raw=localStorage.getItem(STORAGE_KEY);return raw?parseData(JSON.parse(raw)):structuredClone(EMPTY_DATA);}

@@ -1910,6 +1910,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             trailing: const Icon(Icons.chevron_right),
             onTap: wallets,
           ),
+        if (!b.demo)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.savings_outlined),
+            title: const Text('Mục tiêu tiết kiệm'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: savingsGoals,
+          ),
         gap(18),
         modules(),
         gap(20),
@@ -2355,6 +2363,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'set_wallet_balance' => 'Cập nhật ví',
       'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
+      'query_savings_goals' => 'Tiến độ tiết kiệm',
       'query_net_worth' => 'Tài sản ròng',
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
@@ -2398,6 +2407,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? switch (tool) {
               'list_upcoming_payments' => 'Đang xem lịch thanh toán…',
               'list_financial_records' => 'Đang xem lại sổ thu chi…',
+              'query_savings_goals' => 'Đang tính tiến độ tiết kiệm…',
               'query_net_worth' => 'Đang tính tài sản ròng…',
               'get_financial_summary' => 'Đang tổng hợp thu chi…',
               'suggest_spending_budget' => 'Đang tính ngân sách…',
@@ -2642,6 +2652,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_loan_given': 'Cho vay',
     'create_rollover': 'Lịch đáo hạn',
     'create_phuong_group': 'Tạo dây phường',
+    'manage_savings_goal': 'Mục tiêu tiết kiệm',
     'set_budget': 'Đặt ngân sách tháng',
     'set_card_statement': 'Sao kê thẻ',
     'record_debt_payment': 'Trả nợ',
@@ -3322,7 +3333,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }
@@ -3333,6 +3344,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       importSummaries[chat.length] = summary;
     }
     final card = result['card'];
+    if (card is J && card['type'] == 'savings') {
+      linkReport({'report':card});
+      return;
+    }
     final warnings = result['spendingAlerts'] ?? (card is J ? card['rows'] : null);
     if (warnings is List) {
       spendWarnings[chat.length] = warnings.whereType<J>().where(
@@ -3516,6 +3531,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'record_transaction' =>
         args['type'] == 'income' ? 'Khoản thu' : 'Khoản chi',
       'record_loan_given' => 'Cho vay',
+      'manage_savings_goal' => switch (args['operation']) {
+        'delete' => 'Xóa mục tiêu',
+        'create' => 'Tạo mục tiêu',
+        'add' => 'Góp thêm vào mục tiêu',
+        'withdraw' => 'Rút khỏi mục tiêu',
+        _ => 'Sửa mục tiêu',
+      },
       'set_budget' => 'Đặt ngân sách tháng',
       'create_cash_plan' =>
         args['direction'] == 'in' ? 'Dự kiến thu' : 'Dự kiến chi',
@@ -3648,7 +3670,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
     final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
     final fixed = args['fixedPayment'] != null;
-    final summary = debt == null ? title : [
+    final summary = action['name'] == 'manage_savings_goal' && hide ? args['name'] as String : debt == null ? title : [
       [
         if (args['lender'] != null && args['lender'].toString().trim().toLowerCase() != debt.trim().toLowerCase())
           args['lender'],
@@ -3940,6 +3962,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         scope == null &&
         photo == null &&
         date == null &&
+        !s.contains('mục tiêu') &&
         RegExp(
           r'^(?:(?:tôi|mình|em|anh|chị|bạn|cú)\s+)?(?:(?:đồng ý|cho phép|xác nhận|muốn|hãy|giúp tôi)\s+)?(?:xóa|xoá|xoa)(?:[\s,.!?:]|$)',
         ).hasMatch(s)) {

@@ -446,14 +446,32 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	nextMonth := nextMonthQuestion.MatchString(question)
 	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
+	savings := savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
-	if direct {
+	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	if match := deleteGoalQuestion.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
+		if !loadBook() {
+			return
+		}
+		for _, g := range d.SavingsGoals {
+			if strings.EqualFold(g.Name, match[3]) {
+				args, _ := json.Marshal(map[string]string{"operation": "delete", "name": g.Name})
+				proposal.call = &aiCall{Name: "manage_savings_goal", Arguments: string(args)}
+				break
+			}
+		}
+		if proposal.call == nil {
+			finish(aiProposal{Message: "Chưa tìm thấy đúng tên mục tiêu. Bạn muốn xóa mục tiêu nào? Chưa thay đổi sổ."}, false)
+			return
+		}
+	} else if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if checkBook {
 			proposal.call.Name = "reconcile_ledger"
+		} else if savings {
+			proposal.call.Name = "query_savings_goals"
 		} else if worth {
 			proposal.call.Name = "query_net_worth"
 		} else if room {
@@ -614,6 +632,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			proposal.call.revision = &revision
 		}
+		if !document && (tool == "record_transaction" || tool == "record_transactions" || tool == "record_transfer") && strings.Contains(question, "mục tiêu") && (strings.Contains(question, "tiết kiệm") || strings.Contains(question, "góp") || strings.Contains(question, "rút")) {
+			proposal = aiProposal{Message: "Bạn muốn điều chỉnh tiền dành riêng cho mục tiêu nào? Cú chưa ghi thu chi hoặc chuyển ví."}
+			break
+		}
 		if (tool == "record_transaction" || tool == "record_transactions") && (strings.Contains(question, "thẻ tín dụng") || strings.Contains(question, "quẹt thẻ") || strings.Contains(question, "trả sao kê")) {
 			proposal = aiProposal{Message: "Đây là khoản mua bằng thẻ tín dụng, thẻ ghi nợ hay trả sao kê? Bạn dùng thẻ nào? Cú chưa trừ tiền ví."}
 			break
@@ -724,7 +746,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if tool == "query_net_worth" {
+		if tool == "query_savings_goals" {
+			c := savingsCard(d.SavingsGoals, sentAt.In(spendZone).Format(time.DateOnly))
+			proposal = reportReply(c)
+			report = &c
+		} else if tool == "query_net_worth" {
 			var arguments map[string]any
 			if json.Unmarshal([]byte(proposal.call.Arguments), &arguments) != nil || arguments == nil || len(arguments) > 0 {
 				proposal = aiProposal{Message: "Cú chỉ tính được tài sản ròng hiện tại theo sổ."}
@@ -872,6 +898,7 @@ Khi quản lý tiền
 const stewardTools = `
 - Giữ danh mục cụ thể. Khi nói rõ ăn ngoài/ở quán hoặc ăn tại nhà, ghi đường dẫn như “Ăn ngoài > Phở”, “Ăn nhà > Thực phẩm”, “Ăn ngoài > Đồ uống > Cacao”. Chỉ nói cacao thì ghi “Cacao”, không tự đoán nơi dùng. Đi chợ ghi “Đi chợ”. Không gom mọi món vào “Ăn uống”.
 - Mua bằng thẻ tín dụng: tra list_financial_records kind=debt, chọn đúng kind=card rồi record_card_purchase, kể cả thẻ đã thanh toán hết. Nếu chưa rõ thẻ, trùng tên, thiếu danh mục hoặc chưa rõ thẻ ghi nợ hay tín dụng thì hỏi. Không ghi vào ví, không tạo thêm nợ hoặc sao kê. Trả sao kê là record_debt_payment, không phải mua hàng. Hoàn về cùng thẻ dùng record_refund không truyền wallet. Không coi ứng tiền mặt là mua hàng.
+- Mục tiêu tiết kiệm: dùng query_savings_goals để xem tiến độ. Dùng manage_savings_goal với đúng tên mục tiêu để tạo (create, target là tổng cần đạt, amount chỉ khi đã dành thật), góp thêm (add), rút bớt (withdraw), sửa hạn hoặc tổng (edit), xóa (delete) khi có yêu cầu rõ. Tiền dành riêng nằm trong số dư, tách khỏi dự phòng, không ghi thu chi hoặc chuyển ví. Kế hoạch góp chưa thực hiện không phải tiền đã dành. Thiếu tên hay số tiền thì hỏi, không tự chọn.
 - Chỉ khi người dùng yêu cầu đặt/đổi ví mặc định mới dùng update_financial_preferences với defaultWallet là tên ví. Bỏ mặc định dùng clearDefaultWallet=true. Hỏi ví mặc định thì đọc list_financial_records kind preferences. Không đổi số dư, không tự đưa ví từ lịch sử vào giao dịch mới: thiếu ví thì bỏ trường wallet để máy chủ áp dụng cài đặt.
 - “VCB còn 5 triệu”, “tiền mặt còn 300k”: set_wallet_balance với tên ví và số dư hiện tại; tuyệt đối không dùng set_cash_opening, không ghi thu. Hỏi số dư từng ví hoặc ngân hàng: list_financial_records kind=wallet. balance=null là chưa biết. Không cộng các ví thành tổng. Giao dịch có nêu ví nguồn/nhận thì truyền wallet đúng tên, kể cả từng dòng trong lô; thiếu thì bỏ, không suy từ lần trước. Không dùng số tài khoản. Chuyển nội bộ dùng from/to.
 - Tiền chuyển giữa hai tài khoản của chính người dùng (kể cả rút tiền ATM từ tài khoản thanh toán về tiền mặt, nạp ví của mình): chỉ record_transfer một lần, from và to là tên ví, amount là số tiền đến ví đích, fee là phí trả thêm nếu có. Không ghi thu/chi riêng. Ví dụ “chuyển 2 triệu từ bank sang tiền mặt” là record_transfer, from Ngân hàng, to Tiền mặt. Hỏi nếu chưa rõ ví, phí bị trừ trong số tiền, hay có phải tài khoản của mình. Không dùng cho chuyển cho người khác, ứng tiền thẻ tín dụng, trả nợ hoặc lệnh nhờ chuyển tiền thật. Không yêu cầu số tài khoản. Số tiền chuyển qua lại không phải số dư ví. Khi cần, tra list_financial_records kind transfer.

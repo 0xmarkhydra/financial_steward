@@ -241,6 +241,36 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		check(50000, 150000, -100000)
 	})
+	t.Run("goal retry does not move money", func(t *testing.T) {
+		_, token := seed("savings@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		writeGoal := func(args map[string]any) {
+			t.Helper()
+			args["name"] = "Du lịch"
+			if _, err := call(token, "manage_savings_goal", args); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeGoal(map[string]any{"operation": "create", "target": 10e6, "requestKey": "create-goal"})
+		for i := 0; i < 2; i++ {
+			writeGoal(map[string]any{"operation": "add", "amount": 2e6, "requestKey": "add-goal"})
+		}
+		if _, err := call(token, "manage_savings_goal", map[string]any{"name": "Du lịch", "operation": "delete", "requestKey": "del-goal"}); err == nil {
+			t.Fatal("unconfirmed delete")
+		}
+		for _, tc := range []struct {
+			token string
+			want  float64
+		}{{token, 2e6}, {read, 0}} {
+			out, err := call(tc.token, "query_savings_goals", map[string]any{})
+			if err != nil || out["allocatedSavings"] != tc.want {
+				t.Fatal(err, out)
+			}
+		}
+		out, err := call(token, "get_financial_summary", map[string]any{})
+		if err != nil || out["monthNetRecorded"] != 0.0 || out["monthExpenseRecorded"] != 0.0 {
+			t.Fatal(err, out)
+		}
+	})
 	t.Run("wallet preference and retry", func(t *testing.T) {
 		_, token := seed("wallet@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(name string, args map[string]any) map[string]any {

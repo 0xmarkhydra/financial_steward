@@ -236,6 +236,14 @@ describe('legacy backup import', () => {
     expect(() => parseData(input, structuredClone(EMPTY_DATA))).toThrow();
   });
 
+  it('keeps savings goals separate from expenses and rejects duplicate names', () => {
+    const goal = {id:'g',name:'Du lịch',target:10000000,saved:2500000,dueDate:'2027-12-31'};
+    const restored = parseData({...legacy(), savingsGoals:[goal]});
+    expect(restored.savingsGoals).toEqual([goal]);
+    expect(restored.transactions).toHaveLength(0);
+    expect(() => parseData({...legacy(), savingsGoals:[goal,{...goal,id:'other',name:'du lịch'}]})).toThrow();
+  });
+
   it('keeps default wallet nicknames but rejects account numbers', () => {
     const input = legacy();
     const restore = (defaultWallet:string) => parseData({...input, preferences:{...input.preferences,defaultWallet}}, structuredClone(EMPTY_DATA));

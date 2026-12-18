@@ -41,7 +41,7 @@ func mcpExtraTools() []any {
 			props["requestKey"] = map[string]any{"type": "string", "minLength": 8, "maxLength": 100, "description": "Unique operation key; reuse EXACTLY on retry"}
 			required = append(required, "requestKey")
 		}
-		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
+		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
 	add("list_financial_records", "List wallet balances (null means unknown, not zero), recorded debts, receivables, internal transfers, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
 	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
@@ -61,6 +61,7 @@ func mcpExtraTools() []any {
 	add("estimate_debt_payoff", "Estimate current payoff with explicitly supplied accrued interest and other fees; not a lender quote. Missing amounts remain unknown.", map[string]any{"debtId": str, "accruedInterest": money, "otherFees": money}, []string{"debtId"}, false)
 	add("record_debt_payment", "Record actual debt payment; supply separate principal, interest and fees. Resolve debt ID first.", map[string]any{"debtId": str, "principal": money, "interest": money, "fee": money, "date": date, "period": str, "note": str, "cardMethod": enum("minimum", "rollover")}, []string{"debtId", "principal", "interest", "fee"}, true)
 	add("create_cash_plan", "Schedule expected future receipt or payment; not actual cash.", map[string]any{"title": str, "direction": enum("in", "out"), "amount": money, "dueDate": date, "note": str}, []string{"title", "direction", "amount", "dueDate"}, true)
+	add("manage_savings_goal", "Reserve existing cash without a transfer, expense or income. Use exact goal name. create: target total VND, optional dueDate and amount already set aside only if explicit. add/withdraw: amount is the positive change only. edit: change target or dueDate. delete: ask first, require confirmed=true. Never treat monthly intentions as actual savings.", map[string]any{"name": str, "operation": enum("create", "add", "withdraw", "edit", "delete"), "target": money, "amount": money, "dueDate": date, "confirmed": map[string]any{"type": "boolean"}}, []string{"operation", "name"}, true)
 	add("set_budget", "Set or update monthly category budget.", map[string]any{"category": str, "amount": money}, []string{"category", "amount"}, true)
 	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
 	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "anchorRound": integer, "monthlyDays": map[string]any{"type": "array", "items": integer, "minItems": 1, "maxItems": 28}, "status": enum("draft", "active"), "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle"}, true)
@@ -668,6 +669,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		v := finance.CashPlan{ID: recordID, Title: s("title"), Direction: s("direction"), Amount: amount, DueDate: s("dueDate"), Status: "planned", Note: s("note")}
 		d.CashPlans = append(d.CashPlans, v)
 		output = v
+	case "manage_savings_goal":
+		return changeGoal(d, args, recordID, today)
 	case "set_budget":
 		v := finance.Budget{Category: s("category"), Limit: amount}
 		found := false
@@ -1251,6 +1254,19 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	switch name {
+	case "manage_savings_goal":
+		g := record.(finance.SavingsGoal)
+		if args["operation"] == "delete" {
+			result["debtReceipt"] = "Đã xóa mục tiêu " + g.Name + ". Số dư không đổi."
+		} else {
+			card := savingsCard([]finance.SavingsGoal{g}, today)
+			card.Title = g.Name
+			card.Status = "Đã cập nhật mục tiêu"
+			card.Rows = nil
+			card.Detail = goalProgress(g, today) + " · Số dư không đổi."
+			result["card"] = card
+			result["debtReceipt"] = "Đã cập nhật mục tiêu " + g.Name + "\n" + goalProgress(g, today) + "\nSố dư không đổi."
+		}
 	case "update_financial_preferences":
 		if args["clearDefaultWallet"] == true {
 			result["debtReceipt"] = "Đã bỏ ví mặc định. Giao dịch cũ giữ nguyên."

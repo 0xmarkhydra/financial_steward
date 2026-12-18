@@ -1472,7 +1472,7 @@ extension Panels on Home {
                   ),
                 for (final e in fields.entries) ...[
                   gap(),
-                  if (e.key == 'overdueDate')
+                  if (e.key == 'overdueDate' || e.key == 'goalDate')
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.event_outlined),
@@ -1608,6 +1608,7 @@ extension Panels on Home {
                                 'interest',
                                 'fee',
                                 'principal',
+                                'saved',
                                 'minimum',
                                 'minimumDue',
                                 'statementBalance',
@@ -1620,7 +1621,7 @@ extension Panels on Home {
                       }
                       clean[k] = n;
                     } else {
-                      if (text.isEmpty && k != 'note' && k != 'overdueDate') {
+                      if (text.isEmpty && k != 'note' && k != 'overdueDate' && k != 'goalDate') {
                         refresh(() => warning = 'Nhập ${fields[k]}.');
                         return;
                       }
@@ -1645,6 +1646,7 @@ extension Panels on Home {
   }
 
   static const numbers = {
+    'saved', 'target',
     'amount',
     'limit',
     'minimum',
@@ -2048,6 +2050,91 @@ extension Panels on Home {
         Icons.calendar_month,
         () => select(DateTime.parse(e.day)),
       ),
+    ]);
+  }
+
+  void savingsGoals() {
+    final goals = b.items('savingsGoals');
+    final saved = total(goals.map((g) => numOf(g['saved'])));
+    final balance = b.cash(b.today, events);
+    sheet('Mục tiêu tiết kiệm', [
+      txt('Đã dành riêng', 13, muted),
+      fit(cash(saved), 26, ink),
+      txt('Vẫn nằm trong số dư, không tính vào tiền có thể chi. Tách riêng với dự phòng.', 13, muted),
+      if (balance != null && saved > balance && !hide)
+        txt('Đã dành vượt số dư ' + cash(saved - balance), 13, red),
+      for (final g in goals) ...[
+        gap(12),
+        InkWell(
+          onTap: () {close(); manageGoal(g);},
+          child: box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: txt(g['name'], 16, ink, FontWeight.w700)),
+              const Icon(Icons.chevron_right),
+            ]),
+            if (!hide) ...[
+              gap(8),
+              LinearProgressIndicator(
+                value: (g['saved'] / g['target']).clamp(0.0, 1.0).toDouble(),
+                minHeight: 8, color: incomeColor, backgroundColor: line,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              gap(8),
+              txt(cash(numOf(g['saved'])) + ' / ' + cash(numOf(g['target'])), 14, ink),
+              if (g['saved'] >= g['target'])
+                txt('Đã đạt mục tiêu', 13, incomeColor)
+              else
+                txt('Còn thiếu ' + cash(numOf(g['target']) - numOf(g['saved'])), 13, muted),
+            ],
+            if (g['dueDate'] != null)
+              txt('Hạn ' + localDate(g['dueDate']), 13,
+                  !hide && g['saved'] < g['target'] && g['dueDate'].compareTo(iso(b.today)) < 0 ? red : muted),
+          ])),
+        ),
+      ],
+      gap(),
+      button('Tạo mục tiêu với Cú', () {close(); chatBalance('Tạo mục tiêu tiết kiệm ');}),
+      if (goals.isNotEmpty)
+        action('Xem tiến độ với Cú', Icons.savings_outlined, () => chatBalance('Tiến độ tiết kiệm của tôi')),
+    ]);
+  }
+
+  void manageGoal(J g) {
+    final revision = b.revision, generation = b.sessionGeneration;
+    void check() {
+      if (revision != b.revision || generation != b.sessionGeneration) throw 'Sổ đã thay đổi, hãy mở lại mục tiêu.';
+    }
+    sheet(g['name'], [
+      action('Góp thêm với Cú', Icons.add_rounded, () => chatBalance('Góp thêm vào mục tiêu ' + g['name'] + ' ')),
+      action('Rút bớt với Cú', Icons.account_balance_wallet_outlined, () => chatBalance('Rút từ mục tiêu ' + g['name'] + ' ')),
+      action('Sửa mục tiêu', Icons.edit_outlined, () {
+        form('Sửa mục tiêu', {'name':'Tên mục tiêu', 'target':'Số cần đạt', 'saved':'Đã dành', 'goalDate':'Hạn mục tiêu'},
+          (v, _, d) {
+            check();
+            final goals = list(d, 'savingsGoals');
+            final name = v['name'].toString().split(RegExp(r'\s+')).join(' ');
+            if (goals.any((x) => x['id'] != g['id'] && x['name'].toLowerCase() == name.toLowerCase())) throw 'Tên mục tiêu đã có.';
+            final row = goals.firstWhere((x) => x['id'] == g['id']);
+            final date = v.remove('goalDate');
+            row.addAll(v);
+            row['name'] = name;
+            if (date == '') {row.remove('dueDate');} else {row['dueDate'] = date;}
+          }, date:false, start:b.today, initial:{...g,'goalDate':g['dueDate']});
+      }),
+      action('Xóa mục tiêu', Icons.delete_outline_rounded, () {
+        sheet('Xác nhận xóa', [
+          txt('Xóa mục tiêu “' + g['name'] + '”? Khoản ' + cash(numOf(g['saved'])) + ' sẽ không còn được giữ riêng. Số dư không đổi.', 15, ink),
+          gap(),
+          button('Xác nhận xóa', () {
+            close();
+            run(() => b.edit((d) {
+              check();
+              list(d, 'savingsGoals').removeWhere((x) => x['id'] == g['id']);
+            }));
+          }),
+          TextButton(onPressed:close, child:const Text('Hủy')),
+        ]);
+      }),
     ]);
   }
 

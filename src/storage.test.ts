@@ -236,6 +236,13 @@ describe('legacy backup import', () => {
     expect(() => parseData(input, structuredClone(EMPTY_DATA))).toThrow();
   });
 
+  it('keeps default wallet nicknames but rejects account numbers', () => {
+    const input = legacy();
+    const restore = (defaultWallet:string) => parseData({...input, preferences:{...input.preferences,defaultWallet}}, structuredClone(EMPTY_DATA));
+    expect(restore('Tiền mặt').preferences.defaultWallet).toBe('Tiền mặt');
+    expect(() => restore('VCB 123456789')).toThrow();
+  });
+
   it('rejects unknown fields in nested loan receipts and preferences', () => {
     const input = legacy();
     expect(() => parseData({ ...input, preferences: { ...input.preferences, futureProperty: 1 } }, structuredClone(EMPTY_DATA))).toThrow();

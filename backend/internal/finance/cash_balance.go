@@ -131,6 +131,12 @@ func (d Data) validateWallets() error {
 			names[strings.ToLower(name)] = true
 		}
 	})
+	if name := d.Preferences.DefaultWallet; name != "" {
+		if !ValidWallet(name) {
+			return errors.New("invalid default wallet")
+		}
+		names[strings.ToLower(name)] = true
+	}
 	if invalid || len(names) > 100 {
 		return errors.New("invalid wallet or too many wallets")
 	}
@@ -138,6 +144,9 @@ func (d Data) validateWallets() error {
 }
 func (d Data) WalletBalances(today string) []WalletBalance {
 	wallets := map[string]WalletBalance{}
+	if name := d.Preferences.DefaultWallet; name != "" {
+		wallets[strings.ToLower(name)] = WalletBalance{Name: name}
+	}
 	for _, w := range d.WalletOpenings {
 		if w.Date <= today {
 			amount := w.Amount

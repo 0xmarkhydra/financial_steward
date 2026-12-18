@@ -780,19 +780,25 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if (call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
+		defaultWallet := ""
+		if len(financeContext) >= 2 && financeContext[1] == "agent" {
+			defaultWallet = d.Preferences.DefaultWallet
+		}
 		if call.Name == "record_transactions" {
 			rows, _ := args["items"].([]any)
-			for _, v := range rows {
+			for i, v := range rows {
 				if m, ok := v.(map[string]any); ok {
 					if m["date"] == nil {
 						m["date"] = today
 					}
+					rows[i] = withDefaultWallet(defaultWallet, "record_transaction", m, today)
 					if date, _ := m["date"].(string); date > today {
 						return aiProposal{Message: "Có khoản ngày " + date + " chưa phát sinh. Mình chưa ghi khoản nào. Bạn muốn tách khoản dự kiến khỏi các khoản đã chi không?"}, nil
 					}
 				}
 			}
 		}
+		args = withDefaultWallet(defaultWallet, call.Name, args, today)
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
@@ -804,6 +810,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if call.Name == "update_financial_preferences" {
+			if args["clearDefaultWallet"] == true {
+				action.Preview = []string{"Bỏ ví mặc định · Giữ nguyên giao dịch cũ"}
+			} else if args["defaultWallet"] != nil {
+				action.Preview = []string{"Ví mặc định: " + d.Preferences.DefaultWallet + "\nÁp dụng cho thu chi hôm nay khi bạn không nêu ví."}
+			}
+		}
 		if call.Name == "record_card_purchase" {
 			for _, v := range d.Debts {
 				if v.ID == args["debtId"] {

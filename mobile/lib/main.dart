@@ -1812,6 +1812,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void wallets() {
     final balances = b.walletBalances(b.today, events);
+    final preferred = (b.data['preferences']?['defaultWallet'] as String?)?.toLowerCase();
     void askWallet([String? name]) {
       Navigator.pop(page);
       if (aiBusy || message.text.isNotEmpty || chatFiles.isNotEmpty || entryPhoto != null) {
@@ -1827,13 +1828,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     sheet('Ví của tôi', [
       txt('Số dư theo giao dịch đã gán ví. Cập nhật từng ví không thay đổi số dư tổng.', 13, muted),
+      gap(8),
+      txt('Ví mặc định dùng khi bạn ghi một khoản hôm nay mà không nêu ví.', 13, muted),
       for (final w in balances.entries)
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(w.key, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: txt(w.value == null ? 'Chưa có số dư' : cash(w.value),
               16, (w.value ?? 0) < 0 && !hide ? red : ink, FontWeight.w700),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: TextButton(
+            onPressed: () {
+              Navigator.pop(page);
+              chatBalance(preferred == w.key.toLowerCase()
+                  ? 'Bỏ ví mặc định' : 'Đặt ' + w.key + ' làm ví mặc định');
+            },
+            child: Text(preferred == w.key.toLowerCase() ? 'Bỏ mặc định' : 'Đặt mặc định'),
+          ),
           onTap: () => askWallet(w.key),
         ),
       gap(10),
@@ -2614,7 +2624,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'settle_cash_plan': 'Hoàn tất kế hoạch',
     'cancel_cash_plan': 'Hủy kế hoạch',
     'set_loan_due_date': 'Hạn thu hồi nợ',
-    'update_financial_preferences': 'Thiết lập ngân sách',
+    'update_financial_preferences': 'Thiết lập tài chính',
     'correct_transaction': 'Sửa giao dịch',
     'remove_duplicate_debt': 'Xóa khoản nợ trùng',
     'void_financial_record': 'Xóa bản ghi',
@@ -2654,7 +2664,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   DateTime? entryDay;
   J? entryPhoto;
 
-  void chatBalance() {
+  void chatBalance([String prompt = 'Số dư hiện tại là ']) {
     go(2);
     if (aiBusy ||
         loadingFile ||
@@ -2664,16 +2674,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         entryDay != null ||
         entryScope != null) {
       ScaffoldMessenger.of(page).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Khi sẵn sàng, nhắn Cú: “Số dư hiện tại là 8,5 triệu”.',
-          ),
-        ),
+        SnackBar(content: Text('Hoàn tất tin đang soạn rồi nhắn Cú: “' + prompt + '”.')),
       );
       return;
     }
-    const prompt = 'Số dư hiện tại là ';
-    message.value = const TextEditingValue(
+    message.value = TextEditingValue(
       text: prompt,
       selection: TextSelection.collapsed(offset: prompt.length),
     );

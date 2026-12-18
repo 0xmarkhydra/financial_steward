@@ -46,7 +46,7 @@ const TOOLS = [
   {name:'settle_cash_plan',title:'Xác nhận thu chi',detail:'Chuyển lịch dự kiến thành giao dịch đã phát sinh.',example:'Đã nhận khoản tiền dự kiến.'},
   {name:'cancel_cash_plan',title:'Hủy lịch thu chi',detail:'Hủy khoản chưa phát sinh.',example:'Hủy lịch thanh toán ngày 20.'},
   {name:'set_loan_due_date',title:'Hẹn trả khoản vay',detail:'Ghi hạn trả đã thống nhất.',example:'Bạn hẹn trả nợ ngày 25.'},
-  {name:'update_financial_preferences',title:'Cấu hình tài chính',detail:'Cập nhật thu nhập, thiết yếu, dự phòng.',example:'Thu nhập tháng 30 triệu.'},
+  {name:'update_financial_preferences',title:'Cấu hình tài chính',detail:'Đặt hoặc bỏ ví mặc định, cập nhật thu nhập, thiết yếu và dự phòng.',example:'Thu nhập tháng 30 triệu.'},
   {name:'correct_transaction',title:'Sửa giao dịch',detail:'Chỉ sửa khi người dùng xác nhận.',example:'Sửa khoản ăn sáng thành 45 nghìn.'},
   {name:'void_financial_record',title:'Hủy bản ghi sai',detail:'Yêu cầu xác nhận, ghi nhật ký và hoàn nguyên dư nợ nếu cần.',example:'Hủy giao dịch nhập nhầm.'},
 ];

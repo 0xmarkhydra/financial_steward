@@ -1401,9 +1401,15 @@ class Book {
     final names = <String, String>{};
     final starts = <String, String>{};
     final balances = <String, int?>{};
+    final preferred = data['preferences']?['defaultWallet'] as String?;
+    if (preferred != null && preferred.isNotEmpty) {
+      names[preferred.toLowerCase()] = preferred;
+      balances[preferred] = null;
+    }
     for (final w in items('walletOpenings')) {
       if (end.compareTo(w['date']) < 0) continue;
       final name = w['name'] as String;
+      balances.remove(names[name.toLowerCase()]);
       names[name.toLowerCase()] = name;
       starts[name] = w['date'];
       balances[name] = numOf(w['amount']);

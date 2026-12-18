@@ -91,6 +91,7 @@ type Budget struct {
 	Limit    float64 `json:"limit"`
 }
 type Preferences struct {
+	DefaultWallet string  `json:"defaultWallet,omitempty"`
 	MonthlyIncome float64 `json:"monthlyIncome"`
 	Essentials    float64 `json:"essentials"`
 	Reserve       float64 `json:"reserve"`

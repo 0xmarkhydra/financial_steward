@@ -229,6 +229,26 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		check(50000, 150000, -100000)
 	})
+	t.Run("wallet preference and retry", func(t *testing.T) {
+		_, token := seed("wallet@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			res, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res["record"].(map[string]any)
+		}
+		send("update_financial_preferences", map[string]any{"requestKey": "wallet-first", "defaultWallet": "VCB"})
+		tx := map[string]any{"requestKey": "wallet-cacao", "type": "expense", "amount": 40000, "category": "Cacao"}
+		row := send("record_transaction", tx)
+		send("update_financial_preferences", map[string]any{"requestKey": "wallet-other", "defaultWallet": "Tiền mặt"})
+		retry := send("record_transaction", tx)
+		tx["requestKey"] = "wallet-second"
+		if row["wallet"] != "VCB" || retry["id"] != row["id"] || retry["wallet"] != "VCB" || send("record_transaction", tx)["wallet"] != "Tiền mặt" {
+			t.Fatal(row, retry)
+		}
+	})
 	t.Run("transfer fee and retry", func(t *testing.T) {
 		_, token := seed("transfer@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(tool string, args map[string]any) map[string]any {

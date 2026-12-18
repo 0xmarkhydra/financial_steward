@@ -25,6 +25,55 @@ func TestMCPWriteLoanAndRepayment(t *testing.T) {
 		t.Fatal("accepted overpayment")
 	}
 }
+func TestDefaultWallet(t *testing.T) {
+	d := finance.Empty()
+	a := server{aiKey: "test"}
+	var rev int64
+	run := func(scope, tool, args string) *aiAction {
+		t.Helper()
+		p, err := a.runAITool(nil, session{}, d, nil, []string{"", scope}, aiCall{Name: tool, Arguments: args, revision: &rev}, nil, "")
+		if err != nil || p.Action == nil {
+			t.Fatal(err, p)
+		}
+		return p.Action
+	}
+	const pref = "update_financial_preferences"
+	act := run("agent", pref, `{"defaultWallet":"VCB"}`)
+	if d.Preferences.DefaultWallet != "" || !strings.Contains(act.Preview[0], "VCB") {
+		t.Fatal(act)
+	}
+	if _, err := applyMCPWrite(&d, pref, act.Args, "id", "2026-12-19"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Transactions) != 0 || d.WalletBalances("2026-12-19")[0].Balance != nil {
+		t.Fatal(d)
+	}
+	const tx = "record_transaction"
+	const base = `{"amount":40000,"type":"expense","category":"Cacao"`
+	for _, tc := range []struct {
+		scope, extra string
+		want         any
+	}{
+		{"agent", "", "VCB"}, {"agent", `,"wallet":"Tiền mặt"`, "Tiền mặt"},
+		{"agent", `,"date":"2020-01-01"`, nil}, {"import", "", nil}, {"mcp", "", nil},
+	} {
+		got := run(tc.scope, tx, base+tc.extra+"}").Args["wallet"]
+		if got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+	for _, bad := range []map[string]any{{"defaultWallet": "VCB 123456789"}, {"clearDefaultWallet": false}, {"defaultWallet": "A", "clearDefaultWallet": true}} {
+		bad["requestKey"] = "invalid-pref"
+		if _, err := applyMCPWrite(&d, pref, bad, "id", "2026-12-19"); err == nil || d.Preferences.DefaultWallet != "VCB" {
+			t.Fatal(bad)
+		}
+	}
+	clear := run("agent", pref, `{"clearDefaultWallet":true}`)
+	if _, err := applyMCPWrite(&d, pref, clear.Args, "id", "2026-12-19"); err != nil || run("agent", tx, base+"}").Args["wallet"] != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWalletReconciliation(t *testing.T) {
 	d := finance.Empty()
 	day := "2026-12-10"

@@ -25,3 +25,9 @@ Số dư đầu ngày là tổng tiền mặt, ngân hàng, ví do người dùn
 | MIG-01 | Dữ liệu nợ cũ thiếu origin | Chưa phân loại, không tự tạo tiền |
 ## Phạm vi giai đoạn đầu
 Số dư tổng hợp do người dùng xác nhận, không kết nối ngân hàng. Mốc đầu ngày, không phải snapshot tức thời giữa ngày. Dữ liệu vay mới nhập qua web hiện dùng ngày hôm nay; MCP nhận ngày giải ngân thực tế. Các khoản vay cũ cần phân loại rõ ràng khi đối chiếu, không tự suy đoán. Dashboard và MCP dùng cùng quy tắc. Các hạn mức thanh toán là tham khảo; lịch tất toán/đảo nợ cần nghiệp vụ riêng. Dùng tên ví thay số tài khoản, không phân biệt chữ hoa/thường. Mốc ví bằng số dư hiện tại trừ biến động đã ghi của ngày tại thời điểm cập nhật. Chỉ giao dịch đã gán ví mới tác động đến số dư ví.
+
+### Ví mặc định
+
+- Nhắn “Đặt VCB làm ví mặc định” hoặc “Bỏ ví mặc định”. Trong Ví của tôi, nút bên cạnh tên ví chỉ điền câu vào chat; xem lại rồi xác nhận. Dùng tên ví, không nhập số tài khoản.
+- Chat thường (kể cả nhiều khoản) và MCP record_transaction: giao dịch thu/chi hôm nay theo giờ Việt Nam thiếu ví dùng preferences.defaultWallet. Tên ví nói rõ luôn được ưu tiên. Không áp dụng cho dữ liệu cũ, ảnh OCR, tệp nhập, thẻ, hoàn tiền, khoản vay hay chuyển nội bộ. Chưa khai số dư thì hiện chưa biết, không tự tạo mốc 0.
+- update_financial_preferences nhận riêng defaultWallet hoặc clearDefaultWallet=true. Đọc bằng list_financial_records kind preferences. Đổi ví không sửa giao dịch hoặc số dư cũ. Gửi lại cùng requestKey trả biên nhận gốc dù sau đó đổi ví.

@@ -26,6 +26,9 @@ void main() {
     book.data['walletOpenings'] = [{'name':'BANK', 'date':'2026-10-02', 'amount':5000000}];
     expect(book.walletBalances(DateTime(2026,10,2),events), {'BANK':997000, 'Tiền mặt':null});
     expect(book.walletBalances(DateTime(2026,10,1),events), isEmpty);
+    book.data['preferences'] = {'defaultWallet': 'Bank'};
+    expect(book.walletBalances(DateTime(2026,10,1),events), {'Bank':null});
+    expect(book.walletBalances(DateTime(2026,10,2),events), {'BANK':997000, 'Tiền mặt':null});
   });
 
   test('Chi thẻ và hoàn về thẻ chỉ ảnh hưởng tiền mặt khi trả nợ', () {
@@ -93,6 +96,32 @@ void main() {
       {'debtId':'loan', 'date':'2027-02-10', 'principal':600000, 'interest':0, 'fee':0},
     ];
     expect(book.events(feb).singleWhere((e) => !e.done).value, -400000);
+  });
+  testWidgets('Ví mặc định: đổi qua chat, giữ bản nháp và số dư', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['preferences']['defaultWallet'] = 'VCB';
+    h.b.data['walletOpenings'] = [{'name':'Tiền mặt','date':'2026-12-01','amount':500000}];
+    h.wallets();
+    await t.pumpAndSettle();
+    expect(find.text('Bỏ mặc định'), findsOneWidget);
+    await t.tap(find.text('Đặt mặc định'));
+    await t.pumpAndSettle();
+    expect(h.message.text, 'Đặt Tiền mặt làm ví mặc định');
+    h.wallets();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bỏ mặc định'));
+    await t.pumpAndSettle();
+    expect(h.message.text, 'Đặt Tiền mặt làm ví mặc định');
+    expect(h.b.data['preferences']['defaultWallet'], 'VCB');
+    expect(h.b.data['walletOpenings'].single['amount'], 500000);
   });
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,

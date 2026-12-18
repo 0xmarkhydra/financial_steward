@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -46,7 +47,7 @@ func mcpExtraTools() []any {
 	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
 	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
-	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
+	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
@@ -72,7 +73,7 @@ func mcpExtraTools() []any {
 	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str}, []string{"planId", "amount", "category"}, true)
 	add("cancel_cash_plan", "Cancel an uncompleted expected cashflow only. No money movement.", map[string]any{"planId": str}, []string{"planId"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
-	add("update_financial_preferences", "Update only provided budget assumptions. Do not invent missing income or reserves.", map[string]any{"monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
+	add("update_financial_preferences", "Update only requested preferences. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
 	add("void_financial_record", "Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
@@ -335,6 +336,17 @@ func adjustCard(d *finance.Data, id string, delta float64) error {
 	}
 	return fmt.Errorf("credit card not found")
 }
+
+// Resolve before signing in chat, or after the replay check for direct MCP.
+func withDefaultWallet(wallet, name string, args map[string]any, today string) map[string]any {
+	if wallet == "" || name != "record_transaction" || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
+		return args
+	}
+	row := maps.Clone(args)
+	row["wallet"] = wallet
+	return row
+}
+
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
 	if name == "record_transactions" {
 		rows, ok := args["items"].([]any)
@@ -867,6 +879,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		}
 	case "update_financial_preferences":
 		p := &d.Preferences
+		if args["defaultWallet"] != nil || args["clearDefaultWallet"] != nil {
+			if len(args) != 2 || !(finance.ValidWallet(s("defaultWallet")) || args["clearDefaultWallet"] == true) {
+				return nil, fmt.Errorf("provide only a wallet nickname or clearDefaultWallet=true")
+			}
+			p.DefaultWallet = s("defaultWallet")
+			output = *p
+			break
+		}
 		changed := false
 		if _, ok := args["monthlyIncome"]; ok {
 			p.MonthlyIncome = n("monthlyIncome")
@@ -1139,6 +1159,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if name == "restore_transaction" && turn != nil {
 		record, err = turn.restore(ctx, tx, userID, &next)
 	} else {
+		if action == nil && turn == nil {
+			args = withDefaultWallet(next.Preferences.DefaultWallet, name, args, today)
+		}
 		record, err = applyMCPWrite(&next, name, args, recordID, today)
 	}
 	if err != nil {
@@ -1228,6 +1251,12 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	switch name {
+	case "update_financial_preferences":
+		if args["clearDefaultWallet"] == true {
+			result["debtReceipt"] = "Đã bỏ ví mặc định. Giao dịch cũ giữ nguyên."
+		} else if args["defaultWallet"] != nil {
+			result["debtReceipt"] = "Ví mặc định: " + next.Preferences.DefaultWallet + ". Chỉ áp dụng cho thu chi hôm nay khi bạn không nêu ví."
+		}
 	case "set_wallet_balance":
 		result["debtReceipt"] = "Đã cập nhật " + args["wallet"].(string) + ": " + vnd(args["amount"].(float64)) + " · Không thay đổi số dư tổng."
 	case "record_transfer":

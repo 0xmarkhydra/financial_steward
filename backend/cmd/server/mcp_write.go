@@ -230,10 +230,16 @@ func supersedePhuongPlan(d *finance.Data, g finance.PhuongGroup, planID string, 
 	return nil, fmt.Errorf("cash plan not found")
 }
 func clearDebtInterest(v *finance.Debt) error {
-	if v.Kind == "card" || v.Kind == "installment" || len(v.Installments) > 0 || v.RepaymentType == "installment" {
-		return fmt.Errorf("cannot clear contractual interest")
+	if v.Kind == "card" {
+		return fmt.Errorf("cannot clear card interest")
 	}
-	if v.RepaymentType == "interest_only" || (v.InterestExpected > 0 && v.Minimum == v.InterestExpected && v.DueDay == v.InterestDueDay) {
+	for _, row := range v.Installments {
+		if row.Interest > 0 {
+			return fmt.Errorf("cannot clear contractual interest")
+		}
+
+	}
+	if v.RepaymentType == "interest_only" || (v.Kind != "installment" && v.RepaymentType != "installment" && len(v.Installments) == 0 && v.InterestExpected > 0 && v.Minimum == v.InterestExpected && v.DueDay == v.InterestDueDay) {
 		v.Minimum, v.DueDay, v.RepaymentType = 0, 0, "flexible"
 	}
 	v.InterestFree = true
@@ -409,7 +415,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				changed = true
 			}
 			if args["interestExpected"] == float64(0) {
-				if s("repaymentType") == "interest_only" || s("repaymentType") == "installment" {
+				if s("repaymentType") == "interest_only" || (s("repaymentType") == "installment" && v.RepaymentType != "installment" && v.Kind != "installment") {
 					return nil, fmt.Errorf("conflicting repayment type")
 				}
 				if err := clearDebtInterest(&v); err != nil {
@@ -418,11 +424,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				changed = true
 			}
 			if _, ok := args["repaymentType"]; ok {
+				if s("repaymentType") == "flexible" && (v.Kind == "installment" || v.RepaymentType == "installment" || len(v.Installments) > 0 || v.Minimum > 0 || v.InterestExpected > 0) {
+					return nil, fmt.Errorf("conflicting payment schedule")
+				}
 				if s("repaymentType") == "interest_only" && len(v.Installments) > 0 {
 					return nil, fmt.Errorf("existing contractual installments conflict with interest-only classification")
 				}
 				v.RepaymentType = s("repaymentType")
-				if v.RepaymentType == "flexible" && v.Minimum == 0 && v.InterestExpected == 0 && v.Kind != "card" && v.Kind != "installment" && len(v.Installments) == 0 {
+				if v.RepaymentType == "flexible" && v.Kind != "card" {
 					v.DueDay = 0
 				}
 				changed = true
@@ -511,6 +520,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		found := false
 		for i := range d.Debts {
 			if d.Debts[i].ID == v.DebtID {
+				if d.Debts[i].InterestFree && v.Interest > 0 {
+					return nil, fmt.Errorf("interest conflicts with interest-free debt")
+				}
 				found = true
 				d.Debts[i].Balance -= v.Principal
 				break
@@ -817,7 +829,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		duplicate, keep := d.Debts[duplicateIndex], d.Debts[keepIndex]
 		if duplicate.Origin != "opening_spent" || keep.Origin != "opening_spent" || duplicate.CashReceived != 0 || keep.CashReceived != 0 ||
 			duplicate.Original != keep.Original || duplicate.Balance != keep.Balance || duplicate.APR != keep.APR || duplicate.CreatedAt != keep.CreatedAt || duplicate.DueDay != keep.DueDay ||
-			duplicate.RepaymentType != keep.RepaymentType || duplicate.Minimum != keep.Minimum || duplicate.InterestDueDay != keep.InterestDueDay || duplicate.InterestExpected != keep.InterestExpected {
+			duplicate.InterestFree != keep.InterestFree || duplicate.RepaymentType != keep.RepaymentType || duplicate.Minimum != keep.Minimum || duplicate.InterestDueDay != keep.InterestDueDay || duplicate.InterestExpected != keep.InterestExpected {
 			return nil, fmt.Errorf("historical debts do not match")
 		}
 		if len(duplicate.Installments) > 0 || duplicate.PayoffTerms != nil {

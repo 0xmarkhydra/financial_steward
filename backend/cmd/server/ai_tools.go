@@ -380,6 +380,95 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 	return strings.TrimSpace(answer.String())
 }
 
+// Only interpret short replies within this proposal. Never scan unrelated older debts.
+func debtTerms(d finance.Data, messages []aiMessage, args map[string]any) string {
+	var old finance.Debt
+	if id, ok := args["debtId"].(string); ok {
+		for _, v := range d.Debts {
+			if v.ID == id {
+				old = v
+				break
+			}
+		}
+	}
+	if old.Kind == "card" || args["kind"] == "card" {
+		return ""
+	}
+	if n := len(messages); n > 0 && messages[n-1].Role == "user" && !strings.Contains(messages[n-1].Content, "?") {
+		q := normalizedQuestion(messages[n-1].Content)
+		if (q == "đúng rồi" || q == "đúng" || q == "ừ") && n > 1 && messages[n-2].Role == "assistant" {
+			prev := normalizedQuestion(strings.ReplaceAll(messages[n-2].Content, "**", ""))
+			if strings.Count(messages[n-2].Content, "?") == 1 && strings.HasSuffix(prev, "khoản này không tính lãi, đúng không") {
+				q = "không lãi"
+			}
+		}
+		flexible, free := false, false
+		parts := strings.FieldsFunc(q, func(r rune) bool { return r == ',' || r == ';' })
+	parse:
+		for _, part := range parts {
+			switch strings.TrimSpace(part) {
+			case "nào có thì trả", "khi nào có thì trả", "lúc nào có thì trả", "có tiền thì trả", "khi nào có tiền thì trả", "bao giờ có tiền thì trả", "có thì trả", "có bao nhiêu trả bấy nhiêu", "trả linh hoạt", "không có hạn cố định":
+				flexible = true
+			case "không có lãi gì cả", "không có lãi", "không tính lãi", "không lãi", "ko có lãi", "ko lãi", "đã bảo không có lãi rồi mà", "miễn lãi", "lãi 0%", "lãi suất 0%", "không lấy lãi":
+				free = true
+			default:
+				flexible, free = false, false
+				break parse
+			}
+		}
+		if free {
+			args["interestExpected"] = float64(0)
+			delete(args, "apr")
+			if args["repaymentType"] == "interest_only" {
+				delete(args, "repaymentType")
+				delete(args, "minimum")
+				delete(args, "dueDay")
+			}
+		}
+		if flexible {
+			if args["kind"] == "installment" || args["repaymentType"] == "installment" || (args["minimum"] != nil && args["minimum"] != float64(0)) {
+				return "Khoản này có mức phải trả mỗi kỳ hay bạn trả khi nào có tiền?"
+			}
+			args["repaymentType"] = "flexible"
+			delete(args, "dueDay")
+		}
+	}
+	free := args["interestExpected"] == float64(0)
+	if free && args["repaymentType"] == "interest_only" {
+		return "Khoản không lãi này bạn trả gốc theo kỳ hay khi nào có thì trả?"
+	}
+	if free && (old.Kind == "installment" || old.RepaymentType == "installment" || len(old.Installments) > 0) {
+		for _, row := range old.Installments {
+			if row.Interest > 0 {
+				return "Lịch trả góp đang có tiền lãi. Bạn gửi lịch mới gồm ngày và tiền gốc từng kỳ để mình đối chiếu nhé?"
+			}
+		}
+	}
+	if old.ID == "" {
+		return ""
+	}
+	if args["repaymentType"] == "flexible" {
+		if old.Kind == "installment" || old.RepaymentType == "installment" || len(old.Installments) > 0 {
+			return "Khoản này đang có lịch trả góp. Bạn muốn thay đổi lịch trả gốc như thế nào?"
+		}
+		if !free && (old.RepaymentType == "interest_only" || old.InterestExpected > 0) && args["interestExpected"] == nil {
+			return "Bạn trả gốc linh hoạt. Phần lãi hằng tháng vẫn giữ hay đã được miễn?"
+		}
+		if old.Minimum > 0 && old.RepaymentType != "interest_only" && !(old.Minimum == old.InterestExpected && old.DueDay == old.InterestDueDay) {
+			return "Khoản này đang có mức trả tối thiểu " + vnd(old.Minimum) + ". Bạn muốn giữ hay bỏ mức này?"
+		}
+	}
+	if old.RepaymentType == "interest_only" && args["repaymentType"] != "flexible" {
+		if args["dueDay"] != nil && args["interestExpected"] == nil && old.Minimum > 0 {
+			args["interestExpected"] = old.Minimum
+		}
+		if amount, ok := args["interestExpected"].(float64); ok && amount > 0 && args["dueDay"] == nil && old.DueDay > 0 {
+			args["dueDay"] = float64(old.DueDay)
+		}
+	}
+	return ""
+}
+
 func clarifyDebt(args map[string]any) string {
 	if args["origin"] == "new_cash" {
 		if date, _ := args["date"].(string); date == "" {
@@ -413,6 +502,14 @@ func clarifyDebt(args map[string]any) string {
 	}
 	if method == "" && interest > 0 {
 		method = "interest_only"
+	}
+	if args["interestExpected"] == float64(0) {
+		if method == "" {
+			return "Khoản " + label + " không tính lãi. Bạn trả gốc theo kỳ hay khi nào có thì trả?"
+		}
+		if method == "installment" && monthly <= 0 {
+			return "Khoản " + label + " không tính lãi. Mỗi kỳ bạn trả bao nhiêu tiền gốc?"
+		}
 	}
 	switch method {
 	case "installment":
@@ -488,6 +585,20 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if date < v.CreatedAt {
 				return "Ngày trả đang trước ngày bắt đầu khoản " + v.Name + ". Bạn trả ngày nào?"
 			}
+			if v.Balance == 0 {
+				return "Khoản " + v.Name + " đã hết dư gốc. Bạn muốn kiểm tra lại giao dịch nào?"
+			}
+			if v.InterestFree {
+				if interest, _ := args["interest"].(float64); interest > 0 {
+					return "Khoản " + v.Name + " đang được ghi là không lãi. Số tiền " + vnd(interest) + " là phí hay khoản lãi mới?"
+				}
+				if args["interest"] == nil {
+					args["interest"] = float64(0)
+				}
+				if principal > v.Balance {
+					return v.Name + " chỉ còn nợ gốc " + vnd(v.Balance) + ". Phần dư " + vnd(principal-v.Balance) + " là phí hay khoản khác?"
+				}
+			}
 			if principal > v.Balance {
 				return v.Name + " còn dư gốc " + vnd(v.Balance) + ". Trong khoản vừa trả, bao nhiêu là gốc, lãi và phí?"
 			}
@@ -528,21 +639,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				return aiProposal{}, invalid
 			}
 		}
-		if (call.Name == "update_debt" || call.Name == "record_debt") && len(messages) > 0 {
-			last := messages[len(messages)-1]
-			if last.Role == "user" && !strings.Contains(last.Content, "?") {
-				switch normalizedQuestion(last.Content) {
-				case "nào có thì trả", "khi nào có thì trả", "lúc nào có thì trả", "có tiền thì trả", "khi nào có tiền thì trả", "bao giờ có tiền thì trả":
-					if args["kind"] != "card" && args["kind"] != "installment" && args["repaymentType"] != "installment" {
-						args["repaymentType"] = "flexible"
-						delete(args, "dueDay")
-					}
-				case "không có lãi gì cả", "không có lãi", "không tính lãi", "không lãi", "ko có lãi", "ko lãi", "đã bảo không có lãi rồi mà":
-					if call.Name == "update_debt" && args["repaymentType"] == "flexible" {
-						args["interestExpected"] = float64(0)
-						delete(args, "dueDay")
-					}
-				}
+		if call.Name == "update_debt" || call.Name == "record_debt" {
+			if question := debtTerms(d, messages, args); question != "" {
+				return aiProposal{Message: question}, nil
 			}
 		}
 		if call.Name == "record_debt" {

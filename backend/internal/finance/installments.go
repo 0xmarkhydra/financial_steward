@@ -13,7 +13,7 @@ func ValidateInstallmentTerms(d Debt) error {
 	prev := d.CreatedAt
 	sum := 0.0
 	for _, r := range d.Installments {
-		if !validDate(r.Date) || r.Date <= prev || !amount(r.Principal) || !amount(r.Interest) || !amount(r.Fee) || r.Principal+r.Interest+r.Fee <= 0 {
+		if (d.InterestFree && r.Interest > 0) || !validDate(r.Date) || r.Date <= prev || !amount(r.Principal) || !amount(r.Interest) || !amount(r.Fee) || r.Principal+r.Interest+r.Fee <= 0 {
 			return fmt.Errorf("invalid installment schedule")
 		}
 		prev = r.Date

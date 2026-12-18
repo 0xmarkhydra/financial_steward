@@ -197,3 +197,49 @@ func TestPayWhenAble(t *testing.T) {
 		}
 	}
 }
+
+func TestDebtShortReplies(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "d", Name: "Anh trai", Kind: "personal", Original: 100e6, Balance: 100e6, Minimum: 3e6, InterestExpected: 3e6, DueDay: 5, InterestDueDay: 5, RepaymentType: "interest_only", CreatedAt: "2026-01-01"}}
+	for _, tc := range []struct {
+		prev, user string
+		free, flex bool
+	}{
+		{"Khoản này **không tính lãi**, đúng không?", "Đúng rồi", true, false},
+		{"Trả ngày 5 đúng không?", "Đúng rồi", false, false},
+		{"", "Không lãi, lúc nào có thì trả.", true, true},
+		{"", "Trả linh hoạt; ko có lãi", true, true},
+		{"", "Không lãi?", false, false},
+		{"", "Không phải 3 triệu", false, false},
+		{"", "Khoản khác không lãi, có tiền thì trả", false, false},
+	} {
+		args := map[string]any{"debtId": "d"}
+		question := debtTerms(d, []aiMessage{{"assistant", tc.prev}, {"user", tc.user}}, args)
+		if question != "" || (args["interestExpected"] == float64(0)) != tc.free || (args["repaymentType"] == "flexible") != tc.flex {
+			t.Fatal(tc, args, question)
+		}
+	}
+	for _, args := range []map[string]any{{"dueDay": 12.0}, {"interestExpected": 2e6}} {
+		args["debtId"] = "d"
+		debtTerms(d, nil, args)
+		if !(args["dueDay"] == 12.0 && args["interestExpected"] == 3e6 || args["dueDay"] == 5.0 && args["interestExpected"] == 2e6) {
+			t.Fatal(args)
+		}
+	}
+}
+
+func TestZeroInterestInstallment(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"requestKey": "installment-test", "name": "Máy tính", "amount": 12e6, "kind": "installment", "repaymentType": "installment", "interestExpected": 0.0, "minimum": 1e6, "dueDay": 15.0}
+	if _, err := applyMCPWrite(&d, "record_debt", args, "laptop", "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	rows := paymentSchedule(d, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), true)
+	if len(rows) != 1 || rows[0].Amount != 1e6 || rows[0].Date != "2026-01-15" {
+		t.Fatal(rows)
+	}
+	payment := map[string]any{"requestKey": "pay-laptop", "debtId": "laptop", "principal": 1e6, "interest": 10000.0, "fee": 0.0}
+	if _, err := applyMCPWrite(&d, "record_debt_payment", payment, "payment", "2026-01-15"); err == nil || d.Debts[0].Balance != 12e6 || len(d.Payments) > 0 {
+		t.Fatal("unexpected interest payment")
+	}
+}

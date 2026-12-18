@@ -626,6 +626,39 @@ func TestChatMCPConfirm(t *testing.T) {
 		t.Fatal(receipt)
 	}
 
+	// Even a model that insists on writing a VND loan cannot convert USD itself.
+	got.Proposal = aiProposal{}
+	fx := strings.Replace(query, "Xóa khoản Lunch đã nhập sai", "Vay Shinhan 50 USD", 1)
+	if json.Unmarshal(post("chat", fx, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "VND") {
+		t.Fatal(got)
+	}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected upstream call for explicit balance")
+		return nil, nil
+	})}
+	var rev int64
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
+		t.Fatal(err)
+	}
+	for i, prompt := range []string{proactiveCash, localCash} {
+		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "agent": true, "revision": rev + int64(i), "checkIn": prompt, "messages": []aiMessage{{"user", []string{"500k", "1tr05"}[i]}}})
+		if !bytes.Contains(post("chat", string(msg), 200), []byte(`"balanceSaved":true`)) {
+			t.Fatal("missing balance")
+		}
+		post("chat", string(msg), 409)
+		var raw []byte
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		book, err := finance.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := finance.CurrentCash(book, time.Now().In(spendZone).Format(time.DateOnly))
+		if current == nil || *current != []float64{500000, 1050000}[i] {
+			t.Fatal(current)
+		}
+	}
 }
 
 func TestEntryScopes(t *testing.T) {

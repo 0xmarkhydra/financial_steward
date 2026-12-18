@@ -25,7 +25,7 @@ type receiptTurn struct {
 	Text     string `json:"text"`
 }
 
-var changeAmount = regexp.MustCompile(`^(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) ([1-9][0-9]{0,11}) *(k|nghìn|ngàn|tr|triệu|đ|đồng|₫|vnd)$`)
+var changeAmount = regexp.MustCompile(`^(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) (.+)$`)
 var deleteLatest = regexp.MustCompile(`^(?:xóa|xoá|hủy|huỷ) (?:khoản|giao dịch) (?:vừa rồi|vừa ghi|vừa thêm|vừa sửa|này|đó)$`)
 
 func (t receiptTurn) key(op string, rev int64) string {
@@ -48,19 +48,13 @@ func (t receiptTurn) command() (string, map[string]any) {
 		if m == nil {
 			return "", nil
 		}
-		n, _ := strconv.ParseInt(m[1], 10, 64)
-		switch m[2] {
-		case "k", "nghìn", "ngàn":
-			n *= 1000
-		case "tr", "triệu":
-			n *= 1000000
-		}
-		if n > 9_000_000_000_000_000 {
+		n, ok := chatVND(m[1], false)
+		if !ok || n <= 0 {
 			return "", nil
 		}
 		op = "correct_transaction"
 		args["transactionId"] = t.Record
-		args["amount"] = float64(n)
+		args["amount"] = n
 	}
 	args["requestKey"] = t.key(op, t.Revision)
 	return op, args

@@ -8,6 +8,27 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 void main() {
+  testWidgets('Chỉ chuyển câu hỏi số dư cho lượt trả lời ngay sau đó', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final requests = <Map>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response(jsonEncode({'proposal': {'title':'','message':'OK','dueAt':'','timeZone':''}}),200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {h.active=true; h.tab=2; book.token='test'; book.userId='user'; book.data.remove('cashOpening');});
+    await t.pumpAndSettle();
+    for (final text in ['Số dư hiện tại?', '500k', 'Tiền ăn tháng này']) {
+      h.ask(text);
+      await t.pumpAndSettle();
+    }
+    expect(requests, hasLength(2));
+    expect(requests.first['checkIn'],contains('tổng số dư'));
+    expect(requests.last.containsKey('checkIn'),isFalse);
+  });
   testWidgets('Tài sản ròng âm: ẩn số tiền và màu cảnh báo trên màn hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -185,7 +206,7 @@ void main() {
     await t.pumpAndSettle();
     const inputs = [
       '60k trà sữa',
-      'đổi thành 50k',
+      'đổi thành 50.000 ₫',
       'xóa khoản vừa rồi',
       'hoàn tác',
     ];

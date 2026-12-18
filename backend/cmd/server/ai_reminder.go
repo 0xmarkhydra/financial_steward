@@ -275,6 +275,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		financeContext[0] = "Mua ngày " + original.Date + " với giá " + vnd(original.Amount) + ". Còn có thể hoàn " + vnd(left) + ". Chỉ khi người dùng nói đã nhận hoàn hết mới dùng số còn lại, nếu chưa rõ số tiền thực nhận thì hỏi."
 	}
 	cash, save, clarify := contextualCash(input.Messages)
+	if (input.CheckIn == proactiveCash || input.CheckIn == localCash) && !save && !clarify {
+		cash, save = declaredCash("số dư " + last)
+	}
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
 	if chatWrite && !document && input.EntryTool == "" {
 		if cmd, ok := spendThread(input.Messages); ok {
@@ -632,6 +635,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			proposal.call.revision = &revision
 		}
+		if agentWrite(tool) && (foreignAmount.MatchString(last) || importFile && foreignAmount.MatchString(input.Document)) {
+			proposal = aiProposal{Message: "Sổ đang tính bằng VND. Bạn cho Cú số tiền thực tế bằng đồng Việt Nam nhé. Cú chưa ghi khoản này."}
+			break
+		}
 		if !document && recurringIntent.MatchString(question) {
 			if tool == "record_transaction" || tool == "record_transactions" {
 				proposal = aiProposal{Message: "Bạn muốn lên lịch định kỳ hay ghi khoản vừa thực thu, thực trả? Cú chưa thay đổi sổ."}
@@ -947,7 +954,7 @@ func importRequest(last string) bool {
 		}
 		for _, intent := range []string{"ghi sổ", "nhập giao dịch", "ghi các giao dịch", "thêm giao dịch", "nhập các giao dịch", "lưu vào sổ", "ghi vào sổ", "ghi khoản chi", "ghi các khoản chi", "lưu các khoản chi", "thêm khoản chi", "nhập chi tiêu", "ghi chi tiêu", "lưu giao dịch", "lưu các giao dịch"} {
 			if q == intent || strings.HasPrefix(q, intent+" ") {
-				return !strings.Contains(last, "?")
+				return !strings.ContainsAny(last, "?？")
 			}
 		}
 	}

@@ -160,6 +160,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           : "Tiết kiệm · ${notice['title']} · ${notice['status']}. ${notice['detail']}";
       if (prompt == null || chat.lastOrNull == prompt) return;
       update(() {
+        if (aiGeneration != generation) resetAiConversation();
+        aiGeneration = generation;
         checkInPrompt = prompt;
         if (notice != null) reportCards[chat.length] = notice;
         chat.add(prompt);
@@ -3998,7 +4000,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'type':'balance','title':'Số dư theo sổ','date':iso(today),
         'status':value == null ? 'Chưa có số dư đầu kỳ' : 'Theo sổ','amount':value,
       };
-      replyLocally(value == null ? 'Chưa có số dư đầu kỳ.' : 'Số dư theo sổ · ${cash(value)}');
+      const prompt = 'Chưa có số dư đầu kỳ. Bạn muốn lưu tổng số dư hiện tại là bao nhiêu?';
+      if (value == null && !b.demo) {
+        checkInPrompt = prompt;
+        reportCards[chat.length + 1]!['title'] = 'Bạn muốn lưu tổng số dư hiện tại là bao nhiêu?';
+      }
+      replyLocally(value == null ? prompt : 'Số dư theo sổ · ${cash(value)}');
       return;
     }
     final period =

@@ -181,7 +181,37 @@ var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ gi�
 
 // Only a standalone present-tense balance declaration can change the book.
 // Never parse an assistant reply, a question, or a hypothetical as a write.
-var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(?:([0-9]{1,6})[,.]([0-9]{1,2}) *(?:tr|triệu)|([0-9]{1,6}) *(?:tr|triệu)([0-9]{0,3})|([0-9]{1,3}(?:[. ][0-9]{3})+|[0-9]{4,12}|0)) *(?:đồng|đ|₫|vnd)?(?: thôi)?$`)
+var cashDeclaration = regexp.MustCompile(`^(?:(?:số dư(?: hiện tại)?|số tiền còn lại|tiền còn lại)(?: của (?:tôi|mình|em|anh))?(?: là| còn lại| còn|:)?|(?:tôi|mình|em|anh) (?:chỉ )?còn(?: lại)?) (?:khoảng |tầm )?(.+?)(?: thôi)?$`)
+var scaledVND = regexp.MustCompile(`^([0-9]{1,9})(?:[,.]([0-9]{1,2}))? *(k|nghìn|ngàn|tr|triệu|tỷ|tỉ)([0-9]{0,3})(?: *(?:đồng|đ|₫|vnd))?$`)
+var rawVND = regexp.MustCompile(`^([0-9][0-9., ]*?)(?: *(đồng|đ|₫|vnd))?$`)
+
+// Vietnamese shorthand is decimal: 8tr05 = 8,050,000, not 8,005,000.
+// Reject mixed or ambiguous separators rather than guessing a scale.
+func chatVND(s string, allowBare bool) (float64, bool) {
+	if m := scaledVND.FindStringSubmatch(s); m != nil {
+		scale := 6
+		switch m[3] {
+		case "k", "nghìn", "ngàn":
+			scale = 3
+		case "tỷ", "tỉ":
+			scale = 9
+		}
+		if m[4] != "" && (m[2] != "" || scale == 3) {
+			return 0, false
+		}
+		frac := m[2] + m[4]
+		n, err := strconv.ParseInt(m[1]+frac+strings.Repeat("0", scale-len(frac)), 10, 64)
+		return float64(n), err == nil && n <= 9e15
+	}
+	m := rawVND.FindStringSubmatch(s)
+	if m == nil || !groupedVND.MatchString(m[1]) || m[2] == "" && (!allowBare || len(m[1]) < 4 && m[1] != "0") {
+		return 0, false
+	}
+	n, ok := statementAmount(m[1])
+	return float64(n), ok
+}
+
+var foreignAmount = regexp.MustCompile(`(?i)(?:[$€£¥₩] *[0-9]|(?:^|[^\p{L}])(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd) *[0-9]|[0-9] *(?:k|nghìn|ngàn|triệu|tr)? *(?:[$€£¥₩]|(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd|đô(?: la)?|euro|yên|tệ|won|baht)(?:$|[^\p{L}])))`)
 
 var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:tôi|mình|tớ|em) [0-9]`)
 
@@ -213,19 +243,17 @@ func declaredCash(text string) (float64, bool) {
 	if strings.Contains(text, "?") {
 		return 0, false
 	}
-	q := normalizedQuestion(text)
+	q := normalizedQuestion(spendKey(text))
 	m := cashDeclaration.FindStringSubmatch(q)
 	if m == nil {
 		return 0, false
 	}
-	digits := strings.NewReplacer(".", "", " ", "").Replace(m[5])
-	if digits == "" {
-		whole, fraction := m[1]+m[3], m[2]+m[4]
-		digits = whole + fraction + strings.Repeat("0", 6-len(fraction))
-	}
-	amount, err := strconv.ParseInt(digits, 10, 64)
-	return float64(amount), err == nil && amount <= 999999999999
+	amount, ok := chatVND(m[1], true)
+	return amount, ok && amount <= 999999999999
 }
+
+const localCash = "Chưa có số dư đầu kỳ. Bạn muốn lưu tổng số dư hiện tại là bao nhiêu?"
+const proactiveCash = "Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi."
 
 const askCash = "Bạn muốn lưu số dư hiện tại là bao nhiêu?"
 

@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 final _receiptCommand = RegExp(
-  r'^(?:(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) [1-9][0-9]{0,11} *(?:k|nghìn|ngàn|tr|triệu|đ|đồng|₫|vnd)|(?:xóa|xoá|hủy|huỷ) (?:khoản|giao dịch) (?:vừa rồi|vừa ghi|vừa thêm|vừa sửa|này|đó)|hoàn tác(?: xóa)?|khôi phục khoản vừa xóa)[.!]*$',
+  r'^(?:(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) (?:[0-9]+(?:[.,][0-9]{1,2})? *(?:k|nghìn|ngàn|(?:tr|triệu|tỷ|tỉ)[0-9]{0,3})(?: *(?:đồng|đ|₫|vnd))?|[0-9]+(?:[., ][0-9]{3})* *(?:đ|đồng|₫|vnd))|(?:xóa|xoá|hủy|huỷ) (?:khoản|giao dịch) (?:vừa rồi|vừa ghi|vừa thêm|vừa sửa|này|đó)|hoàn tác(?: xóa)?|khôi phục khoản vừa xóa)[.!]*$',
 );
 
 extension ReceiptConversation on Home {

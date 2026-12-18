@@ -68,3 +68,9 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Từ 12h đến trước 22h giờ Việt Nam, nhắc tiết kiệm tối đa một lần/ngày trong hạn mức 3 lần hỏi. So tổng còn thiếu trong 7 ngày tới với số có thể chi hiện tại; không tính dự thu. Chỉ hiện khi đúng tài khoản, phiên bản sổ và ngày, không chen vào bản nháp hoặc tự góp tiền.
 
 - Tên đơn “Đồ uống” gộp mọi nơi. “Ăn ngoài > Đồ uống” lọc đúng nhánh, kể cả “Ăn ngoài > Ca cao”, không cộng đồ uống ở nhà hoặc thiếu nơi dùng. Dùng cùng cách lọc cho ngân sách, nhắc vượt hạn mức, chat và MCP query_spending. “Tháng này ca cao ở quán bao nhiêu?” rồi “Còn ở nhà?” giữ món và kỳ, chỉ đổi nơi. Không áp dụng câu hỏi tiếp cho lệnh thay đổi hạn mức.
+
+### Tiền viết tắt và ngữ cảnh số dư
+
+- `go test ./cmd/server -run TestVietnameseChat -v` trong backend kiểm tra 104 câu/đoạn hội thoại ở lớp quy tắc xác định. `ignore` nghĩa là không nhận lệnh ở lớp này, không phải dự đoán mô hình. Không dùng tỷ lệ qua kiểm thử làm chỉ số độ chính xác LLM.
+- “Số dư 500k”, “Tôi còn 8tr05”, “Cập nhật số dư 1,25 tỷ” lưu tổng hiện tại, không thêm thu nhập. Chỉ dùng câu trả lời rút gọn cho đúng lời hỏi số dư. Mốc cũ kiểm tra revision. Khi thay đổi số dư đầu ngày, trừ biến động thực tế trong ngày.
+- “Sửa thành 1,5 triệu”, “đổi thành 50.000 ₫” chỉ tác động biên nhận gần nhất trong đúng cuộc trò chuyện, đúng revision. Từ chối số có hai cách hiểu như 1,000tr. Ngoại tệ được nhận diện trong tin nhắn hay tệp nhập sẽ chặn đề xuất ghi trực tiếp bằng VND. Chưa quy đổi tự động.

@@ -126,7 +126,7 @@ func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 	for _, step := range []struct {
 		text, status string
 		size         int
-	}{{"đổi thành 50k", "Đã sửa", 1}, {"xóa khoản vừa rồi", "Đã xóa", 0}, {"hoàn tác", "Đã khôi phục", 1}} {
+	}{{"đổi thành 50.000 ₫", "Đã sửa", 1}, {"xóa khoản vừa rồi", "Đã xóa", 0}, {"hoàn tác", "Đã khôi phục", 1}} {
 		turn.Text = step.text
 		for i := 0; i < 2; i++ {
 			got := call(turn, owner, 200)

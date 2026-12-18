@@ -241,9 +241,35 @@ func (s statement) document() string {
 	return buf.String()
 }
 
-func cashCandidates(d finance.Data) map[movement]int {
+func cashCandidates(d finance.Data, includeCards bool) map[movement]int {
 	counts := map[movement]int{}
 	d.ForEachCashFlow(func(day, _ string, delta int64, _ bool) { counts[movement{day, delta}]++ })
+	// One bank debit covers the personal expense and every advance. Repayments
+	// remain separate credits, even when the entire bill has been reimbursed.
+	advances := map[string]int64{}
+	for _, l := range d.Receivables {
+		if l.BillID == "" {
+			continue
+		}
+		advances[l.BillID] += int64(l.Amount)
+		if l.CardID == "" {
+			counts[movement{l.Date, -int64(l.Amount)}]--
+		}
+	}
+	if includeCards || len(advances) > 0 {
+		for _, t := range d.Transactions {
+			share := advances[t.ID]
+			if t.CardID != "" && !includeCards || t.CardID == "" && share == 0 {
+				continue
+			}
+			m := transactionMovement(t)
+			if t.CardID == "" {
+				counts[m]--
+			}
+			m.delta -= share
+			counts[m]++
+		}
+	}
 	return counts
 }
 
@@ -301,15 +327,10 @@ func (s statement) ref(i int) string {
 
 // An entry without a reference remains a possible collision for every bank.
 func (s statement) candidates(d finance.Data, includeCards bool) map[movement]int {
-	seen := cashCandidates(d)
+	seen := cashCandidates(d, includeCards)
 	for _, t := range d.Transactions {
-		m := transactionMovement(t)
-		if t.CardID != "" {
-			if includeCards {
-				seen[m]++
-			}
-		} else if s.tagged[t.ID] {
-			seen[m]--
+		if t.CardID == "" && s.tagged[t.ID] {
+			seen[transactionMovement(t)]--
 		}
 	}
 	return seen
@@ -319,7 +340,7 @@ func (s statement) compare(d finance.Data) string {
 	if len(s.rows)+len(s.invalid) == 0 {
 		return "Chưa đối chiếu được. Gửi một bảng VND có dòng đầu là Ngày giao dịch, Ghi nợ, Ghi có hoặc Ngày, Loại, Số tiền. Cú chưa ghi sổ."
 	}
-	existing := cashCandidates(d)
+	existing := cashCandidates(d, false)
 	unknown := s.candidates(d, false)
 	current := map[string]movement{}
 	for _, t := range d.Transactions {
@@ -415,7 +436,7 @@ func (s statement) preflight(doc string, d finance.Data) string {
 		return "Chưa ghi sổ. Bạn chia bảng thành các phần tối đa 12 giao dịch, mỗi phần giữ dòng tiêu đề nhé."
 	}
 	seen := s.candidates(d, true)
-	all := cashCandidates(d)
+	all := cashCandidates(d, false)
 	used := map[string]bool{}
 	prior := map[movement]string{}
 	for i, m := range s.rows {
@@ -530,7 +551,7 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 		}
 	}
 	unknown := s.candidates(d, true)
-	all := cashCandidates(d)
+	all := cashCandidates(d, false)
 	refs := map[string]int{}
 	counts := map[movement]int{}
 	untagged := map[movement]bool{}

@@ -180,3 +180,24 @@ func TestSelectNewStatementRows(t *testing.T) {
 		t.Fatal("intent")
 	}
 }
+
+func TestStatementSplitDebit(t *testing.T) {
+	const date = "2026-12-12"
+	doc := "Ngày,Loại,Số tiền,Mã GD\n2026-12-12,Chi,600000,BILL01"
+	table, _ := parseStatement(doc)
+	for _, card := range []string{"", "card"} {
+		d := finance.Empty()
+		d.Transactions = []finance.Transaction{{ID: "meal", CardID: card, Type: "expense", Category: "Ăn", Amount: 200000, Date: date}}
+		d.Receivables = []finance.Receivable{
+			{BillID: "meal", CardID: card, Date: date, Amount: 200000, Receipts: []finance.LoanReceipt{{Date: date, Amount: 50000}}},
+			{BillID: "meal", CardID: card, Date: date, Amount: 200000},
+		}
+		if next, _ := table.newRows(d, date); len(next.rows) != 0 || table.preflight(doc, d) == "" {
+			t.Fatal("duplicate gross", card)
+		}
+		got := cashCandidates(d, false)
+		if (got[movement{date, -600000}] == 1) != (card == "") || got[movement{date, -200000}] != 0 || got[movement{date, 50000}] != 1 {
+			t.Fatal(got)
+		}
+	}
+}

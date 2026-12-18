@@ -811,7 +811,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
-		if _, err := applyMCPWrite(&d, call.Name, args, key, today); err != nil {
+		record, err := applyMCPWrite(&d, call.Name, args, key, today)
+		if err != nil {
 			if question := missingQuestion(call.Name, args, err); question != "" {
 				return aiProposal{Message: question}, nil
 			}
@@ -825,8 +826,12 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				}
 			}
 		}
-		if call.Name == "record_debt" && hasInstallmentQuote(args) {
-			action.Preview = []string{installmentAnswer(args), "Kỳ đầu dự kiến: " + args["firstDueDate"].(string)}
+		if debt, ok := record.(finance.Debt); ok && hasInstallmentQuote(args) && debt.FixedPlan != nil {
+			quote := installmentAnswer(planArgs(debt, args))
+			if call.Name == "update_debt" {
+				quote = strings.TrimSpace(debtReceiptTerms(debt, quote))
+			}
+			action.Preview = []string{quote, "Kỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate}
 		}
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
@@ -1002,6 +1007,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if question, ok := strings.CutPrefix(err.Error(), "installment: "); ok {
+		return question
+	}
 	if err.Error() == "refund does not match expense" {
 		return "Khoản chi và tiền hoàn đang không khớp. Bạn kiểm tra lại ngày, số tiền và các lần hoàn trước nhé. Chưa thay đổi sổ."
 	}

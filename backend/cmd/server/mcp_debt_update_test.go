@@ -353,3 +353,29 @@ func TestAnnualRateAndRemainingInterest(t *testing.T) {
 		}
 	}
 }
+
+func TestCompleteSavedInstallment(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"requestKey": "old-loan", "name": "Shinhan", "kind": "bank", "amount": 50e6, "minimum": 2e6, "repaymentType": "installment", "dueDay": 25.0}
+	if _, err := applyMCPWrite(&d, "record_debt", args, "loan", "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	update := map[string]any{"requestKey": "edit-loan", "debtId": "loan", "reason": "bổ sung kỳ", "confirmed": true, "fixedPayment": 2e6, "remainingPayments": 30.0}
+	if _, err := applyMCPWrite(&d, "update_debt", update, "unused", "2026-01-03"); err == nil || !strings.Contains(missingQuestion("update_debt", update, err), "14,63%/năm") || d.Debts[0].FixedPlan != nil {
+		t.Fatal(err, d)
+	}
+	update["includedFees"] = 0.0
+	d.Payments = []finance.Payment{{DebtID: "loan", Interest: 1e5}}
+	if _, err := applyMCPWrite(&d, "update_debt", update, "unused", "2026-01-03"); err == nil || d.Debts[0].FixedPlan != nil {
+		t.Fatal(err, d)
+	}
+	d.Payments = nil
+	if _, err := applyMCPWrite(&d, "update_debt", update, "unused", "2026-01-03"); err != nil {
+		t.Fatal(err)
+	}
+	v := d.Debts[0]
+	text := debtReceiptTerms(v, installmentAnswer(planArgs(v, update)))
+	if len(d.Debts) != 1 || v.Balance != 50e6 || v.APR != 0 || v.FixedPlan.FirstDueDate != "2026-01-25" || strings.Count(text, "14,63%/năm") != 1 || !strings.Contains(text, "10.000.000 ₫") {
+		t.Fatal(text, v)
+	}
+}

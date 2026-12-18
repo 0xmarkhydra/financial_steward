@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -100,4 +101,58 @@ func remainingInterest(d finance.Debt, payments []finance.Payment) (float64, boo
 		}
 	}
 	return left, left >= 0 && fees >= 0
+}
+
+func planArgs(v finance.Debt, args map[string]any) map[string]any {
+	a := maps.Clone(args)
+	a["amount"], a["apr"] = v.Original, v.APR
+	if v.InterestFree {
+		a["interestExpected"] = float64(0)
+	}
+	return a
+}
+
+func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]any, today string) string {
+	if v.Kind == "card" || v.RepaymentType != "installment" || v.DueDay < 1 || v.FixedPlan != nil || len(v.Installments) > 0 || v.Balance != v.Original || v.InterestExpected > 0 {
+		return "Chưa thể bổ sung lịch này. Bạn muốn tính thử lãi suất trên dư gốc hiện tại không?"
+	}
+	for _, p := range payments {
+		if p.DebtID == v.ID {
+			return "Khoản đã có thanh toán. Bạn muốn tính thử lãi suất cho các kỳ còn lại không?"
+		}
+	}
+	if summary, question := installmentQuote(planArgs(*v, args)); question != "" {
+		return strings.TrimSpace(summary + "\n" + question)
+	}
+	first, _ := args["firstDueDate"].(string)
+	if first == "" {
+		first = finance.FirstDueDate(today, v.DueDay)
+	}
+	if first < v.CreatedAt || finance.FirstDueDate(first, v.DueDay) != first {
+		return "Ngày trả chưa khớp. Kỳ đầu còn lại đến hạn ngày nào?"
+	}
+	v.Minimum = args["fixedPayment"].(float64)
+	last, ok := args["lastPayment"].(float64)
+	if !ok {
+		last = v.Minimum
+	}
+	v.FixedPlan = fixedPlan(v.Original, v.Minimum, args["remainingPayments"].(float64), last, args["includedFees"].(float64))
+	v.FixedPlan.FirstDueDate = first
+	return ""
+}
+
+func debtRate(v finance.Debt) string {
+	if v.APR > 0 {
+		return strings.Replace(fmt.Sprintf("Lãi suất: %g%%/năm", v.APR), ".", ",", 1)
+	}
+	if v.InterestFree {
+		return "Không tính lãi · 0%/năm"
+	}
+	if v.FixedPlan != nil {
+		return annualRateText(v.FixedPlan)
+	}
+	if v.RepaymentType == "interest_only" && v.Minimum > 0 && v.Original > 0 {
+		return strings.Replace(fmt.Sprintf("Lãi suất ≈ %.2f%%/năm trên gốc ban đầu", v.Minimum*1200/v.Original), ".", ",", 1)
+	}
+	return ""
 }

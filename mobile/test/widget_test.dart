@@ -20,6 +20,22 @@ void main() {
     expect(book.walletBalances(DateTime(2026,10,1),events), isEmpty);
   });
 
+  test('Chi thẻ và hoàn về thẻ chỉ ảnh hưởng tiền mặt khi trả nợ', () {
+    final b = Book();
+    b.data['cashOpening'] = {'date':'2026-12-01', 'amount':5000000};
+    b.data['transactions'] = [
+      {'cardId':'c','type':'expense','category':'Sách','amount':150000,'date':'2026-12-01'},
+      {'cardId':'c','type':'income','category':'Sách','refundOf':'buy','amount':50000,'date':'2026-12-02'},
+    ];
+    b.data['debts'] = [{'id':'c','kind':'card','balance':0,'name':'VCB'}];
+    b.data['payments'] = [{'debtId':'c','principal':100000,'date':'2026-12-03'}];
+    final events = b.events(DateTime(2026,12));
+    expect(total(events.map((e) => e.spent)), 100000);
+    expect(total(events.map((e) => e.ledgerValue)), -100000);
+    expect(b.cash(DateTime(2026,12,2), events), 5000000);
+    expect(b.cash(DateTime(2026,12,3), events), 4900000);
+  });
+
   test('Hoàn tiền tăng số dư, giảm chi và giữ tên khoản chi', () {
     final book = Book();
     book.data['transactions'] = [

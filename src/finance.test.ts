@@ -7,6 +7,16 @@ import type {Debt,FinanceData} from './types';
 import {EMPTY_DATA} from './types';
 const debt=(id:string,balance:number,apr:number,minimum=200000):Debt=>({id,name:id,lender:'',kind:'bank',original:balance,balance,apr,minimum,dueDay:31,createdAt:'2026-01-01',note:''});
 describe('financial accounting',()=>{
+ it('counts a card purchase on purchase date and cash only on repayment',()=>{
+  const date='2026-12-01';
+  const d=parseData({...structuredClone(EMPTY_DATA),cashOpening:{date,amount:5000000},
+   debts:[{...debt('c',0,0,0),kind:'card',balance:50000}],
+   transactions:[{id:'buy',type:'expense',amount:150000,category:'Sách',date,note:'',cardId:'c'}],
+   payments:[{id:'pay',debtId:'c',principal:100000,interest:0,fee:0,date:'2026-12-02',note:''}]
+  },structuredClone(EMPTY_DATA));
+  expect(currentCash(d,date)).toBe(5000000);
+  expect(monthStats(d,'2026-12')).toMatchObject({expense:150000,remaining:-100000});
+ });
  it('preserves internal transfers and counts only the fee',()=>{
   const date='2026-12-01';
   const load=(to:string)=>parseData({...structuredClone(EMPTY_DATA),cashOpening:{date,amount:5000000},transfers:[

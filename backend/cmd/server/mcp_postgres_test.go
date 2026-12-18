@@ -174,6 +174,44 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if e = db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", other).Scan(&rev); e != nil || rev != 0 {
 		t.Fatal("cross-user write", rev, e)
 	}
+	t.Run("credit expense, repayment and refund", func(t *testing.T) {
+		_, token := seed("purchase@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(tool string, args map[string]any) map[string]any {
+			t.Helper()
+			res, err := call(token, tool, args)
+			if err != nil {
+				t.Fatal(tool, err)
+			}
+			return res
+		}
+		debt := send("record_debt", map[string]any{"requestKey": "card-open", "name": "VCB", "kind": "card", "amount": 0, "dueDay": 25})["record"].(map[string]any)["id"]
+		charge := map[string]any{"requestKey": "card-charge", "debtId": debt, "amount": 120000, "category": "Sách"}
+		purchase := send("record_card_purchase", charge)["record"].(map[string]any)["id"]
+		send("record_card_purchase", charge)
+		check := func(wantDebt, expense, net float64) {
+			t.Helper()
+			res := send("get_financial_summary", map[string]any{})
+			if res["debtBalance"] != wantDebt || res["monthExpenseRecorded"] != expense || res["monthNetRecorded"] != net || res["monthIncomeRecorded"] != 0.0 {
+				t.Fatal(res)
+			}
+			if got := send("query_spending", map[string]any{"period": "day"})["expense"]; got != expense {
+				t.Fatal(got)
+			}
+		}
+		check(120000, 120000, 0)
+		send("correct_transaction", map[string]any{"requestKey": "card-edit", "transactionId": purchase, "amount": 150000, "confirmed": true, "reason": "sai số"})
+		check(150000, 150000, 0)
+		refund := send("record_refund", map[string]any{"requestKey": "card-refund", "transactionId": purchase, "amount": 50000})["record"].(map[string]any)["id"]
+		check(100000, 100000, 0)
+		send("record_debt_payment", map[string]any{"requestKey": "card-paid", "debtId": debt, "principal": 100000, "interest": 0, "fee": 0, "wallet": "Tiền mặt"})
+		check(0, 100000, -100000)
+		send("void_financial_record", map[string]any{"requestKey": "card-void", "kind": "transaction", "recordId": refund, "reason": "nhầm", "confirmed": true})
+		check(50000, 150000, -100000)
+		if _, err := call(token, "void_financial_record", map[string]any{"requestKey": "card-void-buy", "kind": "transaction", "recordId": purchase, "reason": "nhầm", "confirmed": true}); err == nil {
+			t.Fatal("negative card debt")
+		}
+		check(50000, 150000, -100000)
+	})
 	t.Run("transfer fee and retry", func(t *testing.T) {
 		_, token := seed("transfer@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(tool string, args map[string]any) map[string]any {

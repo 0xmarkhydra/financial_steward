@@ -42,11 +42,8 @@ func transactionReceipt(v finance.Transaction, op string, rev int64) financeCard
 	if v.RefundOf != "" {
 		v.Category = "Hoàn tiền · " + v.Category
 	}
-	status := map[string]string{"record_refund": "Đã hoàn", "record_transaction": "Đã ghi", "correct_transaction": "Đã sửa", "void_financial_record": "Đã xóa", "restore_transaction": "Đã khôi phục"}[op]
-	if v.Wallet != "" {
-		status += " · " + v.Wallet
-	}
-	return financeCard{Version: 1, Type: "transaction", Currency: "VND", Title: v.Category, Status: status, Date: v.Date, Amount: &amount, ID: v.ID, Revision: rev}
+	status := map[string]string{"record_card_purchase": "Đã ghi chi thẻ", "record_refund": "Đã hoàn", "record_transaction": "Đã ghi", "correct_transaction": "Đã sửa", "void_financial_record": "Đã xóa", "restore_transaction": "Đã khôi phục"}[op]
+	return financeCard{Version: 1, Type: "transaction", Detail: v.Wallet, Currency: "VND", Title: v.Category, Status: status, Date: v.Date, Amount: &amount, ID: v.ID, Revision: rev}
 }
 
 func reportCard(name string, out map[string]any, d finance.Data) financeCard {
@@ -114,7 +111,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 
 func cardTool(name string) bool {
 	switch name {
-	case "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_transaction", "correct_transaction", "void_financial_record":
+	case "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record":
 		return true
 	}
 	return false

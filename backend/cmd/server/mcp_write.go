@@ -45,7 +45,8 @@ func mcpExtraTools() []any {
 	add("list_financial_records", "List wallet balances (null means unknown, not zero), recorded debts, receivables, internal transfers, transactions, cash plans and phuong groups. Use IDs for later writes. Requires expanded consent.", map[string]any{"kind": enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget")}, []string{"kind"}, false)
 	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
-	add("record_transaction", "Record actual income or expense only; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
+	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
+	add("record_transaction", "Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
@@ -324,6 +325,24 @@ func debtReceiptTerms(v finance.Debt, quote string) string {
 	return text + "\nChưa rõ lãi suất (%/năm)"
 }
 
+// Apply the signed change to outstanding debt, preserving the original
+// opening balance and any statements already issued by the bank.
+func adjustCard(d *finance.Data, id string, delta float64) error {
+	if id == "" {
+		return nil
+	}
+	for i := range d.Debts {
+		card := &d.Debts[i]
+		if card.ID == id && card.Kind == "card" {
+			if card.Balance+delta < 0 {
+				return fmt.Errorf("card overpayment requires reconciliation")
+			}
+			card.Balance += delta
+			return nil
+		}
+	}
+	return fmt.Errorf("credit card not found")
+}
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
 	if name == "record_transactions" {
 		rows, ok := args["items"].([]any)
@@ -383,11 +402,21 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			if orig.ID != s("transactionId") || orig.Type != "expense" {
 				continue
 			}
-			v := finance.Transaction{Wallet: s("wallet"), ID: recordID, Type: "income", RefundOf: orig.ID, Amount: amount, Category: orig.Category, Need: orig.Need, Trigger: orig.Trigger, Date: date}
+			v := finance.Transaction{CardID: orig.CardID, Wallet: s("wallet"), ID: recordID, Type: "income", RefundOf: orig.ID, Amount: amount, Category: orig.Category, Need: orig.Need, Trigger: orig.Trigger, Date: date}
+			if err := adjustCard(d, v.CardID, -v.Amount); err != nil {
+				return nil, err
+			}
 			d.Transactions = append(d.Transactions, v)
 			output = v
 			break
 		}
+	case "record_card_purchase":
+		v := finance.Transaction{ID: recordID, CardID: s("debtId"), Date: date, Category: s("category"), Amount: amount, Type: "expense", Note: s("note")}
+		if err := adjustCard(d, v.CardID, v.Amount); err != nil {
+			return nil, err
+		}
+		d.Transactions = append(d.Transactions, v)
+		output = v
 	case "record_transaction":
 		v := finance.Transaction{Wallet: s("wallet"), ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
 		d.Transactions = append(d.Transactions, v)
@@ -412,7 +441,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			return nil, fmt.Errorf("loan not found")
 		}
 	case "record_debt":
-		if amount <= 0 {
+		if amount <= 0 && s("kind") != "card" {
 			return nil, fmt.Errorf("amount must be positive")
 		}
 		if hasInstallmentQuote(args) {
@@ -884,7 +913,11 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			}
 			changed := false
 			if _, ok := args["amount"]; ok {
+				old := v.Spending()
 				v.Amount = amount
+				if err := adjustCard(d, v.CardID, v.Spending()-old); err != nil {
+					return nil, err
+				}
 				changed = true
 			}
 			if _, ok := args["wallet"]; ok {
@@ -973,6 +1006,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			for i, v := range d.Transactions {
 				if v.ID == target {
 					output = v
+					if err := adjustCard(d, v.CardID, -v.Spending()); err != nil {
+						return nil, err
+					}
 					d.Transactions = append(d.Transactions[:i], d.Transactions[i+1:]...)
 					break
 				}
@@ -1143,8 +1179,16 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if len(alerts) > 0 {
 		result["spendingAlerts"] = alerts
 	}
-	if isTransaction && (name == "record_refund" || name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
+	if isTransaction && (name == "record_card_purchase" || name == "record_refund" || name == "record_transaction" || name == "correct_transaction" || name == "void_financial_record" || name == "restore_transaction") {
 		card := transactionReceipt(transaction, name, revision)
+		if transaction.CardID != "" {
+			for _, v := range next.Debts {
+				if v.ID == transaction.CardID {
+					card.Detail = fmt.Sprintf("Thẻ %s · Dư nợ %s · Tiền mặt không đổi", v.Name, vnd(v.Balance))
+					break
+				}
+			}
+		}
 		card.Rows = alerts
 		result["card"] = card
 		if name == "restore_transaction" {
@@ -1237,7 +1281,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	case "settle_cash_plan":
 		result["transactionIds"] = []string{recordID}
-	case "record_transaction", "record_refund":
+	case "record_transaction", "record_card_purchase", "record_refund":
 		result["transactionIds"] = []string{record.(finance.Transaction).ID}
 	case "record_transactions":
 		var ids []string

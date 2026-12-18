@@ -462,8 +462,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   List<Event> get month =>
       events.where((x) => x.day.startsWith(iso(day).substring(0, 7))).toList();
   List<Event> on(DateTime t) => events.where((x) => x.day == iso(t)).toList();
-  int sum(Iterable<Event> a, [int s = 0]) =>
-      total(a.where((x) => s == 0 || x.value * s > 0).map((x) => x.value));
+  int sum(Iterable<Event> a, [int s = 0]) {
+    var result = 0;
+    for (final e in a) {
+      if (e.kind == 'transactions' && e.raw['refundOf'] != null) {
+        if (s <= 0) result += e.value;
+        continue;
+      }
+      final value = e.ledgerValue;
+      if (s == 0 || value * s > 0) result += value;
+    }
+    return result;
+  }
+
+  String? paymentSource(J row) {
+    if (row['cardId'] == null) return row['wallet'];
+    final card = b.items('debts').where((d) => d['id'] == row['cardId']).firstOrNull;
+    return 'Thẻ · ${card?['name'] ?? 'Tín dụng'}';
+  }
   Widget txt(
     String x, [
     double size = 14,
@@ -1569,7 +1585,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     e.transfer
                         ? e.value == 0 ? 'Chuyển nội bộ' : 'Phí ${cash(-e.value)}'
                         : e.done
-                        ? e.raw['wallet'] ?? 'Đã xong'
+                        ? e.cardPayment ? 'Trả thẻ · Không tính lại gốc vào chi' : paymentSource(e.raw) ?? 'Đã xong'
                         : positive
                         ? 'Chờ thu'
                         : 'Cần trả',
@@ -2087,7 +2103,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget assistantWelcome() {
     final today = b.today;
     final daily = (DateUtils.isSameMonth(day, today) ? events : b.events(today))
-        .where((e) => e.day == iso(today) && e.value < 0);
+        .where((e) => e.day == iso(today) && (e.value < 0 || e.raw['refundOf'] != null));
     final due = daily.where((e) => !e.done);
     final spent = -sum(daily.where((e) => e.done));
     final amount = due.isNotEmpty ? -sum(due) : spent;
@@ -2364,6 +2380,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'suggest_spending_budget' => 'Đang tính ngân sách…',
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
               'set_wallet_balance' || 'set_cash_opening' => 'Đang kiểm tra số dư…',
+              'record_card_purchase' => 'Đang kiểm tra thẻ…',
               'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
               'estimate_installment_interest' => 'Đang tính lãi trả góp…',
               'estimate_debt_payoff' => 'Đang tính số tiền tất toán…',
@@ -2572,6 +2589,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   static const toolLabels = {
     'record_transactions': 'Ghi nhiều giao dịch',
+    'record_card_purchase': 'Chi bằng thẻ tín dụng',
     'record_transaction': 'Ghi thu chi',
     'record_transfer': 'Chuyển nội bộ',
     'record_refund': 'Ghi hoàn tiền',
@@ -3358,7 +3376,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
     final status = receipt != null && receipt['revision'] == b.revision
         ? receipt['status'] as String : 'Đã ghi';
-    return compactReceipt(e.name, e.value, e.day, status, linked || aiBusy || busy ? null : options);
+    final source = paymentSource(row);
+    return compactReceipt(e.name, e.value, e.day, source == null ? status : '$status · $source', linked || aiBusy || busy ? null : options);
   }
 
   Widget financeCard(int? index) {
@@ -3652,7 +3671,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         args['date'] == photo['date'];
     final single = action['name'] == 'record_transaction';
     final batch = action['name'] == 'record_transactions';
-    final expenseRows = single ? [args] : batch ? (args['items'] as List).cast<J>() : <J>[];
+    final expenseRows = action['name'] == 'record_card_purchase'
+        ? <J>[{...args, 'type': 'expense'}]
+        : single ? [args] : batch ? (args['items'] as List).cast<J>() : <J>[];
     final onlyExpenses = expenseRows.isNotEmpty && expenseRows.every((row) => row['type'] == 'expense');
     final text = raw.trim().toLowerCase();
     final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);

@@ -74,7 +74,7 @@ func TestCardProtocol(t *testing.T) {
 
 func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 	ctx := context.Background()
-	act := aiAction{Name: "record_transaction", Args: map[string]any{"type": "expense", "category": "Trà sữa", "amount": float64(60000), "requestKey": "tea-0001"}}
+	act := aiAction{Name: "record_transaction", Args: map[string]any{"type": "expense", "category": "Trà sữa", "amount": float64(60000), "wallet": "VCB", "requestKey": "tea-0001"}}
 	thread, err := a.saveChat(ctx, owner, "", "60k trà sữa", aiProposal{Action: &act}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 			t.Fatal(err)
 		}
 		d, err := finance.Decode(raw)
-		if err != nil || rev != turn.Revision+1 || len(d.Transactions) != step.size || step.size == 1 && (d.Transactions[0].ID != c.ID || d.Transactions[0].Amount != 50000) {
+		if err != nil || rev != turn.Revision+1 || len(d.Transactions) != step.size || step.size == 1 && (d.Transactions[0].ID != c.ID || d.Transactions[0].Amount != 50000 || d.Transactions[0].Wallet != "VCB") {
 			t.Fatal(err, d)
 		}
 		if err = a.db.QueryRow("SELECT jsonb_array_length(messages) FROM ai_chats WHERE id=$1", thread).Scan(&count); err != nil || int64(count) != rev*2 {

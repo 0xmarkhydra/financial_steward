@@ -50,6 +50,7 @@ type Debt struct {
 	Note             string          `json:"note"`
 }
 type Transaction struct {
+	CardID   string  `json:"cardId,omitempty"`
 	Wallet   string  `json:"wallet,omitempty"`
 	RefundOf string  `json:"refundOf,omitempty"`
 	ID       string  `json:"id"`
@@ -62,7 +63,7 @@ type Transaction struct {
 	Trigger  string  `json:"trigger,omitempty"`
 }
 
-// Refunds are cash inflows, but reverse spending rather than earning income.
+// Refunds reverse spending, including refunds credited directly to a card.
 func (t Transaction) Spending() float64 {
 	if t.RefundOf != "" {
 		return -t.Amount
@@ -272,7 +273,7 @@ func (d Data) Validate() error {
 	totals := map[string]float64{}
 	for _, v := range d.Debts {
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||
-			!amount(v.Original) || !amount(v.Balance) || v.Balance > v.Original || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 0 || v.DueDay > 31 ||
+			!amount(v.Original) || !amount(v.Balance) || (v.Kind != "card" && v.Balance > v.Original) || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 0 || v.DueDay > 31 ||
 			(v.DueDay == 0 && (v.RepaymentType != "flexible" || v.Minimum != 0 || v.Kind == "card" || v.Kind == "installment" || len(v.Installments) > 0)) ||
 			(v.InterestFree && (v.APR != 0 || v.InterestExpected != 0 || v.InterestDueDay != 0 || v.RepaymentType == "interest_only")) ||
 			(v.InterestDueDay != 0 && (v.InterestDueDay < 1 || v.InterestDueDay > 31)) || !amount(v.InterestExpected) {
@@ -308,8 +309,20 @@ func (d Data) Validate() error {
 		}
 	}
 	ids = map[string]bool{}
+	cards := map[string]string{}
+	for _, debt := range d.Debts {
+		if debt.Kind == "card" {
+			cards[debt.ID] = debt.CreatedAt
+		}
+	}
 	refunds := map[string]int64{}
 	for _, v := range d.Transactions {
+		if v.CardID != "" {
+			if start, ok := cards[v.CardID]; !ok || v.Date < start || v.Wallet != "" || v.Spending() == 0 {
+				return errors.New("invalid credit card purchase")
+			}
+			totals[v.CardID] -= v.Spending()
+		}
 		if v.RefundOf != "" {
 			if v.Type != "income" || !amount(v.Amount) {
 				return errors.New("invalid refund")
@@ -343,7 +356,7 @@ func (d Data) Validate() error {
 			}
 			orig, ok := originals[v.RefundOf]
 			refunds[v.RefundOf] += int64(v.Amount)
-			if !ok || v.Date < orig.Date || v.Category != orig.Category || v.Trigger != orig.Trigger || v.Need != orig.Need || refunds[v.RefundOf] > int64(orig.Amount) {
+			if !ok || v.CardID != orig.CardID || v.Date < orig.Date || v.Category != orig.Category || v.Trigger != orig.Trigger || v.Need != orig.Need || refunds[v.RefundOf] > int64(orig.Amount) {
 				return errors.New("refund does not match expense")
 			}
 		}
@@ -369,7 +382,7 @@ func (d Data) Validate() error {
 		totals[v.DebtID] += v.Principal
 	}
 	for _, v := range d.Debts {
-		if math.Abs((v.Balance+totals[v.ID])-v.Original) > 1 {
+		if delta := math.Abs((v.Balance + totals[v.ID]) - v.Original); delta > 1 || (v.Kind == "card" && delta != 0) {
 			return errors.New("debt principal does not reconcile with payment history")
 		}
 	}

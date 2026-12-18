@@ -1660,6 +1660,14 @@ extension Panels on Home {
     'contribution',
     'round',
   };
+  void adjustPurchase(J data, J row, int delta) {
+    if (row['cardId'] == null) return;
+    final card = list(data, 'debts').firstWhere((d) => d['id'] == row['cardId']);
+    final next = numOf(card['balance']) + delta;
+    if (next < 0) throw 'Dư nợ thẻ sẽ âm. Hãy đối chiếu các khoản đã trả trước.';
+    card['balance'] = next;
+  }
+
   void entry({
     String name = '',
     int value = 0,
@@ -1674,7 +1682,7 @@ extension Panels on Home {
     final planned = old != null && !old.done;
     final k = planned ? 'cashPlans' : 'transactions';
     const none = '—';
-    final wallets = old == null || planned ? <String>[] : b.walletBalances(b.today, events).keys.toList();
+    final wallets = old == null || planned || old.onCard ? <String>[] : b.walletBalances(b.today, events).keys.toList();
     form(
       old == null ? 'Thêm giao dịch' : 'Sửa giao dịch',
       {'title': 'Tên giao dịch', 'amount': 'Số tiền', 'note': 'Ghi chú'},
@@ -1704,7 +1712,10 @@ extension Panels on Home {
           record['wallet'] = v['wallet'];
         }
         final rows = data[target] ??= [];
-        if (old != null) rows.removeWhere((x) => x['id'] == old.raw['id']);
+        if (old != null) {
+          adjustPurchase(data, old.raw, numOf(record['amount']) - old.value.abs());
+          rows.removeWhere((x) => x['id'] == old.raw['id']);
+        }
         rows.add(record);
       },
       initial: {
@@ -1716,7 +1727,7 @@ extension Panels on Home {
       options: {
         if (wallets.isNotEmpty)
           'wallet': {old?.raw['wallet'] as String? ?? none, none, ...wallets}.toList(),
-        'type':
+        'type': old?.onCard == true ? ['Chi'] :
             (old?.value ?? (income ? 1 : -1)) > 0
                 ? ['Thu', 'Chi']
                 : ['Chi', 'Thu'],
@@ -1919,6 +1930,7 @@ extension Panels on Home {
                     if (index < 0 ||
                         jsonEncode(rows[index]) != jsonEncode(e.raw))
                       throw 'Giao dịch đã thay đổi.';
+                    if (e.onCard) adjustPurchase(data, e.raw, e.value);
                     rows.removeAt(index);
                   });
                   if (mounted && generation == b.sessionGeneration) {
@@ -1958,6 +1970,8 @@ extension Panels on Home {
                 fit('${e.raw["to"]}  ${signed(e.displayAmount)}', 15, ink),
               ] else
                 fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
+              if (e.onCard)
+                txt('${paymentSource(e.raw)} · Tiền mặt không đổi', 13, muted),
               if (e.kind == 'receipts' && numOf(e.raw['interest']) > 0)
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
@@ -2927,6 +2941,13 @@ extension Panels on Home {
       ),
       gap(10),
       rateBadge(x),
+      if (!b.demo)
+        action('Ghi chi bằng thẻ', Icons.credit_card_rounded, () {
+          startTool('record_card_purchase', x);
+        }, 'Tăng dư nợ, chưa trừ tiền mặt'),
+      for (final t in (b.items('transactions').where((t) => t['cardId'] == x['id']).toList()
+          ..sort((a, c) => c['date'].compareTo(a['date']))).take(5))
+        transaction(transactionEvent(t)),
       if (statements.isEmpty) ...[
         gap(),
         txt(

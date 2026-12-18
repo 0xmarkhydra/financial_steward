@@ -114,6 +114,9 @@ func (t receiptTurn) restore(ctx context.Context, tx *sql.Tx, owner string, d *f
 			return nil, errors.New("already restored")
 		}
 	}
+	if err := adjustCard(d, v.CardID, v.Spending()); err != nil {
+		return nil, err
+	}
 	d.Transactions = append(d.Transactions, v)
 	return v, d.Validate()
 }

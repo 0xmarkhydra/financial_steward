@@ -64,6 +64,9 @@ type CashMovementResult struct{ Net, Borrowed float64 }
 
 func (d Data) cashFlows(add func(date, wallet string, delta int64, borrowed bool)) {
 	for _, t := range d.Transactions {
+		if t.CardID != "" {
+			continue
+		}
 		n := int64(t.Amount)
 		if t.Type != "income" {
 			n = -n

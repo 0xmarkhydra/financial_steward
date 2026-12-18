@@ -272,16 +272,16 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				}
 			}
 		}
-		borrowed := finance.CashMovement(d, month+"-01", month+"-31").Borrowed
+		movement := finance.CashMovement(d, month+"-01", month+"-31")
 		return map[string]any{
-			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": borrowed,
+			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": movement.Borrowed,
 			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn, "monthLoanInterestReceived": loanInterest,
 			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
-			"monthNetRecorded": income + phuongIn - expense - paid - phuongOut - loanOut + loanIn + borrowed,
+			"monthNetRecorded": movement.Net,
 			"note":             "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",
 		}
 	}

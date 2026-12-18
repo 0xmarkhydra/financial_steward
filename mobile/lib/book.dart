@@ -82,10 +82,14 @@ class Event {
   final bool done;
   final J raw;
   bool get transfer => kind == 'transfers';
+  bool get onCard => kind == 'transactions' && raw['cardId'] != null;
+  int get cashValue => onCard ? 0 : value;
+  final bool cardPayment;
+  int get ledgerValue => cardPayment ? value + numOf(raw['principal']) : value;
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
   int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
   String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw);
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.cardPayment = false});
 }
 
 class SessionApiError implements Exception {
@@ -1035,6 +1039,7 @@ class Book {
 
   List<Event> events(DateTime month) {
     final out = <Event>[];
+    final cards = items('debts').where((d) => d['kind'] == 'card').map((d) => d['id']).toSet();
     void add(
       J x,
       String type,
@@ -1043,7 +1048,8 @@ class Book {
       int value, [
       bool done = true,
     ]) {
-      if (value != 0) out.add(Event(day, name, value, done, type, x));
+      if (value != 0) out.add(Event(day, name, value, done, type, x,
+          cardPayment: type == 'payments' && cards.contains(x['debtId'])));
     }
 
     for (final x in items('transfers')) {
@@ -1397,7 +1403,7 @@ class Book {
                         (!x.done && x.value < 0 && x.day.startsWith(month))) &&
                     x.day.compareTo(iso(date)) <= 0,
               )
-              .map((x) => x.value),
+              .map((x) => x.cashValue),
         );
   }
 }

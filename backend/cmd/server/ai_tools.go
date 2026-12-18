@@ -47,7 +47,7 @@ var entryTargets = map[string]string{
 	"set_wallet_balance":  "",
 	"correct_transaction": "transactionId", "record_refund": "transactionId",
 	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
-	"set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
+	"record_card_purchase": "debtId", "set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
 }
 
 func allowedEntry(name string) bool {
@@ -614,6 +614,23 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	}
 	amount, _ := args["amount"].(float64)
 	switch tool {
+	case "record_card_purchase":
+		for _, v := range d.Debts {
+			if v.ID != args["debtId"] || v.Kind != "card" {
+				continue
+			}
+			if date < v.CreatedAt {
+				return "Giao dịch này trước ngày mở sổ thẻ. Khoản đó đã nằm trong dư nợ ban đầu chưa?"
+			}
+			if amount <= 0 {
+				return "Bạn đã chi bao nhiêu bằng thẻ " + v.Name + "?"
+			}
+			if cat, _ := args["category"].(string); strings.TrimSpace(cat) == "" {
+				return "Bạn đã dùng thẻ " + v.Name + " để mua gì?"
+			}
+			return ""
+		}
+		return "Bạn đã dùng thẻ tín dụng nào trong sổ? Nếu chưa có thẻ, hãy thêm thẻ với dư nợ trước khi mua."
 	case "set_wallet_balance":
 		if w, _ := args["wallet"].(string); !finance.ValidWallet(w) {
 			return "Bạn muốn cập nhật ví nào? Chỉ cần tên ví, không cần số tài khoản."
@@ -638,6 +655,16 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 		}
 		if date < original.Date {
 			return "Ngày nhận hoàn đang trước ngày mua. Bạn nhận tiền ngày nào?"
+		}
+		if original.CardID != "" {
+			if args["wallet"] != nil {
+				return "Khoản mua bằng thẻ này được hoàn về chính thẻ hay trả sang ví khác? Cú chưa thay đổi sổ."
+			}
+			for _, v := range d.Debts {
+				if v.ID == original.CardID && amount > v.Balance {
+					return "Khoản hoàn vượt dư nợ hiện tại. Bạn kiểm tra số dư có trên thẻ giúp Cú nhé. Chưa ghi sổ."
+				}
+			}
 		}
 		if left == 0 {
 			return "Khoản này đã được hoàn đủ. Bạn muốn kiểm tra khoản nào khác?"
@@ -765,7 +792,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		if call.Name == "record_transactions" {
@@ -791,6 +818,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if call.Name == "record_card_purchase" {
+			for _, v := range d.Debts {
+				if v.ID == args["debtId"] {
+					action.Preview = []string{"Dư nợ " + v.Name + " sau khi mua: " + vnd(v.Balance) + " · Tiền mặt không đổi"}
+				}
+			}
+		}
 		if call.Name == "record_debt" && hasInstallmentQuote(args) {
 			action.Preview = []string{installmentAnswer(args), "Kỳ đầu dự kiến: " + args["firstDueDate"].(string)}
 		}

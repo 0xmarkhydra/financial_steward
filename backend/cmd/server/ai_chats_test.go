@@ -77,18 +77,18 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		t.Fatal("restored yesterday", got)
 	}
 	call(owner, "GET", thread, 200)
-	recall := func(uid, current string, n int) string {
-		got, err := a.chatMemory(ctx, uid, current, "Chào", n)
+	recall := func(uid, current string) string {
+		got, _, err := a.chatMemory(ctx, uid, current, []aiMessage{{Role: "user", Content: "Chào"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	if !strings.Contains(recall(owner, "", 0), "Chào") || recall(other, "", 0) != "" || recall(owner, thread, 4) != "" {
+	if !strings.Contains(recall(owner, ""), "Chào") || recall(other, "") != "" || recall(owner, thread) != "" {
 		t.Fatal("wrong memory scope")
 	}
 	call(owner, "DELETE", thread, 200)
-	if recall(owner, "", 0) != "" {
+	if recall(owner, "") != "" {
 		t.Fatal("deleted conversation was recalled")
 	}
 	call(owner, "GET", thread, 404)
@@ -116,9 +116,33 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := recall(owner, current, 10)
-	if strings.Count(got, "highlights") != 10 || strings.Contains(got, "excluded-oldest") || strings.Contains(got, "123456") || !strings.Contains(got, "Techcombank") || strings.Count(got, "đã hiểu") != 10 {
+	got := recall(owner, current)
+	if strings.Count(got, "highlights") != 10 || strings.Contains(got, "excluded-oldest") || strings.Contains(got, "123456") || !strings.Contains(got, "Techcombank") || strings.Count(got, "đã hiểu") != 9 {
 		t.Fatal(got)
 	}
 
+	long := strings.Repeat("đ", 2100) + " còn 30 kỳ"
+	for _, pair := range [][2]string{{"Tính Shinhan", long}, {"OTP 888999", "888999"}, {"Điều chỉnh", "Mỗi kỳ trả 2 triệu, có phí không?"}} {
+		if _, err := a.saveChat(ctx, owner, current, pair[0], aiProposal{Message: pair[1]}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := []aiMessage{{"user", "Tính Shinhan"}, {"assistant", "bị cắt"}, {"user", "Không phí"}}
+	prefix, tail, err := a.chatMemory(ctx, owner, current, stale)
+	if err != nil || !strings.Contains(prefix, long) || len(tail) != 5 ||
+		tail[3].Content != "Mỗi kỳ trả 2 triệu, có phí không?" || tail[4] != stale[2] ||
+		tail[0].Content != "[ẩn thông tin bảo mật]" || tail[1].Content != "[ẩn thông tin bảo mật]" ||
+		strings.Contains(prefix, "Điều chỉnh") || !validAIConversation(tail) {
+		t.Fatal(err, tail)
+	}
+	if _, err := a.saveChat(ctx, owner, current, "Đề xuất mới", aiProposal{Message: "Đã lưu nhầm", Action: &act}, now); err != nil {
+		t.Fatal(err)
+	}
+	_, tail, err = a.chatMemory(ctx, owner, current, stale)
+	if err != nil || tail[len(tail)-2].Content != "Đề xuất chưa được xác nhận lưu." {
+		t.Fatal(err, tail)
+	}
+	if prior := recall(owner, ""); strings.Contains(prior, "Đã lưu nhầm") || !strings.Contains(prior, unconfirmedChat) {
+		t.Fatal("pending preview became a receipt in older history")
+	}
 }

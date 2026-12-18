@@ -534,7 +534,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			input.Messages = input.Messages[start:]
 		} else if input.Conversation != nil && r.URL.Path == "/api/v1/ai/chat" {
-			memory, err = a.chatMemory(r.Context(), s.user.ID, *input.Conversation, last, len(input.Messages)-1)
+			memory, input.Messages, err = a.chatMemory(r.Context(), s.user.ID, *input.Conversation, input.Messages)
 			if err != nil {
 				fail(w, 503, "Không thể tải ngữ cảnh trò chuyện.")
 				return
@@ -1126,7 +1126,13 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	if document {
 		input = append(input, aiMessage{Role: "user", Content: "Dữ liệu tệp:\n" + financeContext[2]})
 	}
-	input = append(input, messages...)
+	// File follow-ups and older clients may supply recent turns without a saved chat.
+	for i, m := range messages {
+		if i < len(messages)-1 && (secretChat.MatchString(m.Content) || i%2 == 1 && secretChat.MatchString(messages[i-1].Content)) {
+			m.Content = "[ẩn thông tin bảo mật]"
+		}
+		input = append(input, m)
+	}
 	chatMode := strings.HasSuffix(endpoint, "/chat/completions")
 	payload := map[string]any{
 		"model": model, "store": false, "max_output_tokens": 500,

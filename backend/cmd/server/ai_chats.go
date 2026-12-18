@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,55 +15,92 @@ import (
 
 const chatMidnight = `(date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')`
 
-const secretChatPattern = `(mật khẩu|password|otp|mã pin|api.key|số thẻ)`
+const secretChatPattern = `(mật khẩu|mat khau|password|otp|mã pin|ma pin|api.key|số thẻ|so the)`
+
+var secretChat = regexp.MustCompile("(?i)" + secretChatPattern)
+
+const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 // Search only this account's saved turns. Deleting a chat also removes its memory.
-func (a *server) chatMemory(ctx context.Context, owner, thread, question string, recent int) (string, error) {
-	// Extract a short brief per older thread, then include the full current
-	// thread prefix. The app already supplies the most recent turns.
+func (a *server) chatMemory(ctx context.Context, owner, thread string, messages []aiMessage) (string, []aiMessage, error) {
+	question := messages[len(messages)-1]
 	rows, err := a.db.QueryContext(ctx, `
     WITH older AS (
       SELECT id,updated_at,messages FROM ai_chats
       WHERE user_id=$1 AND id::text<>$2 ORDER BY updated_at DESC,id LIMIT 10
     ), turns AS (
-      SELECT id,updated_at,n,m->>'content' AS q,messages->(n::int)->>'content' AS a
+      SELECT id,updated_at,n,m->>'content' AS q,CASE WHEN messages->(n::int) ? 'pendingKey' THEN $5::text ELSE messages->(n::int)->>'content' END AS a
       FROM older CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
       WHERE m->>'role'='user'
     ), ranked AS (
       SELECT *,row_number() OVER (PARTITION BY id ORDER BY
         (q ~* '(ghi nhớ|nhớ giúp|tên tôi|mục tiêu|ưu tiên|thói quen|hàng tháng|hằng tháng|mỗi tháng|đính chính)') DESC,
         (to_tsvector('simple',q) @@ plainto_tsquery('simple',$3)) DESC,n DESC) AS priority
-      FROM turns WHERE q !~* $5
+      FROM turns WHERE q !~* $4
     ), briefs AS (
       SELECT updated_at,id,jsonb_build_object('date',to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
         'highlights',jsonb_agg(jsonb_build_object('user',left(q,220),'assistant',
-          CASE WHEN a !~* $5 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
+          CASE WHEN a !~* $4 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
       FROM ranked WHERE priority<=4 GROUP BY updated_at,id
     ), current_chat AS (
-      SELECT jsonb_build_object('current',jsonb_agg(jsonb_build_object('role',m->>'role','content',
-        CASE WHEN m->>'content' ~* $5 THEN '[ẩn thông tin bảo mật]' ELSE m->>'content' END) ORDER BY n)) AS entry
+      SELECT jsonb_agg(jsonb_build_object('role',m->>'role','content',
+        CASE WHEN m->>'content' ~* $4 OR (n>1 AND m->>'role'='assistant' AND messages->(n::int-2)->>'content' ~* $4)
+             THEN '[ẩn thông tin bảo mật]'
+             WHEN m ? 'pendingKey' THEN $5::text
+             ELSE m->>'content' END) ORDER BY n) AS entry
       FROM ai_chats CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
-      WHERE user_id=$1 AND id::text=$2 AND n<=jsonb_array_length(messages)-$4::int
+      WHERE user_id=$1 AND id::text=$2
       HAVING count(*)>0
     )
-    SELECT entry FROM (
+    SELECT id IS NULL,entry FROM (
       SELECT updated_at,id,entry FROM briefs
       UNION ALL SELECT NULL,NULL,entry FROM current_chat
-    ) memory ORDER BY updated_at NULLS LAST,id`, owner, thread, question, recent, secretChatPattern)
+    ) memory ORDER BY updated_at NULLS LAST,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer rows.Close()
 	var memory strings.Builder
 	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			return "", err
+		var current bool
+		var line []byte
+		if err := rows.Scan(&current, &line); err != nil {
+			return "", nil, err
 		}
-		memory.WriteString(line)
+		if current {
+			// Client turns may be stale, abbreviated, or missing a file exchange.
+			// Split the saved transcript only at complete turn boundaries.
+			var saved []aiMessage
+			if err := json.Unmarshal(line, &saved); err != nil {
+				return "", nil, err
+			}
+			start := len(saved)
+			turns := append(saved, question)
+			messages = turns[start:]
+			for start >= 2 {
+				pair := saved[start-2 : start]
+				if strings.HasPrefix(pair[0].Content, "[Tài liệu] ") || strings.HasPrefix(pair[0].Content, "[Ảnh] ") {
+					break
+				}
+				next := turns[start-2:]
+				if !validAIConversation(next) {
+					break
+				}
+				messages = next
+				start -= 2
+			}
+			if start == 0 {
+				continue
+			}
+			line, err = json.Marshal(map[string]any{"current": saved[:start]})
+			if err != nil {
+				return "", nil, err
+			}
+		}
+		memory.Write(line)
 		memory.WriteByte('\n')
 	}
-	return memory.String(), rows.Err()
+	return memory.String(), messages, rows.Err()
 }
 
 // Keep the device event distinct from typed input, preserving chat turn pairs.

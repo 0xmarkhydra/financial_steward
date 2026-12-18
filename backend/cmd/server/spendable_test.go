@@ -8,6 +8,47 @@ import (
 	"time"
 )
 
+func TestNetWorth(t *testing.T) {
+	now := time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC)
+	const day = "2026-12-19"
+	d := finance.Empty()
+	d.WalletOpenings = []finance.WalletOpening{{Name: "VCB", Date: day, Amount: 50e6}}
+	if p := worthReply(d, day); p.Message != askWorthCash || p.report != nil {
+		t.Fatal(p)
+	}
+	if amount, save, _ := contextualCash([]aiMessage{{"user", "Tài sản ròng?"}, {"assistant", askWorthCash}, {"user", "10 triệu"}}); !save || amount != 10e6 {
+		t.Fatal(amount, save)
+	}
+	d.CashOpening = &finance.CashOpening{Date: day, Amount: 10e6}
+	d.Transfers = []finance.Transfer{{Date: day, From: "VCB", To: "Tiền mặt", Amount: 1e6, Fee: 3000}}
+	d.Receivables = []finance.Receivable{{Date: day, Amount: 3e6, Receipts: []finance.LoanReceipt{{Date: day, Amount: 1e6, Interest: 5e4}, {Date: "2026-12-20", Amount: 1e6}}}}
+	d.Debts = []finance.Debt{
+		{ID: "loan", CreatedAt: day, Origin: "new_cash", CashReceived: 5e6, Balance: 3e6, Original: 5e6},
+		{ID: "cc", Kind: "card", CreatedAt: day, Balance: 9e6},
+		{ID: "future", CreatedAt: "2026-12-20", Balance: 80e6},
+	}
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: day, Principal: 1e6, Interest: 1e5}, {DebtID: "loan", Date: "2026-12-20", Principal: 1e6}}
+	d.Transactions = []finance.Transaction{{CardID: "cc", Date: day, Amount: 12e6, Type: "expense"}, {CardID: "cc", Date: "2026-12-20", Type: "income", RefundOf: "x", Amount: 3e6}}
+	out := mcpFinanceOutputAt(d, "query_net_worth", now).(map[string]any)
+	card := cardResult("query_net_worth", out, &d).(map[string]any)["structuredContent"].(map[string]any)["card"].(financeCard)
+	if card.Date != day || *card.Amount != -2053000 || len(card.Rows) != 4 || card.Rows[0].Amount != 11947000 || card.Rows[1].Amount != 2e6 || card.Rows[2].Amount != -4e6 || card.Rows[3].Amount != -12e6 {
+		t.Fatal(card)
+	}
+	if p := worthReply(d, day); p.report == nil || *p.report.Amount != *card.Amount || !strings.Contains(p.Message, "2.053.000") {
+		t.Fatal(p)
+	}
+	for _, q := range []string{"Tài sản ròng của tôi là bao nhiêu?", "Tính tài sản ròng", "Net worth", "Tài sản thuần hiện tại"} {
+		if !worthQuestion.MatchString(normalizedQuestion(q)) {
+			t.Fatal(q)
+		}
+	}
+	for _, q := range []string{"Tài sản ròng là gì?", "Tài sản ròng tháng trước", "Nếu vay 5 triệu thì tài sản ròng bao nhiêu?"} {
+		if worthQuestion.MatchString(normalizedQuestion(q)) {
+			t.Fatal(q)
+		}
+	}
+}
+
 func TestCashRoom(t *testing.T) {
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, spendZone)
 	d := finance.Empty()

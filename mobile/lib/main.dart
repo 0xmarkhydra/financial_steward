@@ -1849,6 +1849,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       gap(10),
       FilledButton.icon(onPressed: () => askWallet(), icon: const Icon(Icons.add_rounded),
           label: const Text('Cập nhật ví với Cú')),
+      if (!b.demo)
+        TextButton(
+          onPressed: () {
+            Navigator.pop(page);
+            chatBalance('Tài sản ròng của tôi là bao nhiêu?');
+          },
+          child: const Text('Tính tài sản ròng với Cú'),
+        ),
       gap(8),
       txt('Ví dụ: “VCB còn 5 triệu” hoặc “Ăn sáng 40k từ tiền mặt”.', 13, muted),
     ]);
@@ -2347,6 +2355,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'set_wallet_balance' => 'Cập nhật ví',
       'set_cash_opening' => 'Cập nhật số dư',
       'list_upcoming_payments' => 'Lịch thanh toán',
+      'query_net_worth' => 'Tài sản ròng',
       'get_financial_summary' => 'Tổng hợp tài chính',
       'suggest_spending_budget' => 'Ngân sách',
       'reconcile_ledger' => 'Đối soát sổ',
@@ -2389,6 +2398,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? switch (tool) {
               'list_upcoming_payments' => 'Đang xem lịch thanh toán…',
               'list_financial_records' => 'Đang xem lại sổ thu chi…',
+              'query_net_worth' => 'Đang tính tài sản ròng…',
               'get_financial_summary' => 'Đang tổng hợp thu chi…',
               'suggest_spending_budget' => 'Đang tính ngân sách…',
               'reconcile_ledger' => 'Đang đối soát sổ…',
@@ -3312,7 +3322,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }

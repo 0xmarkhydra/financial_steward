@@ -50,6 +50,20 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 	date, _ := out["asOf"].(string)
 	card := financeCard{Version: 1, Currency: "VND", Date: date}
 	switch name {
+	case "query_net_worth":
+		card.Type, card.Title, card.Status = "net_worth", "Tài sản ròng", "Theo sổ"
+		card.Amount = out["netWorthRecorded"].(*float64)
+		if card.Amount == nil {
+			card.Status, card.Detail = "Thiếu số dư tổng", askWorthCash
+			return card
+		}
+		card.Rows = []cardRow{
+			{"Tiền hiện có", *out["cashBalanceRecorded"].(*float64), ""},
+			{"Gốc còn phải thu", out["receivablePrincipal"].(float64), ""},
+			{"Dư nợ vay", 0 - out["loanPrincipal"].(float64), ""},
+			{"Dư nợ thẻ", 0 - out["cardBalance"].(float64), ""},
+		}
+		card.Detail = "Chỉ tính tiền và công nợ đã ghi. Chưa tính tài sản khác, dự thu hay lãi tương lai."
 	case "suggest_spending_budget":
 		return out["cashRoom"].(cashRoom).card(date, false)
 	case "get_financial_summary":
@@ -116,7 +130,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 
 func cardTool(name string) bool {
 	switch name {
-	case "suggest_spending_budget", "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record":
+	case "query_net_worth", "suggest_spending_budget", "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record":
 		return true
 	}
 	return false

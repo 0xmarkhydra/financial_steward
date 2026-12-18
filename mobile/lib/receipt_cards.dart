@@ -145,6 +145,7 @@ extension ReceiptConversation on Home {
 
   Widget reportView(J report) {
     final amount = report['amount'] as num?;
+    final worth = report['type'] == 'net_worth';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
     final showBars =
         report['type'] == 'spending' && amount != null && amount > 0 && !hide;
@@ -181,7 +182,7 @@ extension ReceiptConversation on Home {
                 cash(amount.toInt()),
                 style: TextStyle(
                   fontSize: 26,
-                  color: ink,
+                  color: worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -199,7 +200,7 @@ extension ReceiptConversation on Home {
                   Text(
                     cash(numOf(row['amount'])),
                     style: TextStyle(
-                      color: ink,
+                      color: worth && !hide && numOf(row['amount']) < 0 ? red : ink,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -225,7 +226,7 @@ extension ReceiptConversation on Home {
                   ),
                 ),
             ],
-            if (report['type'] == 'spendable' && report['detail'] is String)
+            if ((worth || report['type'] == 'spendable') && report['detail'] is String)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(

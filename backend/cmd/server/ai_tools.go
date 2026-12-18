@@ -267,7 +267,7 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 	}
 	explicit := saveBalance.MatchString(q)
 	if !explicit && !confirmBalance.MatchString(q) {
-		if last >= 2 && messages[last-1].Content == askCash {
+		if last >= 2 && (messages[last-1].Content == askCash || messages[last-1].Content == askWorthCash) {
 			if cash, ok := declaredCash("số dư " + q); ok {
 				return cash, true, false
 			}

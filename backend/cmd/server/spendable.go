@@ -121,6 +121,10 @@ func roomReply(d finance.Data, now time.Time, q string) aiProposal {
 	if r.Incomplete {
 		c.Detail += " " + r.question
 	}
+	return reportReply(c)
+}
+
+func reportReply(c financeCard) aiProposal {
 	text := c.Title + ": **" + vnd(*c.Amount) + "**"
 	for _, row := range c.Rows {
 		text += "\n- " + row.Label + ": " + vnd(row.Amount)

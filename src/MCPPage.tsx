@@ -8,6 +8,12 @@ type OAuthStatus={configured:boolean;endpoint:string;oauthIssuer:string;authoriz
 
 const TOOLS = [
   {
+    name: 'query_net_worth',
+    title: 'Tài sản ròng theo sổ',
+    detail: 'Tiền hiện có cộng gốc còn phải thu, trừ dư nợ vay và thẻ. Chưa tính giá trị các tài sản khác.',
+    example: 'Tài sản ròng của tôi là bao nhiêu?',
+  },
+  {
     name: 'get_financial_summary',
     title: 'Tổng quan tài chính',
     detail: 'Dư nợ, thu nhập, chi tiêu, số tiền đã trả nợ và dòng tiền ròng trong tháng.',

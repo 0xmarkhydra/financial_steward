@@ -8,6 +8,41 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 void main() {
+  testWidgets('Tài sản ròng âm: ẩn số tiền và màu cảnh báo trên màn hẹp', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 812);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web:false, apiUrl:'https://api.example.test',deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      book.token='test';
+      book.userId='test-user';
+      h.linkReport({'report':{'type':'net_worth','version':1,'title':'Tài sản ròng',
+        'currency':'VND','amount':-1000000,'date':'2026-12-19','status':'Theo sổ',
+        'rows':[{'label':'Tiền hiện có','amount':4000000},{'label':'Gốc còn phải thu','amount':2000000},
+          {'label':'Dư nợ vay','amount':0},{'label':'Dư nợ thẻ','amount':-7000000}],
+        'detail':'Chưa tính tài sản khác.'}});
+      h.chat.add('Tài sản ròng -1 triệu');
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.text('−1.000.000 ₫')).style?.color, h.red);
+    expect(find.text('−7.000.000 ₫'), findsOneWidget);
+    expect(find.text('Chưa tính tài sản khác.'), findsOneWidget);
+    h.update(() => h.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('000 ₫'), findsNothing);
+    expect(find.textContaining('−1.000.000'), findsNothing);
+    expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
+    expect(t.takeException(),isNull);
+  });
+
   testWidgets('Chuyển nội bộ không hiện như thu nhập và bấm được đúng khoản', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;

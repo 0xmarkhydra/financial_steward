@@ -574,3 +574,17 @@ func TestImportRequiresExplicitRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyCardReminderContext(t *testing.T) {
+	turns := []aiMessage{{"user", "Sắp có thẻ tín dụng đến hạn ngày 25 nhớ nhắc tôi đóng tối thiểu 10.000.000 vào thẻ Techcombank"}, {"assistant", "Bạn muốn được nhắc lúc mấy giờ ngày 25/12?"}, {"user", "Có cứ hay làm hàng tháng nhớ nhắc tôi"}, {"assistant", "Cú nhắc lúc 8 giờ sáng nhé?"}, {"user", "Được"}}
+	for _, n := range []int{1, 3, 5} {
+		active, repeat := reminderThread(turns[:n])
+		if !active || repeat != (n > 1) {
+			t.Fatal(n, active, repeat)
+		}
+	}
+	turns[4].Content = "Chi cà phê 25k"
+	if active, _ := reminderThread(turns); active {
+		t.Fatal("unrelated expense became a reminder")
+	}
+}

@@ -4026,6 +4026,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (file == null && scope == null && photo == null && checkInPrompt != null)
                 'checkIn': checkInPrompt,
               'toolEvents': true,
+              if (b.nativeSession) 'monthlyReminders': true,
               if (scope == null && photo == null) 'agent': true,
               if (file != null) 'document': file,
               if (file != null && chatFiles.any((f) => f.image != null))
@@ -4111,6 +4112,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (tab == 2 && result['balanceSaved'] != true) chime('reply');
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
+          final monthly = proposal['monthly'] == true;
           if (title.isEmpty) {
             if (scope != null && reply.contains('?')) entryScope = scope;
             if (photo != null) {
@@ -4159,8 +4161,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               context: page,
               builder:
                   (dialog) => AlertDialog(
-                    title: const Text('Xác nhận lời nhắc'),
-                    content: Text('$title\n${iso(wall)} $time (giờ Việt Nam)'),
+                    title: Text(monthly ? 'Nhắc hằng tháng' : 'Xác nhận lời nhắc'),
+                    content: Text(monthly
+                        ? '$title\nNgày ${wall.day} hằng tháng lúc $time (giờ Việt Nam), từ ${iso(wall)}.${wall.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}'
+                        : '$title\n${iso(wall)} $time (giờ Việt Nam)'),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(dialog, false),
@@ -4185,7 +4189,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (!due.isAfter(DateTime.now()))
                 throw 'Lời nhắc đã quá hạn. Hãy chọn thời gian khác.';
               try {
-                await b.createReminder(title, wall);
+                await b.createReminder(title, wall, monthly: monthly);
               } catch (_) {
                 saveFailed = true;
                 rethrow;
@@ -4197,7 +4201,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 b.isReminderSession(generation, owner) &&
                 epoch == aiEpoch) {
               celebrate();
-              update(() => chat.add('Đã lưu lời nhắc.'));
+              update(() => chat.add(monthly
+                  ? 'Đã lưu lịch nhắc ngày ${wall.day} hằng tháng lúc $time: $title.'
+                  : 'Đã lưu lời nhắc.'));
               unawaited(refreshNotifications());
             } else if (saveFailed &&
                 mounted &&

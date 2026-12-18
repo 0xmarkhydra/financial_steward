@@ -870,6 +870,9 @@ extension Panels on Home {
         item['timeZone'] == 'Asia/Ho_Chi_Minh'
             ? 'giờ Việt Nam'
             : item['timeZone'];
+    if (item['monthly'] == true && match != null) {
+      return 'Ngày ${match[3]} hằng tháng · ${match[4]}:${match[5]} ($zone)';
+    }
     return match == null
         ? '$raw ($zone)'
         : '${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]} ($zone)';

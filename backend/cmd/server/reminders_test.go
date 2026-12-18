@@ -199,6 +199,18 @@ func TestReminderNotificationSnapshot(t *testing.T) {
 	if status != http.StatusOK || string(other["total"]) != "1" || json.Unmarshal(other["reminders"], &otherItems) != nil || len(otherItems) != 1 || string(otherItems[0]["id"]) != `"00000000-0000-4000-8000-000000000900"` {
 		t.Fatalf("other account snapshot: got %d, %s", status, other)
 	}
+	body := `{"requestKey":"acf10fa7-8136-4f57-8602-02cee0c47110","title":"Techcombank","timeZone":"Asia/Ho_Chi_Minh","dueAt":"2099-01-31T08:00:00+07:00","monthly":true}`
+	code, saved := reminderRequest(t, base, "POST", "/api/v1/reminders", tokenB, body)
+	var recurring reminder
+	if code != 201 || json.Unmarshal(saved["reminder"], &recurring) != nil || !recurring.Monthly {
+		t.Fatal(code, saved)
+	}
+	_, schedule := reminderRequest(t, base, "GET", path, tokenB, "")
+	var dates []reminder
+	if json.Unmarshal(schedule["reminders"], &dates) != nil || len(dates) != 13 || dates[2].DueAt.Format(time.RFC3339) != "2099-02-28T01:00:00Z" || dates[3].DueAt.Day() != 31 || dates[1].ID == dates[2].ID {
+		t.Fatal(dates)
+	}
+
 }
 
 func TestReminderRejectsPastWrites(t *testing.T) {

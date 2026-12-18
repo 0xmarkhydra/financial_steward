@@ -589,12 +589,13 @@ void main() {
     expect(home.chat.last, contains('có thể đã được lưu'));
     expect(home.chat.last, contains('Nhắc hạn'));
   });
-  testWidgets('đề xuất AI chỉ tạo lời nhắc sau xác nhận', (t) async {
+  for (final monthly in [false, true]) testWidgets('đề xuất AI chỉ tạo lời nhắc sau xác nhận monthly=$monthly', (t) async {
     final writes = <Map<String, dynamic>>[];
     final device = ChatDevice();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
       if (request.url.path.endsWith('/ai/chat')) {
-        return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        expect(jsonDecode(request.body)['monthlyReminders'], true);
+        return http.Response(jsonEncode({'proposal': {if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       final payload = jsonDecode(request.body) as Map<String, dynamic>;
       writes.add(payload);
@@ -615,6 +616,7 @@ void main() {
     expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
     await t.tap(find.text('Xác nhận lưu'));
     await t.pumpAndSettle();
+    expect(writes.single['monthly'], monthly ? true : null);
     expect(writes.single['title'], 'Trả tiền điện');
     expect(writes.single['dueAt'], '2099-01-02T09:30:00+07:00');
     expect(writes.single['timeZone'], 'Asia/Ho_Chi_Minh');

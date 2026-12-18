@@ -16,8 +16,8 @@ import (
 	"unicode/utf8"
 )
 
-// ponytail: one-off reminders only; add recurrence rules once their behavior is specified.
 type reminder struct {
+	Monthly  bool      `json:"monthly,omitempty"`
 	ID       string    `json:"id"`
 	Title    string    `json:"title"`
 	DueAt    time.Time `json:"dueAt"`
@@ -26,6 +26,7 @@ type reminder struct {
 }
 
 type reminderInput struct {
+	Monthly    bool   `json:"monthly,omitempty"`
 	RequestKey string `json:"requestKey"`
 	Title      string `json:"title"`
 	DueAt      string `json:"dueAt"`
@@ -34,7 +35,7 @@ type reminderInput struct {
 
 func readReminder(row interface{ Scan(...any) error }) (reminder, error) {
 	var result reminder
-	if err := row.Scan(&result.ID, &result.Title, &result.DueAt, &result.TimeZone, &result.Revision); err != nil {
+	if err := row.Scan(&result.ID, &result.Title, &result.DueAt, &result.TimeZone, &result.Revision, &result.Monthly); err != nil {
 		return result, err
 	}
 	zone, err := time.LoadLocation(result.TimeZone)
@@ -71,7 +72,7 @@ func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s sessio
 	}
 	when, ok := validateReminder(&in.Title, in.DueAt, in.TimeZone)
 	in.RequestKey = strings.ToLower(in.RequestKey)
-	if !ok || !validReminderUUID(in.RequestKey) || in.RequestKey[14] != '4' || !strings.ContainsRune("89ab", rune(in.RequestKey[19])) {
+	if !ok || (in.Monthly && in.TimeZone != "Asia/Ho_Chi_Minh") || !validReminderUUID(in.RequestKey) || in.RequestKey[14] != '4' || !strings.ContainsRune("89ab", rune(in.RequestKey[19])) {
 		fail(w, 400, "Lời nhắc không hợp lệ.")
 		return
 	}
@@ -79,7 +80,8 @@ func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s sessio
 		Title    string    `json:"title"`
 		DueAt    time.Time `json:"dueAt"`
 		TimeZone string    `json:"timeZone"`
-	}{in.Title, when.UTC(), in.TimeZone})
+		Monthly  bool      `json:"monthly,omitempty"`
+	}{in.Title, when.UTC(), in.TimeZone, in.Monthly})
 	if err != nil {
 		fail(w, 500, "Không thể tạo lời nhắc.")
 		return
@@ -117,7 +119,7 @@ func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s sessio
 			return
 		}
 		var result reminder
-		result, err = readReminder(tx.QueryRowContext(r.Context(), `SELECT id,title,due_at,time_zone,revision FROM reminders WHERE user_id=$1 AND id=$2`, userID, reminderID))
+		result, err = readReminder(tx.QueryRowContext(r.Context(), `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders WHERE user_id=$1 AND id=$2`, userID, reminderID))
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 410, "Lời nhắc đã bị xóa.")
 			return
@@ -143,9 +145,9 @@ func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s sessio
 		return
 	}
 	var result reminder
-	result, err = readReminder(tx.QueryRowContext(r.Context(), `INSERT INTO reminders (id,user_id,title,due_at,time_zone)
-		SELECT $1,$2,$3,$4,$5 WHERE $4::timestamptz > clock_timestamp()
-		RETURNING id,title,due_at,time_zone,revision`, reminderID, s.user.ID, in.Title, when, in.TimeZone))
+	result, err = readReminder(tx.QueryRowContext(r.Context(), `INSERT INTO reminders (id,user_id,title,due_at,time_zone,monthly)
+		SELECT $1,$2,$3,$4,$5,$6 WHERE $4::timestamptz > clock_timestamp()
+		RETURNING id,title,due_at,time_zone,revision,monthly`, reminderID, s.user.ID, in.Title, when, in.TimeZone, in.Monthly))
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 400, "Thời gian lời nhắc phải ở trong tương lai.")
 		return
@@ -190,7 +192,7 @@ func (a *server) listReminders(w http.ResponseWriter, r *http.Request, s session
 		}
 		cursor = values[0]
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT id,title,due_at,time_zone,revision FROM reminders
+	rows, err := a.db.QueryContext(r.Context(), `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders
 		WHERE user_id=$1 AND id>$2 ORDER BY id LIMIT $3`, s.user.ID, cursor, limit+1)
 	if err != nil {
 		fail(w, 500, "Không thể tải lời nhắc.")
@@ -220,8 +222,28 @@ func (a *server) listReminders(w http.ResponseWriter, r *http.Request, s session
 
 func (a *server) reminderNotificationSnapshot(w http.ResponseWriter, r *http.Request, s session) {
 	// ponytail: at most 50 local schedules; add replenishment when background sync is available.
-	rows, err := a.db.QueryContext(r.Context(), `SELECT id,due_at,revision,COUNT(*) OVER() FROM reminders
-		WHERE user_id=$1 AND due_at>CURRENT_TIMESTAMP ORDER BY due_at,id LIMIT 50`, s.user.ID)
+	rows, err := a.db.QueryContext(r.Context(), `WITH upcoming AS (
+        SELECT id,due_at,revision FROM reminders
+        WHERE user_id=$1 AND NOT monthly AND due_at>CURRENT_TIMESTAMP
+        UNION ALL
+        SELECT CASE WHEN n=0 THEN id ELSE md5(id::text || ':' || n::text)::uuid END, occurrence, revision
+        FROM reminders r
+        CROSS JOIN LATERAL (
+          SELECT due_at AT TIME ZONE 'Asia/Ho_Chi_Minh' AS anchor,
+                 CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh' AS local_now
+        ) local_time
+        CROSS JOIN LATERAL (
+          SELECT greatest(0, (extract(year from local_now)-extract(year from anchor))*12
+                  + extract(month from local_now)-extract(month from anchor))::int AS first_month
+        ) offsets
+        CROSS JOIN LATERAL (
+          SELECT n, (anchor + make_interval(months => n)) AT TIME ZONE 'Asia/Ho_Chi_Minh' AS occurrence
+          FROM generate_series(first_month,first_month+12) n
+          WHERE anchor + make_interval(months => n) > local_now
+          ORDER BY n LIMIT 12
+        ) dates
+        WHERE user_id=$1 AND monthly
+    ) SELECT id,due_at,revision,COUNT(*) OVER() FROM upcoming ORDER BY due_at,id LIMIT 50`, s.user.ID)
 	if err != nil {
 		fail(w, 500, "Không thể tải lịch thông báo.")
 		return
@@ -278,7 +300,7 @@ func (a *server) getReminder(w http.ResponseWriter, r *http.Request, s session) 
 		fail(w, 404, "Không tìm thấy lời nhắc.")
 		return
 	}
-	item, err := readReminder(a.db.QueryRowContext(r.Context(), `SELECT id,title,due_at,time_zone,revision FROM reminders WHERE user_id=$1 AND id=$2`, s.user.ID, id))
+	item, err := readReminder(a.db.QueryRowContext(r.Context(), `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders WHERE user_id=$1 AND id=$2`, s.user.ID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Không tìm thấy lời nhắc.")
 		return
@@ -334,8 +356,8 @@ func (a *server) updateReminder(w http.ResponseWriter, r *http.Request, s sessio
 		return
 	}
 	item, err := readReminder(tx.QueryRowContext(r.Context(), `UPDATE reminders SET title=$4,due_at=$5,time_zone=$6,revision=revision+1
-		WHERE user_id=$1 AND id=$2 AND revision=$3 AND $5::timestamptz > clock_timestamp()
-		RETURNING id,title,due_at,time_zone,revision`,
+		WHERE user_id=$1 AND id=$2 AND revision=$3 AND (NOT monthly OR $6='Asia/Ho_Chi_Minh') AND $5::timestamptz > clock_timestamp()
+		RETURNING id,title,due_at,time_zone,revision,monthly`,
 		userID, id, in.Revision, in.Title, when, in.TimeZone))
 	if errors.Is(err, sql.ErrNoRows) {
 		var revision int64

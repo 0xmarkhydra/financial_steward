@@ -564,7 +564,7 @@ class Book {
         : jsonDecode(utf8.decode(response.bodyBytes)) as J;
   }
 
-  Future<J> createReminder(String title, DateTime wallTime) async {
+  Future<J> createReminder(String title, DateTime wallTime, {bool monthly = false}) async {
     if (!nativeSession || demo || userId.isEmpty) {
       throw 'Không thể lưu lời nhắc an toàn trên thiết bị này.';
     }
@@ -596,6 +596,7 @@ class Book {
           '${wallTime.minute.toString().padLeft(2, '0')}';
       final payload = {
         'requestKey': key,
+        if (monthly) 'monthly': true,
         'title': name,
         'dueAt': '${iso(wallTime)}T$time:00+07:00',
         'timeZone': 'Asia/Ho_Chi_Minh',
@@ -649,7 +650,7 @@ class Book {
       throw 'Dữ liệu lời nhắc đang chờ không hợp lệ. Hãy liên hệ hỗ trợ.';
     }
     if (decoded is! J ||
-        decoded.length != 4 ||
+        decoded.length != (decoded['monthly'] == true ? 5 : 4) ||
         decoded['requestKey'] is! String ||
         !RegExp(
           r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
@@ -697,6 +698,7 @@ class Book {
         !RegExp(
           r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
         ).hasMatch(item['id']) ||
+        item['monthly'] != payload['monthly'] ||
         item['title'] != payload['title'] ||
         item['timeZone'] != payload['timeZone'] ||
         item['dueAt'] is! String ||

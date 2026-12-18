@@ -88,6 +88,18 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
+			if extended && name == "set_card_statement" {
+				name = "resolve_card_statement"
+				tool["description"] = "Prepare a card statement by bank or card name. Server resolves the card, checks duplicates and previews changes. No payment. Omit unknown fields."
+				delete(props, "debtId")
+				delete(props, "period")
+				props["bank"] = map[string]string{"type": "string", "description": "Bank or card label without the word thẻ"}
+				required = []string{}
+			}
+			if name == "record_debt" {
+				delete(props, "minimumDue")
+				delete(props, "dueDate")
+			}
 			if !extended {
 				delete(props, entryTargets[name])
 			}
@@ -599,69 +611,77 @@ func missingQuestion(tool string, args map[string]any, err error) string {
 	return ""
 }
 
-// A retry extracts a draft only. Resolve the card against this owner's book;
-// never accept an ID or a payment instruction from the extraction.
-func retryStatement(messages []aiMessage) bool {
-	if len(messages) < 3 {
-		return false
-	}
-	last := messages[len(messages)-1].Content
-	prev := normalizedQuestion(messages[len(messages)-2].Content)
-	if strings.Contains(last, "?") || !strings.Contains(prev, "sao kê") || !(strings.Contains(prev, "chưa") || strings.Contains(prev, "không thể")) {
-		return false
-	}
-	switch normalizedQuestion(last) {
-	case "xử lý đi", "xử lý lại", "lưu đi", "ghi đi", "lưu lại đi", "thử lại", "ghi sao kê đi", "lưu sao kê đi":
-		return true
-	}
-	return false
-}
-
 func resolveStatement(d finance.Data, raw string, seen map[string]string) (*aiCall, string) {
 	var draft struct {
-		Bank, DueDate, Method        string
-		StatementBalance, MinimumDue *float64
+		Bank, DueDate, Method, OverdueDate string
+		RolloverFee                        *float64
+		StatementBalance, MinimumDue       *float64
 	}
 	if json.Unmarshal([]byte(raw), &draft) != nil || strings.TrimSpace(draft.Bank) == "" || len(draft.Bank) > 140 {
 		return nil, "Bạn muốn lưu sao kê của thẻ nào?"
 	}
-	key := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), "") }
+	key := func(s string) string {
+		return strings.Join(strings.Fields(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "thẻ ")), "")
+	}
 	bank := key(draft.Bank)
-	var card *finance.Debt
+	if len([]rune(bank)) < 2 {
+		return nil, "Bạn muốn lưu sao kê của thẻ nào?"
+	}
+	var cards []*finance.Debt
+	var names []string
 	for i := range d.Debts {
 		v := &d.Debts[i]
-		if v.Kind != "card" || !(key(v.Lender) == bank || key(v.Name) == bank || (len([]rune(bank)) >= 4 && strings.Contains(key(v.Name), bank))) {
+		if v.Kind != "card" {
 			continue
 		}
-		if card != nil {
-			return nil, "Có nhiều thẻ khớp. Bạn cho mình tên riêng của thẻ trong sổ nhé?"
+		label := key(v.Name)
+		if key(v.Lender) == bank || label == bank || (len([]rune(bank)) >= 4 && strings.HasPrefix(label, bank)) {
+			cards = append(cards, v)
+			names = append(names, v.Name)
 		}
-		card = v
 	}
-	if card == nil {
-		return nil, "Không tìm thấy thẻ khớp với " + draft.Bank + " trong sổ. Thẻ này đang lưu dưới tên khác hay bạn muốn thêm thẻ mới?"
+	if len(cards) > 1 {
+		return nil, "Bạn muốn lưu sao kê cho thẻ nào: " + strings.Join(names, ", ") + "?"
 	}
 	date, err := time.Parse("2006-01-02", draft.DueDate)
 	if err != nil {
-		return nil, "Sao kê thẻ " + card.Name + " đến hạn ngày nào?"
+		return nil, "Sao kê " + draft.Bank + " đến hạn ngày nào?"
 	}
-	if draft.StatementBalance == nil || *draft.StatementBalance <= 0 {
-		return nil, "Dư nợ trên sao kê thẻ " + card.Name + " là bao nhiêu?"
+	if draft.StatementBalance == nil || *draft.StatementBalance < 0 {
+		return nil, "Dư nợ trên sao kê " + draft.Bank + " là bao nhiêu?"
 	}
 	if draft.MinimumDue == nil || *draft.MinimumDue < 0 || *draft.MinimumDue > *draft.StatementBalance {
 		return nil, "Sao kê ghi mức tối thiểu phải đóng là bao nhiêu?"
 	}
-	if draft.Method != "minimum" {
-		return nil, "Bạn chọn đóng tối thiểu hay đáo hạn thẻ " + card.Name + "?"
+	if draft.Method != "minimum" && draft.Method != "rollover" {
+		return nil, "Bạn chọn đóng tối thiểu hay đáo hạn thẻ " + draft.Bank + "?"
+	}
+	if draft.Method == "rollover" && draft.RolloverFee == nil {
+		return nil, "Phí đáo hạn dự kiến là bao nhiêu?"
 	}
 	period := date.Format("2006-01")
+	row := finance.CardStatement{Period: period, DueDate: draft.DueDate, MinimumDue: *draft.MinimumDue, StatementBalance: *draft.StatementBalance, Method: draft.Method, OverdueDate: draft.OverdueDate}
+	if draft.RolloverFee != nil {
+		row.RolloverFee = *draft.RolloverFee
+	}
+	if len(cards) == 0 {
+		if row.StatementBalance == 0 || row.Method != "minimum" || row.OverdueDate != "" || row.RolloverFee != 0 {
+			return nil, "Chưa thấy thẻ " + draft.Bank + ". Thẻ đã lưu dưới tên khác hay bạn muốn thêm thẻ mới?"
+		}
+		args, _ := json.Marshal(map[string]any{"kind": "card", "name": draft.Bank, "amount": row.StatementBalance, "dueDay": date.Day(), "dueDate": row.DueDate, "minimumDue": row.MinimumDue})
+		return &aiCall{Name: "record_debt", Arguments: string(args)}, ""
+	}
+	card := cards[0]
+	seen[card.ID] = card.Name + " · " + period
 	if old, ok := finance.CardStatementFor(*card, period); ok {
-		if old.StatementBalance == *draft.StatementBalance && old.MinimumDue == *draft.MinimumDue && old.DueDate == draft.DueDate && old.Method == "minimum" {
+		if old == row {
 			return nil, "Sao kê thẻ " + card.Name + " kỳ " + period + " đã có trong sổ. Mình không ghi trùng."
 		}
-		return nil, "Thẻ " + card.Name + " đã có sao kê khác cho kỳ " + period + ". Bạn muốn sửa sao kê hiện có không?"
+		seen[card.ID] += fmt.Sprintf(" · Thay sao kê cũ: dư nợ %s, tối thiểu %s, hạn %s", vnd(old.StatementBalance), vnd(old.MinimumDue), old.DueDate)
 	}
-	seen[card.ID] = card.Name + " · " + period
-	args, _ := json.Marshal(map[string]any{"debtId": card.ID, "period": period, "dueDate": draft.DueDate, "statementBalance": *draft.StatementBalance, "minimumDue": *draft.MinimumDue, "method": "minimum"})
+	args, _ := json.Marshal(struct {
+		DebtID string `json:"debtId"`
+		finance.CardStatement
+	}{card.ID, row})
 	return &aiCall{Name: "set_card_statement", Arguments: string(args)}, ""
 }

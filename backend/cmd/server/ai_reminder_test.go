@@ -449,15 +449,15 @@ func TestChatMCPConfirm(t *testing.T) {
 		if turns == 1 {
 			name, args = "get_financial_summary", map[string]any{}
 		} else if turns == 2 {
-			if !bytes.Contains(body, []byte("calendarRemainingPayable")) || !bytes.Contains(body, []byte(`"name":"set_card_statement"`)) || bytes.Contains(body, []byte(`"name":"get_financial_summary"`)) {
+			if !bytes.Contains(body, []byte("calendarRemainingPayable")) || !bytes.Contains(body, []byte(`"name":"resolve_card_statement"`)) || bytes.Contains(body, []byte(`"name":"get_financial_summary"`)) {
 				t.Fatal("summary must retain writes and not repeat")
 			}
 		} else {
 			if !bytes.Contains(body, []byte("card-VPBank")) || !bytes.Contains(body, []byte("2026-11-25")) || bytes.Contains(body, []byte(`"enum":["debt","receivable"`)) {
 				t.Fatal("missing statements or repeated lookup offered")
 			}
-			name = "set_card_statement"
-			args = map[string]any{"debtId": "card-VPBank", "period": "2026-12", "dueDate": "2026-12-25", "statementBalance": 1e8, "minimumDue": 2e7, "method": "minimum"}
+			name = "resolve_card_statement"
+			args = map[string]any{"bank": "VPBank", "dueDate": "2026-12-25", "statementBalance": 1e8, "minimumDue": 2e7, "method": "minimum"}
 		}
 		arguments, _ := json.Marshal(args)
 		reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": name, "arguments": string(arguments)}}})
@@ -480,15 +480,15 @@ func TestChatMCPConfirm(t *testing.T) {
 	a.aiEndpoint = "https://example.invalid/chat/completions"
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(r.Body)
-		if !bytes.Contains(body, []byte(`"tool_choice":"required"`)) || !bytes.Contains(body, []byte("resolve_card_statement")) {
-			t.Fatal("retry did not require statement extraction")
+		if bytes.Contains(body, []byte(`"tool_choice":"required"`)) || !bytes.Contains(body, []byte("resolve_card_statement")) {
+			t.Fatal("missing statement resolution in standard chat")
 		}
 		args := `{"bank":"VP Bank","statementBalance":100000000,"minimumDue":20000000,"dueDate":"2026-12-25","method":"minimum"}`
 		call := map[string]any{"type": "function", "index": 0, "function": map[string]any{"name": "resolve_card_statement", "arguments": args}}
 		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "tool_calls", "delta": map[string]any{"tool_calls": []any{call}}}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: " + string(reply) + "\n\n"))}, nil
 	})}
-	retry := strings.NewReplacer("Đúng rồi", "xử lý đi", "VPBank dư nợ", "Chưa thể lưu sao kê VPBank dư nợ").Replace(cardQuery)
+	retry := strings.NewReplacer("Đúng rồi", "Cứ làm theo thông tin vừa chốt nhé", "VPBank dư nợ", "Chưa thể lưu sao kê VPBank dư nợ").Replace(cardQuery)
 	got.Proposal = aiProposal{}
 	if json.Unmarshal(post("chat", retry, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "không ghi trùng") {
 		t.Fatal(got)
@@ -508,7 +508,24 @@ func TestChatMCPConfirm(t *testing.T) {
 		if matches == 1 && (got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank") {
 			t.Fatal(got)
 		}
-		if matches != 1 && (got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "?")) {
+		if matches == 0 {
+			act := got.Proposal.Action
+			if act == nil || act.Name != "record_debt" || len(act.Preview) == 0 {
+				t.Fatal("missing new card preview")
+			}
+			payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": act})
+			if !bytes.Contains(post("confirm", string(payload), 200), []byte("Đã lưu sao kê")) {
+				t.Fatal("missing receipt")
+			}
+			if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rawBook); err != nil {
+				t.Fatal(err)
+			}
+			after, err := finance.Decode(rawBook)
+			if err != nil || len(after.Debts) != 2 || len(after.Debts[1].CardStatements) != 1 || after.Debts[1].Balance != 1e8 || len(after.Payments) != 0 {
+				t.Fatal("initial statement not saved atomically", err)
+			}
+		}
+		if matches == 2 && (got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "?")) {
 			t.Fatal(got)
 		}
 	}

@@ -415,7 +415,7 @@ void main() {
     await t.pumpAndSettle();
     expect(requests,hasLength(1));
   });
-  testWidgets('chat chỉ ghi sổ sau xác nhận và tải lại dữ liệu', (t) async {
+  testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(393, 852);
@@ -448,39 +448,38 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Trợ lý'));
     await t.pumpAndSettle();
-    for (final choice in ['Hủy', 'Hủy', 'Xác nhận lưu']) {
-      if (sent.isNotEmpty) {
-        await t.tap(find.text('Phân loại'));
-        await t.pumpAndSettle();
-        expect(home.pendingPhotos, hasLength(1));
-      }
-      await t.enterText(find.byKey(const ValueKey('assistant-input')), sent.isEmpty ? 'Chi ăn trưa 85k' : 'Chi ăn trưa');
+    Future<void> say(String text) async {
+      await t.enterText(find.byKey(const ValueKey('assistant-input')), text);
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
-      expect(find.textContaining('Ăn trưa'), findsOneWidget, reason: '$choice: ${home.chat}, busy=${home.aiBusy}');
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('85.000 ₫'), findsOneWidget);
-      expect(find.textContaining('16/12/2026'), findsOneWidget);
-      expect(find.textContaining('Ghi giao dịch ngày'), findsNothing);
-      expect(writes, 0);
-      expect(home.spark, 0, reason: "Không báo thành công trước khi lưu");
-      await t.tap(find.text(choice));
-      await t.pumpAndSettle();
-      if (sent.length == 1) {
-        home.update(() => home.receipts = {'pending': [
-          {'id': 'private', 'key': 'secret', 'amount': 85000, 'date': '2026-12-16'}
-        ]});
-        await t.pumpAndSettle();
-      }
+      expect(find.text('Xác nhận lưu'), findsNothing);
     }
-    expect(sent.first, 'Chi ăn trưa 85k');
-    expect(sent.skip(1), everyElement('Ghi giao dịch ngày 2026-12-16, 85000 ₫: Chi ăn trưa'));
-    expect(home.pendingPhotos, isEmpty);
+    expect(home.mentionedAmounts('1,5 triệu, 85k, 20.000 đ'), [1500000,85000,20000]);
+    expect(home.isReceiptAnswer('sửa xe'), isTrue);
+    await say('Chi ăn trưa 85k');
     expect(writes, 1);
-    expect(book.revision, 2);
     expect(home.chat.last, contains('Đã ghi sổ'));
-    expect(home.spark, 1);
+    home.update(() => home.receipts = {'pending': [
+      {'id': 'private', 'key': 'secret', 'amount': 85000, 'date': '2026-12-16', 'time':'12:10','outgoing':true},
+      {'id': 'other', 'amount': 35000, 'date': '2026-12-16', 'time':'14:20'},
+    ]});
+    await t.pumpAndSettle();
+    expect(find.textContaining('lúc 12:10'), findsOneWidget);
+    await say('ăn trưa');
+    expect(writes, 2);
+    expect(sent.last, contains('85000 ₫'));
+    expect(sent.last, isNot(contains('secret')));
+    expect(home.pendingPhotos.single['id'], 'other');
+    expect(find.textContaining('lúc 14:20'), findsOneWidget);
+    await say('sửa khoản vừa rồi thành 85k');
+    expect(sent.last,'sửa khoản vừa rồi thành 85k');
+    expect(writes, 2);
+    await say('cà phê');
+    expect(sent.last,contains('35000 ₫'));
+    expect(writes, 2, reason:'Không lưu khi AI trả sai số tiền trên ảnh');
+    expect(home.pendingPhotos.single['id'],'other');
+    expect(book.revision, 2);
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

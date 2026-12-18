@@ -3368,7 +3368,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     int epoch,
     J? photo,
     String? targetName,
-  ) async {
+    String raw, {
+    required bool fromFile,
+  }) async {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
     final args = action['arguments'] as J;
@@ -3509,23 +3511,54 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         action['name'] == 'record_transaction' &&
         args['amount'] == photo['amount'] &&
         args['date'] == photo['date'];
-    final automatic =
-        matchesPhoto &&
-        photo['asset'] != null &&
-        args['type'] == 'expense' &&
-        photo['outgoing'] == true &&
-        !deviceLocked &&
-        !obscured &&
-        !b
-            .items('transactions')
-            .any(
-              (e) =>
-                  e['amount'] == args['amount'] &&
-                  e['date'] == args['date'] &&
-                  e['type'] == 'expense',
-            );
-    var confirmed = automatic;
-    if (!automatic) {
+    final single = action['name'] == 'record_transaction';
+    final batch = action['name'] == 'record_transactions';
+    final expenseRows = single ? [args] : batch ? (args['items'] as List).cast<J>() : <J>[];
+    final onlyExpenses = expenseRows.isNotEmpty && expenseRows.every((row) => row['type'] == 'expense');
+    final text = raw.trim().toLowerCase();
+    final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);
+    if (photo != null && (!matchesPhoto || !pendingPhotos.any((p) => p['id'] == photo['id']))) {
+      update(() => chat.add('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
+      return;
+    }
+    if (onlyExpenses && (correction || text.contains('?'))) {
+      update(() => chat.add('Mình chưa thêm khoản chi mới. Bạn muốn xem hay sửa khoản nào?'));
+      return;
+    }
+    if (onlyExpenses && expenseRows.any((row) =>
+        const {'', 'khác', 'chưa rõ', 'chưa phân loại', 'chi tiêu', 'chuyển khoản', 'other', 'unknown'}.contains(
+          (row['category'] as String? ?? '').trim().toLowerCase()))) {
+      update(() {
+        if (photo != null) {
+          entryPhoto = photo;
+          entryDay = DateTime.parse(photo['date']);
+        }
+        chat.add('Mình chưa ghi sổ. Bạn đã chi khoản này cho việc gì?');
+      });
+      return;
+    }
+    final amounts = mentionedAmounts(text);
+    final explicit = amounts.length == expenseRows.length &&
+        expenseRows.every((row) => amounts.remove(row['amount']));
+    if (onlyExpenses && !fromFile && !matchesPhoto && !explicit) {
+      update(() => chat.add('Bạn nói rõ số tiền và mục đích từng khoản giúp mình nhé. Mình chưa ghi sổ.'));
+      return;
+    }
+    if (onlyExpenses && matchesPhoto && possibleDuplicate(photo) &&
+        !text.contains('khoản mới')) {
+      update(() {
+        entryDay = DateTime.parse(photo['date']);
+        entryPhoto = photo;
+        chat.add(receiptQuestion(photo));
+      });
+      return;
+    }
+    if (onlyExpenses && (deviceLocked || obscured)) {
+      update(() => chat.add('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
+      return;
+    }
+    var confirmed = onlyExpenses;
+    if (!onlyExpenses) {
       composerFocus.unfocus();
       final response = Completer<bool>();
       update(() {
@@ -3560,8 +3593,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       celebrate();
       if (matchesPhoto) {
         try {
-          await dismissPhoto(photo);
-          if (current()) await deleteRecorded([photo]);
+          await dismissPhoto(photo, recorded: true);
         } catch (_) {
           if (current()) {
             update(
@@ -3607,37 +3639,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final scope = entryScope;
     final typed = voice || raw == message.text;
     voice = voice || (typed && raw == dictatedText);
-    final replyToPhoto =
-        typed &&
-        file == null &&
-        scope == null &&
-        entryDay == null &&
-        pendingPhotos.isNotEmpty &&
-        !scanning &&
-        !RegExp(
-          r'bao nhiêu|thế nào|gì|tổng|không|hôm|tháng|tuần|mấy|chưa',
-          caseSensitive: false,
-        ).hasMatch(raw) &&
-        RegExp(
-          r'^(chi|thu)\s+[^0-9?]+$',
-          caseSensitive: false,
-        ).hasMatch(raw.trim());
-    if (replyToPhoto && pendingPhotos.length > 1) {
-      ScaffoldMessenger.of(page).showSnackBar(
-        const SnackBar(content: Text('Chọn ảnh cần phân loại trước khi gửi.')),
-      );
-      return;
-    }
+    final replyToPhoto = typed && file == null && scope == null &&
+        entryDay == null && pendingPhotos.isNotEmpty && !scanning && !busy &&
+        isReceiptAnswer(raw);
     final J? photo =
         replyToPhoto
-            ? pendingPhotos.single
-            : typed
+            ? pendingPhotos.first
+            : typed && !RegExp(r'^(sửa|đổi|chỉnh|xóa|xoá|hủy|huỷ) ', caseSensitive: false).hasMatch(raw.trim())
             ? entryPhoto
             : null;
     final date =
         photo != null
             ? DateTime.parse(photo['date'])
-            : typed
+            : typed && entryPhoto == null
             ? entryDay
             : null;
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
@@ -3648,7 +3662,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
             ? raw
-            : 'Ghi giao dịch ngày ${iso(date)}${photo == null ? "" : ", ${photo['amount']} ₫"}: ${raw.trim()}';
+            : photo == null
+            ? 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}'
+            : 'Ảnh giao dịch ngày ${iso(date)}, ${photo['amount']} ₫. '
+              '${photo['outgoing'] == true ? "Tiền chuyển đi." : "Chưa rõ chiều tiền."} '
+              'Cú hỏi: Khoản này là gì? Người dùng trả lời: ${raw.trim()}';
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;
@@ -3913,6 +3931,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               epoch,
               file == null ? photo : null,
               scope?.name,
+              raw,
+              fromFile: file != null,
             );
             if (mounted &&
                 epoch == aiEpoch &&

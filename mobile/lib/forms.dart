@@ -1706,6 +1706,27 @@ extension Panels on Home {
     );
   }
 
+  List<int> mentionedAmounts(String query) {
+    final moneyPattern = RegExp(
+      r'(?:^|[^0-9.,])(\d{1,3}(?:[.,]\d{3})+|\d+[.,]\d{1,2}(?=\s*(?:tr|triệu|k|nghìn|ngàn))|\d+)\s*(nghìn|ngàn|triệu|tr|k|đồng|vnd|đ|₫)?(?![a-z0-9])',
+    );
+    final amounts = <int>[];
+    for (final match in moneyPattern.allMatches(query)) {
+      final part = match[1]!;
+      final n = RegExp(r'[.,]\d{1,2}$').hasMatch(part)
+          ? double.tryParse(part.replaceAll(',', '.'))
+          : int.tryParse(part.replaceAll(RegExp('[.,]'), ''));
+      if (n == null || (match[2] == null && n < 1000)) continue;
+      final scale = switch (match[2]) {
+        'ngàn' || 'nghìn' || 'k' => 1000,
+        'tr' || 'triệu' => 1000000,
+        _ => 1,
+      };
+      amounts.add((n * scale).round());
+    }
+    return amounts;
+  }
+
   void chooseDeletion(String query) {
     final generation = b.sessionGeneration, revision = b.revision;
     final linked =
@@ -1716,9 +1737,6 @@ extension Panels on Home {
             .where((x) => x['id'] != null && !linked.contains(x['id']))
             .toList()
           ..sort((a, b) => (b['date'] as String).compareTo(a['date']));
-    final moneyPattern = RegExp(
-      r'(?:^|[^0-9.,])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(nghìn|ngàn|triệu|tr|k|đồng|vnd|đ|₫)?(?![a-z0-9])',
-    );
     final previous = chat.isEmpty ? '' : chat.last.toLowerCase();
     final consent = RegExp(
       r'^(?:(?:tôi|em|mình|anh|chị) )?(?:cho phép|đồng ý|xác nhận) (?:xóa|xoá|xoa)[.! ]*$',
@@ -1728,17 +1746,7 @@ extension Panels on Home {
         RegExp('xóa|xoá').hasMatch(previous)) {
       query = previous.replaceAll('**', '');
     }
-    final amounts = <int>{};
-    for (final match in moneyPattern.allMatches(query)) {
-      final n = int.tryParse(match[1]!.replaceAll(RegExp('[.,]'), ''));
-      if (n == null || (match[2] == null && n < 1000)) continue;
-      final scale = switch (match[2]) {
-        'ngàn' || 'nghìn' || 'k' => 1000,
-        'tr' || 'triệu' => 1000000,
-        _ => 1,
-      };
-      amounts.add(n * scale);
-    }
+    final amounts = mentionedAmounts(query);
     final candidates =
         rows
             .where(

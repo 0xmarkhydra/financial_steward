@@ -556,10 +556,23 @@ extension Receipts on Home {
     ]);
   }
 
-  Future<void> dismissPhoto(J item) => saveQueue({
-    ...receipts,
-    'pending': pendingPhotos.where((e) => e['id'] != item['id']).toList(),
-  });
+  Future<void> dismissPhoto(J item, {bool recorded = false}) async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    final pending = pendingPhotos.where((e) => e['id'] != item['id']).toList();
+    final saved = [
+      ...?receipts['savedAssets'] as List?,
+      if (recorded && item['asset'] != null) item['asset'],
+    ];
+    await saveQueue({
+      ...receipts,
+      'pending': pending,
+      'savedAssets': pending.isEmpty ? [] : saved,
+    });
+    if (mounted && b.isReminderSession(generation, owner) &&
+        pending.isEmpty && saved.isNotEmpty) {
+      await deleteRecorded([for (final asset in saved) {'asset':asset}]);
+    }
+  }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
     future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
@@ -569,6 +582,27 @@ extension Receipts on Home {
                 ? const Icon(Icons.image_outlined)
                 : Image.memory(snapshot.data!),
   );
+
+  bool isReceiptAnswer(String text) {
+    final reply = text.trim().toLowerCase();
+    if (reply.isEmpty || reply.length > 120 || reply.contains('?') ||
+        mentionedAmounts(reply).isNotEmpty) return false;
+    if (RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|sai|đổi|chỉnh|xóa|xoá|xoa|hủy|huỷ|không|chưa|bỏ qua|nhắc|xem|tổng|tìm|bao nhiêu|gì|mấy|số dư|vừa rồi|trước đó|hôm qua|đã ghi|giúp tôi|cho tôi|nếu|dự kiến)([\s,.!]|$)').hasMatch(reply)) return false;
+    return !RegExp(r'^(ok|ừ|có|vâng|đúng|chào|hi|hello|cảm ơn|chi|thu)[.! ]*$').hasMatch(reply);
+  }
+
+  bool possibleDuplicate(J item) => b.items('transactions').any((t) =>
+      t['type'] == 'expense' && t['date'] == item['date'] && t['amount'] == item['amount']);
+
+  String receiptQuestion(J item) {
+    final time = item['time'];
+    final when = [if (time != null) 'lúc $time', 'ngày ${dm(DateTime.parse(item['date']))}'].join(' ');
+    if (possibleDuplicate(item)) {
+      return 'Sổ đã có khoản chi ${money(item['amount'])} cùng ngày. Nếu đây là khoản khác, nhắn “Khoản mới, ăn trưa” hoặc bỏ qua ảnh trùng.';
+    }
+    return 'Khoản ${money(item['amount'])} $when ' +
+        (item['outgoing'] == true ? 'bạn chi cho việc gì?' : 'là tiền thu hay chi, dùng cho việc gì?');
+  }
 
   Widget photoQuestion(int index) {
     final J item = pendingPhotos[index];
@@ -646,7 +680,7 @@ extension Receipts on Home {
                 TextButton(
                   key: ValueKey('classify-${item['id']}'),
                   onPressed: busy ? null : () => startEntry(date, photo: item),
-                  child: const Text('Phân loại'),
+                  child: Text(index == 0 ? 'Đang hỏi' : 'Phân loại'),
                 ),
                 IconButton(
                   tooltip: 'Bỏ qua ảnh ${index + 1}',
@@ -662,15 +696,14 @@ extension Receipts on Home {
             txt(receipts['report'], 12, chatMuted),
           gap(6),
           txt(
-            count == 1
-                ? 'Khoản này là gì? Ví dụ: “Chi ăn trưa”.'
-                : '$count ảnh chờ phân loại. Chạm từng khoản để trả lời.',
+            receiptQuestion(pendingPhotos.first),
             15,
             chatInk,
             FontWeight.w600,
           ),
           txt(
-            'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết. Cú hỏi trước khi xóa ảnh đã ghi sổ.',
+            'Trả lời ngay, ví dụ “ăn trưa”. Cú tự ghi chi rồi hỏi tiếp. '
+            'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết.',
             12,
             chatMuted,
           ),

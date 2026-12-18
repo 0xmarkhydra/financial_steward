@@ -323,7 +323,7 @@ func TestAnnualRateAndRemainingInterest(t *testing.T) {
 	if _, err := applyMCPWrite(&saved, "record_debt_payment", payment, "pay", "2026-01-25"); err != nil {
 		t.Fatal(err)
 	}
-	if left, ok := remainingInterest(saved.Debts[0], saved.Payments); !ok || left != 9.4e6 || saved.Debts[0].Balance != 48.6e6 {
+	if left := remainingPlan(saved.Debts[0], paymentsByDebt(saved.Payments)["loan"]); left == nil || left.Interest != 9.4e6 || left.Total != 58e6 || saved.Debts[0].Balance != 48.6e6 {
 		t.Fatal(left, saved)
 	}
 	update := map[string]any{"requestKey": "annual-rate", "debtId": "loan", "reason": "theo hợp đồng", "confirmed": true, "apr": 12.5}

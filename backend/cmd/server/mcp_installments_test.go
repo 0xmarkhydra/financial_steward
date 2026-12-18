@@ -109,6 +109,50 @@ func TestFixedPlanLastMonthAndPartialPayments(t *testing.T) {
 	}
 }
 
+func TestDebtProgress(t *testing.T) {
+	book := finance.Empty()
+	d := finance.Debt{ID: "loan", Name: "Shinhan", Original: 50e6, Balance: 48.6e6, Minimum: 2e6, FixedPlan: fixedPlan(50e6, 2e6, 30, 2e6, 300000)}
+	book.Debts = []finance.Debt{d}
+	book.Payments = []finance.Payment{{DebtID: "another", Interest: 1e6}, {DebtID: "loan", Interest: 590000, Fee: 10000, Principal: 1.4e6}}
+	match := interestQuestion.FindStringSubmatch("khoản vay shinhan còn bao nhiêu tiền lãi")
+	if match == nil {
+		t.Fatal("missing interest intent")
+	}
+	reply := interestReply(book, match[1], false)
+	for _, part := range []string{"9.110.000 ₫", "290.000 ₫", "58.000.000 ₫", "590.000 ₫", "%/năm"} {
+		if !strings.Contains(reply, part) {
+			t.Fatal(reply)
+		}
+	}
+	read := func() map[string]any {
+		out, err := readMCPRecords(book, "list_financial_records", map[string]any{"kind": "debt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct{ Records []map[string]any }
+		if err := json.Unmarshal([]byte(agentRecords(out, map[string]string{})), &result); err != nil || len(result.Records) != 1 {
+			t.Fatal(err, result)
+		}
+		return result.Records[0]
+	}
+	r := read()
+	if r["plannedInterestRemaining"] != 9110000.0 || r["plannedFeesRemaining"] != 290000.0 || r["plannedTotalRemaining"] != 58e6 || r["interestPaid"] != 590000.0 || r["feesPaid"] != 10000.0 || r["annualRateLabel"] == nil {
+		t.Fatal(r)
+	}
+	rate := interestQuestion.FindStringSubmatch("shinhan lãi suất bao nhiêu%/năm")
+	if rate == nil || rate[2] != "lãi suất" || interestReply(book, rate[1], true) != "Shinhan · "+debtRate(d) {
+		t.Fatal(rate)
+	}
+	book.Payments[1].Fee = 400000
+	if read()["plannedTotalRemaining"] != nil || !strings.Contains(interestReply(book, "shinhan", false), "đối chiếu") {
+		t.Fatal("extra fees")
+	}
+	book.Debts = append(book.Debts, d)
+	if !strings.Contains(interestReply(book, "shinhan", false), "cùng tên") {
+		t.Fatal("ambiguous")
+	}
+}
+
 func TestScheduleAnnualRate(t *testing.T) {
 	d := finance.Debt{ID: "test", Kind: "bank", Original: 3000000, Balance: 1500000, DueDay: 31, CreatedAt: "2028-01-31", Installments: []finance.Installment{
 		{Date: "2028-02-29", Principal: 1500000, Interest: 30000, Fee: 80000},
@@ -117,8 +161,8 @@ func TestScheduleAnnualRate(t *testing.T) {
 	if got := scheduleTerms(d); !strings.Contains(got, "12,00%/năm") || !strings.Contains(got, "45.000 ₫") {
 		t.Fatal(got)
 	}
-	if left, ok := remainingInterest(d, []finance.Payment{{DebtID: "test", Interest: 30000, Fee: 80000}}); !ok || left != 15000 {
-		t.Fatal(left, ok)
+	if left := remainingPlan(d, paymentTotals{Interest: 30000, Fees: 80000}); left == nil || left.Interest != 15000 || left.Fees != 20000 || left.Total != 1535000 {
+		t.Fatal(left)
 	}
 	book := finance.Empty()
 	book.Debts = []finance.Debt{d}

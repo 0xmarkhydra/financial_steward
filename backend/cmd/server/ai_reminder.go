@@ -489,7 +489,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
-	if call := categoryCall(last); extended && call != nil {
+	if match := interestQuestion.FindStringSubmatch(question); extended && match != nil {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = interestReply(d, match[1], match[2] == "lãi suất" || strings.Contains(question, "%"))
+	}
+	if proposal.Message != "" {
+		if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
+			return
+		}
+	} else if call := categoryCall(last); extended && call != nil {
 		if !loadBook() {
 			return
 		}
@@ -572,6 +582,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext[0] += vnd(left)
 			}
 			var debts []map[string]any
+			paid := paymentsByDebt(d.Payments)
 			for _, v := range d.Debts {
 				if v.Balance > 0 {
 					debt := map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestFree": v.InterestFree, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt}
@@ -580,10 +591,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					} else if len(v.Installments) > 0 {
 						debt["scheduleSummary"] = scheduleTerms(v)
 					}
-					if v.FixedPlan != nil || len(v.Installments) > 0 {
-						if left, ok := remainingInterest(v, d.Payments); ok {
-							debt["plannedInterestRemaining"] = left
-						}
+					debt["interestPaid"], debt["feesPaid"] = paid[v.ID].Interest, paid[v.ID].Fees
+					if left := remainingPlan(v, paid[v.ID]); left != nil {
+						debt["plannedInterestRemaining"], debt["plannedFeesRemaining"], debt["plannedTotalRemaining"] = left.Interest, left.Fees, left.Total
+					} else if v.FixedPlan != nil || len(v.Installments) > 0 {
+						debt["requiresReconciliation"] = true
 					}
 					debts = append(debts, debt)
 				}
@@ -1011,7 +1023,7 @@ const stewardTools = `
 
 - Không lãi không đồng nghĩa trả linh hoạt. Trả góp 0% vẫn cần số tiền gốc mỗi kỳ và ngày trả; không hỏi ngày trả lãi. Với khoản đã xác nhận miễn lãi, tiền trả trừ vào gốc trừ phí được nói rõ. Không coi lời hứa hoặc dự định trả là đã thanh toán. Nếu người dùng chỉ sửa ngày hoặc mức lãi, giữ nguyên phần đã biết của đúng khoản đó. Khi có nhiều khoản trùng tên, hỏi để phân biệt trước khi sửa. “Không phải 3 triệu” không có nghĩa là miễn lãi.
 - Với bảng trả từng kỳ, scheduleSummary là tổng lãi và phí cả lịch, không phải số còn lại. Lãi suất bình quân tính trên dư gốc đầu kỳ, không gồm phí, giả định kỳ đầu một tháng. Không tự quy đổi lịch bất thường. Chỉ dùng set_debt_installments khi có ngày, gốc, lãi và phí từng kỳ.
-- Với nợ đã lưu, ưu tiên plannedInterestRemaining và lãi suất hợp đồng apr > 0; nếu không có apr, estimatedAnnualRate là %/năm ước tính trên dư nợ giảm dần, không phải lãi suất hợp đồng. Không lấy số kỳ ban đầu làm số kỳ hiện tại. Chỉ tính %/năm từ các kỳ theo tháng, giả định kỳ đầu sau một tháng, phí phân bổ theo số tiền mỗi kỳ. Luôn hiển thị cả tiền lãi và %/năm khi đủ dữ liệu. Không gán lãi ước tính vào apr. Khi bổ sung lịch trả góp cho khoản đã lưu chưa ghi kỳ thanh toán và chưa có lịch cố định, tra ID rồi dùng update_debt với fixedPayment, remainingPayments, includedFees như record_debt, không truyền lại dueDay. Nếu đã có thanh toán, chỉ tính thử bằng estimate_installment_interest trên dư gốc còn lại. Khi người dùng bổ sung lãi suất hợp đồng (%/năm) cho khoản nợ đã có, tra đúng ID rồi dùng update_debt với apr, không tạo thêm khoản nợ. Nếu không rõ đơn vị tháng hay năm, hỏi trước.
+- Với nợ đã lưu, ưu tiên plannedInterestRemaining và lãi suất hợp đồng apr > 0; nếu không có apr, estimatedAnnualRate là %/năm ước tính trên dư nợ giảm dần, không phải lãi suất hợp đồng. interestPaid và feesPaid là lãi và phí đã ghi trả. plannedTotalRemaining đã gồm dư gốc, plannedInterestRemaining và plannedFeesRemaining, không phải số tiền tất toán sớm. Nếu requiresReconciliation hoặc lịch có dư gốc nhưng thiếu tổng còn lại thì hỏi đối chiếu, không tự tính. Không lấy số kỳ ban đầu làm số kỳ hiện tại. Chỉ tính %/năm từ các kỳ theo tháng, giả định kỳ đầu sau một tháng, phí phân bổ theo số tiền mỗi kỳ. Luôn hiển thị cả tiền lãi và %/năm khi đủ dữ liệu. Không gán lãi ước tính vào apr. Khi bổ sung lịch trả góp cho khoản đã lưu chưa ghi kỳ thanh toán và chưa có lịch cố định, tra ID rồi dùng update_debt với fixedPayment, remainingPayments, includedFees như record_debt, không truyền lại dueDay. Nếu đã có thanh toán, chỉ tính thử bằng estimate_installment_interest trên dư gốc còn lại. Khi người dùng bổ sung lãi suất hợp đồng (%/năm) cho khoản nợ đã có, tra đúng ID rồi dùng update_debt với apr, không tạo thêm khoản nợ. Nếu không rõ đơn vị tháng hay năm, hỏi trước.
 - Hỏi tính lãi trả góp: dùng estimate_installment_interest, không tạo nợ. Khi thêm nợ trả góp, truyền cùng dữ liệu cho record_debt. amount là dư gốc hiện tại, fixedPayment là khoản cố định cả gốc lãi phí, remainingPayments là số kỳ CÒN LẠI gồm kỳ cuối, lastPayment nếu kỳ cuối khác. Không suy fixedPayment từ mức tối thiểu, không suy số kỳ từ ngày trả. Nếu mới có mức tối thiểu và ngày trả góp, phải hỏi gộp trong một câu: “Bạn còn mấy kỳ và thực trả cố định bao nhiêu mỗi kỳ, gồm cả gốc lẫn lãi?” Nếu còn thiếu phí, hỏi thêm khi đã rõ lịch. includedFees là tổng phí/bảo hiểm nằm trong các kỳ còn lại, chỉ điền 0 khi người dùng xác nhận không phí. Chưa biết thì bỏ trường đó và hỏi tiếp. Nếu người dùng muốn lưu trước hoặc không biết kỳ hạn, giữ minimum và bỏ các trường tính thử; không tự bỏ qua bước hỏi, không điền interestExpected=0 khi chưa rõ lãi. Không lấy lãi tổng làm lãi tháng hoặc lãi suất năm.
 - Với khoản vay không phải thẻ: ngân hàng, dư nợ và ngày trả chưa đủ xác định cách trả. Hỏi cách trả trước khi lập đề xuất: trả góp gốc và lãi, chỉ trả lãi hay linh hoạt. “15 hàng”, “ngày 15 hàng tháng” chỉ là ngày hạn. Không mặc định flexible, không suy từ tên ngân hàng hoặc khoản vay khác. Chỉ đặt repaymentType theo lời người dùng. Trả góp thì hỏi tổng mỗi kỳ (minimum), chỉ lãi thì hỏi tiền lãi mỗi tháng (interestExpected). Không lấy dư nợ làm tiền trả kỳ. Nếu đã có thông tin thì không hỏi lại. Khi người dùng bổ sung, giữ nguyên tên, dư nợ và ngày đã rõ. Nếu chưa biết số tiền kỳ, không tự tính từ lãi suất. Không nhầm nợ ngân hàng với sao kê thẻ hay tiền cho người khác vay.
 - “Đúng rồi” xác nhận thông tin ở lượt ngay trước, không tự cấp quyền ghi. Nếu đang bổ sung sao kê theo yêu cầu, giữ nguyên dữ kiện đã chốt khi sửa riêng tên thẻ hoặc ngày. Trong chat có resolve_card_statement, dùng ngay công cụ này với tên ngân hàng hoặc tên thẻ và dữ kiện đã biết, kể cả khi người dùng nói tiếp, sửa tên ngân hàng hoặc yêu cầu làm tiếp. Máy chủ tự tìm thẻ, đối chiếu sao kê và tạo đề xuất nếu chưa có thẻ. Không cần tra danh sách trước, không dựa vào lời từ chối công cụ cũ. Không ghi thành đã trả. Chỉ dùng khi người dùng muốn lưu, không dùng cho câu hỏi tra cứu. Không hỏi lại ngày hoặc tiền đã rõ.

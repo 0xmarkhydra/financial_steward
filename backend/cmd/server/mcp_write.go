@@ -50,7 +50,7 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List recorded data. Requires expanded consent. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
+	add("list_financial_records", "List recorded data. Requires expanded consent. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
 		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget"),
 		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
 		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
@@ -1572,10 +1572,8 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 				if rate := debtRate(v); rate != "" {
 					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + rate
 				}
-				if v.Balance > 0 {
-					if left, ok := remainingInterest(v, next.Payments); ok {
-						result["debtReceipt"] = result["debtReceipt"].(string) + "\nLãi còn lại theo kế hoạch: " + vnd(left)
-					}
+				if summary := planSummary(v, paymentsByDebt(next.Payments)[v.ID]); summary != "" {
+					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + summary
 				}
 				break
 			}
@@ -1658,11 +1656,18 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	case "debt":
 		type listedDebt struct {
 			finance.Debt
+			paymentTotals
+			*planBalance
+			Rate     string `json:"annualRateLabel,omitempty"`
 			Schedule string `json:"scheduleSummary,omitempty"`
 		}
 		rows := make([]listedDebt, len(d.Debts))
+		paid := paymentsByDebt(d.Payments)
 		for i, v := range d.Debts {
 			rows[i].Debt = v
+			rows[i].paymentTotals = paid[v.ID]
+			rows[i].planBalance = remainingPlan(v, paid[v.ID])
+			rows[i].Rate = debtRate(v)
 			if len(v.Installments) > 0 {
 				rows[i].Schedule = scheduleTerms(v)
 			}

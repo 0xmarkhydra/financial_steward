@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -127,28 +128,101 @@ func scheduleTerms(d finance.Debt) string {
 	return text + "\nChưa quy đổi %/năm vì lịch không khớp kỳ tháng."
 }
 
-// A changed contract or fees outside the plan need reconciliation.
-func remainingInterest(d finance.Debt, payments []finance.Payment) (float64, bool) {
+type paymentTotals struct {
+	Interest float64 `json:"interestPaid"`
+	Fees     float64 `json:"feesPaid"`
+}
+
+func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
+	paid := make(map[string]paymentTotals)
+	for _, p := range rows {
+		v := paid[p.DebtID]
+		v.Interest += p.Interest
+		v.Fees += p.Fee
+		paid[p.DebtID] = v
+	}
+	return paid
+}
+
+// Remaining contractual payments, never an early payoff quote.
+type planBalance struct {
+	Interest float64 `json:"plannedInterestRemaining"`
+	Fees     float64 `json:"plannedFeesRemaining"`
+	Total    float64 `json:"plannedTotalRemaining"`
+}
+
+func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 	p := d.FixedPlan
 	if (p == nil && len(d.Installments) == 0) || d.Balance <= 0 {
-		return 0, false
+		return nil
 	}
-	var left, fees float64
+	var left planBalance
 	if p != nil {
-		left, fees = p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
+		left.Interest, left.Fees = p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
 	} else {
 		for _, r := range d.Installments {
-			left += r.Interest
-			fees += r.Fee
+			left.Interest += r.Interest
+			left.Fees += r.Fee
 		}
 	}
-	for _, payment := range payments {
-		if payment.DebtID == d.ID {
-			left -= payment.Interest
-			fees -= payment.Fee
+	left.Interest -= paid.Interest
+	left.Fees -= paid.Fees
+	if left.Interest < 0 || left.Fees < 0 {
+		return nil
+	}
+	left.Total = d.Balance + left.Interest + left.Fees
+	return &left
+}
+
+func planSummary(d finance.Debt, paid paymentTotals) string {
+	if d.Balance <= 0 || d.FixedPlan == nil && len(d.Installments) == 0 {
+		return ""
+	}
+	left := remainingPlan(d, paid)
+	if left == nil {
+		return "Lãi hoặc phí đã ghi vượt kế hoạch. Cần đối chiếu lại lịch trả."
+	}
+	return "Lãi còn lại theo kế hoạch: " + vnd(left.Interest) + " · Phí còn lại: " + vnd(left.Fees) + "\nTổng còn phải trả theo lịch: " + vnd(left.Total)
+}
+
+var interestQuestion = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
+
+// Resolve exact names only. A settlement request needs different terms.
+func interestReply(d finance.Data, name string, rateOnly bool) string {
+	var debt *finance.Debt
+	for i := range d.Debts {
+		v := &d.Debts[i]
+		if spendKey(v.Name) != name {
+			continue
+		}
+		if debt != nil {
+			return "Có nhiều khoản cùng tên. Bạn cho Cú biết ngày vay và số tiền gốc để phân biệt nhé."
+		}
+		debt = v
+	}
+	if debt == nil || debt.Kind == "card" {
+		return ""
+	}
+	paid := paymentsByDebt(d.Payments)[debt.ID]
+	lines := []string{debt.Name + " · Dư gốc **" + vnd(debt.Balance) + "**", "Đã ghi trả: lãi " + vnd(paid.Interest) + " · phí " + vnd(paid.Fees)}
+	if rate := debtRate(*debt); rate != "" {
+		if rateOnly {
+			return debt.Name + " · " + rate
+		}
+		lines = append(lines, rate)
+	}
+	if summary := planSummary(*debt, paid); summary != "" {
+		lines = append(lines, summary)
+	} else if debt.Balance <= 0 {
+		lines = append(lines, "Đã hết dư gốc. Cần đối chiếu giấy tất toán để xác định lãi và phí cuối cùng.")
+	} else if !debt.InterestFree {
+		if debt.RepaymentType == "installment" {
+			lines = append(lines, "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?")
+		} else {
+			lines = append(lines, "Chưa đủ lịch trả để tính tổng lãi còn lại. Bạn có bảng trả nợ không?")
 		}
 	}
-	return left, left >= 0 && fees >= 0
+	return strings.Join(lines, "\n\n")
 }
 
 func planArgs(v finance.Debt, args map[string]any) map[string]any {

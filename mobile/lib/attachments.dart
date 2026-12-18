@@ -85,63 +85,79 @@ extension Attachments on Home {
         'txt',
         'md',
       ];
-      String name = 'Ảnh đã dán.png', ext = 'png';
-      Uint8List bytes;
+      final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
+      final slots = 4 - selected.length;
+      const limitError = 'Mỗi lượt gửi tối đa 4 ảnh.';
+      if ((imageOnly || paste != null) && slots <= 0) throw limitError;
+      final List<XFile> picked;
       if (paste != null) {
         final data = await paste();
         if (data == null) throw 'Không tìm thấy ảnh. Sao chép ảnh rồi thử lại.';
-        bytes = data;
+        picked = [XFile.fromData(data, name: 'Ảnh đã dán.png')];
+      } else if (imageOnly) {
+        picked = await ImagePicker().pickMultiImage(
+          limit: slots,
+          requestFullMetadata: false,
+          maxWidth: 1600,
+          maxHeight: 1600,
+        );
+        if (picked.isEmpty) return;
       } else {
-        final f =
-            imageOnly
-                ? await ImagePicker().pickImage(
-                  source: ImageSource.gallery,
-                  requestFullMetadata: false,
-                  maxWidth: 1600,
-                  maxHeight: 1600,
-                )
-                : await openFile(
-                  acceptedTypeGroups: const [
-                    XTypeGroup(
-                      label: 'Ảnh và tài liệu',
-                      extensions: allowed,
-                      uniformTypeIdentifiers: [
-                        'public.image',
-                        'com.adobe.pdf',
-                        'org.openxmlformats.wordprocessingml.document',
-                        'org.openxmlformats.spreadsheetml.sheet',
-                        'public.text',
-                        'public.comma-separated-values-text',
-                      ],
-                    ),
-                  ],
-                );
+        final f = await openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'Ảnh và tài liệu',
+              extensions: allowed,
+              uniformTypeIdentifiers: [
+                'public.image',
+                'com.adobe.pdf',
+                'org.openxmlformats.wordprocessingml.document',
+                'org.openxmlformats.spreadsheetml.sheet',
+                'public.text',
+                'public.comma-separated-values-text',
+              ],
+            ),
+          ],
+        );
         if (f == null) return;
-        name = f.name;
-        ext = name.split('.').last.toLowerCase();
-        if (!imageOnly && !allowed.contains(ext))
-          throw 'Hãy chọn ảnh, PDF, DOCX, XLSX, CSV hoặc TXT.';
-        if (await f.length() > maxSize) throw 'Tệp vượt quá 10 MB.';
-        bytes = await f.readAsBytes();
+        picked = [f];
       }
-      if (bytes.isEmpty || bytes.length > maxSize)
-        throw 'Chọn tệp có dữ liệu, tối đa 10 MB.';
+      final name = paste == null ? picked.first.name : 'Ảnh đã dán.png';
+      final ext = name.split('.').last.toLowerCase();
+      if (!imageOnly && !allowed.contains(ext)) {
+        throw 'Hãy chọn ảnh, PDF, DOCX, XLSX, CSV hoặc TXT.';
+      }
+      Future<Uint8List> read(XFile file) async {
+        if (await file.length() > maxSize) throw 'Tệp vượt quá 10 MB.';
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty || bytes.length > maxSize) {
+          throw 'Chọn tệp có dữ liệu, tối đa 10 MB.';
+        }
+        return bytes;
+      }
+
       if (imageOnly || images.contains(ext)) {
-        final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
-        if (selected.length >= 4) throw 'Mỗi lượt gửi tối đa 4 ảnh.';
-        final remaining =
+        if (picked.length > slots) throw limitError;
+        var remaining =
             2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
-        final png = await chatPng(bytes, remaining);
-        if (!await ready()) return;
-        final files = [
-          ...chatFiles,
-          (name: name, text: '[Ảnh đính kèm]', image: png),
-        ];
-        if (documentText(files).runes.length > 24000)
+        final files = [...chatFiles];
+        for (final file in picked) {
+          final png = await chatPng(await read(file), remaining);
+          if (!await ready()) return;
+          remaining -= png.length;
+          files.add((
+            name: paste == null ? file.name : name,
+            text: '[Ảnh đính kèm]',
+            image: png,
+          ));
+        }
+        if (documentText(files).runes.length > 24000) {
           throw 'Hãy rút gọn tài liệu trước khi thêm ảnh.';
+        }
         selectFiles(files);
         return;
       }
+      final bytes = await read(picked.single);
       final content =
           (ext == 'pdf'
                   ? await extractLocal(

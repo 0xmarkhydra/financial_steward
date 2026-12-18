@@ -3,7 +3,7 @@ import 'google_button.dart' if (dart.library.js_interop) 'package:google_sign_in
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
-import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
+import 'package:image_picker/image_picker.dart' show ImagePicker;
 import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';
 import 'office.dart';
 import 'package:audioplayers/audioplayers.dart';

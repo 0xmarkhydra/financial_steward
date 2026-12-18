@@ -2662,6 +2662,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'settle_cash_plan': 'Hoàn tất kế hoạch',
     'cancel_cash_plan': 'Hủy kế hoạch',
     'set_loan_due_date': 'Hạn thu hồi nợ',
+    'manage_category': 'Quản lý danh mục',
     'update_financial_preferences': 'Thiết lập tài chính',
     'correct_transaction': 'Sửa giao dịch',
     'remove_duplicate_debt': 'Xóa khoản nợ trùng',

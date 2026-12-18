@@ -104,3 +104,9 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 - Chat “Xem ngân sách tháng này”, “Ngân sách ăn uống còn bao nhiêu?” hoặc MCP `query_spending(period=month, view=budgets, category=...)`. Bỏ category để xem tối đa 10 nhóm có số còn lại thấp nhất. Xem mọi ngân sách trong app.
 - Mỗi dòng là hạn mức trừ chi ròng từ đầu tháng đến hôm nay (giờ Việt Nam), âm là vượt. Không cộng dồn các nhóm chồng lấn. Ngân sách độc lập với nhắc chi tiêu và số tiền thực có thể dùng.
 - `set_budget` dùng lại tên tương đương, giữ tên gốc. Nếu sổ cũ có nhiều tên tương đương, sửa từng nhóm trên app. Xóa hạn mức cần xác nhận, không xóa giao dịch.
+
+## Danh mục thu chi
+
+- Trong cài đặt chọn Danh mục thu chi hoặc nhắn “Đổi tên danh mục chi Quà thành Quà tặng”, “Gộp danh mục thu Thưởng vào Lương”, “Lưu trữ danh mục chi Hoa”, “Khôi phục danh mục chi Hoa”. Phạm vi: đúng loại thu/chi và nhãn tương đương hoặc đường dẫn đầy đủ; không đổi đệ quy nhóm con. Hoàn tiền theo nhóm chi gốc.
+- Chat ký đề xuất theo phiên và revision. MCP `manage_category` cần quyền ghi: gọi confirmed=false, hiển thị preview, sau khi người dùng xác nhận mới gửi lại với cùng requestKey, previewRevision, previewToken và confirmed=true. Sổ đã thay đổi thì xem trước lại. Không ghi khi xung đột hạn mức hoặc còn nhắc riêng cho nhóm nguồn cần đổi.
+- Mã nhóm trong preferences.categories cấp khi bắt đầu quản lý, giữ khi đổi tên; nhóm đã gộp lưu mergedInto. Giao dịch giữ ID, ngày, số tiền; lưu trữ chặn ghi mới nhưng vẫn cho hoàn khoản cũ. Nhật ký category_change và chỉ mục chi đồng bộ trong cùng giao dịch.

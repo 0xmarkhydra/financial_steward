@@ -104,7 +104,15 @@ type ExpenseAlias struct {
 	Name  string `json:"name"`
 	Group string `json:"group"`
 }
+type Category struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Archived   bool   `json:"archived,omitempty"`
+	MergedInto string `json:"mergedInto,omitempty"`
+}
 type Preferences struct {
+	Categories     []Category     `json:"categories,omitempty"`
 	ExpenseAliases []ExpenseAlias `json:"expenseAliases,omitempty"`
 	DefaultWallet  string         `json:"defaultWallet,omitempty"`
 	MonthlyIncome  float64        `json:"monthlyIncome"`
@@ -327,6 +335,15 @@ func (d Data) Validate() error {
 		return err
 	}
 	p := d.Preferences
+	if len(p.Categories) > 2000 {
+		return errors.New("too many managed categories")
+	}
+	categoryIDs := map[string]bool{}
+	for _, c := range p.Categories {
+		if !unique(categoryIDs, c.ID) || c.Kind != "expense" && c.Kind != "income" || c.Name == "" || len(c.Name) > 100 || c.MergedInto != "" && !c.Archived {
+			return errors.New("invalid managed category")
+		}
+	}
 	if len(p.ExpenseAliases) > 50 {
 		return errors.New("too many expense aliases")
 	}

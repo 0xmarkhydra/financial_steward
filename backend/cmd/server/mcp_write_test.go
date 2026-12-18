@@ -418,3 +418,46 @@ func TestFullTransactionSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryLifecycle(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{ID: "buy", Type: "expense", Category: "Quà", Amount: 50000, Date: "2026-01-01"},
+		{ID: "return", RefundOf: "buy", Type: "income", Category: "Quà", Amount: 10000, Date: "2026-01-02"},
+		{ID: "pay", Type: "income", Category: "Quà", Amount: 90000, Date: "2026-01-02"},
+		{ID: "other", Type: "expense", Category: "Hoa", Amount: 60000, Date: "2026-01-01"},
+	}
+	d.Budgets = []finance.Budget{{Category: "Quà", Limit: 100000}, {Category: "Hoa", Limit: 200000}}
+	args := map[string]any{"operation": "merge", "kind": "expense", "fromCategory": "Quà", "toCategory": "Hoa"}
+	if _, err := changeCategory(&d, args, "x"); err == nil || d.Transactions[0].Category != "Quà" {
+		t.Fatal("budget collision")
+	}
+	d.Budgets = d.Budgets[:1]
+	msg, err := changeCategory(&d, args, "x")
+	if err != nil || !strings.Contains(msg, "1 giao dịch · 1 khoản hoàn") || d.Transactions[1].Category != "Hoa" || d.Transactions[2].Category != "Quà" || d.Budgets[0].Category != "Hoa" {
+		t.Fatal(err, msg, d)
+	}
+	args["operation"] = "rename"
+	args["fromCategory"] = "Hoa"
+	args["toCategory"] = "Quà tặng"
+	if _, err := changeCategory(&d, args, "y"); err != nil {
+		t.Fatal(err)
+	}
+	cats := d.Preferences.Categories
+	if cats[0].MergedInto != cats[1].ID || cats[1].ID != "x-target" || cats[1].Name != "Quà tặng" {
+		t.Fatal(cats)
+	}
+	delete(args, "toCategory")
+	args["fromCategory"] = "Quà tặng"
+	for _, op := range []string{"archive", "restore"} {
+		args["operation"] = op
+		if _, err := changeCategory(&d, args, "z"); err != nil {
+			t.Fatal(err)
+		}
+		next := d
+		next.Transactions = append(next.Transactions, finance.Transaction{ID: "new", Category: "Quà tặng", Type: "expense"})
+		if (checkArchived(d, next) != nil) != (op == "archive") {
+			t.Fatal(op)
+		}
+	}
+}

@@ -95,6 +95,15 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 	if d.CashOpening != nil {
 		add("cash_opening", "main", "Số dư tiền đầu ngày", d.CashOpening.Amount, d.CashOpening)
 	}
+	for _, c := range d.Preferences.Categories {
+		title := "Danh mục: " + c.Name
+		if c.MergedInto != "" {
+			title += " · Gộp vào " + c.MergedInto
+		} else if c.Archived {
+			title += " · Lưu trữ"
+		}
+		add("category", c.ID, title, 0, c)
+	}
 	add("preferences", "main", "Cấu hình tài chính", 0, d.Preferences)
 	return out
 }

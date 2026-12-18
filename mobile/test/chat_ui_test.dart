@@ -517,6 +517,41 @@ void main() {
     expect(find.textContaining('.000 ₫'), findsNothing);
     expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
   });
+  testWidgets('Danh mục: chọn đúng loại, soạn gộp và khôi phục mà chưa gửi', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final b = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active=true; h.tab=2; b.token='test'; b.userId='test-user';
+      b.data['preferences']={'categories':[
+        {'name':'Quà','kind':'income','id':'a'},
+        {'name':'Quà','kind':'expense','id':'b','archived':true},
+        {'name':'Quà cũ','kind':'expense','id':'c','archived':true,'mergedInto':'b'},
+      ]};
+    });
+    h.categories();
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Quà');
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(ListTile,'Quà'),findsNWidgets(2));
+    expect(find.text('Quà cũ'),findsNothing);
+    await t.tap(find.text('Thu').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gộp vào nhóm khác'));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Gộp danh mục thu Quà vào ');
+    h.message.clear();
+    h.categories();
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.textContaining('Chạm để khôi phục'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Chạm để khôi phục'));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Khôi phục danh mục chi Quà');
+    expect(h.chat,isEmpty);
+  });
   testWidgets('Thẻ ngân sách không lộ chi ròng và hạn mức khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());

@@ -90,6 +90,11 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
+			if name == "manage_category" {
+				delete(props, "previewRevision")
+				delete(props, "previewToken")
+				tool["description"] = "Only on explicit request. Prepare a preview for rename, merge, archive or restore of one exact category label. Specify kind expense or income; use full path for nested categories. The app asks for confirmation."
+			}
 			if name == "correct_transaction" {
 				tool["description"] = "Propose a correction to the selected or uniquely matched transaction. On an explicit edit request, call immediately with the changed fields only and a reason. This only prepares a preview; the app collects confirmation before saving. Do not ask for a second confirmation in text."
 			}
@@ -831,7 +836,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if args["operation"] == "delete" {
 				args["confirmed"] = true
 			}
-		case "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
+		case "manage_category", "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
@@ -860,6 +865,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
+		before := d
 		if call.Name == "correct_transaction" {
 			d.Transactions = slices.Clone(d.Transactions)
 			d.Receivables = slices.Clone(d.Receivables)
@@ -868,6 +874,19 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			d.Debts = slices.Clone(d.Debts)
 		}
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
+		if call.Name == "manage_category" {
+			if err != nil {
+				return aiProposal{Message: err.Error()}, nil
+			}
+			if err = checkCategoryRules(r.Context(), a.db, s.user.ID, args); err != nil {
+				return aiProposal{Message: err.Error()}, nil
+			}
+		}
+		if err == nil {
+			if e := checkArchived(before, d); e != nil {
+				return aiProposal{Message: e.Error()}, nil
+			}
+		}
 		if err != nil {
 			if question := missingQuestion(call.Name, args, err); question != "" {
 				return aiProposal{Message: question}, nil
@@ -915,6 +934,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 					}
 				}
 			}
+		}
+		if call.Name == "manage_category" {
+			action.Preview = []string{record.(string)}
 		}
 		if call.Name == "update_financial_preferences" {
 			if args["expenseAlias"] != nil {

@@ -603,11 +603,6 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, "Dữ liệu tài chính không hợp lệ: "+err.Error())
 		return
 	}
-	raw, err := json.Marshal(data)
-	if err != nil {
-		fail(w, 400, "Không thể lưu dữ liệu.")
-		return
-	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, 500, "Không thể bắt đầu lưu dữ liệu.")
@@ -649,6 +644,12 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		}
 	}
 	// Older clients omit unknown collections. Only an explicit [] clears them.
+	// Only the signed category change flow may change the catalog.
+	data.Preferences.Categories = previous.Preferences.Categories
+	if err := checkArchived(previous, data); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
 	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
 		if data.Preferences.ExpenseAliases == nil {
 			data.Preferences.ExpenseAliases = previous.Preferences.ExpenseAliases
@@ -673,11 +674,11 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			fail(w, 400, "Dữ liệu không khớp sổ hiện tại.")
 			return
 		}
-		raw, err = json.Marshal(data)
-		if err != nil {
-			fail(w, 500, "Không thể lưu dữ liệu.")
-			return
-		}
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		fail(w, 500, "Không thể lưu dữ liệu.")
+		return
 	}
 	revision := currentRevision + 1
 	if _, err = tx.ExecContext(r.Context(), "UPDATE financial_states SET data=$1,revision=$2,updated_at=now() WHERE user_id=$3", raw, revision, s.user.ID); err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -42,7 +43,7 @@ func mcpExtraTools() []any {
 			props["requestKey"] = map[string]any{"type": "string", "minLength": 8, "maxLength": 100, "description": "Unique operation key; reuse EXACTLY on retry"}
 			required = append(required, "requestKey")
 		}
-		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
+		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
 	add("list_financial_records", "List recorded data. Requires expanded consent. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
 		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget"),
@@ -71,6 +72,7 @@ func mcpExtraTools() []any {
 	add("record_debt_payment", "Record actual debt payment; supply separate principal, interest and fees. Resolve debt ID first.", map[string]any{"debtId": str, "principal": money, "interest": money, "fee": money, "date": date, "period": str, "note": str, "cardMethod": enum("minimum", "rollover")}, []string{"debtId", "principal", "interest", "fee"}, true)
 	add("create_cash_plan", "Schedule expected income or expense, never actual cash. For recurring payments require frequency and occurrences including the first dueDate. Ask for missing count, never assume one. Each period has a separate plan ID.", map[string]any{"frequency": enum("daily", "weekly", "monthly", "yearly"), "occurrences": map[string]any{"type": "integer", "minimum": 2, "maximum": 120}, "title": str, "direction": enum("in", "out"), "amount": money, "dueDate": date, "note": str}, []string{"title", "direction", "amount", "dueDate"}, true)
 	add("manage_savings_goal", "Reserve existing cash without a transfer, expense or income. Use exact goal name. create: target total VND, optional dueDate and amount already set aside only if explicit. add/withdraw: amount is the positive change only. edit: change target or dueDate. delete: ask first, require confirmed=true. Never treat monthly intentions as actual savings.", map[string]any{"name": str, "operation": enum("create", "add", "withdraw", "edit", "delete"), "target": money, "amount": money, "dueDate": date, "confirmed": map[string]any{"type": "boolean"}}, []string{"operation", "name"}, true)
+	add("manage_category", "Change one exact income or expense category, including linked refunds. No implicit descendants. First call with confirmed=false for preview. Show it and wait for explicit confirmation, then repeat with confirmed=true and both previewRevision and previewToken from the response, reusing requestKey. Rename requires unused target; merge requires existing target. Archive prevents new entries but preserves history.", map[string]any{"operation": enum("rename", "merge", "archive", "restore"), "kind": enum("expense", "income"), "fromCategory": str, "toCategory": str, "confirmed": map[string]any{"type": "boolean"}, "previewRevision": integer, "previewToken": str}, []string{"operation", "kind", "fromCategory", "confirmed"}, true)
 	add("set_budget", "Set or update monthly category budget.", map[string]any{"category": str, "amount": money}, []string{"category", "amount"}, true)
 	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
 	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "anchorRound": integer, "monthlyDays": map[string]any{"type": "array", "items": integer, "minItems": 1, "maxItems": 28}, "status": enum("draft", "active"), "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle"}, true)
@@ -738,6 +740,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		output = v
 	case "manage_savings_goal":
 		return changeGoal(d, args, recordID, today)
+	case "manage_category":
+		return changeCategory(d, args, recordID)
 	case "set_budget":
 		v := finance.Budget{Category: s("category"), Limit: amount}
 		key, valid := spendFilterKey(v.Category)
@@ -1204,6 +1208,47 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		return readMCPRecords(d, name, args)
 	}
+	if name == "manage_category" {
+		if a.aiKey == "" {
+			return nil, fmt.Errorf("category confirmation unavailable")
+		}
+		sign := func(rev int64) string {
+			fields := maps.Clone(args)
+			delete(fields, "confirmed")
+			delete(fields, "previewRevision")
+			delete(fields, "previewToken")
+			return a.signAction(session{user: user{ID: userID}}, aiAction{Name: "mcp-category-preview", Args: fields, Revision: &rev})
+		}
+		if args["confirmed"] != true {
+			var revision int64
+			var raw []byte
+			if err := a.db.QueryRowContext(ctx, "SELECT revision,data FROM financial_states WHERE user_id=$1", userID).Scan(&revision, &raw); err != nil {
+				return nil, err
+			}
+			d, err := finance.Decode(raw)
+			if err != nil {
+				return nil, err
+			}
+			if err := checkCategoryRules(ctx, a.db, userID, args); err != nil {
+				return nil, err
+			}
+			preview, err := changeCategory(&d, args, "preview")
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"preview": preview, "previewRevision": revision, "previewToken": sign(revision), "saved": false}, nil
+		}
+		n, ok := args["previewRevision"].(float64)
+		if !ok {
+			return nil, fmt.Errorf("preview category change first")
+		}
+		expected := int64(n)
+		token, _ := args["previewToken"].(string)
+		if !hmac.Equal([]byte(token), []byte(sign(expected))) {
+			return nil, fmt.Errorf("category preview mismatch")
+		}
+		return a.writeMCP(ctx, userID, name, args, &expected)
+	}
 	return a.writeMCP(ctx, userID, name, args, nil)
 }
 
@@ -1312,6 +1357,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err != nil {
 		return nil, err
 	}
+	if name == "manage_category" {
+		if args["confirmed"] != true {
+			return nil, fmt.Errorf("confirmation required")
+		}
+		if err = checkCategoryRules(ctx, tx, userID, args); err != nil {
+			return nil, err
+		}
+	}
+	if err = checkArchived(previous, next); err != nil {
+		return nil, err
+	}
 	revision++
 	var added []finance.Transaction
 	from, to := previous, next
@@ -1352,13 +1408,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if n, e := written.RowsAffected(); e != nil || n != 1 {
 		return nil, fmt.Errorf("transaction limit or duplicate ID")
 	}
-	for _, c := range financeStateChanges(from, to) {
+	changes := financeStateChanges(from, to)
+	if name == "manage_category" {
+		changes = append(changes, journalChange{Kind: "category_change", Action: "updated", ID: recordID, Title: record.(string)})
+	}
+	for _, c := range changes {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO financial_journal (user_id,revision,event_type,action,record_id,title,amount) VALUES ($1,$2,$3,$4,$5,$6,$7)", userID, revision, c.Kind, c.Action, c.ID, c.Title, c.Amount); err != nil {
 			return nil, fmt.Errorf("cannot write audit journal")
 		}
 	}
 	source := "mcp:" + name
-	if action != nil || turn != nil || expected != nil {
+	if action != nil || turn != nil || expected != nil && name != "manage_category" {
 		source = "chat:" + name
 	}
 	if err = syncLedger(ctx, tx, userID, revision, previous, next, source, added); err != nil {
@@ -1444,6 +1504,8 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			result["card"] = card
 			result["debtReceipt"] = "Đã cập nhật mục tiêu " + g.Name + "\n" + goalProgress(g, today) + "\nSố dư không đổi."
 		}
+	case "manage_category":
+		result["debtReceipt"] = "Đã lưu · " + record.(string)
 	case "update_financial_preferences":
 		if args["expenseAlias"] != nil {
 			result["debtReceipt"] = "Đã lưu · " + aliasSummary(args)

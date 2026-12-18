@@ -1,0 +1,232 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"financialsteward/backend/internal/finance"
+)
+
+var categoryCommand = regexp.MustCompile("(?i)^(đổi tên|đổi|gộp|lưu trữ|khôi phục) danh mục (thu|chi) (.+?)(?: (?:thành|vào|sang) (.+))?$")
+
+func categoryCall(text string) *aiCall {
+	m := categoryCommand.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil || strings.ContainsAny(text, "?？") {
+		return nil
+	}
+	op := map[string]string{"đổi": "rename", "đổi tên": "rename", "gộp": "merge", "lưu trữ": "archive", "khôi phục": "restore"}[spendKey(m[1])]
+	args := map[string]string{"operation": op, "kind": map[string]string{"thu": "income", "chi": "expense"}[spendKey(m[2])], "fromCategory": m[3]}
+	if m[4] != "" {
+		args["toCategory"] = m[4]
+	}
+	raw, _ := json.Marshal(args)
+	return &aiCall{Name: "manage_category", Arguments: string(raw)}
+}
+
+func categoryKind(t finance.Transaction) string {
+	if t.RefundOf != "" {
+		return "expense"
+	}
+	return t.Type
+}
+
+func checkArchived(before, after finance.Data) error {
+	archived := map[string]bool{}
+	for _, c := range after.Preferences.Categories {
+		if c.Archived {
+			archived[c.Kind+":"+budgetKey(c.Name)] = true
+		}
+	}
+	if len(archived) == 0 {
+		return nil
+	}
+	old := map[string]string{}
+	for _, t := range before.Transactions {
+		old[t.ID] = categoryKind(t) + ":" + t.Category
+	}
+	for _, t := range after.Transactions {
+		if t.RefundOf != "" || old[t.ID] == t.Type+":"+t.Category {
+			continue
+		}
+		if archived[t.Type+":"+budgetKey(t.Category)] {
+			return fmt.Errorf("Danh mục “%s” đã lưu trữ. Hãy chọn nhóm khác hoặc khôi phục trước.", t.Category)
+		}
+	}
+	return nil
+}
+
+type categoryQuery interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func checkCategoryRules(ctx context.Context, q categoryQuery, owner string, args map[string]any) error {
+	if args["kind"] != "expense" || args["toCategory"] == nil {
+		return nil
+	}
+	rows, err := q.QueryContext(ctx, "SELECT group_key FROM spend_rules WHERE user_id=$1", owner)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	source := budgetKey(args["fromCategory"].(string))
+	for rows.Next() {
+		var label string
+		if err := rows.Scan(&label); err != nil {
+			return err
+		}
+		if budgetKey(label) == source {
+			return fmt.Errorf("Hãy tắt nhắc chi tiêu riêng cho %s trước khi đổi danh mục.", label)
+		}
+	}
+	return rows.Err()
+}
+
+// Only exact category labels change. Child transactions and unrelated income
+// are not inferred from a matching word or a reporting ancestor.
+func changeCategory(d *finance.Data, args map[string]any, id string) (string, error) {
+	op, _ := args["operation"].(string)
+	kind, _ := args["kind"].(string)
+	from, _ := args["fromCategory"].(string)
+	to, _ := args["toCategory"].(string)
+	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	move := op == "rename" || op == "merge"
+	src, ok := spendFilterKey(from)
+	dst, valid := spendFilterKey(to)
+	if !ok || len(from) > 100 || move != (to != "") || move && (!valid || len(to) > 100 || src == dst) {
+		return "", fmt.Errorf("Cần tên danh mục chính xác. Khi đổi hoặc gộp, hãy nêu hai tên khác nhau.")
+	}
+	if kind == "expense" && (src == "phí chuyển tiền" || dst == "phí chuyển tiền") {
+		return "", fmt.Errorf("Phí chuyển tiền là nhóm tự động, không thể đổi.")
+	}
+	next := *d
+	cats := slices.Clone(d.Preferences.Categories)
+	find := func(key string) int {
+		return slices.IndexFunc(cats, func(c finance.Category) bool { return c.Kind == kind && budgetKey(c.Name) == key })
+	}
+	i, j := find(src), find(dst)
+	if i >= 0 && cats[i].MergedInto != "" {
+		return "", fmt.Errorf("Nhóm này đã gộp, hãy chọn nhóm đích.")
+	}
+	if (op == "restore") != (i >= 0 && cats[i].Archived) {
+		return "", fmt.Errorf("Kiểm tra trạng thái lưu trữ của danh mục.")
+	}
+	if j >= 0 && cats[j].Archived {
+		return "", fmt.Errorf("Nhóm đích đang lưu trữ. Hãy chọn nhóm đang dùng.")
+	}
+	found := i >= 0
+	exists := j >= 0
+	count, refunds, limits, rules := 0, 0, 0, 0
+	if move {
+		next.Transactions = slices.Clone(d.Transactions)
+	}
+	for _, t := range d.Transactions {
+		if categoryKind(t) != kind {
+			continue
+		}
+		key := budgetKey(t.Category)
+		if move && key == dst {
+			exists = true
+			to = t.Category
+		}
+		if key != src {
+			continue
+		}
+		found = true
+		if t.RefundOf != "" {
+			refunds++
+		} else {
+			count++
+		}
+	}
+	if kind == "expense" {
+		next.Budgets = slices.Clone(d.Budgets)
+		for n, v := range d.Budgets {
+			key := budgetKey(v.Category)
+			if move && key == dst {
+				exists = true
+			}
+			if key == src {
+				found = true
+				if move {
+					next.Budgets[n].Category = to
+					limits++
+				}
+			}
+		}
+		if duplicateBudget(d.Budgets, next.Budgets) {
+			return "", fmt.Errorf("Hai nhóm đều có ngân sách. Hãy chọn hạn mức cần giữ trước khi gộp.")
+		}
+		next.Preferences.ExpenseAliases = slices.Clone(d.Preferences.ExpenseAliases)
+		for n, v := range d.Preferences.ExpenseAliases {
+			if budgetKey(v.Group) == src || budgetKey(v.Group+" > "+v.Name) == src {
+				if !move && op == "restore" {
+					continue
+				}
+				if move && budgetKey(v.Group) == src {
+					next.Preferences.ExpenseAliases[n].Group = to
+					rules++
+				} else {
+					return "", fmt.Errorf("Hãy bỏ quy tắc cho %s trước khi đổi nhóm.", v.Name)
+				}
+			}
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("Chưa tìm thấy danh mục chính xác “%s”. Hãy dùng đủ đường dẫn nếu là nhóm con.", from)
+	}
+	if move && exists != (op == "merge") {
+		if exists {
+			return "", fmt.Errorf("Nhóm đích đã tồn tại. Bạn muốn gộp hai nhóm không?")
+		}
+		return "", fmt.Errorf("Nhóm đích chưa có. Bạn muốn đổi tên thay vì gộp không?")
+	}
+	if i < 0 {
+		i = len(cats)
+		cats = append(cats, finance.Category{ID: id, Kind: kind, Name: from})
+	}
+	title := map[string]string{"rename": "Đổi tên", "merge": "Gộp", "archive": "Lưu trữ", "restore": "Khôi phục"}[op] + " danh mục " + map[string]string{"income": "thu", "expense": "chi"}[kind] + " “" + from + "”"
+	if move {
+		if op == "merge" {
+			if j < 0 {
+				j = len(cats)
+				cats = append(cats, finance.Category{ID: id + "-target", Kind: kind, Name: to})
+			}
+			cats[i].Archived, cats[i].MergedInto = true, cats[j].ID
+			for k, c := range cats {
+				if c.MergedInto == cats[i].ID {
+					cats[k].MergedInto = cats[j].ID
+				}
+			}
+			title += " vào "
+		} else {
+			cats[i].Name = to
+			title += " thành "
+		}
+		title += "“" + to + "”"
+		for n, t := range next.Transactions {
+			if categoryKind(t) == kind && budgetKey(t.Category) == src {
+				next.Transactions[n].Category = to
+			}
+		}
+		title += fmt.Sprintf("\n%d giao dịch · %d khoản hoàn · %d ngân sách · %d quy tắc\nChỉ đổi nhóm khớp chính xác. Giữ nguyên số tiền và ngày.", count, refunds, limits, rules)
+	} else {
+		cats[i].Archived = op == "archive"
+		title += fmt.Sprintf("\nGiữ nguyên %d giao dịch và %d khoản hoàn. ", count, refunds)
+		if cats[i].Archived {
+			title += "Ngừng ghi mới vào nhóm này."
+		} else {
+			title += "Có thể ghi mới vào nhóm này."
+		}
+	}
+	next.Preferences.Categories = cats
+	if next.Validate() != nil {
+		return "", fmt.Errorf("Danh mục mới xung đột với dữ liệu hiện có. Chưa thay đổi sổ.")
+	}
+	*d = next
+	return title, nil
+}

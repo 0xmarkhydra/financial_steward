@@ -678,6 +678,8 @@ extension Panels on Home {
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
+    if (!b.demo) action('Danh mục thu chi', Icons.edit_outlined, categories,
+        'Đổi tên, gộp hoặc lưu trữ với Cú'),
     if (!b.demo) action('Quy tắc phân loại', Icons.edit_outlined, () {
       final rules = list(b.data['preferences'], 'expenseAliases');
       sheet('Quy tắc phân loại', [
@@ -2187,6 +2189,55 @@ extension Panels on Home {
       button('Tạo mục tiêu với Cú', () {close(); chatBalance('Tạo mục tiêu tiết kiệm ');}),
       if (goals.isNotEmpty)
         action('Xem tiến độ với Cú', Icons.savings_outlined, () => chatBalance('Tiến độ tiết kiệm của tôi')),
+    ]);
+  }
+
+  void categories() {
+    final catalog = list(b.data['preferences'], 'categories');
+    String kind(J row) => row['kind'] == 'income' ? 'thu' : 'chi';
+    String label(J row) => 'danh mục ${kind(row)} ${row["name"]}';
+    final names = <String, J>{};
+    void add(J row) => names[label(row).toLowerCase()] = row;
+    for (final t in b.items('transactions')) {
+      if (t['refundOf'] == null) add({'kind':t['type'],'name':t['category']});
+    }
+    for (final v in b.items('budgets')) {
+      add({'kind':'expense','name':v['category']});
+    }
+    for (final row in catalog) {
+      add(row);
+    }
+    final entries = names.values.where((r) => r['mergedInto'] == null).toList()
+      ..sort((a,z) => label(a).compareTo(label(z)));
+    var query = '';
+    sheet('Danh mục thu chi', [
+      txt('Chọn một nhóm. Cú sẽ cho xem thay đổi trước khi lưu.', 14, muted),
+      gap(),
+      StatefulBuilder(builder: (context, refresh) {
+        final matches = entries.where((r) => label(r).toLowerCase().contains(query)).toList();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            decoration: const InputDecoration(labelText: 'Tìm danh mục'),
+            onChanged: (s) => refresh(() => query = s.trim().toLowerCase()),
+          ),
+          if (matches.isEmpty) txt('Chưa có danh mục phù hợp.', 14, muted),
+          for (final r in matches.take(30))
+            action(r['name'], Icons.edit_outlined, () {
+              final group = label(r);
+              if (r['archived'] == true) {
+                chatBalance('Khôi phục $group');
+                return;
+              }
+              sheet(r['name'], [
+                action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
+                action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
+                action('Lưu trữ', Icons.chat_bubble_outline, () => chatBalance('Lưu trữ $group'),
+                    'Ngừng ghi mới, giữ lịch sử'),
+              ]);
+            }, '${kind(r) == "thu" ? "Thu" : "Chi"}${r["archived"] == true ? " · Đã lưu trữ · Chạm để khôi phục" : ""}'),
+          if (matches.length > 30) txt('Còn ${matches.length-30} nhóm. Gõ tên để tìm.', 13, muted),
+        ]);
+      }),
     ]);
   }
 

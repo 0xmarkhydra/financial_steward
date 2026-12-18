@@ -63,7 +63,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MCP_PUBLIC_ORIGIN", "https://mcp.example.test")
-	a := &server{db: db}
+	a := &server{db: db, aiKey: "test-category"}
 	seed := func(email, scope string) (string, string) {
 		t.Helper()
 		uid, _ := id()
@@ -469,6 +469,33 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	t.Run("spend queries and limits", func(t *testing.T) {
 		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testSpendDatabase(t, a, owner, token, read, call)
+		c := map[string]any{"kind": "expense", "operation": "rename", "fromCategory": "Đi chợ", "toCategory": "Chợ sáng", "requestKey": "market-rename", "confirmed": false}
+		p, e := call(token, "manage_category", c)
+		if e != nil || p["saved"] != false {
+			t.Fatal(p, e)
+		}
+		c["confirmed"], c["previewRevision"], c["previewToken"] = true, p["previewRevision"], p["previewToken"]
+		c["toCategory"] = "Khác"
+		if _, e := call(token, "manage_category", c); e == nil {
+			t.Fatal("changed target accepted")
+		}
+		c["toCategory"] = "Chợ sáng"
+		for range 2 {
+			out, e := call(token, "manage_category", c)
+			if e != nil || out["revision"] != p["previewRevision"].(float64)+1 {
+				t.Fatal(out, e)
+			}
+		}
+		for name, want := range map[string]float64{"Chợ sáng": 90000, "Đi chợ": 0} {
+			got, e := call(token, "query_spending", map[string]any{"period": "month", "category": name})
+			if e != nil || got["expense"] != want {
+				t.Fatal(got, e)
+			}
+		}
+		var logs int
+		if e := db.QueryRow("SELECT count(*) FROM financial_journal WHERE user_id=$1 AND event_type='category_change'", owner).Scan(&logs); e != nil || logs != 1 {
+			t.Fatal(logs, e)
+		}
 	})
 	t.Run("chat receipt lifecycle", func(t *testing.T) {
 		owner, _ := seed("turn@example.invalid", oauthReadScope+" "+oauthWriteScope)

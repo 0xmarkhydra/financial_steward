@@ -236,21 +236,27 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	if tool == "query_net_worth" {
 		return netWorth(d, now.In(spendZone).Format(time.DateOnly))
 	}
+	now = now.In(spendZone)
 	today := now.Format("2006-01-02")
+	loans, cards, receivable, future := balancesAt(d, today)
 	principalThisMonth := map[string]float64{}
 	for _, p := range d.Payments {
+		if p.Date > today {
+			continue
+		}
 		if p.Period == today[:7] || (p.Period == "" && strings.HasPrefix(p.Date, today[:7])) {
 			principalThisMonth[p.DebtID] += p.Principal
 		}
 	}
-	debtTotal, minTotal := 0.0, 0.0
+	minTotal := 0.0
 	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
 	missingCardStatements := []string{}
 	for _, v := range d.Debts {
-		if v.Balance <= 0 {
+		v.Balance += future[v.ID]
+		if v.Balance <= 0 || v.CreatedAt > today {
 			continue
 		}
-		debtTotal += v.Balance
+
 		if v.Kind == "card" && len(v.CardStatements) > 0 {
 			if row, ok := finance.CardStatementFor(v, now.Format("2006-01")); ok {
 				cardBankMinimumRemaining += finance.CardMinimumRemaining(v, row, d.Payments, today)
@@ -274,7 +280,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 		income, expense, paid := 0.0, 0.0, 0.0
 		month := now.Format("2006-01")
 		for _, v := range d.CashTransactions() {
-			if len(v.Date) < 7 || v.Date[:7] != month {
+			if v.Date > today || len(v.Date) < 7 || v.Date[:7] != month {
 				continue
 			}
 			if v.Spending() == 0 {
@@ -284,13 +290,13 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			}
 		}
 		for _, v := range d.Payments {
-			if len(v.Date) >= 7 && v.Date[:7] == month {
+			if v.Date <= today && len(v.Date) >= 7 && v.Date[:7] == month {
 				paid += v.Principal + v.Interest + v.Fee
 			}
 		}
 		phuongIn, phuongOut := 0.0, 0.0
 		for _, entry := range d.PhuongEntries {
-			if len(entry.Date) < 7 || entry.Date[:7] != month {
+			if entry.Date > today || len(entry.Date) < 7 || entry.Date[:7] != month {
 				continue
 			}
 			if entry.Kind == "payout" {
@@ -299,26 +305,27 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				phuongOut += entry.Amount
 			}
 		}
-		var loanOut, loanIn, receivable, loanInterest float64
+		var loanOut, loanIn, loanInterest float64
 		for _, l := range d.Receivables {
-			receivable += l.Amount
+			if l.Date > today {
+				continue
+			}
 			if l.CardID == "" && len(l.Date) >= 7 && l.Date[:7] == month {
 				loanOut += l.Amount
 			}
 			for _, p := range l.Receipts {
-				receivable -= p.Amount
-				if len(p.Date) >= 7 && p.Date[:7] == month {
+				if p.Date <= today && len(p.Date) >= 7 && p.Date[:7] == month {
 					loanIn += p.Amount
 					loanInterest += p.Interest
 					income += p.Interest
 				}
 			}
 		}
-		movement := finance.CashMovement(d, month+"-01", month+"-31")
+		movement := finance.CashMovement(d, month+"-01", today)
 		return map[string]any{
 			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": movement.Borrowed,
 			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn, "monthLoanInterestReceived": loanInterest,
-			"currency": "VND", "asOf": today, "debtBalance": debtTotal,
+			"currency": "VND", "asOf": today, "debtBalance": loans + cards,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
@@ -360,7 +367,7 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 	now = now.In(spendZone)
 	start := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone)
 	month := start.Format("2006-01")
-	rows := paymentSchedule(d, start, true)
+	rows := scheduleAsOf(d, start, true, now.Format(time.DateOnly))
 	due := rows[:0]
 	for _, r := range rows {
 		if strings.HasPrefix(r.Date, month) {
@@ -381,6 +388,10 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 // The calendar includes unpaid items earlier this month. Upcoming queries
 // instead start today and can span the next calendar month.
 func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline {
+	return scheduleAsOf(d, now, calendar, now.Format(time.DateOnly))
+}
+
+func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) []mcpDeadline {
 	upcoming := make([]mcpDeadline, 0)
 	today := now.Format("2006-01-02")
 	start, asOf := today, today
@@ -395,10 +406,7 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 		debtNames[v.ID] = v.Name
 	}
 	for _, l := range d.Receivables {
-		left := l.Amount
-		for _, p := range l.Receipts {
-			left -= p.Amount
-		}
+		left := loanProgress(l, cutoff).Remaining
 		if left > 0 && l.DueDate != "" && l.DueDate <= end {
 			upcoming = append(upcoming, mcpDeadline{Name: l.Borrower, Date: l.DueDate, Amount: left, Kind: "loan_receivable"})
 		}

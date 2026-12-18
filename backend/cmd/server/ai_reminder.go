@@ -494,6 +494,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.Message = interestReply(d, match[1], match[2] == "lãi suất" || strings.Contains(question, "%"))
+	} else if match := loanQuestion.FindStringSubmatch(question); extended && match != nil {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = loanReply(d, match[1], sentAt.In(spendZone).Format(time.DateOnly))
 	}
 	if proposal.Message != "" {
 		if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
@@ -1375,7 +1380,8 @@ func decodeAIProposal(output string) (aiProposal, error) {
 func aiFinanceSummary(d finance.Data, now time.Time) string {
 	local := now.In(time.FixedZone("ICT", 7*3600))
 	day, month := local.Format("2006-01-02"), local.Format("2006-01")
-	var dailyIncome, dailyExpense, monthlyIncome, monthlyExpense, debt, receivable, debtPaid float64
+	loans, cards, receivable, _ := balancesAt(d, day)
+	var dailyIncome, dailyExpense, monthlyIncome, monthlyExpense, debtPaid float64
 	for _, t := range d.CashTransactions() {
 		if t.Date > day || !strings.HasPrefix(t.Date, month) {
 			continue
@@ -1393,22 +1399,14 @@ func aiFinanceSummary(d finance.Data, now time.Time) string {
 			}
 		}
 	}
-	for _, x := range d.Debts {
-		debt += x.Balance
-	}
 	for _, x := range d.Receivables {
-		balance := x.Amount
 		for _, p := range x.Receipts {
-			balance -= p.Amount
 			if p.Date <= day && strings.HasPrefix(p.Date, month) {
 				monthlyIncome += p.Interest
 				if p.Date == day {
 					dailyIncome += p.Interest
 				}
 			}
-		}
-		if balance > 0 {
-			receivable += balance
 		}
 	}
 	for _, p := range d.Payments {
@@ -1419,7 +1417,7 @@ func aiFinanceSummary(d finance.Data, now time.Time) string {
 	raw, _ := json.Marshal(map[string]any{
 		"dateVietnam": day, "currency": "VND", "recordedIncomeToday": dailyIncome, "recordedExpenseToday": dailyExpense,
 		"recordedIncomeMonth": monthlyIncome, "recordedExpenseMonth": monthlyExpense,
-		"recordedDebtBalance": debt, "recordedReceivableBalance": receivable, "recordedDebtPaymentsMonth": debtPaid,
+		"recordedDebtBalance": loans + cards, "recordedReceivableBalance": receivable, "recordedDebtPaymentsMonth": debtPaid,
 		"monthlyIncomeAssumption": d.Preferences.MonthlyIncome, "essentialBudgetAssumption": d.Preferences.Essentials,
 		"reserveAssumption": d.Preferences.Reserve,
 	})

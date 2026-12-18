@@ -50,7 +50,7 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List recorded data. Requires expanded consent. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
+	add("list_financial_records", "List recorded data. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
 		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget"),
 		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
 		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
@@ -1681,7 +1681,17 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	case "transfer":
 		records = d.Transfers
 	case "receivable":
-		records = d.Receivables
+		type listedLoan struct {
+			finance.Receivable
+			loanTotals
+			AsOf string `json:"asOf"`
+		}
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		rows := make([]listedLoan, 0, len(d.Receivables))
+		for _, l := range d.Receivables {
+			rows = append(rows, listedLoan{l, loanProgress(l, today), today})
+		}
+		records = rows
 	case "transaction":
 		if len(args) > 1 {
 			return searchTransactions(d, args)

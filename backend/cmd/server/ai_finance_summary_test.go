@@ -166,3 +166,41 @@ func TestNextMonthPayments(t *testing.T) {
 		t.Fatal(feb)
 	}
 }
+
+func TestLoanSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
+	const day = "2026-12-14"
+	const later = "2026-12-15"
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{
+		{Borrower: "An", Date: "2026-12-01", DueDate: day, Amount: 3e6, Receipts: []finance.LoanReceipt{{Date: day, Amount: 1e6, Interest: 5e4}, {Date: later, Amount: 2e6, Interest: 8e4}}},
+		{Borrower: "An", Date: day, Amount: 1e5, BillID: "shared"},
+		{Borrower: "Lan", Date: day, Amount: 4e5},
+		{Borrower: "Bình", Date: later, Amount: 7e6},
+	}
+	d.Debts = []finance.Debt{{ID: "d", Balance: 2e6, CreatedAt: day}, {Balance: 9e6, CreatedAt: later}}
+	d.Payments = []finance.Payment{{Date: later, DebtID: "d", Principal: 1e6}}
+	d.Transactions = []finance.Transaction{{Date: later, Type: "expense", Amount: 2e5}}
+	m := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	var a map[string]any
+	if err := json.Unmarshal([]byte(aiFinanceSummary(d, now)), &a); err != nil {
+		t.Fatal(err)
+	}
+	if m["asOf"] != day || m["receivableBalance"] != 2.5e6 || m["debtBalance"] != 3e6 || m["monthLoanRepaid"] != 1e6 || m["monthIncomeRecorded"] != 5e4 || m["monthExpenseRecorded"] != 0.0 || m["monthNetRecorded"] != -2.45e6 || a["recordedReceivableBalance"] != m["receivableBalance"] || a["recordedDebtBalance"] != m["debtBalance"] || a["recordedIncomeMonth"] != m["monthIncomeRecorded"] {
+		t.Fatal(m, a)
+	}
+	rows := paymentSchedule(d, now.In(spendZone), false)
+	if len(rows) == 0 || rows[0].Kind != "loan_receivable" || rows[0].Amount != 2e6 {
+		t.Fatal(rows)
+	}
+	for q, want := range map[string]string{"an còn nợ tôi bao nhiêu": "2.100.000 ₫", "ai còn nợ mình": "2.500.000 ₫"} {
+		match := loanQuestion.FindStringSubmatch(q)
+		if match == nil {
+			t.Fatal(q)
+		}
+		got := loanReply(d, match[1], day)
+		if !strings.Contains(got, want) || !strings.Contains(got, "Chia hóa đơn") || strings.Contains(got, "Bình") || match[1] != "" && (!strings.Contains(got, "50.000 ₫") || strings.Contains(got, "Lan")) {
+			t.Fatal(got)
+		}
+	}
+}

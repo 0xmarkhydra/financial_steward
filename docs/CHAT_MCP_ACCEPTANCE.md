@@ -52,6 +52,11 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Đề xuất thêm nợ hiển thị ước tính trước khi lưu. “Lưu trước” bỏ phần tính khi thiếu thông tin. Biên nhận là ảnh chụp tại thời điểm ghi, không tự coi số kỳ còn lại là lịch trả nợ chi tiết.
 - Giao dịch sổ và biên nhận trong chat cùng commit. Thử từ backend: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./...`. TestChatMCPConfirm chặn cập nhật lịch sử, kiểm tra rollback rồi gửi lại hai lần, chỉ ghi một khoản.
 
+### Tra khoản phải thu
+
+- “Ai còn nợ mình?” liệt kê các khoản còn gốc, gồm cả phần chia hóa đơn chưa hoàn lại. “An còn nợ tôi bao nhiêu?” cộng các khoản cùng tên chính xác, tách theo ngày, hiện gốc đã thu và lãi riêng. Tối đa 12 dòng, tổng tính đủ các khoản. Không dùng tên trùng để tự chọn khoản khi ghi.
+- `list_financial_records(kind=receivable)`: `principalRemaining`, `principalReceived`, `interestReceived` tính đến `asOf`. Tổng quan tháng tính từ ngày 1 đến hôm nay theo giờ Việt Nam, không cộng giao dịch trong tương lai. Ngày hẹn không phải ngày thu tiền.
+
 ### Kiểm tra lần trả nợ
 
 - Ngày thực trả từ ngày bắt đầu khoản vay đến hôm nay (giờ Việt Nam). Kỳ trả có thể khác tháng giao dịch. Khoản miễn lãi vẫn cho phép trả gốc và phí riêng.

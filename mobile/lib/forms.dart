@@ -2696,6 +2696,9 @@ extension Panels on Home {
             _ => 'set_budget',
           });
         }),
+      if (!b.demo && k == 'receivables')
+        action('Chia hóa đơn', Icons.chat_bubble_outline,
+            () => chatBalance('Tôi đã trả cả hóa đơn '), 'Chỉ tính phần của bạn vào chi tiêu'),
       if (!b.demo)
         action('Nhập thủ công', Icons.edit_outlined, () => create(k))
       else
@@ -2751,6 +2754,8 @@ extension Panels on Home {
       _ => numOf(x['amount']),
     };
     final sub = switch (k) {
+      'receivables' when (x['note'] ?? '').toString().startsWith('Chia hóa đơn · ') =>
+        '${x["note"]} · ${localDate(x["date"])}',
       'receivables' => 'Cho vay ${localDate(x["date"])}',
       'phuongGroups' => '${x["organizer"]} · ${x["rounds"]} kỳ',
       _ => x['status'] == 'planned' ? 'Chờ xử lý' : 'Đã xử lý',

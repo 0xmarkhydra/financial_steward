@@ -2666,6 +2666,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'remove_duplicate_debt': 'Xóa khoản nợ trùng',
     'void_financial_record': 'Xóa bản ghi',
     'record_debt': 'Thêm khoản nợ',
+    'record_shared_expense': 'Chia hóa đơn',
     'record_loan_given': 'Cho vay',
     'create_rollover': 'Lịch đáo hạn',
     'create_phuong_group': 'Tạo dây phường',
@@ -3689,7 +3690,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
     final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
     final fixed = args['fixedPayment'] != null;
-    final summary = action['name'] == 'manage_savings_goal' && hide ? args['name'] as String : debt == null ? title : [
+    final summary = action['name'] == 'record_shared_expense' && hide
+        ? args['category'] as String
+        : action['name'] == 'manage_savings_goal' && hide ? args['name'] as String : debt == null ? title : [
       [
         if (args['lender'] != null && args['lender'].toString().trim().toLowerCase() != debt.trim().toLowerCase())
           args['lender'],
@@ -3728,7 +3731,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ].join(' · ');
     final matchesPhoto =
         photo != null &&
-        const {'record_transaction','record_transfer'}.contains(action['name']) &&
+        const {'record_transaction','record_transfer','record_shared_expense'}.contains(action['name']) &&
         args['amount'] == photo['amount'] &&
         args['date'] == photo['date'];
     final single = action['name'] == 'record_transaction';
@@ -3805,7 +3808,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     pendingExpenses = null;
-    if ((onlyExpenses || action['name'] == 'record_transfer') && matchesPhoto && possibleDuplicate(photo) &&
+    if ((onlyExpenses || action['name'] == 'record_transfer' || action['name'] == 'record_shared_expense') && matchesPhoto && possibleDuplicate(photo) &&
         !text.contains('khoản mới')) {
       update(() {
         entryDay = DateTime.parse(photo['date']);

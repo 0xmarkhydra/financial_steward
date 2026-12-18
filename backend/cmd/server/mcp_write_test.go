@@ -321,3 +321,22 @@ func TestRecurringPlans(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedBillPreview(t *testing.T) {
+	d := finance.Empty()
+	a := server{aiKey: "test"}
+	var rev int64
+	call := aiCall{Name: "record_shared_expense", Arguments: `{"category":"Taxi","amount":350000,"personalAmount":100000,"shares":[{"name":"An","amount":250000}]}`, revision: &rev}
+	for _, tc := range []struct {
+		message string
+		ok      bool
+	}{{"Tôi trả cả tiền taxi 350k, phần tôi 100k, Lan 250k", false}, {"Tôi trả cả tiền taxi 350k, phần tôi 100k, An 250k", true}} {
+		p, err := a.runAITool(nil, session{}, d, []aiMessage{{"assistant", "An đi cùng bạn?"}, {"user", tc.message}}, []string{"", "agent"}, call, nil, "")
+		if err != nil || (p.Action != nil) != tc.ok || len(d.Transactions)+len(d.Receivables) != 0 {
+			t.Fatal(err, p)
+		}
+		if tc.ok && !strings.Contains(p.Action.Preview[0], "An: 250.000 ₫") {
+			t.Fatal(p)
+		}
+	}
+}

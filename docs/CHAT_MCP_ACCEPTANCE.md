@@ -7,6 +7,10 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → xác nhận rồi đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
 - Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
 
+## Chia hóa đơn
+- “Tôi trả cả bữa tối 600k, chia đều với An và Bình, hai bạn chưa trả”: một lần xác nhận, giảm tiền 600k, ghi chi 200k và hai khoản phải thu 200k. Thu lại gốc không tăng thu nhập.
+- Nếu chia không đều, tổng các phần phải khớp từng đồng. Không tự làm tròn, không suy đoán người trả hoặc người còn nợ. Hỗ trợ tiền mặt/chuyển khoản, tối đa 12 người khác. Chưa chia chi qua thẻ tín dụng.
+
 ## Khoản nợ trong chat
 - Bảng từng kỳ: hiện tổng lãi và phí riêng. Ưu tiên lãi suất hợp đồng; nếu chưa có, chỉ ước tính bình quân năm khi lịch khớp ngày đến hạn từng tháng từ tháng kế tiếp (chặn ngày cuối tháng), giả định kỳ đầu một tháng. Công thức: 1.200 × tổng lãi / tổng dư gốc đầu các kỳ. Không ghi đè APR. Lịch bất thường vẫn hiện tổng lãi.
 - Khi trả một phần theo bảng, chỉ khấu trừ đúng thành phần gốc/lãi/phí, kỳ sớm trước trong cùng tháng. Ví dụ trả 600.000 đ gốc cho kỳ 500.000 gốc + 80.000 lãi + 20.000 phí vẫn còn 100.000 đ lãi và phí.

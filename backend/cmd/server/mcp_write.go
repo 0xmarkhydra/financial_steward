@@ -25,7 +25,7 @@ func mcpExtraTools() []any {
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
 		switch name {
-		case "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
+		case "record_shared_expense", "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
 			props["wallet"] = map[string]any{"type": "string", "description": "Explicit user-provided wallet or bank nickname only, no account numbers. For debt only for new_cash. Omit if unknown."}
 		}
 		if name == "record_debt" || name == "update_debt" {
@@ -48,6 +48,10 @@ func mcpExtraTools() []any {
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
 	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
 	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
+	add("record_shared_expense", "One cash/debit bill already paid in full by the user. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
+		"amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
+		"shares": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": str, "amount": money}, "required": []string{"name"}}},
+	}, []string{"amount", "category", "shares"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
@@ -130,6 +134,27 @@ func validateExtra(name string, args map[string]any) error {
 					}
 				}
 			case "array":
+				if k == "shares" {
+					rows, ok := v.([]any)
+					if !ok || len(rows) < 1 || len(rows) > 12 {
+						return fmt.Errorf("bill: Ai cần gửi lại tiền cho bạn? Cú hỗ trợ tối đa 12 người khác.")
+					}
+					for _, row := range rows {
+						m, ok := row.(map[string]any)
+						name, named := m["name"].(string)
+						if !ok || !named || strings.TrimSpace(name) == "" {
+							return fmt.Errorf("bill: Bạn cho Cú tên từng người cần trả lại tiền nhé.")
+						}
+						if args["equal"] == true {
+							if len(m) != 1 {
+								return fmt.Errorf("bill: Chia đều cả bạn hay từng người có phần riêng?")
+							}
+						} else if n, ok := m["amount"].(float64); len(m) != 2 || !ok || n <= 0 || n > 9e15 || n != float64(int64(n)) {
+							return fmt.Errorf("bill: Mỗi người phải gửi lại bao nhiêu đồng?")
+						}
+					}
+					break
+				}
 				if k == "legacyPlanLinks" {
 					rows, ok := v.([]any)
 					if !ok || len(rows) < 1 || len(rows) > 520 {
@@ -343,7 +368,7 @@ func adjustCard(d *finance.Data, id string, delta float64) error {
 
 // Resolve before signing in chat, or after the replay check for direct MCP.
 func withExpenseDefaults(p finance.Preferences, name string, args map[string]any, today string) map[string]any {
-	if name == "record_card_purchase" || name == "record_transaction" && args["type"] == "expense" {
+	if name == "record_shared_expense" || name == "record_card_purchase" || name == "record_transaction" && args["type"] == "expense" {
 		category, _ := args["category"].(string)
 		for _, rule := range p.ExpenseAliases {
 			if spendKey(category) == spendKey(rule.Name) {
@@ -354,7 +379,7 @@ func withExpenseDefaults(p finance.Preferences, name string, args map[string]any
 		}
 	}
 	wallet := p.DefaultWallet
-	if wallet == "" || name != "record_transaction" || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
+	if wallet == "" || (name != "record_transaction" && name != "record_shared_expense") || args["wallet"] != nil || (args["date"] != nil && args["date"] != today) {
 		return args
 	}
 	row := maps.Clone(args)
@@ -440,6 +465,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		v := finance.Transaction{Wallet: s("wallet"), ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
 		d.Transactions = append(d.Transactions, v)
 		output = v
+	case "record_shared_expense":
+		return recordSharedBill(d, args, recordID, date)
 	case "record_loan_given":
 		v := finance.Receivable{Wallet: s("wallet"), ID: recordID, Borrower: s("borrower"), Amount: amount, Date: date, DueDate: s("dueDate"), Note: s("note"), Receipts: []finance.LoanReceipt{}}
 		d.Receivables = append(d.Receivables, v)
@@ -1347,6 +1374,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		result["debtReceipt"] = text + detail
 		amount := float64(v.Amount)
 		result["card"] = financeCard{Version: 1, Type: "transfer", Currency: "VND", ID: v.ID, Revision: revision, Status: "Đã ghi chuyển nội bộ", Title: v.From + " → " + v.To, Date: v.Date, Amount: &amount, Detail: detail, Rows: alerts}
+	case "record_shared_expense":
+		bill := record.(sharedBill)
+		result["debtReceipt"] = "Đã chia hóa đơn · " + bill.Personal.Category + " · " + vnd(args["amount"].(float64)) + "\n" + bill.summary()
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
 		left := l.Amount

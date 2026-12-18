@@ -291,6 +291,52 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(row, retry)
 		}
 	})
+	t.Run("shared bill, duplicate and reimbursement", func(t *testing.T) {
+		uid, token := seed("bill@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			result, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		const tool = "record_shared_expense"
+		args := map[string]any{"requestKey": "bill-first", "category": "Ăn tối", "wallet": "VCB", "amount": 600000, "equal": true, "shares": []any{map[string]any{"name": "An"}, map[string]any{"name": "Bình"}}}
+		receipt := send(tool, args)
+		if send(tool, args)["revision"] != receipt["revision"] {
+			t.Fatal("duplicate bill")
+		}
+		check := func(net float64, rev int) {
+			t.Helper()
+			var raw []byte
+			var revision int
+			if err := db.QueryRow("select data,revision from financial_states where user_id=$1", uid).Scan(&raw, &revision); err != nil {
+				t.Fatal(err)
+			}
+			d, err := finance.Decode(raw)
+			if err != nil || revision != rev || len(d.Transactions) != 1 || len(d.Receivables) != 2 {
+				t.Fatal(revision, d, err)
+			}
+			if d.Transactions[0].Wallet != "VCB" || d.Receivables[0].Wallet != "VCB" || d.Receivables[1].Amount != 200000 || finance.CashMovement(d, "2000-01-01", "2099-12-31").Net != net {
+				t.Fatal(d)
+			}
+			summary := send("get_financial_summary", map[string]any{})
+			if summary["monthExpenseRecorded"] != 2e5 || summary["monthIncomeRecorded"] != 0.0 || send("query_spending", map[string]any{"period": "day"})["expense"] != 2e5 {
+				t.Fatal(summary)
+			}
+		}
+		check(-6e5, 1)
+		args["requestKey"] = "bad-bill"
+		args["amount"] = 600001
+		if _, err := call(token, tool, args); err == nil {
+			t.Fatal("uneven split")
+		}
+		check(-6e5, 1)
+		id := receipt["record"].(map[string]any)["others"].([]any)[0].(map[string]any)["id"]
+		send("record_loan_repayment", map[string]any{"requestKey": "reimburse", "loanId": id, "wallet": "VCB", "amount": 50000})
+		check(-55e4, 2)
+	})
 	t.Run("transfer fee and retry", func(t *testing.T) {
 		_, token := seed("transfer@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(tool string, args map[string]any) map[string]any {

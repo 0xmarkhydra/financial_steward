@@ -51,6 +51,7 @@ const TOOLS = [
   },
   {name:'list_financial_records',title:'Tra cứu bản ghi',detail:'Tìm ID khoản nợ, khoản phải thu và giao dịch để thao tác chính xác.',example:'Ai đang nợ tôi?'},
   {name:'record_transaction',title:'Ghi thu chi',detail:'Ghi giao dịch đã phát sinh.',example:'Hôm nay ăn sáng 50 nghìn.'},
+  {name:'record_shared_expense',title:'Chia hóa đơn',detail:'Chỉ tính phần của bạn vào chi tiêu, theo dõi riêng số tiền bạn bè cần trả lại.',example:'Tôi trả cả bữa tối 600k, chia đều với An và Bình. Hai bạn chưa trả.'},
   {name:'record_loan_given',title:'Cho vay',detail:'Theo dõi khoản phải thu, không tính vào chi sinh hoạt.',example:'Cho bạn vay 3 triệu.'},
   {name:'record_loan_repayment',title:'Thu hồi khoản vay',detail:'Ghi nhận tiền gốc đã nhận, hỗ trợ trả từng phần.',example:'Bạn vừa trả 1 triệu tiền vay.'},
   {name:'record_debt',title:'Ghi khoản nợ',detail:'Tạo khoản nợ phải trả.',example:'Tôi nợ ngân hàng 10 triệu, hạn ngày 15.'},

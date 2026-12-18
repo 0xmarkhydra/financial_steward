@@ -822,7 +822,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "record_shared_expense" || call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		var prefs finance.Preferences
@@ -858,6 +858,12 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if bill, ok := record.(sharedBill); ok {
+			if !bill.namedIn(messages) {
+				return aiProposal{Message: "Ai cần gửi lại tiền cho bạn? Cho Cú tên từng người để theo dõi riêng nhé."}, nil
+			}
+			action.Preview = []string{bill.summary()}
+		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
 		}
@@ -1086,6 +1092,12 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if q, ok := strings.CutPrefix(err.Error(), "bill: "); ok {
+		return q
+	}
+	if tool == "record_shared_expense" {
+		return "Bạn đã trả tổng bao nhiêu, cho việc gì và ai còn phải gửi lại bao nhiêu?"
+	}
 	if q, ok := strings.CutPrefix(err.Error(), "alias: "); ok {
 		return q
 	}

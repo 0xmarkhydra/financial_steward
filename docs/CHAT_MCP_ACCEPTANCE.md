@@ -79,6 +79,8 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - **Ghi mới**: máy chủ nhận bảng, chỉ gửi dòng mới đủ rõ cho AI. Bỏ qua dòng đã có, liệt kê số dòng cần kiểm tra (mã trùng, đã sửa/xóa, có thể trùng, sai dữ liệu hoặc ngày tương lai). Đánh số sau tiêu đề. Gửi lại cùng bảng không ghi trùng.
 - Khi yêu cầu ghi toàn bộ bảng đã đọc được, đề xuất phải khớp đủ ngày, chiều và số tiền, không được bỏ dòng hay ghi trùng. Thử sai chiều, sai số tiền, lặp một dòng và trùng giao dịch đã ghi: không tạo đề xuất. Giới hạn ghi 12 dòng/lần. Với “Ghi mới”, kiểm tra mã trùng và dòng mơ hồ trên toàn bảng trước khi chọn 12 dòng đủ rõ đầu tiên. Nếu còn dòng mới, báo số lượng để gửi lại cùng tệp và chọn “Ghi mới”; không cần chia tệp thủ công. Không tự ghi một phần khi người dùng yêu cầu ghi toàn bộ. Đối chiếu chỉ xét các dòng tệp đã gửi, không suy ra các dòng sổ ngoài phạm vi tệp.
 
+- Giữ dòng chuyển nội bộ, hoàn tiền, trả thẻ, khoản vay, dòng tổng và giao dịch chưa thành công để đối chiếu. Khi nhận diện được qua nội dung, không ghi thành thu/chi thông thường: yêu cầu ghi cả bảng thì dừng, “Ghi mới” thì liệt kê dòng và lý do cần kiểm tra. Không suy đoán hai giao dịch cùng số tiền là chuyển nội bộ.
+
 #### Mã tham chiếu sao kê (migration 022)
 
 - Khi nhập bảng, nhận cột Mã giao dịch, Mã GD, Mã tham chiếu, Số tham chiếu, Transaction ID hoặc Reference. Chuẩn hóa chữ hoa, giữ số 0 đầu, hỗ trợ 6–100 ký tự chữ/số ASCII và dấu chấm, gạch ngang, gạch dưới, gạch chéo. Mã trống hoặc không hợp lệ dùng kiểm tra sơ bộ. Nên định dạng mã Excel là văn bản.

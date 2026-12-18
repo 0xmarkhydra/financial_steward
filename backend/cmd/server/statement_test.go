@@ -253,3 +253,29 @@ func TestNewStatementBatches(t *testing.T) {
 		t.Fatal("accepted malformed interior row")
 	}
 }
+
+func TestStatementNonSpendingRows(t *testing.T) {
+	const day = "2026-12-19"
+	doc := "Số tiền,Ngày,Loại,Nội dung,Mã GD"
+	for i, label := range []string{"Chuyển khoản nội bộ", "HOAN TIEN DON HANG", "Thanh toán dư nợ thẻ tín dụng", "TRA NO VAY", "Chờ xử lý", "Tổng cộng", "Trà sữa"} {
+		kind := "Chi"
+		if i == 1 {
+			kind = "Thu"
+		}
+		doc += fmt.Sprintf("\n%d,%s,%s,%s,REF%03d", 50000+i, day, kind, label, i)
+	}
+	s, ok := parseStatement(doc)
+	d := finance.Empty()
+	if !ok || len(s.special) != 6 || !strings.Contains(s.preflight(doc, d), "Dòng 1") || !strings.Contains(s.compare(d), "7 dòng") {
+		t.Fatal(s)
+	}
+	next, msg := s.newRows(d, day)
+	if len(next.rows) != 1 || next.ref(0) != "REF006" || !strings.Contains(next.document(), "Trà sữa") || strings.Contains(next.document(), "HOAN") || !strings.Contains(msg, "2 (hoàn tiền") || !strings.Contains(msg, "3 (trả thẻ") {
+		t.Fatal(msg, next.document())
+	}
+	malformed := doc + "\n300,2026-12-19,Chi"
+	broken, _ := parseStatement(malformed)
+	if broken.preflight(malformed, d) == "" || broken.preflight("Ngày giao dịch | Ghi nợ | Ghi có", d) == "" {
+		t.Fatal("malformed statement fell back to free text")
+	}
+}

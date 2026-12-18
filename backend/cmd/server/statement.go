@@ -25,7 +25,7 @@ type movement struct {
 const bankEmailHeader = "Ngày\tLoại\tSố tiền\tNội dung\tMã giao dịch\tNguồn\n"
 
 var statementRequest = regexp.MustCompile(`^(\[tài liệu\] )?(cú ơi |cú |hãy |giúp tôi )?(đối chiếu|đối soát|so khớp|so sánh|kiểm tra trùng)( (sao kê|tệp|file|bảng)( này)?)?( với sổ( thu chi)?)?( giúp (tôi|mình))?$`)
-var statementHeader = regexp.MustCompile(`(?i)(?:ngày giao dịch|ngày gd|ngày|date).*(?:ghi nợ|ghi có|tiền vào|tiền ra|số tiền|phát sinh|debit|credit|amount)`)
+var statementHeader = regexp.MustCompile(`(?im)(?:ngày|date).*(?:ghi nợ|ghi có|tiền vào|tiền ra|số tiền|phát sinh|debit|credit|amount)|(?:^|[,;\t]) *"?(?:ngày(?: giao dịch| gd)?|(?:transaction )?date)"? *(?:[,;\t]|\r?$)`)
 var groupedVND = regexp.MustCompile(`^[+-]?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?: [0-9]{3})+)$`)
 
 func statementAmount(raw string) (int64, bool) {
@@ -54,6 +54,7 @@ type statement struct {
 	rows    []movement
 	lines   []int
 	invalid []int
+	special map[int]string
 }
 
 func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
@@ -107,6 +108,20 @@ func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
 var referencePattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9./_-]{5,99}$`)
 var cellRef = regexp.MustCompile(`^([A-Z]{1,3})([0-9]+): (.*)$`)
 var sheetName = regexp.MustCompile(`^sheet[0-9]+$`)
+
+// A bank movement is not always income or an expense. Keep these rows for
+// reconciliation, but never send them to the ordinary transaction writer.
+var statementExceptions = []struct {
+	pattern *regexp.Regexp
+	reason  string
+}{
+	{regexp.MustCompile(`\b(?:pending|processing|failed|declined|cancelled|canceled|cho xu ly|dang xu ly|chua thanh cong|khong thanh cong|that bai|tam giu|da huy|du kien)\b`), "chưa xác nhận thành công"},
+	{regexp.MustCompile(`^(?:tong cong|tong thu|tong chi|tong phat sinh|so du dau ky|so du cuoi ky|opening balance|closing balance|total|subtotal)$`), "tổng hoặc số dư"},
+	{regexp.MustCompile(`\b(?:hoan tien|hoan tra giao dich|dao giao dich|refund|reversal|chargeback)\b`), "hoàn tiền, cần khoản gốc"},
+	{regexp.MustCompile(`\b(?:tra sao ke|tra no the|tra the tin dung|thanh toan sao ke|thanh toan (?:du no |sao ke )?the tin dung|thanh toan du no the|credit card payment)\b`), "trả thẻ, cần tên thẻ"},
+	{regexp.MustCompile(`\b(?:tra no|thu no|tra goc|giai ngan|cho vay|tra khoan vay|loan (?:repayment|disbursement))\b`), "vay hoặc trả nợ, cần tách gốc và lãi"},
+	{regexp.MustCompile(`\b(?:chuyen (?:khoan )?noi bo|chuyen giua (?:hai |cac )?(?:vi|tai khoan)|rut tien (?:mat|atm)|rut tien tai atm|nap vi|internal transfer|atm withdrawal)\b`), "chuyển tiền, cần xác định ví"},
+}
 
 func parseStatement(doc string) (statement, bool) {
 	var result statement
@@ -226,6 +241,21 @@ func parseStatement(doc string) (statement, bool) {
 		if !ok || (invalidRefs[ref] && referencePattern.MatchString(ref)) {
 			result.invalid = append(result.invalid, i+1)
 			continue
+		}
+		for _, field := range result.fields[i+1] {
+			text := searchText(field)
+			for _, rule := range statementExceptions {
+				if rule.pattern.MatchString(text) {
+					if result.special == nil {
+						result.special = map[int]string{}
+					}
+					result.special[i+1] = rule.reason
+					break
+				}
+			}
+			if result.special[i+1] != "" {
+				break
+			}
 		}
 		result.rows = append(result.rows, m)
 		result.lines = append(result.lines, i+1)
@@ -441,6 +471,11 @@ func (s statement) preflight(doc string, d finance.Data) string {
 		}
 		return ""
 	}
+	for _, line := range s.lines {
+		if reason := s.special[line]; reason != "" {
+			return fmt.Sprintf("Chưa ghi sổ. Dòng %d có thể là %s. Chọn “Ghi mới” để bỏ qua dòng cần kiểm tra.", line, reason)
+		}
+	}
 	if len(s.rows) > 12 {
 		return "Chưa ghi sổ. Chọn “Ghi mới” để xử lý từng nhóm tối đa 12 giao dịch, không cần chia tệp."
 	}
@@ -581,7 +616,7 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 		case known && current[id] == m:
 			matched++
 			continue
-		case known, m.day > today, unknown[m] > 0, ref == "" && all[m] > 0, counts[m] > 1 && untagged[m]:
+		case known, s.special[s.lines[i]] != "", m.day > today, unknown[m] > 0, ref == "" && all[m] > 0, counts[m] > 1 && untagged[m]:
 		default:
 			if len(next.rows) == 12 {
 				remaining++
@@ -604,7 +639,11 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 		slices.Sort(review)
 		numbers := []string{}
 		for _, line := range review[:min(12, len(review))] {
-			numbers = append(numbers, strconv.Itoa(line))
+			label := strconv.Itoa(line)
+			if reason := s.special[line]; reason != "" {
+				label += " (" + reason + ")"
+			}
+			numbers = append(numbers, label)
 		}
 		if len(review) > len(numbers) {
 			numbers = append(numbers, "…")

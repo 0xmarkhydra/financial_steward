@@ -662,6 +662,12 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 	}
+	if in.PhotoExpenses == nil {
+		if err := data.CheckPaymentChanges(previous, time.Now().In(spendZone).Format(time.DateOnly)); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	}
 	if duplicateBudget(previous.Budgets, data.Budgets) {
 		fail(w, 400, "Nhóm này đã có ngân sách. Hãy sửa hạn mức hiện có.")
 		return

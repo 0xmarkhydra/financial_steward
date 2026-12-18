@@ -407,6 +407,7 @@ func (d Data) Validate() error {
 			return errors.New("invalid debt kind")
 		}
 	}
+	debtIDs := ids
 	ids = make(map[string]bool, len(d.Transactions)+len(d.Transfers))
 	cards := map[string]string{}
 	for _, debt := range d.Debts {
@@ -479,17 +480,15 @@ func (d Data) Validate() error {
 		if !unique(ids, v.ID) || !validDate(v.Date) || (v.Period != "" && (len(v.Period) != 7 || v.Period[4] != '-' || !validDate(v.Period+"-01"))) || !amount(v.Principal) || !amount(v.Interest) || !amount(v.Fee) || (v.Principal+v.Interest+v.Fee) <= 0 || len(v.Note) > 2000 {
 			return errors.New("invalid payment record")
 		}
-		if !containsDebt(d.Debts, v.DebtID) {
+		if !debtIDs[v.DebtID] {
 			return errors.New("payment references missing debt")
 		}
 		if v.CardMethod != "" {
 			if v.Period == "" || (v.CardMethod != "minimum" && v.CardMethod != "rollover") || (v.CardMethod == "rollover" && (v.Principal != 0 || v.Interest != 0)) {
 				return errors.New("invalid card payment method")
 			}
-			for _, debt := range d.Debts {
-				if debt.ID == v.DebtID && debt.Kind != "card" {
-					return errors.New("card payment references non-card debt")
-				}
+			if _, ok := cards[v.DebtID]; !ok {
+				return errors.New("card payment references non-card debt")
 			}
 		}
 		totals[v.DebtID] += v.Principal
@@ -512,7 +511,7 @@ func (d Data) Validate() error {
 		return errors.New("too many rollover records")
 	}
 	for _, v := range d.Rollovers {
-		if !unique(ids, v.ID) || !containsDebt(d.Debts, v.DebtID) || !validDate(v.DueDate) || !amount(v.Amount) || v.Amount == 0 || !amount(v.Fee) || len(v.Note) > 2000 || (v.CompletedAt != "" && !validDate(v.CompletedAt)) {
+		if !unique(ids, v.ID) || !debtIDs[v.DebtID] || !validDate(v.DueDate) || !amount(v.Amount) || v.Amount == 0 || !amount(v.Fee) || len(v.Note) > 2000 || (v.CompletedAt != "" && !validDate(v.CompletedAt)) {
 			return errors.New("invalid rollover")
 		}
 		if v.Kind != "card" && v.Kind != "loan" {
@@ -677,11 +676,47 @@ func (d Data) Validate() error {
 	}
 	return nil
 }
-func containsDebt(debts []Debt, id string) bool {
-	for _, d := range debts {
-		if d.ID == id {
-			return true
-		}
+
+// Check new payments without invalidating old statements when terms change.
+func (d Data) CheckPaymentChanges(previous Data, today string) error {
+	if len(d.Payments) == 0 {
+		return nil
 	}
-	return false
+	debts := make(map[string]*Debt, len(d.Debts))
+	for i := range d.Debts {
+		debts[d.Debts[i].ID] = &d.Debts[i]
+	}
+	var old map[string]*Payment
+	var starts map[string]string
+	for _, p := range d.Payments {
+		debt := debts[p.DebtID]
+		if debt == nil {
+			return errors.New("Không tìm thấy khoản nợ.")
+		}
+		badDate := p.Date < debt.CreatedAt || p.Date > today
+		if !badDate && !(debt.InterestFree && p.Interest > 0) {
+			continue
+		}
+		if old == nil {
+			starts = make(map[string]string, len(previous.Debts))
+			for _, v := range previous.Debts {
+				starts[v.ID] = v.CreatedAt
+			}
+			old = make(map[string]*Payment, len(previous.Payments))
+			for i := range previous.Payments {
+				old[previous.Payments[i].ID] = &previous.Payments[i]
+			}
+		}
+		prior := old[p.ID]
+		if prior != nil && prior.DebtID == p.DebtID && prior.Date == p.Date && prior.Interest == p.Interest && prior.Principal == p.Principal && prior.Fee == p.Fee {
+			if !badDate || starts[p.DebtID] == debt.CreatedAt {
+				continue
+			}
+		}
+		if badDate {
+			return errors.New("Ngày trả phải từ ngày bắt đầu khoản nợ đến hôm nay. Nếu chưa trả, hãy lập kế hoạch.")
+		}
+		return errors.New("Khoản nợ này không tính lãi. Hãy kiểm tra lại phần lãi và phí.")
+	}
+	return nil
 }

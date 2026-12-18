@@ -52,6 +52,11 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Đề xuất thêm nợ hiển thị ước tính trước khi lưu. “Lưu trước” bỏ phần tính khi thiếu thông tin. Biên nhận là ảnh chụp tại thời điểm ghi, không tự coi số kỳ còn lại là lịch trả nợ chi tiết.
 - Giao dịch sổ và biên nhận trong chat cùng commit. Thử từ backend: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./...`. TestChatMCPConfirm chặn cập nhật lịch sử, kiểm tra rollback rồi gửi lại hai lần, chỉ ghi một khoản.
 
+### Kiểm tra lần trả nợ
+
+- Ngày thực trả từ ngày bắt đầu khoản vay đến hôm nay (giờ Việt Nam). Kỳ trả có thể khác tháng giao dịch. Khoản miễn lãi vẫn cho phép trả gốc và phí riêng.
+- Đồng bộ thay đổi trái quy tắc phải trả HTTP 400, không đổi revision, dư gốc hay lịch sử. Giữ được giao dịch cũ khi sửa ghi chú hoặc đổi điều khoản hiện tại.
+
 ### Lãi suất năm
 
 - Ưu tiên lãi suất hợp đồng do người dùng cung cấp. “Lãi suất khoản Shinhan theo hợp đồng là 12,5%/năm” cập nhật đúng ID sau xác nhận, không tạo nợ mới. Miễn lãi và chưa biết lãi suất là hai trạng thái khác nhau.

@@ -723,6 +723,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		found := false
 		for i := range d.Debts {
 			if d.Debts[i].ID == v.DebtID {
+				if date < d.Debts[i].CreatedAt {
+					return nil, fmt.Errorf("payment predates debt")
+				}
 				if d.Debts[i].InterestFree && v.Interest > 0 {
 					return nil, fmt.Errorf("interest conflicts with interest-free debt")
 				}

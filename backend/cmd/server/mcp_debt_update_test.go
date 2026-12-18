@@ -379,3 +379,31 @@ func TestCompleteSavedInstallment(t *testing.T) {
 		t.Fatal(text, v)
 	}
 }
+
+func TestActualPaymentBoundary(t *testing.T) {
+	const today = "2026-01-15"
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "d", Name: "An", Kind: "personal", CreatedAt: "2026-01-10", Original: 100000, Balance: 100000, InterestFree: true, RepaymentType: "flexible"}}
+	args := map[string]any{"requestKey": "payment-date", "debtId": "d", "date": "2026-01-09", "principal": 10000.0, "interest": 0.0, "fee": 0.0}
+	if _, err := applyMCPWrite(&d, "record_debt_payment", args, "p", today); err == nil || d.Debts[0].Balance != 100000 {
+		t.Fatal("pre-loan payment accepted")
+	}
+	for _, tc := range []struct {
+		date     string
+		interest float64
+		valid    bool
+	}{{"2026-01-09", 0, false}, {"2026-01-10", 0, true}, {today, 0, true}, {"2026-01-16", 0, false}, {today, 100, false}} {
+		d.Payments = []finance.Payment{{ID: "p", DebtID: "d", Date: tc.date, Interest: tc.interest, Fee: 100}}
+		if (d.CheckPaymentChanges(finance.Empty(), today) == nil) != tc.valid {
+			t.Fatal(tc)
+		}
+		if err := d.CheckPaymentChanges(d, today); err != nil {
+			t.Fatal("blocked existing data", err)
+		}
+	}
+	old := d
+	d.Payments = []finance.Payment{{ID: "p", DebtID: "d", Date: today, Interest: 200, Fee: 100}}
+	if d.CheckPaymentChanges(old, today) == nil {
+		t.Fatal("modified historical interest")
+	}
+}

@@ -103,6 +103,9 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	refund := send(token, "record_refund", args)
 	send(token, "record_refund", args)
 	ask(token, 130000)
+	if text, _, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "day", key: "ăn uống"}, now); err != nil || !strings.Contains(text, "3 khoản chi · Đã hoàn 40.000") {
+		t.Fatal(text, err)
+	}
 	ask(read, 0)
 	if _, err := call(token, "record_refund", map[string]any{"requestKey": "over-refund", "transactionId": coffee, "amount": 60001}); err == nil {
 		t.Fatal("over-refund accepted")

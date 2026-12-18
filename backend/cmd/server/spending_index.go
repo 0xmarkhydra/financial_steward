@@ -144,12 +144,12 @@ func spendLabel(key string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) (int64, int, error) {
-	var sum int64
+func spendTotal(ctx context.Context, tx *sql.Tx, owner, key, start, end string) (int64, int, int64, error) {
+	var sum, refunded int64
 	var count int
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN is_refund THEN -amount ELSE amount END),0),count(*) FROM spend_items
- WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR group_key=$4 OR category=$4)`, owner, start, end, key).Scan(&sum, &count)
-	return sum, count, err
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CASE WHEN is_refund THEN -amount ELSE amount END),0), count(*) FILTER (WHERE NOT is_refund), coalesce(sum(amount) FILTER (WHERE is_refund),0) FROM spend_items
+ WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3 AND ($4='' OR group_key=$4 OR category=$4)`, owner, start, end, key).Scan(&sum, &count, &refunded)
+	return sum, count, refunded, err
 }
 
 type spendRule struct {
@@ -199,7 +199,7 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 		if r.notified == start {
 			continue
 		}
-		total, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
+		total, _, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
 		if err != nil {
 			return nil, err
 		}

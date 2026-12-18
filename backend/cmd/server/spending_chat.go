@@ -144,7 +144,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		var lines []string
 		for _, r := range rules {
 			start, end := spendRange(now, r.period)
-			n, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
+			n, _, _, err := spendTotal(ctx, tx, owner, r.key, start, end)
 			if err != nil {
 				return "", nil, err
 			}
@@ -171,13 +171,19 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		return "Đã tắt nhắc " + label + " mỗi " + freq + ".", nil, err
 	}
 	start, end := spendRange(now, c.period)
-	sum, count, err := spendTotal(ctx, tx, owner, c.key, start, end)
+	sum, count, refunded, err := spendTotal(ctx, tx, owner, c.key, start, end)
 	if err != nil {
 		return "", nil, err
 	}
 	status := fmt.Sprintf("%s · %d khoản", spendPeriod[c.period], count)
-	if sum < 0 {
-		status += " · Tiền hoàn vượt chi"
+	if refunded > 0 {
+		status = fmt.Sprintf("%s · %d khoản chi · Đã hoàn %s", spendPeriod[c.period], count, vnd(float64(refunded)))
+		if c.key == "" {
+			label = "Chi ròng"
+		}
+		if sum < 0 {
+			status += " · Tiền hoàn vượt chi"
+		}
 	}
 	if c.op == "set" {
 		if limit == 0 && len(rules) >= 12 {

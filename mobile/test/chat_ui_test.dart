@@ -608,6 +608,15 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(card);
     await t.pumpAndSettle();
+    await t.tap(find.text('Ghi hoàn tiền'));
+    await t.pumpAndSettle();
+    expect(home.entryScope?.tool, 'record_refund');
+    expect(home.entryScope?.id, 'chosen');
+    expect(writes, 1);
+    home.update(home.clearEntry);
+    await t.pumpAndSettle();
+    await t.tap(card);
+    await t.pumpAndSettle();
     await t.tap(find.text('Sửa bằng AI'));
     await t.pumpAndSettle();
     expect(home.entryScope?.tool, 'correct_transaction');

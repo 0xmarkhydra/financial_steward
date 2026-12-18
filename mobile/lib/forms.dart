@@ -2337,6 +2337,11 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
+          if (detail && plan == null && balance > 0 && x['repaymentType'] == 'installment' &&
+              x['interestFree'] != true && apr(x) == 0) ...[
+            gap(6),
+            txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
+          ],
           if (plan != null && balance > 0) ...[
             gap(6),
             txt(interestLeft == null ? 'Cần đối chiếu lại lãi và phí' :

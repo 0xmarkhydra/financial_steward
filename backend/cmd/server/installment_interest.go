@@ -39,7 +39,7 @@ func installmentQuote(args map[string]any) (summary, question string) {
 		return "", "Mỗi kỳ bạn trả cố định bao nhiêu, gồm cả gốc và lãi? Mức tối thiểu có thể khác số thực trả."
 	}
 	if count < 1 || count > 600 || count != float64(int(count)) {
-		return "", "Bạn còn bao nhiêu kỳ phải trả, tính cả kỳ cuối?"
+		return "", "Để tính lãi suất (%/năm), bạn còn bao nhiêu kỳ phải trả, tính cả kỳ cuối?"
 	}
 	if !different {
 		last = payment
@@ -53,7 +53,12 @@ func installmentQuote(args map[string]any) (summary, question string) {
 		summary += " (kỳ cuối " + vnd(last) + ")"
 	}
 	if !known {
-		return summary + "\nChênh lệch gốc: " + vnd(total-principal) + " (lãi và phí)", "Trong các kỳ này có tổng cộng bao nhiêu tiền phí hoặc bảo hiểm? Nếu không có, bạn nói “không phí” nhé."
+		summary += "\nChênh lệch gốc: " + vnd(total-principal) + " (lãi và phí)"
+		if total > principal {
+			cost := fixedPlan(principal, payment, count, last, 0).EstimatedAnnualRate
+			summary += strings.Replace(fmt.Sprintf("\nChi phí gồm lãi và phí ≈ %.2f%%/năm trên dư nợ giảm dần", cost), ".", ",", 1)
+		}
+		return summary, "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
 	}
 	interest := total - principal - fees
 	if args["interestExpected"] == float64(0) && interest != 0 {

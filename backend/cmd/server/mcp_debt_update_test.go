@@ -257,7 +257,7 @@ func TestInstallmentQuote(t *testing.T) {
 	}{
 		{`"minimum":2000000`, "còn mấy kỳ", false},
 		{`"minimum":2000000,"remainingPayments":30`, "cố định bao nhiêu", false},
-		{`"fixedPayment":2000000,"remainingPayments":30`, "10.000.000 ₫ (lãi và phí)", false},
+		{`"fixedPayment":2000000,"remainingPayments":30`, "10.000.000 ₫ (lãi và phí)\nChi phí gồm lãi và phí ≈ 14,63%/năm", false},
 		{`"fixedPayment":2000000,"remainingPayments":30,"includedFees":0`, "Lãi còn lại: 10.000.000 ₫", true},
 		{`"fixedPayment":2000000,"remainingPayments":30,"lastPayment":1500000,"includedFees":500000`, "Lãi còn lại: 9.000.000 ₫", true},
 		{`"fixedPayment":2000000,"remainingPayments":20,"includedFees":0`, "chưa khớp", false},

@@ -3579,7 +3579,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!fixed || !hide) ...? (action['preview'] as List?)?.cast<String>(),
       if (args['interestExpected'] == 0) 'Không tính lãi · 0%/năm',
       if (!fixed && args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
-        'Chưa rõ tiền lãi',
+        args['repaymentType'] == 'installment'
+            ? 'Để tính lãi suất (%/năm), cần mức trả cố định, số kỳ còn lại và phí.'
+            : 'Chưa rõ lãi suất (%/năm)',
       if (numOf(args['interestExpected']) > 0) 'Lãi ${cash(numOf(args['interestExpected']))}/tháng',
       if ((args['apr'] as num? ?? 0) > 0)
         'Lãi suất ${args['apr'].toString().replaceAll('.', ',')}%/năm'

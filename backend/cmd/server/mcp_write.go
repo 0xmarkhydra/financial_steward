@@ -313,7 +313,10 @@ func debtReceiptTerms(v finance.Debt, quote string) string {
 	if v.FixedPlan != nil {
 		return text + "\n" + annualRateText(v.FixedPlan)
 	}
-	return text + "\nChưa rõ tiền lãi"
+	if v.RepaymentType == "installment" {
+		return text + "\nĐể tính lãi suất (%/năm), cần mức trả cố định, số kỳ còn lại và phí."
+	}
+	return text + "\nChưa rõ lãi suất (%/năm)"
 }
 
 func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {

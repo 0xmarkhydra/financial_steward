@@ -7,12 +7,7 @@ const _vault = FlutterSecureStorage(
   ),
 );
 
-J? transferDraft(
-  String text,
-  DateTime today, {
-  bool useFallbackDate = true,
-  String? asset,
-}) {
+String _unaccented(String text) {
   var s = text.toLowerCase();
   for (final group in [
     'aàáảãạăằắẳẵặâầấẩẫậ',
@@ -25,7 +20,16 @@ J? transferDraft(
   ]) {
     s = s.replaceAll(RegExp('[${group.substring(1)}]'), group[0]);
   }
-  s = s.replaceAll(RegExp(r'\s+'), ' ');
+  return s;
+}
+
+J? transferDraft(
+  String text,
+  DateTime today, {
+  bool useFallbackDate = true,
+  String? asset,
+}) {
+  var s = _unaccented(text).replaceAll(RegExp(r'\s+'), ' ');
   final standard = RegExp(
     r'(chuyen (khoan|tien)|thanh toan|giao dich|nhan tien) thanh cong|transfer successful',
   ).hasMatch(s);

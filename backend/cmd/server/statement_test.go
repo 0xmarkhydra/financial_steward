@@ -201,3 +201,17 @@ func TestStatementSplitDebit(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailStatement(t *testing.T) {
+	for _, ref := range []string{"GD123456", ""} {
+		doc := bankEmailHeader + "2025-09-03\tChi\t86400\tCà phê\t" + ref + "\tEmail ngân hàng"
+		table, ok := parseStatement(doc)
+		if !ok || len(table.rows) != 1 || table.ref(0) != ref || table.rows[0] != (movement{"2025-09-03", -86400}) {
+			t.Fatal(table)
+		}
+		model := table.document()
+		if strings.Contains(model, "GD123456") || strings.Contains(model, "Mã giao dịch") || !strings.Contains(model, "Cà phê") {
+			t.Fatal(model)
+		}
+	}
+}

@@ -31,6 +31,9 @@ extension Attachments on Home {
         () => pick(() => readFile()),
         'Excel, CSV, PDF, Word, TXT · 10 MB',
       ),
+      if (!b.demo)
+        action('Dán email ngân hàng', Icons.content_paste_rounded,
+            () => pick(bankEmailSheet), 'Đọc trên máy · Không truy cập hộp thư'),
       if (b.supportsNotifications && !b.demo)
         action(
           receipts['cursor'] == null

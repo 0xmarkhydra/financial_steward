@@ -21,6 +21,8 @@ type movement struct {
 	delta int64
 }
 
+const bankEmailHeader = "Ngày\tLoại\tSố tiền\tNội dung\tMã giao dịch\tNguồn\n"
+
 var statementRequest = regexp.MustCompile(`^(\[tài liệu\] )?(cú ơi |cú |hãy |giúp tôi )?(đối chiếu|đối soát|so khớp|so sánh|kiểm tra trùng)( (sao kê|tệp|file|bảng)( này)?)?( với sổ( thu chi)?)?( giúp (tôi|mình))?$`)
 var statementHeader = regexp.MustCompile(`(?i)(?:ngày giao dịch|ngày gd|ngày|date).*(?:ghi nợ|ghi có|tiền vào|tiền ra|số tiền|phát sinh|debit|credit|amount)`)
 var groupedVND = regexp.MustCompile(`^[+-]?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?: [0-9]{3})+)$`)
@@ -135,7 +137,8 @@ func parseStatement(doc string) (statement, bool) {
 		} else if strings.Contains(first, ";") {
 			r.Comma = ';'
 		}
-		r.TrimLeadingSpace = true
+		// In TSV a tab is a separator, even when the reference cell is empty.
+		r.TrimLeadingSpace = r.Comma != '\t'
 		for {
 			fields, err := r.Read()
 			if err == io.EOF {

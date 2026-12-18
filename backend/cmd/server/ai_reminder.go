@@ -315,7 +315,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	compare := chatWrite && document && statementRequest.MatchString(normalizedQuestion(last))
-	onlyNew := newRowsRequest.MatchString(normalizedQuestion(last)) && !strings.ContainsAny(last, "?？")
+	emailImport := last == "[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng"
+	if emailImport && (!chatWrite || !input.Agent || !document || !strings.HasPrefix(input.Document, bankEmailHeader)) {
+		fail(w, 400, "Thông báo ngân hàng không hợp lệ.")
+		return
+	}
+	onlyNew := emailImport || newRowsRequest.MatchString(normalizedQuestion(last)) && !strings.ContainsAny(last, "?？")
 	importFile := input.Agent && chatWrite && document && (onlyNew || importRequest(last))
 	var importSummary string
 	var table statement
@@ -329,6 +334,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		table, _ = parseStatement(input.Document)
+		if emailImport && (len(table.rows) != 1 || len(table.invalid) != 0 || len(table.refs) != 1) {
+			finish(aiProposal{Message: "Chỉ gửi một giao dịch từ email mỗi lần. Cú chưa ghi sổ."}, false)
+			return
+		}
 		if err := a.linkStatement(r.Context(), s.user.ID, d, &table); err != nil {
 			fail(w, 503, "Chưa thể kiểm tra mã giao dịch. Chưa ghi sổ.")
 			return
@@ -350,6 +359,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 			importSummary = strconv.Itoa(len(table.rows)) + " dòng mới"
+			if emailImport {
+				importSummary += " từ email ngân hàng"
+			}
 			if skipped != "" {
 				importSummary += " · " + skipped
 			}

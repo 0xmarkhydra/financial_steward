@@ -92,3 +92,9 @@ Chạy TestLiveSteward với bộ lọc `-run '^TestLiveSteward$/(minimum|instal
 ### Tra giao dịch lịch sử
 
 TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày đứng trước 110 dòng taxi và một lần hoàn sau đó. Kiểm tra lọc không dấu, ví, ngày, số tiền, phân trang không lặp, tổng chi ròng và tiền đã hoàn ngoài khoảng, bí mật ghi chú và ID chưa xem. TestMCPPostgresIntegration: tìm hóa đơn bằng tổng sau sửa phần cá nhân, kiểm tra tài khoản khác không thấy và quyền đọc cơ bản không truy cập được. Truy vấn chạy trên snapshot JSONB đã tải, chưa phải chỉ mục tìm kiếm riêng.
+
+## Nhập thông báo ngân hàng
+
+- Chat › Thêm vào trò chuyện › Dán email ngân hàng: dán một thông báo VND có ngày, số tiền có dấu hoặc ghi nợ/ghi có. Không truy cập hộp thư. Mục đích do người dùng nhập, không lấy lệnh hoặc nội dung chuyển khoản từ thư.
+- Kiểm tra ngày, chiều tiền, số tiền, mã đối chiếu nếu có trước khi gửi. Không gửi thư gốc, số dư hoặc trường tài khoản. Máy chủ loại mã khỏi dữ liệu đưa cho AI, đối chiếu theo tài khoản như CSV/Excel. Biên nhận ghi nguồn email.
+- Nhập lại qua sao kê phải bỏ qua mã đã ghi. Thiếu mã thì chặn khoản có khả năng trùng theo ngày và dòng tiền. Với hóa đơn chia, so tổng đã thanh toán, giữ tiền hoàn trả thành khoản riêng. Không hỗ trợ nhập hàng loạt bằng email.

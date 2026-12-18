@@ -32,6 +32,7 @@ import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
 part 'attachments.dart';
+part 'bank_email.dart';
 part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
@@ -3895,13 +3896,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void ask(String raw, {bool voice = false}) async {
+  void ask(String raw, {bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
     if (loadingFile) return;
-    final file = chatFiles.isEmpty ? null : documentText(chatFiles);
-    final turns = file == null ? aiMessages : fileMessages;
+    if (bankEmail != null && !canSendBankEmail) return;
+    final file = bankEmail ?? (chatFiles.isEmpty ? null : documentText(chatFiles));
+    final turns = bankEmail != null ? <J>[] : file == null ? aiMessages : fileMessages;
     if (file != null && b.demo) {
       ScaffoldMessenger.of(page).showSnackBar(
         const SnackBar(content: Text('Đăng nhập để phân tích tệp với Cú.')),
@@ -3941,6 +3943,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final input =
         previousExpenses != null
             ? 'Ghi các khoản chi: ${previousExpenses.map((row) => "${row['category']} ${row['amount']} ₫ ngày ${row['date']}").join("; ")}'
+            : bankEmail != null
+            ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
             : file != null
             ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Phân tích nội dung. Nếu là biên lai hoặc bảng chi tiêu, nêu ngày, số tiền, mục đích và tổng thu chi. Hỏi lại phần chưa rõ, chưa ghi sổ." : raw.trim()}'
             : scope != null

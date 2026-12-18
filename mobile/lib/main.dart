@@ -49,6 +49,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool scanning = false;
   Timer? photoRetry;
   bool scanAfterChat = false;
+  bool requestingPhotos = false;
+  String? photoStatus;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
   String? dictatedText;
@@ -2979,6 +2981,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
+          if (!b.demo && b.supportsNotifications && !compact && !dictating &&
+              entryScope == null && entryDay == null && chatFiles.isEmpty && !aiBusy)
+            photoBar(),
           if (scanning)
             const LinearProgressIndicator(
               semanticsLabel: 'Đang kiểm tra ảnh trên iPhone',

@@ -400,6 +400,9 @@ extension Panels on Home {
     idleLock?.cancel();
     lockAt = null;
     receipts = {};
+    photoStatus = null;
+    photoRetry?.cancel();
+    scanAfterChat = false;
     password.clear();
     showPassword = false;
     mail.clear();

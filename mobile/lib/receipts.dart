@@ -96,6 +96,7 @@ extension Receipts on Home {
         deviceLocked ||
         obscured ||
         scanning ||
+        requestingPhotos ||
         entryPhoto != null ||
         b.userId.isEmpty) {
       return;
@@ -243,15 +244,18 @@ extension Receipts on Home {
             if (current()) unawaited(scanPhotos(retry: true));
           });
         }
-        if (current() && (scanned > duplicate || todayOnly)) {
+        if (current() && (scanned > duplicate || todayOnly || state['limited'] == true)) {
           final report =
               state['limited'] == true && scanned == 0
                   ? 'Quyền Ảnh giới hạn. Hãy cho phép Cú đọc ảnh vừa chụp trong Cài đặt iPhone.'
                   : '${state['report']} · ${pendingPhotos.length} đang chờ';
-          if (todayOnly || tab != 2 || pendingPhotos.isEmpty) {
-            ScaffoldMessenger.of(
-              page,
-            ).showSnackBar(SnackBar(content: Text(report)));
+          update(() {
+            photoStatus = scanned == 0 && state['limited'] != true
+                ? 'Không tìm thấy ảnh chụp màn hình hôm nay'
+                : report;
+          });
+          if (tab != 2 && !todayOnly && scanned > duplicate) {
+            ScaffoldMessenger.of(page).showSnackBar(SnackBar(content: Text(report)));
           }
         }
       }
@@ -413,6 +417,31 @@ extension Receipts on Home {
     }
   }
 
+  Widget photoBar() {
+    final enabled = receipts['cursor'] != null;
+    final label = scanning ? 'Đang đọc ảnh trên iPhone…'
+        : !enabled ? 'Nhận diện ảnh thanh toán đang tắt'
+        : pendingPhotos.isNotEmpty ? '${pendingPhotos.length} ảnh chờ phân loại'
+        : photoStatus ?? 'Ảnh thanh toán · Tự quét khi mở app';
+    return Material(
+      color: green.withAlpha(14),
+      child: Row(children: [
+        const SizedBox(width: 14),
+        Icon(Icons.document_scanner_outlined, size: 18, color: green),
+        Expanded(child: TextButton(
+          onPressed: scanning ? null : photoSettings,
+          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          child: Text(label, maxLines: 3, overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: chatInk, fontSize: 12)),
+        )),
+        if (!scanning) TextButton(
+          onPressed: enabled ? reviewToday : photoSettings,
+          child: Text(enabled ? 'Quét lại' : 'Thiết lập'),
+        ),
+      ]),
+    );
+  }
+
   void reviewToday() => run(() async {
     if (scanning || aiBusy || entryPhoto != null) {
       throw 'Hãy hoàn tất thao tác đang mở rồi quét lại.';
@@ -428,6 +457,10 @@ extension Receipts on Home {
       14,
       muted,
     ),
+    if (receipts['cursor'] != null && photoStatus != null) ...[
+      gap(),
+      txt(photoStatus!, 13, ink),
+    ],
     gap(),
     action(
       receipts['cursor'] == null
@@ -437,8 +470,15 @@ extension Receipts on Home {
       () => run(() async {
         final generation = b.sessionGeneration, owner = b.userId;
         final enable = receipts['cursor'] == null;
-        if (enable && await _photos.invokeMethod<bool>('enable') != true) {
-          throw 'Hãy cho phép đọc ảnh trong Cài đặt iPhone.';
+        if (enable) {
+          requestingPhotos = true;
+          try {
+            if (await _photos.invokeMethod<bool>('enable') != true) {
+              throw 'Hãy cho phép đọc ảnh trong Cài đặt iPhone.';
+            }
+          } finally {
+            requestingPhotos = false;
+          }
         }
         if (!b.isReminderSession(generation, owner)) return;
         final now = DateTime.now().millisecondsSinceEpoch / 1000;
@@ -470,7 +510,7 @@ extension Receipts on Home {
         reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
-    if (receipts['report'] is String) txt(receipts['report'], 13, muted),
+    if (photoStatus == null && receipts['report'] is String) txt(receipts['report'], 13, muted),
     action(
       'Dọn ảnh chụp màn hình',
       Icons.cleaning_services_outlined,

@@ -183,6 +183,25 @@ void main() {
     expect(home.pendingPhotos,hasLength(50));
     expect(home.pendingPhotos.last['date'],'2026-12-16');
   });
+  testWidgets('chat báo nhận diện tắt và quyền ảnh giới hạn khi quét trống', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; home.tab=2; book.token='test'; book.userId='user'; });
+    await t.pumpAndSettle();
+    expect(find.text('Thiết lập'), findsOneWidget);
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async =>
+      {'limited':true, 'more':false,'cursor':110.0,'texts':[]});
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos(todayOnly:true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Quyền Ảnh giới hạn'), findsOneWidget);
+    expect(find.text('Quét lại'), findsOneWidget);
+  });
   testWidgets('ảnh lưu chậm vẫn được nhận sau khi vào app', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));

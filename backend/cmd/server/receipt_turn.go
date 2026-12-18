@@ -66,7 +66,7 @@ func (a *server) receiptCommand(w http.ResponseWriter, r *http.Request, s sessio
 		return
 	}
 	name, args := turn.command()
-	if turn.Owner != s.user.ID || !validReminderUUID(turn.Thread) || !validReminderUUID(turn.Record) || turn.Revision < 1 || len(turn.Text) > 240 || name == "" {
+	if turn.Owner != s.user.ID || !validReminderUUID(turn.Thread) || strings.TrimSpace(turn.Record) == "" || len(turn.Record) > 100 || turn.Revision < 1 || len(turn.Text) > 240 || name == "" {
 		fail(w, 400, "Cần chỉ rõ một giao dịch và thao tác.")
 		return
 	}
@@ -95,7 +95,10 @@ func (t receiptTurn) check(ctx context.Context, tx *sql.Tx, owner, op string, re
 // server snapshot, never transaction fields supplied by a caller.
 func (t receiptTurn) restore(ctx context.Context, tx *sql.Tx, owner string, d *finance.Data) (any, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT result->'record'->'affectedRecord' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2 AND result->'record'->>'operation'='void_financial_record' AND result->>'revision'=$3`, owner, t.key("void_financial_record", t.Revision-1), strconv.FormatInt(t.Revision, 10)).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT result->'record'->'affectedRecord' FROM mcp_write_receipts WHERE user_id=$1
+ AND request_key=COALESCE((SELECT messages->-1->>'deletionKey' FROM ai_chats WHERE user_id=$1 AND id=$4),$2)
+ AND result->'record'->>'operation'='void_financial_record' AND result->>'revision'=$3
+ AND result->'card'->>'type'='transaction'`, owner, t.key("void_financial_record", t.Revision-1), strconv.FormatInt(t.Revision, 10), t.Thread).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}

@@ -149,6 +149,22 @@ func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 		}
 		turn.Revision = rev
 	}
+	// A confirmed AI proposal has a random request key, unlike a receipt shortcut.
+	deletion := aiAction{Name: "void_financial_record", Args: map[string]any{"requestKey": "delete-tea-01", "kind": "transaction", "recordId": c.ID, "confirmed": true, "reason": "ghi nhầm"}}
+	if _, err := a.saveChat(ctx, owner, thread, "Xóa trà sữa", aiProposal{Action: &deletion}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.writeWithTurn(ctx, owner, deletion.Name, deletion.Args, &turn.Revision, nil, &deletion); err != nil {
+		t.Fatal(err)
+	}
+	turn.Revision++
+	turn.Text = "hoàn tác"
+	for range 2 {
+		restored := call(turn, owner, 200)
+		if restored.Status != "Đã khôi phục" || restored.Revision != turn.Revision+1 || *restored.Amount != -50000 {
+			t.Fatal(restored)
+		}
+	}
 	turn.Text = "xóa khoản vừa rồi"
 	turn.Revision = 1
 	call(turn, owner, 409)

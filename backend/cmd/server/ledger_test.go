@@ -198,6 +198,24 @@ func testLedger(t *testing.T, a *server, owner string) {
 	if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Pairs != 104 {
 		t.Fatal(report, err)
 	}
+	var thread string
+	if err := a.db.QueryRow("SELECT id FROM ai_chats WHERE user_id=$1", owner).Scan(&thread); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id     string
+		status int
+	}{{"photo-2", 409}, {"photo-3", 200}} {
+		body, _ := json.Marshal(receiptTurn{Owner: owner, Thread: thread, Record: tc.id, Revision: 16, Text: "đổi thành 55k"})
+		w := httptest.NewRecorder()
+		a.receiptCommand(w, httptest.NewRequest("POST", "/api/v1/ai/receipt-turn", strings.NewReader(string(body))), session{user: user{ID: owner}})
+		if w.Code != tc.status {
+			t.Fatal(tc, w.Body.String())
+		}
+	}
+	if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Revision != 17 {
+		t.Fatal(report, err)
+	}
 	if _, err := a.db.Exec("DELETE FROM users WHERE id=$1", owner); err != nil {
 		t.Fatal(err)
 	}

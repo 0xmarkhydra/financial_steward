@@ -778,6 +778,13 @@ void main() {
     home.message.text = 'Nội dung cũ';
     home.dictatedText = home.message.text;
     final pointer = await t.startGesture(t.getCenter(find.byKey(const ValueKey('owl-hold'))));
+    await t.pump();
+    final highlight = t.widget<AnimatedContainer>(find.ancestor(
+      of: find.byKey(const ValueKey('owl-hold')),
+      matching: find.byType(AnimatedContainer),
+    ).first);
+    expect((highlight.foregroundDecoration as BoxDecoration).color, isNot(Colors.transparent));
+    expect(home.dictating, isFalse);
     await t.pump(const Duration(milliseconds: 600));
     await t.pump(const Duration(milliseconds: 350));
     expect(home.dictating, isTrue);

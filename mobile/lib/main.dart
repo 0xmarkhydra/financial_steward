@@ -3181,38 +3181,41 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ((chatFiles.isEmpty ||
                                         fileMessages.isNotEmpty) &&
                                     value.text.trim().isEmpty));
-                        return IconButton.filled(
-                          tooltip:
-                              dictating
-                                  ? 'Dừng nghe'
-                                  : mic
-                                  ? 'Nhập bằng giọng nói'
-                                  : 'Gửi tin nhắn',
-                          onPressed:
-                              aiBusy
-                                  ? null
-                                  : mic
-                                  ? dictate
-                                  : () => ask(value.text),
-                          style: IconButton.styleFrom(
-                            backgroundColor:
-                                dictating ? red : const Color(0xff673ee3),
-                            foregroundColor: Colors.white,
-                            disabledBackgroundColor: chatLine,
-                            disabledForegroundColor: chatMuted,
-                          ),
-                          icon: AnimatedSwitcher(
-                            duration:
-                                MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 160),
-                            child: Icon(
-                              dictating
-                                  ? Icons.stop_rounded
-                                  : mic
-                                  ? Icons.mic_none_rounded
-                                  : Icons.arrow_upward_rounded,
-                              key: ValueKey((mic, dictating)),
+                        return _VoiceHighlight(
+                          enabled: mic,
+                          child: IconButton.filled(
+                            tooltip:
+                                dictating
+                                    ? 'Dừng nghe'
+                                    : mic
+                                    ? 'Nhập bằng giọng nói'
+                                    : 'Gửi tin nhắn',
+                            onPressed:
+                                aiBusy
+                                    ? null
+                                    : mic
+                                    ? dictate
+                                    : () => ask(value.text),
+                            style: IconButton.styleFrom(
+                              backgroundColor:
+                                  dictating ? red : const Color(0xff673ee3),
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: chatLine,
+                              disabledForegroundColor: chatMuted,
+                            ),
+                            icon: AnimatedSwitcher(
+                              duration:
+                                  MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 160),
+                              child: Icon(
+                                dictating
+                                    ? Icons.stop_rounded
+                                    : mic
+                                    ? Icons.mic_none_rounded
+                                    : Icons.arrow_upward_rounded,
+                                key: ValueKey((mic, dictating)),
+                              ),
                             ),
                           ),
                         );

@@ -8,6 +8,62 @@ String spokenReply(String text) =>
         .replaceAll('₫', ' đồng')
         .trim();
 
+class _VoiceHighlight extends StatefulWidget {
+  const _VoiceHighlight({required this.child, this.enabled = true});
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<_VoiceHighlight> createState() => _VoiceHighlightState();
+}
+
+class _VoiceHighlightState extends State<_VoiceHighlight> {
+  int? pointer;
+
+  void release(PointerEvent event) {
+    if (pointer == event.pointer) setState(() => pointer = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pressed = widget.enabled && pointer != null;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) {
+        if (widget.enabled && pointer == null) {
+          setState(() => pointer = event.pointer);
+        }
+      },
+      onPointerUp: release,
+      onPointerCancel: release,
+      child: AnimatedContainer(
+        duration: pressed || MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        foregroundDecoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: pressed ? const Color(0x304eaaff) : Colors.transparent,
+          border: Border.all(
+            width: 2,
+            color: pressed ? const Color(0xff73e5ff) : Colors.transparent,
+          ),
+          boxShadow: [
+            BoxShadow(
+              blurStyle: BlurStyle.outer,
+              blurRadius: 12,
+              spreadRadius: 2,
+              color: pressed ? const Color(0x996c63ff) : Colors.transparent,
+            ),
+          ],
+        ),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 extension ChatVoice on Home {
   Widget holdOwl(Widget child, VoidCallback tap) => Listener(
     onPointerCancel: (e) {
@@ -31,7 +87,7 @@ extension ChatVoice on Home {
       onLongPressEnd: (_) => releaseOwl(),
       child: ValueListenableBuilder<double>(
         valueListenable: voiceLevel,
-        child: child,
+        child: _VoiceHighlight(enabled: !aiBusy && !busy && !cancelHold, child: child),
         builder:
             (_, level, owl) => AnimatedScale(
               duration:

@@ -158,6 +158,18 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if _, e := call(write, "record_loan_repayment", map[string]any{"loanId": first, "amount": 1000000, "requestKey": "repay-key"}); e != nil {
 		t.Fatal(e)
 	}
+	for _, tc := range []struct {
+		token string
+		want  float64
+	}{{write, 2e6}, {read, 0}} {
+		out, err := call(tc.token, "query_net_worth", map[string]any{})
+		if err != nil || out["receivablePrincipal"] != tc.want || out["netWorthRecorded"] != nil {
+			t.Fatal("net worth must use only the caller's book and require total cash", out, err)
+		}
+	}
+	if _, err := call(read, "query_net_worth", map[string]any{"owner": uid}); err == nil {
+		t.Fatal("unexpected net worth argument accepted")
+	}
 	var rev int64
 	var raw []byte
 	if e := db.QueryRow("SELECT revision,data FROM financial_states WHERE user_id=$1", uid).Scan(&rev, &raw); e != nil {

@@ -48,6 +48,7 @@ function render(result){
     const tone=c.status==='Đã xóa'?'removed':transaction?(c.amount<0?'out':'in'):'';
     add(root,'div',sign+amount(c.amount),'amount '+tone);
   }
+  if(c.type==='debt' && typeof c.detail==='string')for(const line of c.detail.split('\n'))add(root,'small',line);
   for(const item of (c.rows||[])){
     const row=add(root,'div','','row');
     const label=add(row,'span',item.label);

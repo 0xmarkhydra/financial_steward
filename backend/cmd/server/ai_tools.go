@@ -97,6 +97,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				required = []string{}
 			}
 			if name == "record_debt" {
+				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
 				delete(props, "minimumDue")
 				delete(props, "dueDate")
 			}
@@ -359,6 +360,57 @@ func upcomingReply(rows []mcpDeadline, missing int) string {
 	return strings.TrimSpace(answer.String())
 }
 
+func clarifyDebt(args map[string]any) string {
+	if args["kind"] == "card" {
+		return ""
+	}
+	name, _ := args["name"].(string)
+	amount, _ := args["amount"].(float64)
+	if name == "" || amount <= 0 {
+		return ""
+	}
+	label := name + " " + vnd(amount)
+	if day, ok := args["dueDay"].(float64); ok && day >= 1 && day <= 31 {
+		label += fmt.Sprintf(", hạn ngày %.0f hằng tháng", day)
+	}
+	monthly, _ := args["minimum"].(float64)
+	interest, _ := args["interestExpected"].(float64)
+	method, _ := args["repaymentType"].(string)
+	if method == "" && args["kind"] == "installment" {
+		method = "installment"
+	}
+	if method == "" && interest > 0 {
+		method = "interest_only"
+	}
+	switch method {
+	case "installment":
+		if interest > 0 {
+			return "Khoản " + label + ": số tiền này là riêng tiền lãi hay tổng cả gốc và lãi mỗi kỳ?"
+		}
+		if monthly <= 0 {
+			return "Khoản " + label + ": mỗi kỳ bạn trả tổng cộng bao nhiêu, gồm cả gốc và lãi?"
+		}
+	case "interest_only":
+		if monthly > 0 && interest > 0 && monthly != interest {
+			return "Khoản " + label + ": tiền lãi thực trả mỗi tháng là bao nhiêu?"
+		}
+		if interest <= 0 && monthly <= 0 {
+			return "Khoản " + label + ": mỗi tháng bạn trả bao nhiêu tiền lãi?"
+		}
+		if interest <= 0 {
+			args["interestExpected"] = monthly
+		}
+	case "flexible":
+		if interest > 0 {
+			return "Khoản " + label + ": bạn trả lãi cố định mỗi tháng hay trả linh hoạt?"
+		}
+	default:
+		return "Khoản " + label + ": bạn trả góp cả gốc và lãi, chỉ trả lãi hằng tháng hay trả linh hoạt?"
+	}
+	args["repaymentType"] = method
+	return ""
+}
+
 func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, financeContext []string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
@@ -383,6 +435,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		for _, key := range []string{"requestKey", "trigger", "need", "note", "confirmed"} {
 			if _, ok := args[key]; ok {
 				return aiProposal{}, invalid
+			}
+		}
+		if call.Name == "record_debt" {
+			if question := clarifyDebt(args); question != "" {
+				return aiProposal{Message: question}, nil
 			}
 		}
 		key, err := id()

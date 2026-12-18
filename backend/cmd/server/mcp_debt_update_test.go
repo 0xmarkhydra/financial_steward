@@ -91,3 +91,30 @@ func TestAskOnlyMissingDetails(t *testing.T) {
 		t.Fatal(err, reply)
 	}
 }
+
+func TestShinhanDebtClarification(t *testing.T) {
+	a := server{aiKey: "test"}
+	for _, tc := range []struct{ fields, want string }{
+		{"", "trả góp cả gốc và lãi"},
+		{`,"repaymentType":"installment"`, "tổng cộng bao nhiêu"},
+		{`,"repaymentType":"interest_only"`, "bao nhiêu tiền lãi"},
+		{`,"repaymentType":"installment","minimum":3000000`, ""},
+		{`,"repaymentType":"interest_only","interestExpected":500000`, ""},
+		{`,"repaymentType":"flexible"`, ""},
+	} {
+		call := aiCall{Name: "record_debt", Arguments: `{"name":"Shinhan","kind":"bank","amount":55000000,"dueDay":15` + tc.fields + "}"}
+		reply, err := a.runAITool(nil, session{}, finance.Empty(), nil, nil, call, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.want == "" {
+			if reply.Action == nil || reply.Action.Args["amount"] != 55e6 || reply.Action.Args["dueDay"] != 15.0 {
+				t.Fatal(reply)
+			}
+			continue
+		}
+		if reply.Action != nil || !strings.Contains(reply.Message, tc.want) || !strings.Contains(reply.Message, "Shinhan 55.000.000 ₫, hạn ngày 15") {
+			t.Fatal(reply)
+		}
+	}
+}

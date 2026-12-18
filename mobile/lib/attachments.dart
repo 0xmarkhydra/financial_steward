@@ -204,7 +204,7 @@ extension Attachments on Home {
         for (final (i, part) in parts.indexed)
           action(
             'Phần ${i + 1}/${parts.length}',
-            Icons.description_outlined,
+            Icons.notes_rounded,
             () {
               if (current())
                 selectFiles([
@@ -362,7 +362,11 @@ extension Attachments on Home {
               ),
             ),
           gap(8),
-          txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.lightbulb_outline, size: 19, color: green),
+            const SizedBox(width: 6),
+            Flexible(child: txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700)),
+          ]),
           gap(10),
           Wrap(
             alignment: WrapAlignment.center,
@@ -374,6 +378,8 @@ extension Attachments on Home {
                 'Tìm khoản bất thường',
               ])
                 ActionChip(
+                  avatar: Icon(label == 'So sánh các tệp'
+                      ? Icons.compare_arrows_rounded : Icons.north_west_rounded, size: 16),
                   label: Text(label),
                   onPressed: () {
                     message.text = label;
@@ -490,7 +496,7 @@ extension Attachments on Home {
                 children: [
                   Expanded(
                     child: TextButton.icon(
-                      icon: const Icon(Icons.analytics_outlined, size: 18),
+                      icon: const Icon(Icons.manage_search_rounded, size: 18),
                       label: const Text('Phân tích'),
                       onPressed:
                           aiBusy
@@ -502,7 +508,7 @@ extension Attachments on Home {
                   ),
                   Expanded(
                     child: FilledButton.icon(
-                      icon: const Icon(Icons.add_task_rounded, size: 18),
+                      icon: const Icon(Icons.table_chart_outlined, size: 18),
                       label: const Text('Ghi sổ'),
                       onPressed:
                           aiBusy

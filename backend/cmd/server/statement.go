@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,8 +44,12 @@ func statementAmount(raw string) (int64, bool) {
 }
 
 type statement struct {
-	rows    []movement
-	invalid []int
+	refs     []string
+	redacted string
+	linked   map[string]string
+	tagged   map[string]bool
+	rows     []movement
+	invalid  []int
 }
 
 func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
@@ -93,6 +100,7 @@ func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
 	return movement{date.Format(time.DateOnly), delta}, true
 }
 
+var referencePattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9./_-]{5,99}$`)
 var cellRef = regexp.MustCompile(`^([A-Z]{1,3})([0-9]+): (.*)$`)
 var sheetName = regexp.MustCompile(`^sheet[0-9]+$`)
 
@@ -159,6 +167,8 @@ func parseStatement(doc string) (statement, bool) {
 			key = "amount"
 		case "loại", "loại giao dịch", "type", "thu/chi", "chiều":
 			key = "kind"
+		case "mã giao dịch", "mã gd", "mã tham chiếu", "số tham chiếu", "transaction id", "reference number", "reference no", "reference", "ref no":
+			key = "ref"
 		case "tiền tệ", "currency", "loại tiền":
 			key = "currency"
 		default:
@@ -173,6 +183,10 @@ func parseStatement(doc string) (statement, bool) {
 	if cols["date"] == "" || split == (cols["amount"] != "") {
 		return result, false
 	}
+	refCol := cols["ref"]
+	if refCol != "" {
+		table[0][refCol] = "Dòng nguồn"
+	}
 	for i, row := range table[1:] {
 		m, ok := parseMovement(row[cols["date"]], row[cols["out"]], row[cols["in"]], row[cols["amount"]], row[cols["kind"]])
 		if !ok || (cols["currency"] != "" && !strings.EqualFold(row[cols["currency"]], "VND")) {
@@ -180,6 +194,33 @@ func parseStatement(doc string) (statement, bool) {
 			continue
 		}
 		result.rows = append(result.rows, m)
+		if refCol != "" {
+			ref := strings.ToUpper(row[refCol])
+			if !referencePattern.MatchString(ref) {
+				ref = ""
+			}
+			result.refs = append(result.refs, ref)
+			row[refCol] = strconv.Itoa(i + 1)
+		}
+	}
+	if refCol != "" && len(result.invalid) == 0 {
+		// Rebuild the table instead of replacing substrings that may occur in amounts.
+		var columns []string
+		for key := range table[0] {
+			columns = append(columns, key)
+		}
+		slices.Sort(columns)
+		var buf strings.Builder
+		w := csv.NewWriter(&buf)
+		for _, r := range table {
+			fields := make([]string, len(columns))
+			for i, k := range columns {
+				fields[i] = r[k]
+			}
+			w.Write(fields)
+		}
+		w.Flush()
+		result.redacted = buf.String()
 	}
 	return result, true
 }
@@ -190,84 +231,218 @@ func cashCandidates(d finance.Data) map[movement]int {
 	return counts
 }
 
-func compareStatement(doc string, d finance.Data) string {
-	s, ok := parseStatement(doc)
-	if !ok {
+// Keep the association after edits and deletions so uploading an old
+// statement cannot silently resurrect or overwrite a transaction.
+func (a *server) linkStatement(ctx context.Context, owner string, d finance.Data, s *statement) error {
+	if len(s.refs) == 0 {
+		return nil
+	}
+	wanted := map[movement]bool{}
+	for i, ref := range s.refs {
+		if ref != "" {
+			s.refs[i] = fmt.Sprintf("%x", sha256.Sum256([]byte(owner+"\x00"+ref)))
+		}
+		wanted[s.rows[i]] = true
+	}
+	ids := []string{}
+	for _, t := range d.Transactions {
+		if wanted[transactionMovement(t)] {
+			ids = append(ids, t.ID)
+		}
+	}
+	rows, err := a.db.QueryContext(ctx, "SELECT ref_hash,transaction_id FROM statement_refs WHERE user_id=$1 AND (ref_hash=ANY($2::text[]) OR transaction_id=ANY($3::text[]))", owner, s.refs, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	s.linked = map[string]string{}
+	s.tagged = map[string]bool{}
+	for rows.Next() {
+		var hash, id string
+		if err := rows.Scan(&hash, &id); err != nil {
+			return err
+		}
+		s.linked[hash] = id
+		s.tagged[id] = true
+	}
+	return rows.Err()
+}
+
+func transactionMovement(t finance.Transaction) movement {
+	n := int64(t.Amount)
+	if t.Type == "expense" {
+		n = -n
+	}
+	return movement{t.Date, n}
+}
+
+func (s statement) ref(i int) string {
+	if len(s.refs) == 0 {
+		return ""
+	}
+	return s.refs[i]
+}
+
+// An entry without a reference remains a possible collision for every bank.
+func (s statement) candidates(d finance.Data, includeCards bool) map[movement]int {
+	seen := cashCandidates(d)
+	for _, t := range d.Transactions {
+		m := transactionMovement(t)
+		if t.CardID != "" {
+			if includeCards {
+				seen[m]++
+			}
+		} else if s.tagged[t.ID] {
+			seen[m]--
+		}
+	}
+	return seen
+}
+
+func (s statement) compare(d finance.Data) string {
+	if len(s.rows)+len(s.invalid) == 0 {
 		return "Chưa đối chiếu được. Gửi một bảng VND có dòng đầu là Ngày giao dịch, Ghi nợ, Ghi có hoặc Ngày, Loại, Số tiền. Cú chưa ghi sổ."
 	}
 	existing := cashCandidates(d)
-	counts := map[movement]int{}
-	for _, m := range s.rows {
-		counts[m]++
-	}
-	var candidate, ambiguous, missing int
-	var details []string
-	groups := 0
-	for _, m := range s.rows {
-		n := counts[m]
-		if n == 0 {
-			continue
+	unknown := s.candidates(d, false)
+	current := map[string]movement{}
+	for _, t := range d.Transactions {
+		if s.tagged[t.ID] {
+			current[t.ID] = transactionMovement(t)
 		}
-		counts[m] = 0
+	}
+	counts := map[movement]int{}
+	refs := map[string]int{}
+	untagged := map[movement]bool{}
+	for i, m := range s.rows {
+		counts[m]++
+		refs[s.ref(i)]++
+		if s.ref(i) == "" {
+			untagged[m] = true
+		}
+	}
+	var candidate, ambiguous, missing, exact, conflict int
+	var details []string
+	issues := 0
+	for i, m := range s.rows {
+		ref := s.ref(i)
+		id, found := s.linked[ref]
 		reason := "Chưa thấy trong sổ"
+		n := existing[m]
+		if ref != "" {
+			n = unknown[m]
+		}
 		switch {
-		case existing[m] == 1 && n == 1:
+		case ref != "" && refs[ref] > 1:
+			ambiguous++
+			reason = "Mã lặp trong tệp"
+		case found && current[id] == m:
+			exact++
+			continue
+		case found:
+			conflict++
+			reason = "Trùng mã nhưng khác ngày, chiều, số tiền hoặc đã xóa"
+		case counts[m] > 1 && (untagged[m] || n > 0) || n > 1:
+			ambiguous++
+			reason = fmt.Sprintf("Cần phân biệt: %d dòng tệp, %d dòng sổ", counts[m], existing[m])
+		case n == 1:
 			candidate++
 			continue
-		case n > 1 || existing[m] > 1:
-			ambiguous += n
-			reason = fmt.Sprintf("Cần phân biệt: %d dòng tệp, %d dòng sổ", n, existing[m])
 		default:
 			missing++
 		}
-		groups++
+		issues++
 		if len(details) < 8 {
 			details = append(details, fmt.Sprintf("- %s · %s · %s", m.day, vnd(float64(m.delta)), reason))
 		}
 	}
 	text := fmt.Sprintf("**Đối chiếu %d dòng · Chưa ghi sổ**\n\n%d có thể khớp · %d chưa thấy · %d cần phân biệt · %d chưa đọc được.", len(s.rows)+len(s.invalid), candidate, missing, ambiguous, len(s.invalid))
+	if exact+conflict > 0 {
+		text += fmt.Sprintf("\n\n%d khớp mã và dòng tiền · %d mã cần kiểm tra lại.", exact, conflict)
+	}
 	if len(details) > 0 {
 		text += "\n\n" + strings.Join(details, "\n")
 	}
-	if groups > len(details) {
-		text += fmt.Sprintf("\n… và %d nhóm khác.", groups-len(details))
+	if issues > len(details) {
+		text += fmt.Sprintf("\n… và %d dòng khác.", issues-len(details))
 	}
 	if len(s.invalid) > 0 {
 		text += fmt.Sprintf("\n\nKiểm tra ngày, chiều thu/chi và số tiền VND ở dòng dữ liệu %v (đếm sau tiêu đề).", s.invalid[:min(8, len(s.invalid))])
 	}
-	text += "\n\nSo ngày, chiều và số tiền trên tất cả ví, chưa xác minh mã giao dịch. Số âm là tiền ra."
+	text += "\n\nSo với sổ trên tất cả ví, chưa xác minh với ngân hàng. Số âm là tiền ra."
 	if ambiguous > 0 {
 		text += " Bạn kiểm tra giúp Cú các khoản cùng số tiền có phải những lần giao dịch khác nhau không?"
 	}
 	return text
 }
 
-func importCheck(call aiCall, d finance.Data, doc string) string {
+func (s statement) preflight(doc string, d finance.Data) string {
+	if len(s.rows) == 0 || len(s.invalid) > 0 {
+		if len(s.invalid) > 0 || sheetName.MatchString(strings.TrimSpace(strings.SplitN(doc, "\n", 2)[0])) || statementHeader.MatchString(doc) {
+			return s.compare(d)
+		}
+		return ""
+	}
+	if len(s.rows) > 12 {
+		return "Chưa ghi sổ. Bạn chia bảng thành các phần tối đa 12 giao dịch, mỗi phần giữ dòng tiêu đề nhé."
+	}
+	seen := s.candidates(d, true)
+	all := cashCandidates(d)
+	used := map[string]bool{}
+	prior := map[movement]string{}
+	for i, m := range s.rows {
+		ref := s.ref(i)
+		if ref != "" {
+			if _, ok := s.linked[ref]; ok {
+				return "Mã giao dịch trùng với lần nhập trước. " + s.compare(d)
+			}
+			if used[ref] {
+				return "Mã giao dịch bị trùng trong tệp. Chưa ghi sổ."
+			}
+			used[ref] = true
+		}
+		first, repeated := prior[m]
+		if seen[m] > 0 || (ref == "" && all[m] > 0) || (repeated && (first == "" || ref == "")) {
+			return duplicateMovement(m)
+		}
+		prior[m] = ref
+	}
+	return ""
+}
+
+// Match AI output to source data before signing. Equal amounts on the same
+// day require a specific source row, never trust the order of a model reply.
+func (s statement) validateCall(call *aiCall, d finance.Data) ([]string, string) {
 	const invalid = "Chưa ghi sổ. Cần ngày, chiều thu chi và số tiền VND cho từng dòng, tối đa 12 giao dịch mỗi lần."
+	const mismatch = "Chưa ghi sổ. Chưa ghép được từng giao dịch với đúng dòng trong bảng. Bạn kiểm tra ngày, chiều và số tiền nhé."
 	var args map[string]any
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
-		return invalid
+		return nil, invalid
 	}
 	rows := []any{args}
 	if call.Name == "record_transactions" {
 		rows, _ = args["items"].([]any)
 		if len(rows) < 2 || len(rows) > 12 {
-			return invalid
+			return nil, invalid
 		}
 	} else if call.Name != "record_transaction" {
-		return invalid
+		return nil, invalid
 	}
-	seen := importCandidates(d)
-	available, problem := checkTable(doc, d, seen)
-	if problem != "" {
-		return problem
+	if len(s.rows) > 0 && len(rows) != len(s.rows) {
+		return nil, mismatch
 	}
+	seen := map[movement]int{}
+	if len(s.rows) == 0 {
+		seen = s.candidates(d, true)
+	}
+	var refs []string
+	used := map[int]bool{}
 	for _, v := range rows {
 		row, _ := v.(map[string]any)
 		day, _ := row["date"].(string)
 		amount, _ := row["amount"].(float64)
 		if _, err := time.Parse(time.DateOnly, day); err != nil || amount <= 0 || amount > 9e15 || float64(int64(amount)) != amount {
-			return invalid
+			return nil, invalid
 		}
 		m := movement{day, int64(amount)}
 		switch row["type"] {
@@ -275,58 +450,41 @@ func importCheck(call aiCall, d finance.Data, doc string) string {
 			m.delta = -m.delta
 		case "income":
 		default:
-			return invalid
+			return nil, invalid
 		}
-		if available != nil && available[m] != 1 {
-			return "Chưa ghi sổ. Ngày, số tiền hoặc chiều thu chi của đề xuất không khớp với bảng. Bạn kiểm tra lại từng dòng nhé."
+		number, provided := row["sourceRow"]
+		delete(row, "sourceRow")
+		if len(s.rows) == 0 {
+			if seen[m] != 0 {
+				return nil, duplicateMovement(m)
+			}
+			seen[m]++
+			continue
 		}
-		if seen[m] != 0 {
-			return duplicateMovement(m)
+		idx := -1
+		for i, src := range s.rows {
+			if m == src && (!provided || number == float64(i+1)) {
+				if idx != -1 {
+					return nil, mismatch
+				}
+				idx = i
+			}
 		}
-		seen[m]++
-		delete(available, m)
+		if idx < 0 || used[idx] {
+			return nil, mismatch
+		}
+		used[idx] = true
+		if len(s.refs) > 0 {
+			refs = append(refs, s.ref(idx))
+		}
 	}
-	if len(available) > 0 {
-		return "Chưa ghi sổ vì đề xuất chưa bao gồm đủ các dòng. Hãy tách riêng các giao dịch cần ghi."
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil, invalid
 	}
-	return ""
+	call.Arguments = string(raw)
+	return refs, ""
 }
-
-func importCandidates(d finance.Data) map[movement]int {
-	seen := cashCandidates(d)
-	// Card purchases are expenses, but do not change the cash balance.
-	for _, t := range d.Transactions {
-		if t.CardID != "" {
-			seen[movement{t.Date, -int64(t.Spending())}]++
-		}
-	}
-	return seen
-}
-
 func duplicateMovement(m movement) string {
 	return fmt.Sprintf("Chưa ghi dòng nào. Khoản %s ngày %s có thể trùng trong tệp hoặc trong sổ. Bạn kiểm tra lại rồi chỉ gửi các dòng mới nhé.", vnd(float64(m.delta)), m.day)
-}
-
-func checkTable(doc string, d finance.Data, seen map[movement]int) (map[movement]int, string) {
-	table, parsed := parseStatement(doc)
-	if !parsed {
-		if sheetName.MatchString(strings.TrimSpace(strings.SplitN(doc, "\n", 2)[0])) || statementHeader.MatchString(doc) {
-			return nil, compareStatement(doc, d)
-		}
-		return nil, ""
-	}
-	if len(table.invalid) > 0 {
-		return nil, compareStatement(doc, d)
-	}
-	if len(table.rows) > 12 {
-		return nil, "Chưa ghi sổ. Bạn chia bảng thành các phần tối đa 12 giao dịch, mỗi phần giữ dòng tiêu đề nhé."
-	}
-	available := map[movement]int{}
-	for _, m := range table.rows {
-		if seen[m] != 0 || available[m] != 0 {
-			return nil, duplicateMovement(m)
-		}
-		available[m]++
-	}
-	return available, ""
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"strings"
 	"testing"
@@ -16,7 +18,8 @@ func TestCompareStatement(t *testing.T) {
 	if !statementRequest.MatchString(normalizedQuestion("[Tài liệu] Đối chiếu sao kê với sổ")) {
 		t.Fatal("wrong intent")
 	}
-	msg := compareStatement(doc, d)
+	table, _ := parseStatement(doc)
+	msg := table.compare(d)
 	if !strings.Contains(msg, "3 có thể khớp · 1 chưa thấy · 2 cần phân biệt · 1 chưa đọc được") || strings.Contains(msg, "SECRET") || !strings.Contains(msg, "70.000 ₫") {
 		t.Fatal(msg)
 	}
@@ -48,7 +51,88 @@ func TestImportStatement(t *testing.T) {
 	if importCheck(c, d, doc) == "" {
 		t.Fatal("debt paid twice")
 	}
-	if _, msg := checkTable(doc, d, importCandidates(d)); !strings.Contains(msg, "trùng") || !strings.Contains(msg, "50.000 ₫") {
+	table, _ := parseStatement(doc)
+	if msg := table.preflight(doc, d); !strings.Contains(msg, "trùng") || !strings.Contains(msg, "50.000 ₫") {
 		t.Fatal(msg)
+	}
+}
+
+func importCheck(call aiCall, d finance.Data, doc string) string {
+	s, _ := parseStatement(doc)
+	if msg := s.preflight(doc, d); msg != "" {
+		return msg
+	}
+	_, msg := s.validateCall(&call, d)
+	return msg
+}
+
+func testStatementRefs(t *testing.T, a *server, owner, other string) {
+	ctx := context.Background()
+	const doc = "Ngày,Loại,Số tiền,Nội dung,Mã giao dịch\n2026-01-01,Chi,50000,Ăn,REF001\n2026-01-01,Chi,50000,Taxi,REF002"
+	load := func(user string, d finance.Data) statement {
+		table, ok := parseStatement(doc)
+		if !ok || strings.Contains(table.redacted, "REF00") || !strings.Contains(table.redacted, "Dòng nguồn") {
+			t.Fatal(table)
+		}
+		if err := a.linkStatement(ctx, user, d, &table); err != nil {
+			t.Fatal(err)
+		}
+		return table
+	}
+	d := finance.Empty()
+	table := load(owner, d)
+	if msg := table.preflight(doc, d); msg != "" {
+		t.Fatal(msg)
+	}
+	const args = `{"items":[{"sourceRow":2,"date":"2026-01-01","type":"expense","category":"Taxi","amount":50000},{"sourceRow":1,"date":"2026-01-01","type":"expense","category":"Ăn","amount":50000}]}`
+	for _, bad := range []string{strings.Replace(args, "2,", "1,", 1), strings.Replace(args, `"sourceRow":2,`, "", 1)} {
+		if _, msg := table.validateCall(&aiCall{Name: "record_transactions", Arguments: bad}, d); msg == "" {
+			t.Fatal("ambiguous binding")
+		}
+	}
+	call := aiCall{Name: "record_transactions", Arguments: args}
+	refs, msg := table.validateCall(&call, d)
+	if msg != "" || refs[0] != table.refs[1] || refs[1] != table.refs[0] || strings.Contains(call.Arguments, "sourceRow") {
+		t.Fatal(msg, refs)
+	}
+	action := aiAction{Name: call.Name, StatementRefs: refs}
+	if err := json.Unmarshal([]byte(call.Arguments), &action.Args); err != nil {
+		t.Fatal(err)
+	}
+	write := func(key string) error {
+		action.Args["requestKey"] = key
+		_, err := a.writeWithTurn(ctx, owner, action.Name, action.Args, nil, nil, &action)
+		return err
+	}
+	if err := write("stmt-first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("stmt-first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("stmt-second"); err == nil {
+		t.Fatal("reused reference accepted")
+	}
+	var raw []byte
+	if err := a.db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	d, err := finance.Decode(raw)
+	if err != nil || len(d.Transactions) != 2 || strings.Contains(string(raw), "REF00") {
+		t.Fatal(d, err)
+	}
+	table = load(owner, d)
+	if table.linked[refs[0]] != d.Transactions[0].ID || !strings.Contains(table.compare(d), "2 khớp mã") {
+		t.Fatal(table.compare(d))
+	}
+	d.Transactions[0].Amount++
+	if !strings.Contains(table.compare(d), "1 mã cần kiểm tra") || !strings.Contains(table.preflight(doc, d), "trùng") {
+		t.Fatal(table.compare(d))
+	}
+	if alt := load(other, finance.Empty()); len(alt.linked) > 0 || alt.refs[0] == table.refs[0] {
+		t.Fatal("cross-user reference")
+	}
+	if !strings.Contains(load(owner, finance.Empty()).compare(finance.Empty()), "2 mã cần kiểm tra") {
+		t.Fatal("deleted transactions must not silently reappear")
 	}
 }

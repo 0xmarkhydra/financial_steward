@@ -183,6 +183,10 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	if out, err := call(write, "reconcile_ledger", map[string]any{}); err != nil || out["activePairs"] != float64(2) || out["matched"] != true {
 		t.Fatal(out, err)
 	}
+	t.Run("statement references", func(t *testing.T) {
+		owner, _ := seed("statement@example.invalid", oauthReadScope)
+		testStatementRefs(t, a, owner, other)
+	})
 	t.Run("ledger lifecycle", func(t *testing.T) {
 		owner, _ := seed("ledger@example.invalid", oauthReadScope)
 		testLedger(t, a, owner)

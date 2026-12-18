@@ -1293,6 +1293,20 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	case "correct_transaction":
 		result["transactionIds"] = []any{args["transactionId"]}
 	}
+	if action != nil && len(action.StatementRefs) > 0 {
+		ids, ok := result["transactionIds"].([]string)
+		if !ok || len(ids) != len(action.StatementRefs) || (name != "record_transaction" && name != "record_transactions") {
+			return nil, fmt.Errorf("invalid statement references")
+		}
+		for i, ref := range action.StatementRefs {
+			if ref == "" {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO statement_refs(user_id,ref_hash,transaction_id) VALUES($1,$2,$3)", userID, ref, ids[i]); err != nil {
+				return nil, fmt.Errorf("cannot link statement reference")
+			}
+		}
+	}
 	raw, err = json.Marshal(result)
 	if err != nil {
 		return nil, fmt.Errorf("cannot serialize receipt")

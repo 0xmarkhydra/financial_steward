@@ -27,12 +27,13 @@ type aiCall struct {
 }
 
 type aiAction struct {
-	Name      string         `json:"name"`
-	Args      map[string]any `json:"arguments"`
-	Expires   int64          `json:"expires"`
-	Preview   []string       `json:"preview,omitempty"`
-	Revision  *int64         `json:"revision,omitempty"`
-	Signature string         `json:"signature"`
+	StatementRefs []string       `json:"statementRefs,omitempty"`
+	Name          string         `json:"name"`
+	Args          map[string]any `json:"arguments"`
+	Expires       int64          `json:"expires"`
+	Preview       []string       `json:"preview,omitempty"`
+	Revision      *int64         `json:"revision,omitempty"`
+	Signature     string         `json:"signature"`
 }
 
 func aiWritable(name string) bool {
@@ -95,6 +96,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				delete(props, "period")
 				props["bank"] = map[string]string{"type": "string", "description": "Bank or card label without the word thẻ"}
 				required = []string{}
+			}
+			if scope == "import" && name == "record_transaction" {
+				props["sourceRow"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12, "description": "Only for a numbered Dòng nguồn column: copy that row number. Never invent one."}
 			}
 			if name == "record_debt" {
 				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)

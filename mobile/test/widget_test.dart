@@ -29,6 +29,15 @@ void main() {
           'createdAt': '2020-01-01',
         },
     ];
+    h.b.data['debts'].add({
+      'name': 'Shinhan', 'id': 'loan', 'kind': 'bank',
+      'original': 50000000, 'balance': 48600000, 'minimum': 2000000,
+      'fixedPlan': {'months': 30, 'fees': 0, 'lastPayment': 2000000, 'estimatedAnnualRate': 14.63},
+      'dueDay': 25, 'createdAt': '2020-01-01',
+    });
+    h.b.data['payments'] = [
+      {'id':'pay', 'debtId':'loan', 'date':'2020-01-25', 'principal':1400000, 'interest':600000, 'fee':0},
+    ];
     h.module('debts');
     await t.pumpAndSettle();
     final badge = find.text('Lãi cao · 20%/năm');
@@ -40,6 +49,8 @@ void main() {
       lessThan(t.getTopLeft(find.text('Vay 19.5')).dy),
     );
     expect(h.b.items('debts').first['apr'], 19.5);
+    expect(find.text('≈ 14,63%/năm'), findsOneWidget);
+    expect(find.text('Lãi còn lại theo kế hoạch: 9.400.000 ₫'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

@@ -6,7 +6,50 @@ import (
 	"strings"
 )
 
+// FixedPlan is the agreed monthly cash flow at entry, not a principal allocation.
+type FixedPlan struct {
+	Months              int     `json:"months"`
+	LastPayment         float64 `json:"lastPayment"`
+	Fees                float64 `json:"fees"`
+	EstimatedAnnualRate float64 `json:"estimatedAnnualRate"`
+}
+
+func (p FixedPlan) Total(payment float64) float64 {
+	return float64(p.Months-1)*payment + p.LastPayment
+}
+
+// Nominal annual rate (12 × monthly IRR). Assume the first payment is a
+// month away. Without dated fee rows, allocate fees pro rata to installments.
+func (p FixedPlan) AnnualRate(principal, payment float64) float64 {
+	total := p.Total(payment)
+	if principal <= 0 || total-p.Fees <= principal {
+		return 0
+	}
+	net := (total - p.Fees) / total
+	lo, hi := 0.0, (total-p.Fees)/principal
+	for i := 0; i < 80; i++ {
+		r := (lo + hi) / 2
+		exponent := -float64(p.Months-1) * math.Log1p(r)
+		pv := net * (payment*(-math.Expm1(exponent))/r + p.LastPayment*math.Exp(exponent)/(1+r))
+		if pv > principal {
+			lo = r
+		} else {
+			hi = r
+		}
+	}
+	return math.Round(hi*120000) / 100
+}
+
 func ValidateInstallmentTerms(d Debt) error {
+	if p := d.FixedPlan; p != nil {
+		total := p.Total(d.Minimum)
+		if p.Months < 1 || p.Months > 600 || d.Kind == "card" || d.RepaymentType != "installment" ||
+			d.Original <= 0 || d.Minimum <= 0 || !amount(p.LastPayment) || p.LastPayment <= 0 ||
+			!amount(p.Fees) || !amount(total) || total-p.Fees < d.Original ||
+			(d.InterestFree && total-p.Fees != d.Original) || len(d.Installments) > 0 {
+			return fmt.Errorf("invalid fixed installment plan")
+		}
+	}
 	if len(d.Installments) > 600 {
 		return fmt.Errorf("too many installments")
 	}

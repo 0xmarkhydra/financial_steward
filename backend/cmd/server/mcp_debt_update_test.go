@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"strings"
 	"testing"
@@ -296,6 +297,59 @@ func TestSkipInstallmentEstimateNeedsUserIntent(t *testing.T) {
 		question := clarifyDebt(args, []aiMessage{{"assistant", "Bạn có muốn lưu trước?"}, {"user", tc.reply}})
 		if (question == "") != tc.skip || args["skipEstimate"] != nil {
 			t.Fatal(tc, question)
+		}
+	}
+}
+
+func TestAnnualRateAndRemainingInterest(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"requestKey": "loan-fixed", "name": "Shinhan", "kind": "bank", "amount": 50e6, "minimum": 2e6, "fixedPayment": 2e6, "remainingPayments": 30.0, "includedFees": 0.0, "repaymentType": "installment", "dueDay": 25.0}
+	if _, err := applyMCPWrite(&d, "record_debt", args, "loan", "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	if got := installmentAnswer(args); !strings.Contains(got, "14,63%/năm") {
+		t.Fatal(got)
+	}
+	if d.Debts[0].APR != 0 {
+		t.Fatal("estimate overwrote contract rate")
+	}
+	d.Debts[0].FixedPlan.EstimatedAnnualRate = 99
+	raw, _ := json.Marshal(d)
+	saved, err := finance.Decode(raw)
+	if err != nil || saved.Debts[0].FixedPlan.EstimatedAnnualRate != 14.63 {
+		t.Fatal(err, saved)
+	}
+	payment := map[string]any{"requestKey": "paid-fixed", "debtId": "loan", "principal": 1.4e6, "interest": 600000.0, "fee": 0.0}
+	if _, err := applyMCPWrite(&saved, "record_debt_payment", payment, "pay", "2026-01-25"); err != nil {
+		t.Fatal(err)
+	}
+	if left, ok := remainingInterest(saved.Debts[0], saved.Payments); !ok || left != 9.4e6 || saved.Debts[0].Balance != 48.6e6 {
+		t.Fatal(left, saved)
+	}
+	update := map[string]any{"requestKey": "annual-rate", "debtId": "loan", "reason": "theo hợp đồng", "confirmed": true, "apr": 12.5}
+	if _, err := applyMCPWrite(&saved, "update_debt", update, "unused", "2026-01-26"); err != nil {
+		t.Fatal(err)
+	}
+	v := saved.Debts[0]
+	if len(saved.Debts) != 1 || v.Balance != 48.6e6 || v.APR != 12.5 || v.FixedPlan == nil || !strings.Contains(debtReceiptTerms(v, ""), "12,5%/năm") {
+		t.Fatal(v)
+	}
+	args["apr"] = 12.0
+	if strings.Contains(installmentAnswer(args), "14,63%") {
+		t.Fatal("must prefer contractual rate")
+	}
+	for _, tc := range []struct {
+		months                             int
+		fixed, last, principal, fees, want float64
+	}{
+		{1, 100, 102, 100, 0, 24},
+		{2, 51, 51, 102, 0, 0},
+		{2, 51, 51, 100, 2, 0},
+		{2, 5100, 5050, 10000, 0, 12},
+	} {
+		p := finance.FixedPlan{Months: tc.months, LastPayment: tc.last, Fees: tc.fees}
+		if got := p.AnnualRate(tc.principal, tc.fixed); got != tc.want {
+			t.Fatal(tc, got)
 		}
 	}
 }

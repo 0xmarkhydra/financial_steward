@@ -3553,11 +3553,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? 'Ngày ${args['dueDay']}' : 'Ngày ${args['dueDay']} hằng tháng',
       ].join(' · '),
       if (!fixed || !hide) ...? (action['preview'] as List?)?.cast<String>(),
-      if (args['interestExpected'] == 0) 'Không tính lãi',
+      if (args['interestExpected'] == 0) 'Không tính lãi · 0%/năm',
       if (!fixed && args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
         'Chưa rõ tiền lãi',
       if (numOf(args['interestExpected']) > 0) 'Lãi ${cash(numOf(args['interestExpected']))}/tháng',
-      if ((args['apr'] as num? ?? 0) > 0) 'Lãi suất ${args['apr']}%/năm',
+      if ((args['apr'] as num? ?? 0) > 0)
+        'Lãi suất ${args['apr'].toString().replaceAll('.', ',')}%/năm'
+      else if (args['repaymentType'] == 'interest_only' && amount > 0 && numOf(args['interestExpected']) > 0)
+        'Lãi suất ≈ ${(numOf(args['interestExpected']) * 1200 / amount).toStringAsFixed(2).replaceAll('.', ',')}%/năm trên gốc ban đầu',
       if (args['cashReceived'] != null) 'Thực nhận ${cash(numOf(args['cashReceived']))}',
       if (args['minimumDue'] != null) 'Tối thiểu ${cash(numOf(args['minimumDue']))}',
       if (args['date'] != null && args['dueDate'] != null) 'Hạn ${args['dueDate']}',

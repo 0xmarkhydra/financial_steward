@@ -479,7 +479,7 @@ void main() {
         client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({'proposal': {
           'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '',
           'action': {'name': 'record_debt',
-            if (fixed) 'preview': ['Còn 30 kỳ · Tổng trả 60.000.000 ₫\nLãi còn lại: 10.000.000 ₫ · Phí: 0 ₫'],
+            if (fixed) 'preview': ['Còn 30 kỳ · Tổng trả 60.000.000 ₫\nLãi còn lại: 10.000.000 ₫ · Phí: 0 ₫\nLãi suất ≈ 14,63%/năm · Dư nợ giảm dần'],
             'arguments': {
             'name': 'Shinhan', 'lender': 'Shinhan', 'kind': 'bank',
             'repaymentType': 'installment', 'amount': 50000000,
@@ -502,6 +502,7 @@ void main() {
       if (fixed) {
         expect(find.textContaining('Cố định 2.000.000 ₫/tháng'), findsOneWidget);
         expect(find.textContaining('Lãi còn lại: 10.000.000 ₫'), findsOneWidget);
+        expect(find.textContaining('14,63%/năm'), findsOneWidget);
         expect(find.textContaining('Chưa rõ tiền lãi'), findsNothing);
       } else {
         expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25\nKhông tính lãi'), findsOneWidget);

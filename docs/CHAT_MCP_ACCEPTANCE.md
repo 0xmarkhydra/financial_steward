@@ -43,3 +43,9 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 - Gốc 50 triệu, mỗi kỳ 2 triệu, còn 30 kỳ bằng nhau không phí: tổng 60 triệu, lãi 10 triệu. Nếu kỳ cuối 1,5 triệu và tổng phí 500 nghìn thì tổng 59,5 triệu, lãi 9 triệu. Thiếu phí chỉ báo phần chênh và hỏi. Không chấp nhận số kỳ phân số, chênh âm hoặc miễn lãi mâu thuẫn với tổng trả.
 - Đề xuất thêm nợ hiển thị ước tính trước khi lưu. “Lưu trước” bỏ phần tính khi thiếu thông tin. Biên nhận là ảnh chụp tại thời điểm ghi, không tự coi số kỳ còn lại là lịch trả nợ chi tiết.
 - Giao dịch sổ và biên nhận trong chat cùng commit. Thử từ backend: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./...`. TestChatMCPConfirm chặn cập nhật lịch sử, kiểm tra rollback rồi gửi lại hai lần, chỉ ghi một khoản.
+
+### Lãi suất năm
+
+- Ưu tiên lãi suất hợp đồng do người dùng cung cấp. “Lãi suất khoản Shinhan theo hợp đồng là 12,5%/năm” cập nhật đúng ID sau xác nhận, không tạo nợ mới. Miễn lãi và chưa biết lãi suất là hai trạng thái khác nhau.
+- Với trả góp cố định theo tháng, ước tính lãi suất danh nghĩa năm bằng 12 lần lãi suất tháng sao cho giá trị hiện tại của các kỳ trả bằng dư gốc lúc lập kế hoạch. Giả định kỳ đầu sau một tháng và phí phân bổ theo số tiền từng kỳ. Không phải lãi suất hiệu dụng năm. 50 triệu, 30 kỳ 2 triệu, không phí: ≈ 14,63%/năm.
+- Lưu số tháng, số tiền kỳ cuối và tổng phí trong fixedPlan. Tính lại tỷ lệ từ điều kiện gốc khi tải. Khoản đã lưu thiếu dữ kiện không suy lãi suất từ mức tối thiểu. Lãi theo kế hoạch còn lại trừ đúng lãi đã trả, không trừ gốc/phí; đối chiếu lại khi tổng lãi hoặc phí vượt kế hoạch.

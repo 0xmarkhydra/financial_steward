@@ -395,7 +395,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			var debts []map[string]any
 			for _, v := range d.Debts {
 				if v.Balance > 0 {
-					debts = append(debts, map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestFree": v.InterestFree, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt})
+					debt := map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestFree": v.InterestFree, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt}
+					if v.FixedPlan != nil {
+						debt["estimatedAnnualRate"] = v.FixedPlan.EstimatedAnnualRate
+						if left, ok := remainingInterest(v, d.Payments); ok {
+							debt["plannedInterestRemaining"] = left
+						}
+					}
+					debts = append(debts, debt)
 				}
 			}
 			if len(debts) > 0 && len(debts) <= 30 {
@@ -678,6 +685,7 @@ const stewardTools = `
 - Khi đang nói về nợ, “tôi còn …” có thể là dư nợ, không được tự đổi số dư ví. Hỏi lại nếu chưa rõ. Đã có kế hoạch thì tra và dùng settle_cash_plan khi thực trả hoặc thực nhận, không tạo thêm giao dịch rời. Chỉ sửa/hủy đúng bản ghi đã tra. Lời nhắc không phải thanh toán.
 
 - Không lãi không đồng nghĩa trả linh hoạt. Trả góp 0% vẫn cần số tiền gốc mỗi kỳ và ngày trả; không hỏi ngày trả lãi. Với khoản đã xác nhận miễn lãi, tiền trả trừ vào gốc trừ phí được nói rõ. Không coi lời hứa hoặc dự định trả là đã thanh toán. Nếu người dùng chỉ sửa ngày hoặc mức lãi, giữ nguyên phần đã biết của đúng khoản đó. Khi có nhiều khoản trùng tên, hỏi để phân biệt trước khi sửa. “Không phải 3 triệu” không có nghĩa là miễn lãi.
+- Với nợ đã lưu, ưu tiên plannedInterestRemaining và lãi suất hợp đồng apr > 0; nếu không có apr, estimatedAnnualRate là %/năm ước tính trên dư nợ giảm dần, không phải lãi suất hợp đồng. Không lấy số kỳ ban đầu làm số kỳ hiện tại. Chỉ tính %/năm từ các kỳ theo tháng, giả định kỳ đầu sau một tháng, phí phân bổ theo số tiền mỗi kỳ. Không gán lãi ước tính vào apr. Khi người dùng bổ sung lãi suất hợp đồng (%/năm) cho khoản nợ đã có, tra đúng ID rồi dùng update_debt với apr, không tạo thêm khoản nợ. Nếu không rõ đơn vị tháng hay năm, hỏi trước.
 - Hỏi tính lãi trả góp: dùng estimate_installment_interest, không tạo nợ. Khi thêm nợ trả góp, truyền cùng dữ liệu cho record_debt. amount là dư gốc hiện tại, fixedPayment là khoản cố định cả gốc lãi phí, remainingPayments là số kỳ CÒN LẠI gồm kỳ cuối, lastPayment nếu kỳ cuối khác. Không suy fixedPayment từ mức tối thiểu, không suy số kỳ từ ngày trả. includedFees là tổng phí/bảo hiểm nằm trong các kỳ còn lại, chỉ điền 0 khi người dùng xác nhận không phí. Chưa biết thì bỏ trường đó và hỏi tiếp. Nếu người dùng muốn lưu trước hoặc không biết kỳ hạn, giữ minimum và bỏ các trường tính thử; không tự bỏ qua bước hỏi, không điền interestExpected=0 khi chưa rõ lãi. Không lấy lãi tổng làm lãi tháng hoặc lãi suất năm.
 - Với khoản vay không phải thẻ: ngân hàng, dư nợ và ngày trả chưa đủ xác định cách trả. Hỏi cách trả trước khi lập đề xuất: trả góp gốc và lãi, chỉ trả lãi hay linh hoạt. “15 hàng”, “ngày 15 hàng tháng” chỉ là ngày hạn. Không mặc định flexible, không suy từ tên ngân hàng hoặc khoản vay khác. Chỉ đặt repaymentType theo lời người dùng. Trả góp thì hỏi tổng mỗi kỳ (minimum), chỉ lãi thì hỏi tiền lãi mỗi tháng (interestExpected). Không lấy dư nợ làm tiền trả kỳ. Nếu đã có thông tin thì không hỏi lại. Khi người dùng bổ sung, giữ nguyên tên, dư nợ và ngày đã rõ. Nếu chưa biết số tiền kỳ, không tự tính từ lãi suất. Không nhầm nợ ngân hàng với sao kê thẻ hay tiền cho người khác vay.
 - “Đúng rồi” xác nhận thông tin ở lượt ngay trước, không tự cấp quyền ghi. Nếu đang bổ sung sao kê theo yêu cầu, giữ nguyên dữ kiện đã chốt khi sửa riêng tên thẻ hoặc ngày. Trong chat có resolve_card_statement, dùng ngay công cụ này với tên ngân hàng hoặc tên thẻ và dữ kiện đã biết, kể cả khi người dùng nói tiếp, sửa tên ngân hàng hoặc yêu cầu làm tiếp. Máy chủ tự tìm thẻ, đối chiếu sao kê và tạo đề xuất nếu chưa có thẻ. Không cần tra danh sách trước, không dựa vào lời từ chối công cụ cũ. Không ghi thành đã trả. Chỉ dùng khi người dùng muốn lưu, không dùng cho câu hỏi tra cứu. Không hỏi lại ngày hoặc tiền đã rõ.

@@ -24,7 +24,7 @@ func mcpExtraTools() []any {
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
 		if name == "record_debt" || name == "estimate_installment_interest" {
-			props["remainingPayments"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Remaining equal installments including the final one, not original term"}
+			props["remainingPayments"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Remaining MONTHLY installments including the final one, not original term. First payment in one month."}
 			props["fixedPayment"] = map[string]any{"type": "integer", "minimum": 1, "description": "Confirmed fixed total VND per period, not merely the minimum"}
 			props["lastPayment"] = money
 			props["includedFees"] = map[string]any{"type": "integer", "minimum": 0, "description": "Sum of all remaining fees and insurance included in payments; zero only if explicitly none"}
@@ -39,9 +39,9 @@ func mcpExtraTools() []any {
 	add("record_transaction", "Record actual income or expense only; never use for loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record actual principal received, including partial repayment. Resolve loan ID first.", map[string]any{"loanId": str, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
-	add("estimate_installment_interest", "Calculate remaining interest from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
+	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
 	add("record_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "dueDate": date, "minimumDue": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind"}, true)
-	add("update_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
+	add("update_debt", "apr is the explicit contractual annual percentage, never an estimate. Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "apr": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000}, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
 	add("set_card_statement", "Save confirmed card statement and chosen method for one due month. No cash movement; does not change live principal. For rollover, supply estimated service fee separately; bank minimum remains independently tracked.", map[string]any{"debtId": str, "period": str, "dueDate": date, "overdueDate": date, "statementBalance": money, "minimumDue": money, "method": enum("minimum", "rollover"), "rolloverFee": money}, []string{"debtId", "period", "dueDate", "statementBalance", "minimumDue", "method"}, true)
 	add("set_cash_opening", "Set the user-confirmed total cash, bank and wallet balance at the START of a specified day, before any transactions on that day. Never guess. Replaces the previous snapshot, not an income transaction.", map[string]any{"amount": money, "date": date}, []string{"amount", "date"}, true)
 	add("set_debt_installments", "Save exact contractual installments for an existing debt; no cash movement. Fee terms separately verified against the contract.", map[string]any{"debtId": str, "installments": map[string]any{"type": "array", "minItems": 1, "maxItems": 600, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"date": date, "principal": money, "interest": money, "fee": money}, "required": []string{"date", "principal", "interest", "fee"}}}}, []string{"debtId", "installments"}, true)
@@ -249,6 +249,9 @@ func clearDebtInterest(v *finance.Debt) error {
 	if v.RepaymentType == "interest_only" || (v.Kind != "installment" && v.RepaymentType != "installment" && len(v.Installments) == 0 && v.InterestExpected > 0 && v.Minimum == v.InterestExpected && v.DueDay == v.InterestDueDay) {
 		v.Minimum, v.DueDay, v.RepaymentType = 0, 0, "flexible"
 	}
+	if p := v.FixedPlan; p != nil && p.Total(v.Minimum)-p.Fees != v.Original {
+		v.FixedPlan = nil
+	}
 	v.InterestFree = true
 	v.APR, v.InterestExpected, v.InterestDueDay = 0, 0, 0
 	return nil
@@ -268,29 +271,42 @@ func fixedInterest(v *finance.Debt, amount, day float64) error {
 func debtReceiptTerms(v finance.Debt, quote string) string {
 	text := ""
 	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
-		return text + fmt.Sprintf("\nLãi: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
+		text += fmt.Sprintf("\nLãi: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
+		if v.APR > 0 {
+			return text + strings.Replace(fmt.Sprintf("\nLãi suất: %g%%/năm", v.APR), ".", ",", 1)
+		}
+		if v.Original > 0 {
+			text += strings.Replace(fmt.Sprintf("\nLãi suất ≈ %.2f%%/năm trên gốc ban đầu", v.Minimum*1200/v.Original), ".", ",", 1)
+		}
+		return text
 	}
 	if v.Minimum > 0 {
-		if quote != "" {
-			text += fmt.Sprintf("\nCố định: %s/tháng · ngày %d\n%s", vnd(v.Minimum), v.DueDay, quote)
+		if quote != "" || v.FixedPlan != nil {
+			text += fmt.Sprintf("\nCố định: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
+			if quote != "" {
+				text += "\n" + quote
+			}
 		} else {
 			text += fmt.Sprintf("\nTối thiểu: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
 		}
 	}
 	if v.APR > 0 {
-		return text + fmt.Sprintf("\nLãi suất: %g%%/năm", v.APR)
+		return text + strings.Replace(fmt.Sprintf("\nLãi suất: %g%%/năm", v.APR), ".", ",", 1)
 	}
 	if v.InterestExpected > 0 {
 		return text + "\nLãi dự kiến: " + vnd(v.InterestExpected)
 	}
 	if v.InterestFree {
 		if v.DueDay == 0 {
-			return text + "\nKhông tính lãi · Trả linh hoạt, không có hạn cố định"
+			return text + "\nKhông tính lãi · 0%/năm · Trả linh hoạt, không có hạn cố định"
 		}
-		return text + "\nKhông tính lãi"
+		return text + "\nKhông tính lãi · 0%/năm"
 	}
 	if quote != "" {
 		return text
+	}
+	if v.FixedPlan != nil {
+		return text + "\n" + annualRateText(v.FixedPlan)
 	}
 	return text + "\nChưa rõ tiền lãi"
 }
@@ -375,6 +391,13 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			}
 		}
 		v := finance.Debt{ID: recordID, Name: s("name"), Lender: s("lender"), Kind: s("kind"), Original: amount, Balance: amount, APR: n("apr"), Minimum: n("minimum"), DueDay: int(n("dueDay")), CreatedAt: date, Note: s("note"), Origin: s("origin"), CashReceived: n("cashReceived"), RepaymentType: s("repaymentType")}
+		if hasInstallmentQuote(args) {
+			last := n("lastPayment")
+			if args["lastPayment"] == nil {
+				last = v.Minimum
+			}
+			v.FixedPlan = fixedPlan(v.Original, v.Minimum, n("remainingPayments"), last, n("includedFees"))
+		}
 		if args["minimumDue"] != nil || args["dueDate"] != nil {
 			due, err := time.Parse("2006-01-02", s("dueDate"))
 			if err != nil || v.Kind != "card" || args["minimumDue"] == nil || v.DueDay != due.Day() || v.Minimum != 0 || v.Origin == "new_cash" {
@@ -415,6 +438,12 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			}
 			v := d.Debts[i]
 			changed := false
+			if args["apr"] != nil {
+				if n("apr") <= 0 || n("apr") > 1000 || args["interestExpected"] == float64(0) {
+					return nil, fmt.Errorf("invalid contractual annual rate")
+				}
+				v.APR, v.InterestFree, changed = n("apr"), false, true
+			}
 			if _, ok := args["name"]; ok {
 				if strings.TrimSpace(s("name")) == "" {
 					return nil, fmt.Errorf("debt name must not be empty")
@@ -530,6 +559,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				if err := json.Unmarshal(raw, &rows); err != nil {
 					return nil, err
 				}
+				v.FixedPlan = nil
 				v.Installments = rows
 			} else {
 				v.PayoffTerms = &finance.PayoffTerms{Percent: n("percent"), Verified: args["verified"] == true, Source: s("source")}
@@ -1118,6 +1148,11 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		for _, v := range next.Debts {
 			if v.ID == payment.DebtID {
 				result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\nGốc %s · Lãi %s · Phí %s\nDư gốc còn %s", v.Name, payment.Date, vnd(payment.Principal), vnd(payment.Interest), vnd(payment.Fee), vnd(v.Balance))
+				if v.FixedPlan != nil && v.Balance > 0 {
+					if left, ok := remainingInterest(v, next.Payments); ok {
+						result["debtReceipt"] = result["debtReceipt"].(string) + "\nLãi còn lại theo kế hoạch: " + vnd(left)
+					}
+				}
 				break
 			}
 		}

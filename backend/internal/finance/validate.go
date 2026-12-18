@@ -26,6 +26,7 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
+	FixedPlan        *FixedPlan      `json:"fixedPlan,omitempty"`
 	InterestFree     bool            `json:"interestFree,omitempty"`
 	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
 	Origin           string          `json:"origin,omitempty"`
@@ -196,7 +197,15 @@ func Decode(raw []byte) (Data, error) {
 	if err := dec.Decode(&extra); err != io.EOF {
 		return d, errors.New("invalid trailing JSON")
 	}
-	return d, d.Validate()
+	if err := d.Validate(); err != nil {
+		return d, err
+	}
+	for _, debt := range d.Debts {
+		if p := debt.FixedPlan; p != nil {
+			p.EstimatedAnnualRate = p.AnnualRate(debt.Original, debt.Minimum)
+		}
+	}
+	return d, nil
 }
 func amount(n float64) bool {
 	return !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 && n <= maxAmount && math.Trunc(n) == n

@@ -1,6 +1,28 @@
 package main
 
-import "fmt"
+import (
+	"financialsteward/backend/internal/finance"
+	"fmt"
+	"strings"
+)
+
+func fixedPlan(principal, payment, count, last, fees float64) *finance.FixedPlan {
+	p := &finance.FixedPlan{Months: int(count), LastPayment: last, Fees: fees}
+	p.EstimatedAnnualRate = p.AnnualRate(principal, payment)
+	return p
+}
+
+func annualRateText(p *finance.FixedPlan) string {
+	label := strings.Replace(fmt.Sprintf("%.2f", p.EstimatedAnnualRate), ".", ",", 1)
+	if p.EstimatedAnnualRate == 0 {
+		return "Lãi suất ước tính ≈ 0%/năm"
+	}
+	s := "Lãi suất ≈ " + label + "%/năm · Dư nợ giảm dần"
+	if p.Fees > 0 {
+		s += " (phí phân bổ theo số tiền mỗi kỳ)"
+	}
+	return s
+}
 
 // All amounts are whole VND. The quote describes the remaining contract,
 // never a bank payoff quote, a monthly interest charge or an APR.
@@ -37,7 +59,11 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	if args["interestExpected"] == float64(0) && interest != 0 {
 		return "", "Bạn nói không lãi nhưng tổng trả vẫn cao hơn gốc và phí. Kỳ cuối phải trả bao nhiêu?"
 	}
-	return summary + "\nLãi còn lại: " + vnd(interest) + " · Phí: " + vnd(fees), ""
+	summary += "\nLãi còn lại: " + vnd(interest) + " · Phí: " + vnd(fees)
+	if apr, _ := args["apr"].(float64); apr == 0 && args["interestExpected"] != float64(0) {
+		summary += "\n" + annualRateText(fixedPlan(principal, payment, count, last, fees))
+	}
+	return summary, ""
 }
 
 func hasInstallmentQuote(args map[string]any) bool {
@@ -53,4 +79,20 @@ func installmentAnswer(args map[string]any) string {
 		return summary + "\n" + question
 	}
 	return summary
+}
+
+// A changed contract or fees outside the plan need reconciliation.
+func remainingInterest(d finance.Debt, payments []finance.Payment) (float64, bool) {
+	p := d.FixedPlan
+	if p == nil || d.Balance <= 0 {
+		return 0, false
+	}
+	left, fees := p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
+	for _, payment := range payments {
+		if payment.DebtID == d.ID {
+			left -= payment.Interest
+			fees -= payment.Fee
+		}
+	}
+	return left, left >= 0 && fees >= 0
 }

@@ -158,6 +158,11 @@ func run() error {
 	addr := ":" + getenv("PORT", "8080")
 	log.Printf("Financial Steward API listening on %s", addr)
 	srv := &http.Server{Addr: addr, Handler: a.middleware(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	if getenv("FINANCE_BACKFILL", "1") == "1" {
+		worker, stop := context.WithCancel(context.Background())
+		defer stop()
+		go a.backfillBooks(worker)
+	}
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {

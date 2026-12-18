@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"financialsteward/backend/internal/finance"
+	"log"
 	"maps"
 	"math/big"
 	"strings"
+	"time"
 )
 
 // Each component is one balanced VND pair. Only actual events generate pairs.
@@ -257,8 +259,17 @@ func (a *server) checkLedger(ctx context.Context, user string) (ledgerCheck, err
 	if err != nil {
 		return result, err
 	}
+	result, err = verifyBook(ctx, tx, user, result.Revision, d)
+	if err != nil || !result.Matched {
+		return result, err
+	}
+	return result, tx.Commit()
+}
+
+func verifyBook(ctx context.Context, tx *sql.Tx, user string, revision int64, d finance.Data) (ledgerCheck, error) {
+	result := ledgerCheck{Revision: revision}
 	want := postings(d)
-	if err = ensureLedger(ctx, tx, user, result.Revision, func() book { return want }); err != nil {
+	if err := ensureLedger(ctx, tx, user, result.Revision, func() book { return want }); err != nil {
 		return result, err
 	}
 	b, err := readLedger(ctx, tx, user)
@@ -275,5 +286,69 @@ func (a *server) checkLedger(ctx context.Context, user string) (ledgerCheck, err
 	default:
 		result.Message = "Đã đối soát **" + formatCount(result.Pairs) + " bút toán**. Biến động tiền, dư nợ và khoản phải thu khớp với sổ. Chưa đối chiếu với ngân hàng."
 	}
-	return result, tx.Commit()
+	return result, nil
+}
+
+// One pass in primary-key order per deployment. Each book commits independently;
+// busy accounts stay on the foreground fallback or the next deployment.
+func (a *server) backfillBooks(ctx context.Context) {
+	cursor := "00000000-0000-0000-0000-000000000000"
+	done, failed := 0, 0
+	defer func() { log.Printf("financial backfill: ready=%d failed=%d", done, failed) }()
+	for ctx.Err() == nil {
+		step, cancel := context.WithTimeout(ctx, 30*time.Second)
+		user, err := a.backfillNext(step, cursor)
+		cancel()
+		if err != nil {
+			failed++
+		} else if user != "" {
+			done++
+		}
+		if user == "" {
+			return
+		}
+		cursor = user
+	}
+}
+
+func (a *server) backfillNext(ctx context.Context, cursor string) (string, error) {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var user string
+	var revision int64
+	var raw []byte
+	var rebuild bool
+	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.revision,s.data,
+ (i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 1)
+ FROM financial_states s LEFT JOIN spend_index i USING(user_id)
+ LEFT JOIN ledger_checkpoint l USING(user_id)
+ WHERE s.user_id>$1 AND s.revision>0 AND
+ (l.revision IS DISTINCT FROM s.revision OR i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 1)
+ ORDER BY s.user_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, cursor).Scan(&user, &revision, &raw, &rebuild)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	d, err := finance.Decode(raw)
+	if err != nil {
+		return user, err
+	}
+	report, err := verifyBook(ctx, tx, user, revision, d)
+	if err != nil {
+		return user, err
+	}
+	if !report.Matched {
+		return user, errors.New("ledger mismatch")
+	}
+	if rebuild {
+		if err = syncSpendIndex(ctx, tx, user, revision, nil, d.CashTransactions(), true); err != nil {
+			return user, err
+		}
+	}
+	return user, tx.Commit()
 }

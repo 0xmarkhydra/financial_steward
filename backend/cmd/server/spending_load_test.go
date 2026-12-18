@@ -31,6 +31,33 @@ func TestSpendingLoad(t *testing.T) {
 	db.SetMaxOpenConns(15)
 	for _, size := range []int{100, 10000, 100000} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			t.Run("prepared", func(t *testing.T) {
+				owner, want := seedSpending(t, db, size, today, 40000)
+				if _, err := db.Exec("UPDATE financial_states SET revision=1 WHERE user_id=$1", owner); err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				a.backfillBooks(ctx)
+				prep := time.Since(start)
+				var ready bool
+				if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM ledger_checkpoint l JOIN spend_index i USING(user_id) WHERE l.user_id=$1 AND l.revision=1 AND i.revision=1 AND i.path_version=1)", owner).Scan(&ready); err != nil || !ready {
+					t.Fatal("missing checkpoints", err)
+				}
+				start = time.Now()
+				_, card, err := a.spendReply(ctx, owner, spendCommand{"query", "month", "ăn ngoài > đồ uống", 0}, now)
+				read := time.Since(start)
+				if err != nil || card == nil || card.Amount == nil || *card.Amount != want {
+					t.Fatal(card, err)
+				}
+				start = time.Now()
+				if _, err := a.writeMCP(ctx, owner, "record_transaction", map[string]any{"requestKey": "prepared-1", "category": "Ăn ngoài > Cacao", "amount": float64(1000), "date": today, "type": "expense"}, nil); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("background=%v first read=%v first write=%v", prep, read, time.Since(start))
+				if report, err := a.checkLedger(ctx, owner); err != nil || !report.Matched || report.Revision != 2 || report.Pairs != size-samples {
+					t.Fatal(report, err)
+				}
+			})
 			t.Run("mixed", func(t *testing.T) { mixedSpending(t, &a, size, now) })
 			owner, want := seedSpending(t, db, size, today, 40000)
 			read := func() {

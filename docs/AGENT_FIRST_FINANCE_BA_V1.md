@@ -132,3 +132,17 @@ Trong backend: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/ser
 Chỉ áp dụng cho record_transaction hoặc record_transactions không chỉ định ví và có ledger_checkpoint cùng phiên bản sổ, spend_index chưa tạo hoặc cùng phiên bản và path_version=1. Sau khi khóa sổ, Go chỉ tải version và preferences, kiểm tra dòng mới. PostgreSQL kiểm giới hạn 100.000 giao dịch và ID trên cả transactions và transfers ngay trong UPDATE. Ghi ví mặc định không tạo tên ví mới. Ví chỉ định, thay đổi có liên kết và mốc lệch vẫn phải đọc đủ sổ. Nếu logic kiểm tra sau này phụ thuộc thêm lịch sử, phải cập nhật điều kiện này hoặc tắt đường ghi tăng dần.
 
 Đã từ chối dòng 100.001, không tạo biên nhận hay bút toán; hai tài khoản đối soát đúng. Đọc lần đầu 1,62–1,79 giây, ghi lần đầu 1,10–1,34 giây vẫn vượt mục tiêu. Chưa đo trên staging. PostgreSQL vẫn ghi lại JSONB.
+
+### Chuẩn bị sổ cũ và lần truy vấn đầu · 19/12/2026
+
+Thay đổi so với phép đo trước: API chạy một lượt nền sau migration. Sổ đã ghi (revision > 0) thiếu mốc bút toán hoặc thiếu/chậm chỉ mục chi sẽ được khóa từng tài khoản với SKIP LOCKED. Đọc lại các bút toán, so với nguồn JSONB và đối soát biến động tiền, nợ, phải thu trước khi commit. Không ghi vào financial_states, không đổi revision, không tạo giao dịch hoặc cảnh báo. Một sổ lỗi rollback riêng. Sổ đang khóa có thể đợi đến lần triển khai sau; truy vấn và ghi vẫn có đường xử lý tại chỗ. Lần ghi đầu vào sổ chưa có chỉ mục tạo chỉ mục trong cùng giao dịch. Ghi tăng dần chỉ dùng khi **cả hai** mốc khớp.
+
+Trong backend: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestSpendingLoad$/^(100|10000|100000)$/^prepared$' -v -count=1`. Mỗi sổ mô phỏng revision 1, chưa có mốc, số dòng bằng cỡ thử trừ 21. Một mẫu mỗi cỡ, ms, không phải p95. Truy vấn sau khi chuẩn bị xong, không tính HTTP; nếu truy vấn trùng lúc khóa sổ vẫn có thể chờ.
+
+| Cỡ thử | Chuẩn bị nền | Đọc đầu | Ghi đầu |
+|---:|---:|---:|---:|
+|100|5,71|0,99|1,54|
+|10.000|178,29|6,13|9,69|
+|100.000|2.560,82|59,15|118,24|
+
+TestBookBackfill kiểm tra bỏ qua sổ đang khóa, rollback khi lỗi chỉ mục, chạy lại sau khi hết lỗi, không ghi trùng, từ chối công bố chỉ mục khi bút toán lệch.

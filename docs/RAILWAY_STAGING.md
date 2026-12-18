@@ -47,3 +47,6 @@ On iPhone, open the staging website in Safari, use Share > Add to Home Screen, l
 - Do not automatically connect the API service to GitHub without first setting its repo root to `/backend`; current deployments use explicit `railway up` to avoid a broken root-path build.
 - API integration tests use synthetic accounts only; device-specific installation, notifications and accessibility still need testing.
 - `APP_ENV=production` on staging enables server security checks but does not mean production approval.
+### Chuẩn bị dữ liệu tài chính
+
+Mặc định API chạy một lượt sau khi khởi động. Xem log `financial backfill: ready=N failed=M`: ready chỉ đếm sổ cần xử lý và đã commit trong lượt này, không đếm sổ đã khớp mốc hoặc đang khóa. failed gồm lỗi đọc/ghi, timeout và đối soát. Không ghi ID hoặc số tiền trong dòng này. Giới hạn 30 giây mỗi tài khoản, xử lý tuần tự. Chạy lại bằng khởi động lại API; muốn dừng tác vụ nền đặt `FINANCE_BACKFILL=0` rồi triển khai lại. Không xóa checkpoint hoặc ledger_pairs. Tắt tác vụ không tắt đối soát và cập nhật chỉ mục trong đường ghi thông thường.

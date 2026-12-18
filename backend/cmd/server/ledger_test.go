@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPostings(t *testing.T) {
@@ -163,5 +165,76 @@ func testLedger(t *testing.T, a *server, owner string) {
 	var n int
 	if err := a.db.QueryRow("SELECT count(*) FROM ledger_pairs WHERE user_id=$1", owner).Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestBookBackfill(t *testing.T) {
+	_, url := reminderTestServer(t)
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := server{db: db}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seed := func(amount float64) string {
+		owner, _ := seedSpending(t, db, samples+2, "2026-12-18", amount)
+		if _, err := db.Exec("UPDATE financial_states SET revision=3 WHERE user_id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		return owner
+	}
+	busy, broken, healthy := seed(1000), seed(2000), seed(3000)
+	// A failing index insert must also roll back the new ledger snapshot.
+	if _, err := db.Exec("ALTER TABLE spend_items ADD CONSTRAINT reject_one CHECK(amount<>2000)"); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback()
+	if _, err = lock.ExecContext(ctx, "SELECT 1 FROM financial_states WHERE user_id=$1 FOR UPDATE", busy); err != nil {
+		t.Fatal(err)
+	}
+	check := func(owner string, amount int) {
+		t.Helper()
+		var rev, ledger, index, pairs, total, journal int
+		err := db.QueryRowContext(ctx, `SELECT s.revision,coalesce(l.revision,0),coalesce(i.revision,0),
+		 (SELECT count(*) FROM ledger_pairs WHERE user_id=$1),
+		 (SELECT coalesce(sum(amount),0) FROM spend_items WHERE user_id=$1),
+		 (SELECT count(*) FROM financial_journal WHERE user_id=$1)
+		 FROM financial_states s LEFT JOIN ledger_checkpoint l USING(user_id)
+		 LEFT JOIN spend_index i USING(user_id) WHERE s.user_id=$1`, owner).Scan(&rev, &ledger, &index, &pairs, &total, &journal)
+		if err != nil || rev != 3 || journal != 0 || total != amount || amount == 0 && (ledger != 0 || index != 0 || pairs != 0) || amount > 0 && (ledger != 3 || index != 3 || pairs != 1) {
+			t.Fatal(err, rev, ledger, index, pairs, total, journal)
+		}
+	}
+	a.backfillBooks(ctx)
+	check(busy, 0)
+	check(broken, 0)
+	check(healthy, 3000)
+	if err = lock.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("ALTER TABLE spend_items DROP CONSTRAINT reject_one"); err != nil {
+		t.Fatal(err)
+	}
+	a.backfillBooks(ctx)
+	a.backfillBooks(ctx)
+	check(busy, 1000)
+	check(broken, 2000)
+	check(healthy, 3000)
+	if _, err = db.Exec("UPDATE ledger_pairs SET amount=amount+1 WHERE user_id=$1", broken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("DELETE FROM spend_index WHERE user_id=$1", broken); err != nil {
+		t.Fatal(err)
+	}
+	a.backfillBooks(ctx)
+	var count int
+	if err = db.QueryRow("SELECT count(*) FROM spend_index WHERE user_id=$1", broken).Scan(&count); err != nil || count != 0 {
+		t.Fatal("unreconciled book published", count, err)
 	}
 }

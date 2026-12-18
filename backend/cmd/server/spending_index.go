@@ -84,8 +84,7 @@ type spendItem struct {
 	Refund                    bool
 }
 
-// Called with the financial_states row locked. Existing accounts backfill only
-// once. A stale revision (e.g. after a rollback) forces a full rebuild.
+// Called with the financial_states row locked. A stale revision forces a rebuild.
 func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, old, next []finance.Transaction, rebuild bool) error {
 	before := make(map[string]finance.Transaction, len(old))
 	if rebuild {
@@ -275,7 +274,9 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	var indexed int64
 	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=1 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		// The compact append path requires a current index. A missing index
+		// therefore always has the complete after image available.
+		return nil, syncSpendIndex(ctx, tx, owner, rev, nil, after.CashTransactions(), true)
 	}
 	if err != nil {
 		return nil, err

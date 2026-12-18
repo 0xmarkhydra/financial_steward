@@ -118,7 +118,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if calls == 1 {
+		if calls <= 3 { // First request fails twice, second recovers on retry.
 			w.WriteHeader(502)
 			return
 		}
@@ -145,7 +145,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 			t.Fatalf("request %d status = %d, want %d", i, out.Code, want)
 		}
 	}
-	if calls != dailyAIRequests+1 {
+	if calls != dailyAIRequests+3 {
 		t.Fatalf("upstream calls = %d, wrong daily cap", calls)
 	}
 }

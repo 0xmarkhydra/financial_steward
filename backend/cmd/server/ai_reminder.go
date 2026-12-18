@@ -918,17 +918,31 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	if err != nil {
 		return result, invalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return result, invalid
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
-	if err != nil {
-		return result, invalid
+	var res *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return result, invalid
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		res, err = client.Do(req)
+		if err != nil {
+			return result, invalid
+		}
+		// Retry only the model request, before parsing any content or executing tools.
+		transient := res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504
+		if attempt > 0 || !transient || res.Header.Get("Retry-After") != "" {
+			break
+		}
+		res.Body.Close()
+		select {
+		case <-ctx.Done():
+			return result, invalid
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {

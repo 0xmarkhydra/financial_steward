@@ -456,8 +456,8 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 		requestContext := r.Context()
 		if r.URL.Path == "/api/v1/ai/reminder-proposal" || r.URL.Path == "/api/v1/ai/chat" {
 			var cancelRequest context.CancelFunc
-			// Tool-assisted answers may make two 20-second provider calls.
-			if r.Header.Get("Accept") == "application/x-ndjson" {
+			// A lookup followed by a model reply needs the same budget with or without streaming.
+			if r.URL.Path == "/api/v1/ai/chat" || r.Header.Get("Accept") == "application/x-ndjson" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 				requestContext, cancelRequest = context.WithTimeout(requestContext, 42*time.Second)
 			} else {

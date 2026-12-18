@@ -3188,7 +3188,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 dictating
                                     ? 'Dừng nghe'
                                     : mic
-                                    ? 'Nhập bằng giọng nói'
+                                    ? 'Cú lắng nghe'
                                     : 'Gửi tin nhắn',
                             onPressed:
                                 aiBusy
@@ -3197,8 +3197,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ? dictate
                                     : () => ask(value.text),
                             style: IconButton.styleFrom(
-                              backgroundColor:
-                                  dictating ? red : const Color(0xff673ee3),
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size.square(48),
+                              backgroundColor: dictating
+                                  ? red
+                                  : mic
+                                  ? (dark ? const Color(0xff302952) : const Color(0xfff1edff))
+                                  : const Color(0xff673ee3),
                               foregroundColor: Colors.white,
                               disabledBackgroundColor: chatLine,
                               disabledForegroundColor: chatMuted,
@@ -3208,14 +3213,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   MediaQuery.disableAnimationsOf(context)
                                       ? Duration.zero
                                       : const Duration(milliseconds: 160),
-                              child: Icon(
-                                dictating
-                                    ? Icons.stop_rounded
-                                    : mic
-                                    ? Icons.mic_none_rounded
-                                    : Icons.arrow_upward_rounded,
-                                key: ValueKey((mic, dictating)),
-                              ),
+                              child: mic && !dictating
+                                  ? Image.asset(
+                                      'assets/cu-listen.png',
+                                      width: 44,
+                                      height: 44,
+                                      excludeFromSemantics: true,
+                                    )
+                                  : Icon(
+                                      dictating ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                                      key: ValueKey(dictating),
+                                    ),
                             ),
                           ),
                         );

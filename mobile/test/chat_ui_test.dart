@@ -733,11 +733,11 @@ void main() {
 
   testWidgets('kiểm tra bản nháp trước khi gửi và đọc tiền không kèm Markdown', (t) async {
     await openAssistant(t);
-    expect(find.byTooltip('Nhập bằng giọng nói'), findsOneWidget);
+    expect(find.byTooltip('Cú lắng nghe'), findsOneWidget);
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Còn 8 triệu');
     await t.pumpAndSettle();
     expect(find.byTooltip('Gửi tin nhắn'), findsOneWidget);
-    expect(find.byTooltip('Nhập bằng giọng nói'), findsNothing);
+    expect(find.byTooltip('Cú lắng nghe'), findsNothing);
     expect(t.state<Home>(find.byType(Steward)).chat, isEmpty);
     expect(spokenReply('Còn **8.500.000₫**'), 'Còn 8500000 đồng');
   });

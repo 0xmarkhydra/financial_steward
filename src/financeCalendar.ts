@@ -33,11 +33,15 @@ const monthDue=(month:string,day:number)=>{
  * Rollover amount is NOT assumed to be outgoing cash.
  */
 export function financeCalendarEvents(data:FinanceData,month:string,asOf=localISO()):CalendarEvent[]{
- data=loansThrough(phuongThrough(data,asOf),asOf);
+ const recorded=data.transactions;
+ data=loansThrough(phuongThrough(data,asOf),asOf,true);
  const events:CalendarEvent[]=[];
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return events;
  const push=(e:CalendarEvent)=>events.push(e);
  for(const debt of data.debts){
+  if(debt.createdAt<=asOf&&debt.origin==='new_cash'&&debt.cashReceived&&monthKey(debt.createdAt)===month)
+   push({id:'disbursement:'+debt.id,date:debt.createdAt,title:'Giải ngân: '+debt.name,amount:debt.cashReceived,
+    kind:'actual-in',source:'debt',target:'debts',addToExpected:false,detail:'Tiền vay thực nhận, không phải thu nhập.'});
   const rate=annualLabel(debt)+' · ';
   if(debt.cardStatements?.length){
    const s=debt.cardStatements.find(row=>row.period===month);
@@ -102,7 +106,7 @@ export function financeCalendarEvents(data:FinanceData,month:string,asOf=localIS
   push({id:'plan:'+plan.id,date:plan.dueDate,title:plan.title,amount:plan.amount,
    kind:plan.status==='completed'?'completed':plan.direction==='in'?'planned-in':'planned-out',
    source:'cash-plan',target:'calendar',addToExpected:plan.status==='planned',
-   detail:plan.status==='completed'?(plan.linkedTransactionId&&!data.transactions.some(t=>t.id===plan.linkedTransactionId)?'Giao dịch liên kết đã bị xóa, cần đối soát lại.':'Đã đánh dấu hoàn thành. Kiểm tra dòng tiền thực tế liên kết.'):plan.note||'Khoản dự kiến, chưa phải giao dịch thực.'});
+   detail:plan.status==='completed'?(plan.linkedTransactionId&&!recorded.some(t=>t.id===plan.linkedTransactionId)?'Giao dịch liên kết đã bị xóa, cần đối soát lại.':'Đã đánh dấu hoàn thành. Kiểm tra dòng tiền thực tế liên kết.'):plan.note||'Khoản dự kiến, chưa phải giao dịch thực.'});
  }
  for(const l of data.receivables||[]){
   const remaining=l.amount-total(l.receipts.map(p=>p.amount));

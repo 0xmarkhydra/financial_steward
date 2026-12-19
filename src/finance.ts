@@ -15,13 +15,16 @@ export const thisMonth = () => localISO().slice(0,7);
 export const addMonths = (month: string, offset: number) => { const [year,m]=month.split('-').map(Number); const d=new Date(year,m-1+offset,1);return monthKey(localISO(d)); };
 export const total = (xs: number[]) => xs.reduce((a,b)=>a+b,0);
 // Read-only projection: imported balances already deducted every payment.
-export function loansThrough(data:FinanceData,asOf=localISO()):FinanceData {
+export function loansThrough(data:FinanceData,asOf=localISO(),includePlanned=false):FinanceData {
   const future=new Map<string,number>();
   for(const p of data.payments)if(p.date>asOf)future.set(p.debtId,(future.get(p.debtId)??0)+p.principal);
-  if(!future.size&&!data.receivables?.some(l=>l.date>asOf||l.receipts.some(p=>p.date>asOf)))return data;
+  for(const t of data.transactions)if(t.cardId&&t.date>asOf)future.set(t.cardId,(future.get(t.cardId)??0)-spending(t));
+  for(const l of data.receivables??[])if(l.cardId&&l.date>asOf)future.set(l.cardId,(future.get(l.cardId)??0)-l.amount);
   return {...data,
     payments:data.payments.filter(p=>p.date<=asOf),
-    debts:data.debts.map(d=>future.has(d.id)?{...d,balance:d.balance+future.get(d.id)!}:d),
+    transactions:data.transactions.filter(t=>t.date<=asOf),
+    transfers:data.transfers?.filter(t=>t.date<=asOf),
+    debts:data.debts.filter(d=>includePlanned||d.createdAt<=asOf).map(d=>future.has(d.id)?{...d,balance:d.balance+future.get(d.id)!}:d),
     receivables:data.receivables?.filter(l=>l.date<=asOf).map(l=>({...l,receipts:l.receipts.filter(p=>p.date<=asOf)}))
   };
 }
@@ -186,9 +189,9 @@ export function forecast(debts:Debt[], income:number, essentials:number, reserve
   }
   return unavailable('Chưa thể trả hết trong 50 năm với ngân sách này.');
 }
-export function spendByCategory(data:FinanceData,month:string) {
+export function spendByCategory(data:FinanceData,month:string,asOf=localISO()) {
   const sums=new Map<string,number>();
-  cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+spending(t)));
+  cashTransactions(data).filter(t=>t.date<=asOf&&spending(t)&&monthKey(t.date)===month).forEach(t=>sums.set(t.category,(sums.get(t.category)||0)+spending(t)));
   return [...sums.entries()].map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
 }
 export function lastMonths(data:FinanceData,month:string,count=6) {return Array.from({length:count},(_,i)=>{const m=addMonths(month,i-count+1);return {month:m,label:m.split('-').reverse().join('/'),...monthStats(data,m)};});}

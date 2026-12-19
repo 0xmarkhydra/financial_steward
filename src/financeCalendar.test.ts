@@ -29,6 +29,25 @@ describe('finance calendar — cash obligations & daily spending',()=>{
   d.debts[0].fixedPlan!.firstDueDate='2027-01-30';
   expect(()=>parseData(d)).toThrow();
  });
+ it('reverses future card activity once and counts disbursement as cash, not earnings',()=>{
+  const d=base(),date='2027-02-15',before='2027-02-14',month='2027-02';
+  d.debts=[{...loan,id:'c',kind:'card',balance:140000},{...loan,origin:'new_cash',createdAt:date,cashReceived:500000}];
+  d.transactions=[
+   {id:'t',date,cardId:'c',type:'expense',category:'Ăn',amount:40000,note:''},
+   {id:'r',date,cardId:'c',type:'income',category:'Ăn',amount:10000,refundOf:'t',note:''},
+   {id:'i',date,type:'income',category:'Khác',amount:20000,note:''}
+  ];
+  d.receivables=[{id:'a',date,cardId:'c',borrower:'An',amount:10000,note:'',receipts:[]}];
+  d.transfers=[{id:'f',date,amount:50000,fee:1000,from:'A',to:'B'}];
+  expect(financeCalendarEvents(d,month,before).some(e=>e.id==='debt:loan:'+month)).toBe(true);
+  const view=loansThrough(d,before);
+  expect(loansThrough(view,before).debts).toMatchObject([{balance:100000}]);
+  expect(monthStats(d,month,before)).toMatchObject({income:0,expense:0,remaining:0});
+  expect(calendarTotals(financeCalendarEvents(d,month,before))).toMatchObject({actualIn:0,actualOut:0,livingExpense:0});
+  expect(calendarTotals(financeCalendarEvents(d,month,date))).toMatchObject({actualIn:520000,actualOut:1000,livingExpense:31000,otherIncome:20000});
+  expect(monthStats(d,month,date)).toMatchObject({income:20000,expense:31000,remaining:519000});
+  expect(d.debts[0].balance).toBe(140000);
+ });
  it('keeps future settlements out of debt, receivables and reminders until cash moves',()=>{
   const d=base();
   d.debts=[{...loan,original:1000000,balance:0,minimum:1000000,interestDueDay:undefined,interestExpected:undefined}];

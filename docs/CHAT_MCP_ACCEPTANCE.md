@@ -7,6 +7,10 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → xác nhận rồi đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
 - Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
 
+## Ảnh thanh toán tự ghi
+- Ảnh và chữ OCR ở trên máy. API chỉ nhận mã do app tạo, ngày, số tiền và danh mục của mỗi khoản cùng tài khoản và phiên bản sổ. Mã có thể khác nhau giữa thiết bị. Nếu trùng ngày và số tiền với dòng tiền trong sổ hoặc trong lô, không tự ghi lô đó. Không gộp hai giao dịch thật: người dùng có thể làm rõ trong chat. Kiểm thử PostgreSQL từ backend: `MCP_TEST_LOCAL_POSTGRES=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestMCPPostgresIntegration$/^ledger_lifecycle$' -count=1`.
+- 19/12/2026, API staging `d713be5`, tài khoản tạm đã xóa: 10 khoản khác số tiền, 10 thẻ chi đúng dấu và ID trong phản hồi và khi tải lại chat. Gửi phiên bản cũ, lô có một khoản mới và một khoản nghi trùng với sổ, lô có hai khoản giống nhau đều trả 409. Sổ giữ nguyên 10 dòng, revision 1. Thử từ dữ liệu sau nhận diện, không thay thế kiểm thử PhotoKit.
+
 ## Lãi suất khoản vay
 - 50 triệu, tối thiểu 2 triệu/tháng, ngày 25: hỏi mức trả cố định, số kỳ và phí; không suy ra 25 kỳ hoặc 0%.
 - Khoản vay có gốc ban đầu 50 triệu, lãi dự kiến 500 nghìn/tháng: nếu chưa có hợp đồng hoặc lịch chi tiết, hiển thị ≈ 12%/năm trên gốc ban đầu. Không dùng dư gốc sau khi trả một phần làm mẫu số.

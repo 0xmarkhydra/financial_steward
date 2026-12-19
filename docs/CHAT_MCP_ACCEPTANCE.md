@@ -79,6 +79,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 ## Tính lãi trả góp
 
 - Hỏi thử qua chat hoặc MCP `estimate_installment_interest` không thay đổi sổ. Dư gốc hiện tại khác tiền vay ban đầu; ngày đến hạn không phải số kỳ. Không suy mức trả cố định từ mức tối thiểu.
+- 19/12/2026, kiểm thử AI trực tiếp bằng tài khoản tạm: chat gọi công cụ tính lãi ba lượt. Shinhan 50 triệu, 20 kỳ × 2 triệu không phí: báo không khớp. “Nhầm, 30 kỳ”: 14,63%/năm. Kỳ cuối 1 triệu, đã gồm phí 50 nghìn mỗi kỳ: 11,30%/năm, lãi 7,5 triệu, phí 1,5 triệu. Revision không đổi. Đặt và xem lại nhắc Ăn uống 150 nghìn/ngày bằng spending_alert. Đã xóa tài khoản thử.
 - Tổng trả còn lại = (số kỳ còn lại − 1) × số tiền cố định + kỳ cuối. Lãi còn lại = tổng trả − dư gốc − tổng phí/bảo hiểm nằm trong các kỳ đó. Không quy đổi thành APR, không ghi lãi thành giao dịch, không tự phân bổ gốc/lãi từng kỳ.
 - Gốc 50 triệu, mỗi kỳ 2 triệu, còn 30 kỳ bằng nhau không phí: tổng 60 triệu, lãi 10 triệu. Nếu kỳ cuối 1,5 triệu và tổng phí 500 nghìn thì tổng 59,5 triệu, lãi 9 triệu. Thiếu phí chỉ báo phần chênh và hỏi. Không chấp nhận số kỳ phân số, chênh âm hoặc miễn lãi mâu thuẫn với tổng trả.
 - Đề xuất thêm nợ hiển thị ước tính trước khi lưu. “Lưu trước” bỏ phần tính khi thiếu thông tin. Biên nhận là ảnh chụp tại thời điểm ghi, không tự coi số kỳ còn lại là lịch trả nợ chi tiết.

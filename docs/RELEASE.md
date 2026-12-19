@@ -89,6 +89,7 @@
 
 ## Code Push cho Cú (từ 1.0.0+33)
 
+- 19/12/2026: stable 125 iOS và Android cho `1.0.0+34` (`cba05fb`, main `791a280`). Khi đăng nhập, chat số dư và chi tiêu dùng AI sau khi đồng ý chia sẻ, kể cả câu hỏi tiếp. Bản dùng thử giữ tra cứu ngoại tuyến. Kiểm thử Flutter bản 34: 192 đạt. iOS dùng lại 54,7% mã Dart; chưa đo hiệu năng máy thật. API cần hỗ trợ query_balance, query_spending và set_current_balance.
 - 19/12/2026: stable 124 iOS và Android cho `1.0.0+34` (`f127345`, main `91f5f8a`, API `70925d4`, migration 030). Quản lý phiên web và phiên cũ, kiểm tra state và nonce Apple cho từng lượt. Đã thử thu hồi phiên web riêng trên API, giữ phiên di động. 192 kiểm thử bản 34 và 198 trên main đạt; sau khi dùng lại biểu tượng có sẵn trên 34, hai kiểm thử Apple và phiên web đạt. iOS dùng lại 54,8% mã Dart. Cần thử đăng nhập Apple thật và đo hiệu năng trên thiết bị.
 - 19/12/2026: stable 123 iOS và Android cho `1.0.0+34` (`de43488`, main `95228ec`). Bỏ thông báo chưa rõ trạng thái, giữ đầy đủ mã giao dịch trong ảnh và email. Kiểm thử quét lại 10 ảnh cùng ngày, cùng số tiền, mã khác nhau: đủ 10 khoản, không lặp. Quét thư mục Android cần bản native sau 34.
 - 19/12/2026: stable 122 iOS và Android cho `1.0.0+34` (`2b7f3fd`, main `d5efe4f`). Giữ tiêu đề và nút đối chiếu khi chia bảng; tách trang Excel. 188 kiểm thử bản 34, 194 trên main đạt. Đối chiếu phần 2 CSV, TSV và Excel trên API không đổi revision. iOS dùng lại 54,8% mã Dart như bản 121; cần đo hiệu năng máy thật.

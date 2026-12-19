@@ -330,6 +330,10 @@ func TestBookAccountIsolation(t *testing.T) {
 	call("PUT", "state", one, string(body), 200)
 	call("PUT", "state", two, string(body), 409)
 	call("GET", "state?view=savings-check-in&owner="+owner, two, "", 409)
+	call("GET", "state?view=categories&owner="+owner, two, "", 409)
+	if catalog := call("GET", "state?view=categories&owner="+owner, one, "", 200); !strings.Contains(string(catalog["categories"]), "Private") || catalog["data"] != nil {
+		t.Fatal(catalog)
+	}
 	for _, path := range []string{"state", "journal"} {
 		first, _ := json.Marshal(call("GET", path, one, "", 200))
 		second, _ := json.Marshal(call("GET", path, two, "", 200))

@@ -771,6 +771,31 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(logs, e)
 		}
 	})
+	t.Run("create empty category", func(t *testing.T) {
+		owner, token := seed("empty-category@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		c := map[string]any{"kind": "expense", "operation": "create", "fromCategory": "Gia đình > Học đàn", "requestKey": "music-class", "confirmed": false}
+		preview, err := call(token, "manage_category", c)
+		if err != nil || preview["saved"] != false || preview["previewToken"] == nil {
+			t.Fatal(preview, err)
+		}
+		check := func(n int) {
+			out, e := call(token, "list_financial_records", map[string]any{"kind": "category"})
+			if e != nil || len(out["records"].([]any)) != n {
+				t.Fatal(out, e)
+			}
+		}
+		check(0)
+		c["confirmed"], c["previewRevision"], c["previewToken"] = true, preview["previewRevision"], preview["previewToken"]
+		for range 2 {
+			if _, err := call(token, "manage_category", c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(1)
+		if report, e := a.checkLedger(ctx, owner); e != nil || !report.Matched || report.Pairs != 0 || report.Revision != 1 {
+			t.Fatal(report, e)
+		}
+	})
 	t.Run("chat receipt lifecycle", func(t *testing.T) {
 		owner, _ := seed("turn@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testReceiptLifecycle(t, a, owner, other)

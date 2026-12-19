@@ -126,7 +126,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			}
 			required := schema["required"].([]string)
 			if name == "manage_category" {
-				tool["description"] = "Only on explicit request. Prepare a preview for rename, merge, archive or restore of one exact category label. Specify kind expense or income; use full path for nested categories. The app asks for confirmation."
+				tool["description"] = "Only on explicit request. Prepare a preview for create, rename, merge, archive or restore of one exact category label. For create put the new full name in fromCategory only. No transaction or budget. Specify kind expense or income; use full path for nested categories. The app asks for confirmation."
 			}
 			if name == "correct_transaction" {
 				tool["description"] = "Propose a correction to the selected or uniquely matched transaction. On an explicit edit request, call immediately with the changed fields only and a reason. This only prepares a preview; the app collects confirmation before saving. Do not ask for a second confirmation in text."

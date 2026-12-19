@@ -705,12 +705,16 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
 	}
-	if r.URL.Query().Get("view") == "savings-check-in" {
+	if view := r.URL.Query().Get("view"); view == "savings-check-in" || view == "categories" {
 		if r.URL.Query().Get("owner") != s.user.ID {
 			fail(w, 409, "Tài khoản đã thay đổi.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if view == "categories" {
+			response(w, 200, map[string]any{"revision": rev, "categories": categoryCatalog(d)})
+			return
+		}
 		response(w, 200, map[string]any{"revision": rev, "notice": savingsNotice(d, time.Now())})
 		return
 	}

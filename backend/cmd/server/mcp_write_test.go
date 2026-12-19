@@ -469,6 +469,28 @@ func TestFullTransactionSearch(t *testing.T) {
 	}
 }
 
+func TestCategoryCreation(t *testing.T) {
+	d := finance.Empty()
+	args := map[string]any{"operation": "create", "kind": "expense", "fromCategory": "Gia đình > Học đàn"}
+	if _, err := changeCategory(&d, args, "a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"gia đình>HỌC ĐÀN", "Gia đình > Gia đình", "A >> B", "Phí chuyển tiền"} {
+		args["fromCategory"] = bad
+		if _, err := changeCategory(&d, args, "b"); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	args["kind"], args["fromCategory"] = "income", "Gia đình > Học đàn"
+	if _, err := changeCategory(&d, args, "c"); err != nil {
+		t.Fatal(err)
+	}
+	rows := categoryCatalog(d)
+	if len(rows) != 2 || rows[0].Kind == rows[1].Kind || strings.Join(rows[0].Path, "/") != "Gia đình/Học đàn" || len(d.Transactions) != 0 {
+		t.Fatal(rows)
+	}
+}
+
 func TestCategoryLifecycle(t *testing.T) {
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{

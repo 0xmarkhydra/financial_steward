@@ -1,31 +1,66 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"financialsteward/backend/internal/finance"
 )
 
-var categoryCommand = regexp.MustCompile("(?i)^(đổi tên|đổi|gộp|lưu trữ|khôi phục) danh mục (thu|chi) (.+?)(?: (?:thành|vào|sang) (.+))?$")
+type categoryEntry struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Path     []string `json:"path"`
+	Archived bool     `json:"archived,omitempty"`
+}
 
-func categoryCall(text string) *aiCall {
-	m := categoryCommand.FindStringSubmatch(strings.TrimSpace(text))
-	if m == nil || strings.ContainsAny(text, "?？") {
-		return nil
+// Reporting ancestors group the tree; only exact, stored labels are editable.
+func categoryCatalog(d finance.Data) []categoryEntry {
+	rows := map[string]categoryEntry{}
+	add := func(kind, name string, archived bool) {
+		key := kind + ":" + budgetKey(name)
+		path := strings.Split(name, ">")
+		for i := range path {
+			path[i] = strings.TrimSpace(path[i])
+		}
+		if kind == "expense" && len(path) == 1 {
+			path = spendPath(name)
+			for i := 0; i < len(path)-1; i++ {
+				runes := []rune(path[i])
+				path[i] = strings.ToUpper(string(runes[0])) + string(runes[1:])
+			}
+			path[len(path)-1] = name
+		}
+		rows[key] = categoryEntry{name, kind, path, archived}
 	}
-	op := map[string]string{"đổi": "rename", "đổi tên": "rename", "gộp": "merge", "lưu trữ": "archive", "khôi phục": "restore"}[spendKey(m[1])]
-	args := map[string]string{"operation": op, "kind": map[string]string{"thu": "income", "chi": "expense"}[spendKey(m[2])], "fromCategory": m[3]}
-	if m[4] != "" {
-		args["toCategory"] = m[4]
+	seen := map[string]bool{}
+	for _, t := range d.Transactions {
+		if t.RefundOf != "" || seen[t.Type+":"+t.Category] {
+			continue
+		}
+		seen[t.Type+":"+t.Category] = true
+		add(t.Type, t.Category, false)
 	}
-	raw, _ := json.Marshal(args)
-	return &aiCall{Name: "manage_category", Arguments: string(raw)}
+	for _, v := range d.Budgets {
+		add("expense", v.Category, false)
+	}
+	for _, c := range d.Preferences.Categories {
+		if c.MergedInto != "" {
+			delete(rows, c.Kind+":"+budgetKey(c.Name))
+			continue
+		}
+		add(c.Kind, c.Name, c.Archived)
+	}
+	result := make([]categoryEntry, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, row)
+	}
+	slices.SortFunc(result, func(a, b categoryEntry) int { return cmp.Compare(a.Kind+":"+a.Name, b.Kind+":"+b.Name) })
+	return result
 }
 
 func categoryKind(t finance.Transaction) string {
@@ -164,7 +199,7 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 		next.Preferences.ExpenseAliases = slices.Clone(d.Preferences.ExpenseAliases)
 		for n, v := range d.Preferences.ExpenseAliases {
 			if budgetKey(v.Group) == src || budgetKey(v.Group+" > "+v.Name) == src {
-				if !move && op == "restore" {
+				if op == "create" || op == "restore" {
 					continue
 				}
 				if move && budgetKey(v.Group) == src {
@@ -176,7 +211,10 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 			}
 		}
 	}
-	if !found {
+	if op == "create" && found {
+		return "", fmt.Errorf("Danh mục “%s” đã có. Cú chưa tạo thêm.", from)
+	}
+	if !found && op != "create" {
 		return "", fmt.Errorf("Chưa tìm thấy danh mục chính xác “%s”. Hãy dùng đủ đường dẫn nếu là nhóm con.", from)
 	}
 	if move && exists != (op == "merge") {
@@ -189,7 +227,7 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 		i = len(cats)
 		cats = append(cats, finance.Category{ID: id, Kind: kind, Name: from})
 	}
-	title := map[string]string{"rename": "Đổi tên", "merge": "Gộp", "archive": "Lưu trữ", "restore": "Khôi phục"}[op] + " danh mục " + map[string]string{"income": "thu", "expense": "chi"}[kind] + " “" + from + "”"
+	title := map[string]string{"create": "Tạo", "rename": "Đổi tên", "merge": "Gộp", "archive": "Lưu trữ", "restore": "Khôi phục"}[op] + " danh mục " + map[string]string{"income": "thu", "expense": "chi"}[kind] + " “" + from + "”"
 	if move {
 		if op == "merge" {
 			if j < 0 {
@@ -214,6 +252,8 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 			}
 		}
 		title += fmt.Sprintf("\n%d giao dịch · %d khoản hoàn · %d ngân sách · %d quy tắc\nChỉ đổi nhóm khớp chính xác. Giữ nguyên số tiền và ngày.", count, refunds, limits, rules)
+	} else if op == "create" {
+		title += "\nKhông tạo giao dịch hay thay đổi số dư."
 	} else {
 		cats[i].Archived = op == "archive"
 		title += fmt.Sprintf("\nGiữ nguyên %d giao dịch và %d khoản hoàn. ", count, refunds)

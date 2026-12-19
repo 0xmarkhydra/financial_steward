@@ -1009,6 +1009,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final end = DateTime(day.year, day.month + 1, 0);
     final balance = b.cash(b.today, events);
     final forecast = b.cash(end, events, forecast: true);
+    final checkDue = due.any((x) => x.marker && x.reference! > 0);
     Widget metric(int sign) => Expanded(
       child: tap(
         Column(
@@ -1186,7 +1187,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     FontWeight.w400,
                                   ),
                                   txt(
-                                    cash(forecast),
+                                    checkDue ? 'Cần đối soát' : cash(forecast),
                                     13,
                                     !hide && (forecast ?? 0) < 0 ? red : ink,
                                     FontWeight.w600,
@@ -1454,6 +1455,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final past = DateUtils.dateOnly(d).isBefore(DateUtils.dateOnly(b.today));
     final ghost = !week && d.month != day.month;
     final a = ghost ? const <Event>[] : on(d);
+    final marker = a.any((e) => e.marker);
     final dateColor =
         selected
             ? Colors.white
@@ -1488,7 +1490,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
     return Semantics(
       label:
-          '${dm(d)}, $status${income != 0 ? ', thu ${cash(income)}' : ''}${expense != 0 ? ', chi ${cash(-expense)}' : ''}',
+          '${dm(d)}, $status${marker ? ', có mốc cần kiểm tra' : ''}${income != 0 ? ', thu ${cash(income)}' : ''}${expense != 0 ? ', chi ${cash(-expense)}' : ''}',
       selected: selected,
       child: tap(
         AnimatedContainer(
@@ -1533,7 +1535,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             children: [
               SizedBox(
                 height: compact ? 18 : 21,
-                child: fit('${d.day}', 15, dateColor),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Flexible(child: fit('${d.day}', 15, dateColor)),
+                  if (marker) Icon(Icons.flag_rounded, size: 11, color: selected ? Colors.white : green),
+                ]),
               ),
               SizedBox(
                 height: compact ? 26 : 30,
@@ -1591,9 +1596,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
   Widget transactionIcon(Event e) {
-    final color = e.transfer ? muted : e.value > 0 ? incomeColor : red;
+    final color = e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
     final name = e.name.toLowerCase();
     final icon = switch (name) {
+      _ when e.marker => Icons.event_note_rounded,
       _ when e.transfer => Icons.compare_arrows_rounded,
       _ when name.contains('ăn') || name.contains('chợ') =>
         Icons.restaurant_rounded,
@@ -1618,7 +1624,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget transaction(Event e, {VoidCallback? onTap}) {
     final positive = e.value > 0;
-    final color = e.transfer ? ink : positive ? incomeColor : red;
+    final color = e.marker || e.transfer ? ink : positive ? incomeColor : red;
     return tap(
       Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1638,7 +1644,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   txt(
-                    e.transfer
+                    e.marker
+                        ? e.reference == 0 ? 'Chưa rõ tiền lĩnh' : 'Đối soát · Không cộng vào chi'
+                        : e.transfer
                         ? e.value == 0 ? 'Chuyển nội bộ' : 'Phí ${cash(-e.value)}'
                         : e.done
                         ? e.cardPayment
@@ -1656,7 +1664,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Flexible(
               child: Align(
                 alignment: Alignment.centerRight,
-                child: fit(e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
+                child: fit(e.marker
+                    ? e.reference == 0 ? 'Chờ cập nhật' : cash(e.reference)
+                    : e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
               ),
             ),
             Icon(Icons.chevron_right, size: 16, color: muted),

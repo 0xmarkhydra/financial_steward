@@ -584,6 +584,54 @@ void main() {
     expect(b.cash(DateTime(2026, 12, 31), events, forecast: true), -10376450);
   });
 
+  testWidgets('Mốc đối soát không tăng tiền phải chi, mở đúng sao kê', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final b = h.b;
+    h.update(() {
+      b.data = {
+        'cashOpening': {'date':'2026-12-01','amount':10000000},
+        'debts': [
+          {'id':'c','name':'VCB','kind':'card','balance':5000000,'original':5000000,'dueDay':25,'createdAt':'2026-10-01',
+            'cardStatements':[{'period':'2026-12','dueDate':'2026-12-25','statementBalance':5000000,
+              'minimumDue':500000,'method':'rollover','rolloverFee':80000}]},
+        ],
+        'receivables':[
+          {'id':'l','borrower':'Lan','amount':300000,'date':'2026-12-03','dueDate':'2026-12-27',
+           'receipts':[{'id':'paid','date':'2026-12-10','amount':100000,'interest':10000}]},
+        ],
+        'rollovers': [
+          for (final month in ['2026-12','2027-01'])
+            {'id':'r$month','funding':'own','debtId':'c','kind':'card','status':'planned','amount':5000000,'fee':80000,'dueDate':'$month-25'},
+        ],
+        'payments':[{'id':'p','date':'2026-12-10','debtId':'c','cardMethod':'rollover','period':'2026-12','fee':30000}],
+        'phuongGroups':[{'id':'g','name':'Mai','role':'member','status':'active','startDate':'2026-12-31','cycle':'monthly','rounds':3,
+          'shareCount':2,'contribution':100000,'payoutPlans':[{'round':2,'shareIndex':1,'expectedWithheld':200000,'expectedIncrement':50000}]}],
+        'cashPlans':[
+          {'id':'o','title':'Tiền cũ','direction':'out','dueDate':'2026-11-29','amount':100000,'status':'planned'},
+          {'id':'i','title':'Chưa thu','direction':'in','dueDate':'2026-12-02','amount':900000,'status':'planned'},
+        ],
+      };
+    });
+    await t.pumpAndSettle();
+    final dec = b.events(b.today);
+    expect(dec.singleWhere((e) => e.marker).reference, 500000);
+    expect(b.cash(b.today,dec),9780000);
+    expect(b.cash(DateTime(2026,12,31),dec,forecast:true),9630000);
+    final jan = b.events(DateTime(2027,1));
+    expect(jan.singleWhere((e) => e.kind=='rollovers').reference,5000000);
+    expect(jan.singleWhere((e) => e.kind=='phuongGroups').reference,0);
+    final feb = b.events(DateTime(2027,2));
+    expect(feb.singleWhere((e) => e.day=='2027-02-28').value,-250000);
+    h.showEvent(dec.singleWhere((e) => e.marker));
+    await t.pumpAndSettle();
+    expect(find.text('Sao kê 12/2026'),findsOneWidget);
+    expect(t.takeException(),isNull);
+  });
+
   test('totals', () {
     final b = Book()..sample();
     final data = b.events(b.today);

@@ -7,7 +7,7 @@
 | Ưu tiên | Phát hiện | Điều kiện hoàn tất |
 | --- | --- | --- |
 | Trước khi mở đăng ký rộng rãi | API tài khoản chưa có luồng quên mật khẩu và xác minh email (`backend/cmd/server/main.go`). | Mã dùng một lần hết hạn, giới hạn yêu cầu, thu hồi phiên cũ sau đổi mật khẩu. |
-| Trước khi phát hành lên kho | Android chưa cấu hình ký release trong `mobile/android/app/build.gradle.kts`. | Kiểm tra chữ ký AAB và cài thử qua kênh nội bộ. |
+| Trước khi phát hành lên kho | Android dùng cấu hình ký upload khi có `CU_UPLOAD_DIR`. Ngày 19/12, `jarsigner -verify` xác minh được AAB cục bộ, chứng thư tự ký. | Đối chiếu SHA-256 với khóa upload trên Play Console và cài thử qua kênh nội bộ. |
 | Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Cập nhật chính sách dữ liệu. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Không tự gửi, không tự đọc số dư. |
 | Đợt UX kế tiếp | Có phản hồi nhấn, chuyển tab và tùy chọn giảm chuyển động; chưa đo hiệu năng máy thật. | Đo ở chế độ profile với lịch nhiều giao dịch, đổi tab liên tục và chat dài; kiểm tra VoiceOver/TalkBack, cỡ chữ lớn. |
 
@@ -40,7 +40,7 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 ## 2. Build iOS
 
 - [ ] macOS, Xcode 26.0+ (máy hiện có Xcode 26.3), Apple Developer Program hợp lệ.
-- [ ] Nếu build Shorebird với `--no-codesign`, chạy `bash scripts/export-ios.sh` từ gốc dự án. Không xuất trực tiếp archive chưa ký: Xcode có thể bỏ quyền đăng nhập Apple. Trước khi tải lên, kiểm tra chính IPA bằng `python3 scripts/check-ios-signature.py đường-dẫn.ipa`.
+- [ ] Nếu build Shorebird với `--no-codesign`, chạy `bash scripts/export-ios.sh` từ gốc dự án. Không xuất trực tiếp archive chưa ký: Xcode có thể bỏ quyền đăng nhập Apple. Trước khi tải lên, kiểm tra chính IPA bằng `python3 scripts/check-ios-signature.py đường-dẫn.ipa` trên đúng nhánh nguồn (cần macOS và Node). Kiểm tra chữ ký lồng nhau, entitlement của ứng dụng và profile, khai báo quyền riêng tư. Khi nhánh có APNs, bản xuất App Store Connect phải có `aps-environment=production` dù mã nguồn đặt development.
 - [ ] Điền bundle ID thật và bảo đảm đã đăng ký.
 - [ ] `shorebird release ios --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
 - [ ] Trong Xcode, thiết lập team, signing, iOS deployment target, app icon, launch image.

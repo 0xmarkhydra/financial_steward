@@ -7,6 +7,7 @@ import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 export type ReminderKind = 'debt' | 'interest' | 'rollover' | 'budget' | 'phuong';
 export type Severity = 'overdue' | 'urgent' | 'upcoming' | 'info';
 export interface FinanceReminder {
+  debtId?:string;
   id:string;
   kind:ReminderKind;
   severity:Severity;
@@ -72,7 +73,7 @@ function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'inte
   if(delta>30)return null;
   const what=kind==='debt'?'Trả nợ / sao kê':'Đóng lãi';
   return {
-    id:kind+':'+d.id+':'+date,kind,severity:scoreDue(delta),
+    debtId:d.id,id:kind+':'+d.id+':'+date,kind,severity:scoreDue(delta),
     title:what+': '+d.name,date,days:delta,amount:remaining,target:'debts',
     detail:kind==='interest'
       ? 'Lãi dự kiến do bạn khai báo; đối chiếu lãi thực tế và ghi tiền lãi trong mục Trả nợ.'
@@ -87,10 +88,10 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
       for(const s of d.cardStatements){
         const delta=daysUntil(s.dueDate,asOf); if(delta>30)continue;
         const left=cardMinimumRemaining(data,d,s,asOf);
-        if(left>0)out.push({id:'card-minimum:'+d.id+':'+s.period,kind:'debt',severity:scoreDue(delta),title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+d.name,date:s.dueDate,days:delta,amount:left,target:'debts',detail:'Số tiền còn thiếu theo sao kê và bản ghi thanh toán; đối chiếu ghi có ngân hàng.'});
+        if(left>0)out.push({debtId:d.id,id:'card-minimum:'+d.id+':'+s.period,kind:'debt',severity:scoreDue(delta),title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+d.name,date:s.dueDate,days:delta,amount:left,target:'debts',detail:'Số tiền còn thiếu theo sao kê và bản ghi thanh toán; đối chiếu ghi có ngân hàng.'});
         if(s.method==='rollover'){
           const fee=cardRolloverFeeRemaining(data,d,s,asOf);
-          if(fee>0)out.push({id:'card-fee:'+d.id+':'+s.period,kind:'rollover',severity:scoreDue(delta),title:'Phí đáo: '+d.name,date:s.dueDate,days:delta,amount:fee,target:'debts',detail:'Phí dịch vụ riêng, không phải tiền thanh toán tối thiểu cho ngân hàng.'});
+          if(fee>0)out.push({debtId:d.id,id:'card-fee:'+d.id+':'+s.period,kind:'rollover',severity:scoreDue(delta),title:'Phí đáo: '+d.name,date:s.dueDate,days:delta,amount:fee,target:'debts',detail:'Phí dịch vụ riêng, không phải tiền thanh toán tối thiểu cho ngân hàng.'});
         }
       }
       continue;
@@ -99,12 +100,12 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
       if(d.balance>0)for(const row of d.installments){
         const delta=daysUntil(row.date,asOf); if(delta>30)continue;
         const remaining=installmentRemaining(data,d,row);
-        if(remaining>0)out.push({id:'installment:'+d.id+':'+row.date,kind:'debt',severity:scoreDue(delta),title:'Trả góp: '+d.name,date:row.date,days:delta,amount:remaining,target:'debts',detail:'Theo lịch hợp đồng; đối chiếu thanh toán thực tế trước khi kết luận quá hạn.'});
+        if(remaining>0)out.push({debtId:d.id,id:'installment:'+d.id+':'+row.date,kind:'debt',severity:scoreDue(delta),title:'Trả góp: '+d.name,date:row.date,days:delta,amount:remaining,target:'debts',detail:'Theo lịch hợp đồng; đối chiếu thanh toán thực tế trước khi kết luận quá hạn.'});
       }
       continue;
     }
     const debt=repaymentReminder(data,d,asOf,'debt');
-    const interest=repaymentReminder(data,d,asOf,'interest');
+    const interest=d.repaymentType==='interest_only'?null:repaymentReminder(data,d,asOf,'interest');
     if(debt)out.push(debt);
     if(interest)out.push(interest);
   }
@@ -113,6 +114,7 @@ export function financeReminders(data:FinanceData,asOf=localISO()):FinanceRemind
   for(const d of data.debts){
     if(d.balance<=0||d.installments?.length||d.cardStatements?.length)continue;
     for(const kind of ['debt','interest'] as const){
+      if(kind==='interest'&&d.repaymentType==='interest_only')continue;
       const dueDay=kind==='debt'?d.dueDay:d.interestDueDay;
       const prior=debtPeriod(data,d,prevMonth);
       const amount=kind==='debt'?prior.due:d.interestExpected;

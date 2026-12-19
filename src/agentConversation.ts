@@ -1,5 +1,5 @@
 import type {CashPlan, Debt, FinanceData, PhuongCycle, PhuongEntry, PhuongGroup, Transaction} from './types';
-import {localISO,money,total} from './finance';
+import {annualLabel,localISO,money,total} from './finance';
 import {financeReminders} from './debtCommand';
 import {analyzeSpending} from './spendingCoach';
 import {phuongAssessment,phuongDues,phuongRoundRemaining} from './phuong';
@@ -150,7 +150,7 @@ function proposal(d:Draft,data:FinanceData,today:string):ProposedRecord{
  if(d.kind==='transaction'){
   return {kind:'transaction',transaction:{id:crypto.randomUUID(),type:d.type,amount:d.amount!,date:d.date!,category:d.category||(d.type==='income'?'Khác':'Khác'),note:'Ghi bằng hội thoại',...(d.type==='expense'?{need:'flexible' as const}:{})}};
  }
- return {kind:'debt',debt:{id:crypto.randomUUID(),name:d.name||'Khoản vay được khai báo',lender:'',kind:d.debtKind||'other',original:d.balance!,balance:d.balance!,apr:d.apr||0,minimum:d.minimum||0,dueDay:d.dueDay!,createdAt:today,note:'Ghi bằng hội thoại; kiểm tra lãi suất và mức tối thiểu nếu chưa khai báo.'}};
+ return {kind:'debt',debt:{id:crypto.randomUUID(),name:d.name||'Khoản vay được khai báo',lender:'',kind:d.debtKind||'other',original:d.balance!,balance:d.balance!,apr:d.apr||0,...(d.apr===0?{interestFree:true}:{}),minimum:d.minimum||0,dueDay:d.dueDay!,createdAt:today,note:'Ghi bằng hội thoại; kiểm tra lãi suất và mức tối thiểu nếu chưa khai báo.'}};
 }
 function describe(p:ProposedRecord,data:FinanceData){
  if(p.kind==='cash_plan')return '📅 **Lịch '+(p.plan.direction==='in'?'cần thu':'cần chi')+' dự kiến**\n'+p.plan.title+' · '+money(p.plan.amount)+'\nNgày '+p.plan.dueDate+'\n*Chưa ghi dòng tiền thực tế; nhắn **xác nhận** để lưu lịch.*';
@@ -167,7 +167,7 @@ function describe(p:ProposedRecord,data:FinanceData){
   return '📋 **Ghi nhận '+(e.kind==='contribution'?'góp':e.kind==='payout'?'lĩnh':'phí')+' phường**\nDây: '+(g?.name||'')+' · Kỳ '+e.round+'\nNgày '+e.date+' · Số tiền '+money(e.amount)+'\n*Khi lưu sẽ ghi nhận dòng tiền thực tế; không tạo giao dịch thu chi trùng.*';
  }
  if(p.kind==='transaction'){const t=p.transaction;return '📋 **'+(t.type==='income'?'Thu nhập':'Chi tiêu')+'**\n'+money(t.amount)+' · '+t.category+'\nNgày '+t.date+'\n*Khi lưu sẽ xuất hiện trong thu chi và nhật ký tài chính.*';}
- const d=p.debt;return '📋 **Khoản nợ dự kiến**\n'+d.name+' · Dư nợ '+money(d.balance)+'\nTrả tối thiểu '+money(d.minimum)+'/tháng, đến hạn ngày '+d.dueDay+'\nLãi suất '+d.apr+'%/năm (0% nếu chưa khai báo, cần bổ sung).';
+ const d=p.debt;return '📋 **Khoản nợ dự kiến**\n'+d.name+' · Dư nợ '+money(d.balance)+'\nTrả tối thiểu '+money(d.minimum)+'/tháng, đến hạn ngày '+d.dueDay+'\n'+annualLabel(d);
 }
 export function agentTurn(input:string,current:Draft|null,data:FinanceData,today=localISO()):AgentReply{
  const n=normalize(input.trim());

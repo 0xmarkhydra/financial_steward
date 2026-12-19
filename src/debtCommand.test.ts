@@ -14,6 +14,16 @@ const expense=(amount:number,day:string,category='Ăn uống',meta:Partial<Trans
   id:category+'-'+day,type:'expense',amount,category,date:day,note:'',...meta
 });
 describe('debt command and scheduled obligations',()=>{
+  it('shows one interest-only reminder, no deadline on a flexible loan, and the actual last installment',()=>{
+    const data:FinanceData={...structuredClone(EMPTY_DATA),debts:[
+      debt({id:'interest',repaymentType:'interest_only',minimum:300000,dueDay:13}),
+      debt({id:'flexible',repaymentType:'flexible',minimum:0,dueDay:0,interestExpected:undefined,interestDueDay:undefined}),
+      debt({id:'last',createdAt:'2026-09-01',interestExpected:undefined,interestDueDay:undefined,
+        original:3000000,balance:1300000,fixedPlan:{months:2,lastPayment:1500000,fees:0,estimatedAnnualRate:12}})],
+      payments:[{id:'paid',debtId:'last',date:'2026-10-10',principal:100000,interest:100000,fee:0,note:''}]};
+    const due=financeReminders(data,today).filter(r=>r.debtId);
+    expect(due.map(r=>[r.debtId,r.amount])).toEqual([['interest',300000],['last',1300000]]);
+  });
   it('shows debt, interest and rollover separately with clear planned/paid accounting',()=>{
     const data:FinanceData={...structuredClone(EMPTY_DATA),debts:[debt()],rollovers:[{id:'card',debtId:'bank-1',kind:'card',dueDate:'2026-10-12',amount:4000000,fee:50000,funding:'own',status:'planned',completedAt:'',note:''}]};
     const results=financeReminders(data,today);

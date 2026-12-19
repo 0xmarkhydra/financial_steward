@@ -98,25 +98,70 @@ export function annualLabel(d:Debt){
   return (d.apr>0||d.interestFree?'':'≈ ')+rate.toLocaleString('vi-VN',{maximumFractionDigits:2})+'%/năm';
 }
 export function debtOrder(debts:Debt[],strategy:Strategy):Debt[] { return [...debts].filter(d=>d.balance>0).sort((a,b)=>strategy==='avalanche' ? ((annualRate(b)??0)-(annualRate(a)??0))||(a.balance-b.balance) : (a.balance-b.balance)||(b.apr-a.apr)); }
-export interface Forecast { months: number|null; interest: number; paid: number; schedule: {month:number; remaining:number; paid:number; interest:number}[]; shortfall: number; }
-export function forecast(debts:Debt[], income:number, essentials:number, reserve:number, strategy:Strategy):Forecast {
+export interface Forecast { months: number|null; interest: number; paid: number; schedule: {month:number; remaining:number; paid:number}[]; shortfall: number; reason?:string; }
+export function forecast(debts:Debt[], income:number, essentials:number, reserve:number, strategy:Strategy, payments:FinanceData['payments']=[], start=thisMonth()):Forecast {
   const active=debtOrder(debts,strategy);
   const budget=Math.max(0,income-essentials-reserve);
-  const shortfall=Math.max(0,total(active.map(d=>d.minimum))-budget);
-  if(!active.length) return {months:0,interest:0,paid:0,schedule:[],shortfall:0};
-  if(budget<=0) return {months:null,interest:0,paid:0,schedule:[],shortfall};
-  const balances=new Map(active.map(d=>[d.id,d.balance]));
-  const schedule:Forecast['schedule']=[];let interest=0,paid=0;
-  for(let month=1;month<=600;month++) {
-    let remainingBudget=budget;let periodInterest=0;let periodPaid=0;
-    for(const d of active){const bal=balances.get(d.id)||0;if(bal<=0)continue;const cost=bal*d.apr/1200;balances.set(d.id,bal+cost);periodInterest+=cost;}
-    for(const d of active){const bal=balances.get(d.id)||0;if(bal<=0)continue;const installment=Math.min(bal,d.minimum,remainingBudget);balances.set(d.id,bal-installment);remainingBudget-=installment;periodPaid+=installment;}
-    for(const d of active){if(remainingBudget<=0)break;const bal=balances.get(d.id)||0;if(bal<=0)continue;const installment=Math.min(bal,remainingBudget);balances.set(d.id,bal-installment);remainingBudget-=installment;periodPaid+=installment;}
-    const remaining=total([...balances.values()]);interest+=periodInterest;paid+=periodPaid;
-    schedule.push({month,remaining:Math.round(remaining),paid:Math.round(periodPaid),interest:Math.round(periodInterest)});
-    if(remaining<1) return {months:month,interest:Math.round(interest),paid:Math.round(paid),schedule,shortfall};
+  const flexible=active.filter(d=>!d.fixedPlan&&!d.installments?.length);
+  const minimum=total(flexible.map(d=>d.repaymentType==='interest_only'?d.minimum:Math.min(d.minimum,d.balance)));
+  const fixed=new Map<string,number>();
+  let committed=0,interest=0,paid=0;
+  const unavailable=(reason:string,required=minimum):Forecast=>({months:null,interest:0,paid:0,schedule:[],shortfall:Math.max(0,required-budget),reason});
+  if(!active.length)return {months:0,interest:0,paid:0,schedule:[],shortfall:0};
+  for(const d of active){
+    const plan=d.fixedPlan;
+    if(!plan&&!d.installments?.length){
+      if(annualRate(d)===undefined)return unavailable(d.name+': cần bổ sung lãi suất hoặc xác nhận không tính lãi.');
+      continue;
+    }
+    // Keep contractual payments intact; excess budget cannot imply early payoff.
+    const periods=new Map<string,number>();
+    const add=(month:string,amount:number)=>periods.set(month,(periods.get(month)||0)+amount);
+    if(plan){
+      const first=monthKey(plan.firstDueDate||dueDate(d,d.createdAt));
+      for(let i=0;i<plan.months;i++)add(addMonths(first,i),i===plan.months-1?plan.lastPayment:d.minimum);
+    }else for(const r of d.installments!)add(monthKey(r.date),r.principal+r.interest+r.fee);
+    const history=payments.filter(p=>p.debtId===d.id);
+    for(const p of history)add(p.period||monthKey(p.date),-p.principal-p.interest-p.fee);
+    const fees=(plan?.fees??total(d.installments!.map(r=>r.fee)))-total(history.map(p=>p.fee));
+    const left=total([...periods.values()]);
+    const reconcile=d.name+': cần đối chiếu lịch trả, gốc, lãi và phí đã đóng.';
+    if(fees<0||left<d.balance+fees||d.original-total(history.map(p=>p.principal))!==d.balance)return unavailable(reconcile);
+    committed+=left;
+    interest+=left-d.balance-fees;
+    for(const [month,amount] of periods){
+      if(amount<0||(month<start&&amount>0))return unavailable(reconcile);
+      fixed.set(month,(fixed.get(month)||0)+amount);
+    }
   }
-  return {months:null,interest:Math.round(interest),paid:Math.round(paid),schedule,shortfall};
+  const balances=new Map(flexible.map(d=>[d.id,d.balance]));
+  const schedule:Forecast['schedule']=[];
+  for(let month=1;month<=600;month++) {
+    const period=addMonths(start,month-1);
+    let periodPaid=fixed.get(period)||0;
+    committed-=periodPaid;
+    let required=periodPaid;
+    for(const d of flexible){
+      const bal=balances.get(d.id)||0;
+      if(bal<=0)continue;
+      const cost=d.repaymentType==='interest_only'?d.minimum:d.interestExpected||bal*d.apr/1200;
+      balances.set(d.id,bal+cost);
+      interest+=cost;
+      required+=Math.min(bal+cost,d.minimum);
+    }
+    if(required>budget)return unavailable('Tháng '+period+' vượt ngân sách trả nợ.',required);
+    for(const minimumOnly of [true,false])for(const d of flexible){
+      const bal=balances.get(d.id)||0;
+      const installment=Math.min(bal,minimumOnly?d.minimum:budget-periodPaid);
+      balances.set(d.id,bal-installment);
+      periodPaid+=installment;
+    }
+    const remaining=committed+total([...balances.values()]);
+    paid+=periodPaid;
+    schedule.push({month,remaining:Math.round(remaining),paid:Math.round(periodPaid)});
+    if(remaining<1)return {months:month,interest:Math.round(interest),paid:Math.round(paid),schedule,shortfall:0};
+  }
+  return unavailable('Chưa thể trả hết trong 50 năm với ngân sách này.');
 }
 export function spendByCategory(data:FinanceData,month:string) {
   const sums=new Map<string,number>();

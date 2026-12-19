@@ -64,7 +64,24 @@ describe('financial accounting',()=>{
  expect(debtOrder(debts,'snowball').map(x=>x.id)).toEqual(['b','a']);
  });
  it('forecasts interest-free payoff',()=>{
- expect(forecast([debt('a',1200000,0,0)],600000,0,0,'avalanche').months).toBe(2);
+ const loan=debt('a',1200000,0,0);
+ expect(forecast([loan],600000,0,0,'avalanche').months).toBeNull();
+ expect(forecast([{...loan,interestFree:true}],600000,0,0,'avalanche').months).toBe(2);
+ });
+ it('keeps the agreed term and subtracts prior payments, including fees',()=>{
+   const loan={...debt('Shinhan',50000000,0,2000000),
+    fixedPlan:{firstDueDate:'2026-01-31',months:30,lastPayment:2000000,fees:0,estimatedAnnualRate:14.63}};
+   expect(forecast([loan],3000000,0,0,'avalanche',[],'2026-01')).toMatchObject({months:30,interest:10000000,paid:60000000});
+   expect(forecast([loan],3000000,0,0,'avalanche',[],'2026-02').reason).toContain('đối chiếu');
+   const first={id:'first',debtId:loan.id,date:'2026-01-31',principal:1400000,interest:550000,fee:50000,note:''};
+   const rest={...loan,balance:48600000,fixedPlan:{...loan.fixedPlan,fees:500000,lastPayment:1500000}};
+   expect(forecast([rest],2000000,0,0,'avalanche',[first],'2026-02')).toMatchObject({months:29,interest:8450000,paid:57500000});
+   expect(forecast([rest],1900000,0,0,'avalanche',[first],'2026-02').shortfall).toBe(100000);
+ });
+ it('reserves scheduled payments before spending extra on flexible debt',()=>{
+   const plan={...debt('fixed',1000000,0,0),installments:[{date:'2026-02-28',principal:1000000,interest:10000,fee:20000}]};
+   const loan={...debt('other',2000000,0,0),interestFree:true};
+   expect(forecast([plan,loan],1500000,0,0,'avalanche',[],'2026-01')).toMatchObject({months:3,interest:10000,paid:3030000});
  });
  it('reports a minimum payment shortfall',()=>{expect(forecast([debt('a',1200000,0,1000000)],400000,0,0,'avalanche').shortfall).toBe(600000)});
  it('handles month-end due date correctly',()=>{expect(dueDate(debt('a',10000,0),'2026-02-20')).toBe('2026-02-28');expect(daysUntil('2026-03-01','2026-02-28')).toBe(1)});

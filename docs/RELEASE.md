@@ -62,6 +62,13 @@
    Chỉ UUID trong danh sách xóa đã xác minh bị loại. Nếu thiếu/thừa người dùng hoặc lệch mật khẩu, email, trạng thái xác minh hay định danh Apple/Google, giao dịch bị hủy. Khi khớp, script thu hồi phiên, quyền OAuth, mã email, bộ đếm và đăng ký push. Đóng phiên psql, hủy hai tệp tạm sau đối chiếu. Không gửi lại thông báo đã phát.
 4. Đối chiếu revision, số dư, gốc/lãi/phí, nhật ký, chat, lịch nhắc và biên nhận chống ghi trùng với nguồn. Chỉ chuyển kết nối khi khớp, đã xử lý giao dịch sau mốc và kiểm tra đăng nhập lại. Ghi thời gian phục hồi, dữ liệu thiếu nếu có và hạn xóa bản tạm; không chép dữ liệu cá nhân vào biên bản.
 
+### Mất kết nối khi gia hạn phiên di động
+
+- Đã phát hành Shorebird stable 116 cho iOS và Android `1.0.0+34` từ `15ec314`. Mở app có mạng để tải, đóng hẳn rồi mở lại để áp dụng.
+- API `5e7b4be`, migration 028 phải hoạt động trước khi vá Flutter. Máy khách cũ vẫn dùng được; máy khách mới gửi thêm `retryKey` trong JSON. Không ghi log nội dung yêu cầu hoặc phản hồi. Không hạ API về bản từ chối trường này khi thiết bị đã cập nhật.
+- Mã truy cập 15 phút, app chủ động làm mới sau 14 phút khi cần dùng, hạn phiên di động 90 ngày từ lần cấp hoặc gia hạn gần nhất. Mất phản hồi: thử lại một lần sau 350 ms; gửi cùng cặp khóa trong 45 giây nhận lại cùng phiên, không kéo dài hạn. Đóng mở lại sau khi đã lưu khóa cũng dùng được trong khoảng đó. Nếu mất kết nối quá lâu sau khi máy chủ đã đổi mã thì cần đăng nhập lại.
+- Kiểm thử: `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMobileRotation` tại backend và `flutter test test/mobile_refresh_test.dart` tại mobile. Trên máy thật thử nâng từ bản cũ có Face ID, ngắt mạng khi mở sau 15 phút, kết nối lại và kiểm tra đúng sổ. Đăng xuất từ thiết bị khác phải vô hiệu hóa phiên.
+
 ## Code Push cho Cú (từ 1.0.0+33)
 
 Từ `mobile/`, dùng Shorebird để tạo bản nền cho từng nền tảng. Chỉ phân phối đúng gói do Shorebird tạo. Bản 32 trở về trước không nhận được bản vá. Giữ nguyên Flutter trong `shorebird.yaml`, lockfile và API của bản nền khi vá.

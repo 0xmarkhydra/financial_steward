@@ -380,8 +380,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     try {
       final status = await b.notificationStatus();
       if (!b.isReminderSession(generation, owner)) return;
-      if (status['enabled'] == true && status['permission'] == 'authorized') {
-        await b.syncNotifications();
+      final remote = status['remoteOnly'] == true;
+      if ((remote || status['enabled'] == true) && status['permission'] == 'authorized') {
+        await b.syncNotifications(checkInsOnly: remote);
       }
     } on SessionApiError catch (e) {
       if (b.isReminderSession(generation, owner)) {

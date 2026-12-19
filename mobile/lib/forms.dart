@@ -1097,7 +1097,10 @@ extension Panels on Home {
                 14,
                 muted,
               ),
-            if (notification['enabled'] == true) ...[
+            if (notification['remoteOnly'] == true)
+              action('Nguồn nhắc trên iPhone', Icons.notifications_outlined,
+                  () => notificationSettings(), 'Kiểm tra kết nối máy chủ hoặc chuyển về lịch trên máy')
+            else if (notification['enabled'] == true) ...[
               if (notification['permission'] == 'authorized')
                 txt(
                   'Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.',
@@ -1170,9 +1173,39 @@ extension Panels on Home {
     final owner = b.userId, generation = b.sessionGeneration;
     final notification = await b.notificationStatus();
     if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final remoteOnly = notification['remoteOnly'] == true;
+    J? remote;
+    if (notification['remoteCapable'] == true && (remoteOnly || notification['enabled'] == true)) {
+      try {
+        remote = await b.api('push/remote');
+      } catch (_) {
+        // Local controls remain usable offline. Never infer that remote delivery stopped.
+      }
+      if (!mounted || !b.isReminderSession(generation, owner)) return;
+    }
+    void switchSource(bool useServer) async {
+      if (!b.isReminderSession(generation, owner)) return;
+      var changed = false;
+      await run(() async {
+        await b.changeRemoteSource(useServer);
+        changed = true;
+      });
+      if (changed && mounted && b.isReminderSession(generation, owner)) notificationSettings(sync: useServer);
+    }
     var syncing = sync, started = false, syncExpired = false;
     String? syncError;
     sheet('Thông báo ${b.notificationDevice}', [
+      if (remoteOnly) ...[
+        txt(remote?['enabled'] == true && remote?['available'] == true
+            ? 'Đang nhận lời nhắc từ máy chủ. Cú vẫn có thể nhắc lúc 20:00 theo cài đặt trên máy.'
+            : 'Lịch trên iPhone đang tắt. Chưa xác nhận được thông báo từ máy chủ.',
+            14, ink),
+        action('Chuyển về lịch trên iPhone', Icons.notifications_outlined,
+            () => switchSource(false), 'Cần mạng để ngắt nguồn nhắc cũ'),
+      ] else if (remote?['available'] == true && notification['permission'] == 'authorized') ...[
+        action('Nhận lời nhắc từ máy chủ', Icons.sync, () => switchSource(true),
+            'Cập nhật thay đổi từ thiết bị khác. Giữ Cú mở tối đa 40 giây để xác minh. Máy chủ sẽ thay iPhone nhắc các lịch cá nhân.'),
+      ],
       if (defaultTargetPlatform == TargetPlatform.android)
         txt('Android có thể báo trễ khi tiết kiệm pin. Mở Cú để cập nhật 50 lời nhắc gần nhất.', 14, muted),
       StatefulBuilder(
@@ -1181,7 +1214,7 @@ extension Panels on Home {
             started = true;
             unawaited(() async {
               try {
-                final total = await b.syncNotifications();
+                final total = await b.syncNotifications(checkInsOnly: remoteOnly);
                 if (total == null) {
                   syncError =
                       'Chưa thể đồng bộ thông báo. Hãy kết nối mạng và thử lại.';
@@ -1219,7 +1252,7 @@ extension Panels on Home {
                     14,
                     muted,
                   ),
-                if (notification['enabled'] == true) ...[
+                if (!remoteOnly && notification['enabled'] == true) ...[
                   if (notification['permission'] == 'authorized')
                     txt(
                       'Thông báo chỉ cập nhật khi mở ứng dụng; nội dung tài chính được ẩn.',
@@ -1231,7 +1264,7 @@ extension Panels on Home {
                     Icons.notifications_off_outlined,
                     () => changeNotifications(false, fromSettings: true),
                   ),
-                ] else if (notification['permission'] != 'denied')
+                ] else if (!remoteOnly && notification['permission'] != 'denied')
                   action(
                     'Bật thông báo ${b.notificationDevice}',
                     Icons.notifications_active_outlined,

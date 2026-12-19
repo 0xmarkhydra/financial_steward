@@ -142,6 +142,38 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(request.content.userInfo.isEmpty)
   }
 
+  func testRemoteHandoffCancelsLocalAndBlocksReschedulingUntilDisabled() {
+    let (_, fake) = installFake()
+    let owner = UUID().uuidString.lowercased()
+    let args = ["owner": owner]
+    XCTAssertEqual(notificationCall("bind", arguments: args) as? Bool, true)
+    _ = notificationCall("enable", arguments: args)
+    let rows: [String: Any] = ["owner": owner, "reminders": [
+      ["id": UUID().uuidString, "dueAtMs": Int64(Date().timeIntervalSince1970 * 1000) + 60000]
+    ]]
+    XCTAssertEqual(notificationCall("replace", arguments: rows) as? Bool, true)
+    XCTAssertEqual(fake.requests.count, 1)
+    XCTAssertEqual(notificationCall("suspendLocal", arguments: args) as? Bool, true)
+    XCTAssertTrue(fake.requests.isEmpty)
+    let status = notificationCall("status", arguments: args) as? [String: Any]
+    XCTAssertEqual(status?["remoteOnly"] as? Bool, true)
+    XCTAssertEqual(status?["enabled"] as? Bool, false)
+    XCTAssertEqual((notificationCall("replace", arguments: rows) as? FlutterError)?.code, "remote")
+    XCTAssertEqual((notificationCall("enable", arguments: args) as? FlutterError)?.code, "remote")
+    var only = rows
+    only["checkInsOnly"] = true
+    XCTAssertTrue(notificationCall("replace", arguments: only) is FlutterError)
+    only["reminders"] = [["id": "c0ffee00-0000-4000-8000-123456789012",
+                          "dueAtMs": Int64(Date().timeIntervalSince1970 * 1000) + 60000]]
+    XCTAssertEqual(notificationCall("replace", arguments: only) as? Bool, true)
+    XCTAssertEqual(fake.requests.count, 1)
+    XCTAssertNil(notificationCall("remoteProof", arguments: args))
+    XCTAssertEqual(notificationCall("disable", arguments: args) as? Bool, true)
+    _ = notificationCall("enable", arguments: args)
+    XCTAssertEqual(notificationCall("replace", arguments: rows) as? Bool, true)
+    _ = notificationCall("clear", arguments: args)
+  }
+
   func testEnableDeniedDoesNotActivateScheduling() {
     let (_, fake) = installFake()
     fake.permissionValue = "denied"

@@ -67,10 +67,82 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    if !presentReminderInForeground(notification.request.identifier, completion: completionHandler) {
+    if notification.request.trigger is UNPushNotificationTrigger {
+      _ = presentReminderInForeground("steward.reminder.remote", completion: completionHandler)
+    } else if !presentReminderInForeground(notification.request.identifier, completion: completionHandler) {
       super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
     }
   }
+
+  private var remoteRequest: (owner: String, session: String, id: UUID)?
+  private var tokenReply: FlutterResult?
+  private var proofReply: FlutterResult?
+  private var bufferedProof: String?
+
+  private func cancelRemoteRequest() {
+    remoteRequest = nil
+    bufferedProof = nil
+    let token = tokenReply, proof = proofReply
+    tokenReply = nil
+    proofReply = nil
+    token?(nil)
+    proof?(nil)
+  }
+
+  private func prepareRemote(_ owner: String, _ session: String, _ result: @escaping FlutterResult) {
+    cancelRemoteRequest()
+    let id = UUID()
+    remoteRequest = (owner, session, id)
+    tokenReply = result
+    UIApplication.shared.registerForRemoteNotifications()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 40) { [weak self] in
+      if self?.remoteRequest?.id == id { self?.cancelRemoteRequest() }
+    }
+  }
+
+  override func application(_ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
+    guard let reply = tokenReply else { return }
+    tokenReply = nil
+    #if DEBUG
+    let environment = "sandbox"
+    #else
+    let environment = "production"
+    #endif
+    reply(["token": deviceToken.map { String(format: "%02x", $0) }.joined(),
+           "environment": environment])
+  }
+
+  override func application(_ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+    cancelRemoteRequest()
+  }
+
+  override func application(_ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+    guard let proof = userInfo["cuProof"] as? String else {
+      super.application(application, didReceiveRemoteNotification: userInfo,
+                        fetchCompletionHandler: completionHandler)
+      return
+    }
+    guard let request = remoteRequest, tokenReply == nil,
+          proof.utf8.count == 43,
+          UserDefaults.standard.string(forKey: leaseKey(request.owner)) == request.session
+    else { completionHandler(.noData); return }
+    if let reply = proofReply {
+      proofReply = nil
+      cancelRemoteRequest()
+      reply(proof)
+    } else {
+      bufferedProof = proof
+    }
+    completionHandler(.newData)
+  }
+
+  private func remoteKey(_ owner: String) -> String { "steward.reminder.remote.\(owner)" }
 
   private func onMain(_ body: @escaping () -> Void) {
     if Thread.isMainThread { body() } else { DispatchQueue.main.async(execute: body) }
@@ -352,7 +424,9 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     _ done: @escaping () -> Void
   ) {
     let defaults = UserDefaults.standard
-    guard defaults.string(forKey: enabledKey(owner)) != nil else {
+    let checkInsOnly = defaults.string(forKey: remoteKey(owner)) == session &&
+      reminders.allSatisfy { $0.0.hasPrefix("c0ffee00-0000-4000-8000-") }
+    guard checkInsOnly || defaults.string(forKey: enabledKey(owner)) != nil else {
       result(reminderError("disabled", "Thông báo chưa được bật.")); done(); return
     }
     center.permission { permission in self.onMain {
@@ -511,6 +585,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     if call.method == "bind" {
       let previous = defaults.string(forKey: leaseKey(owner))
       if previous != session {
+        if remoteRequest?.owner == owner { cancelRemoteRequest() }
         reminderVersions[owner, default: 0] += 1
         defaults.set(session, forKey: leaseKey(owner))
         guard saveDefaults() else {
@@ -526,7 +601,31 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
       return
     }
 
-    if call.method == "clear" || call.method == "disable" {
+    if call.method == "remoteProof" {
+      guard remoteRequest?.owner == owner, remoteRequest?.session == session,
+            tokenReply == nil, proofReply == nil else { result(nil); return }
+      if let proof = bufferedProof {
+        cancelRemoteRequest()
+        result(proof)
+      } else {
+        proofReply = result
+      }
+      return
+    }
+    let remote = defaults.string(forKey: remoteKey(owner)) == session
+    if call.method == "replace" && remote != (args["checkInsOnly"] as? Bool == true) {
+      result(reminderError("remote", "Nguồn nhắc đã thay đổi.")); return
+    }
+    if remote && call.method == "enable" {
+      result(reminderError("remote", "Cần ngắt thông báo từ máy chủ trước.")); return
+    }
+    if ["clear", "disable", "suspendLocal"].contains(call.method) {
+      if remoteRequest?.owner == owner { cancelRemoteRequest() }
+      if call.method == "suspendLocal" {
+        defaults.set(session, forKey: remoteKey(owner))
+      } else {
+        defaults.removeObject(forKey: remoteKey(owner))
+      }
       reminderVersions[owner, default: 0] += 1
       let token = UUID().uuidString
       defaults.set(token, forKey: cleanupKey(owner))
@@ -545,7 +644,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
       return
     }
 
-    guard ["bind", "status", "enable", "replace"].contains(call.method) else {
+    guard ["bind", "status", "enable", "replace", "remoteToken"].contains(call.method) else {
       result(FlutterMethodNotImplemented)
       return
     }
@@ -565,12 +664,16 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
         if call.method == "bind" {
           result(true)
           done()
+        } else if call.method == "remoteToken" {
+          self.prepareRemote(owner, session, result)
+          done()
         } else if call.method == "status" {
           center.permission { permission in self.onMain {
             guard self.current(owner, session, version) else {
               result(self.reminderError("stale-session", "Phiên thông báo đã thay đổi.")); done(); return
             }
-            result(["permission": permission, "enabled": defaults.string(forKey: self.enabledKey(owner)) != nil])
+            result(["permission": permission, "enabled": defaults.string(forKey: self.enabledKey(owner)) != nil,
+                    "remoteCapable": true, "remoteOnly": remote])
             done()
           } }
         } else if call.method == "enable" {

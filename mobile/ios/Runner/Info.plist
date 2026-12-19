@@ -42,6 +42,10 @@
 	<string>Chuyển lời nói tiếng Việt thành văn bản để bạn xem lại trước khi gửi.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Xác thực để bảo vệ dữ liệu tài chính cá nhân.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

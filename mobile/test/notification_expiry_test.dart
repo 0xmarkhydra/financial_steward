@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:app/book.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/device_session.dart';
 import 'package:app/main.dart';
 import 'package:flutter/foundation.dart';
@@ -82,6 +83,82 @@ class ExpiryHome extends Home {
 }
 
 void main() {
+  testWidgets('Chuyển nguồn nhắc: giữ lịch đến khi có bằng chứng, xử lý mất phản hồi và đổi phiên', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      SharedPreferences.setMockInitialValues({});
+      var mode = 'timeout';
+      var local = true, server = false, confirmations = 0;
+      late Book book;
+      book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: MemoryDevice(),
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('notification-snapshot')) {
+            return http.Response('{"total":0,"reminders":[]}', 200);
+          }
+          expect(request.url.path, '/api/v1/push/remote');
+          if (request.method == 'DELETE') {
+            if (mode == 'offline') throw http.ClientException('offline');
+            server = false;
+          } else if (request.method == 'POST') {
+            final data = jsonDecode(request.body);
+            if (!data.containsKey('proof')) {
+              expect(local, isTrue);
+              return http.Response('{"pending":true}', 202);
+            }
+            expect(data['localDisabled'], true);
+            expect(local, false);
+            confirmations++;
+            server = mode != 'rejected';
+            throw http.ClientException('lost response');
+          }
+          return http.Response(jsonEncode({'enabled':server}), 200);
+        }));
+      book.userId = ownerA;
+      book.token = 'fixture';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'status': return {'enabled':local,'permission':'authorized','remoteCapable':true,'remoteOnly':!local};
+          case 'remoteToken': return {'token':'device','environment':'sandbox'};
+          case 'remoteProof':
+            if (mode == 'switch') book.userId = 'other';
+            return mode == 'timeout' ? null : 'a' * 43;
+          case 'suspendLocal': local = false;
+          case 'disable': expect(server, false);
+          case 'enable':
+            expect(server, false);
+            local = true;
+            return {'enabled':true, 'permission':'authorized'};
+        }
+        return true;
+      });
+      await expectLater(book.changeRemoteSource(true), throwsA(contains('vẫn được giữ')));
+      expect(local, true);
+      mode = 'switch';
+      await expectLater(book.changeRemoteSource(true), throwsA(contains('Phiên')));
+      expect(local, true);
+      expect(confirmations, 0);
+      book.userId = ownerA;
+      mode = 'rejected';
+      await expectLater(book.changeRemoteSource(true), throwsA(contains('khôi phục')));
+      expect(local, true);
+      mode = 'lost';
+      await book.changeRemoteSource(true);
+      expect(server, true);
+      expect(local, false);
+      mode = 'offline';
+      await expectLater(book.changeRemoteSource(false), throwsA(anything));
+      expect(local, false);
+      mode = 'online';
+      await book.changeRemoteSource(false);
+      expect(server, false);
+      expect(local, true);
+      book.dispose();
+    } finally {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('phiên iOS cũ hết hạn cảnh báo lịch chưa thể xóa', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {

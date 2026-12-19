@@ -297,9 +297,73 @@ class Book {
     return Map<String, dynamic>.from(result);
   }
 
-  Future<int?> syncNotifications() => _syncNotifications(0);
+  Future<void> changeRemoteSource(bool remote) async {
+    final owner = userId, generation = sessionGeneration;
+    final args = {'owner': owner, 'session': notificationLease};
+    void check() {
+      if (!isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+    }
+    final status = await notificationStatus();
+    check();
+    if (status['remoteCapable'] != true) throw 'Cần cập nhật Cú trên iPhone.';
+    Future<void> restoreLocal() async {
+      check();
+      final removed = await api('push/remote', method: 'DELETE');
+      check();
+      if (removed['enabled'] != false) throw 'Chưa xác nhận ngắt thông báo máy chủ.';
+      await disableNotifications();
+      check();
+      if (status['permission'] == 'authorized') {
+        await notificationStatus(enable: true);
+        check();
+        await syncNotifications();
+      }
+    }
+    if (!remote) return restoreLocal();
+    if (status['enabled'] != true || status['permission'] != 'authorized') {
+      throw 'Bật thông báo iPhone trước khi chuyển nguồn.';
+    }
+    final device = await _notifications.invokeMapMethod<String, dynamic>('remoteToken', args);
+    check();
+    if (device == null || device['token'] is! String ||
+        !const ['sandbox', 'production'].contains(device['environment'])) {
+      throw 'Chưa đăng ký được với Apple. Lịch trên iPhone vẫn được giữ.';
+    }
+    final start = await api('push/remote', method: 'POST', body: device);
+    check();
+    if (start['pending'] != true) throw 'Chưa bắt đầu xác minh thông báo.';
+    final proof = await _notifications.invokeMethod<String>('remoteProof', args);
+    check();
+    if (proof == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(proof)) {
+      throw 'Chưa nhận được xác minh. Lịch trên iPhone vẫn được giữ.';
+    }
+    _notificationSequence++;
+    try {
+      final cleared = await _notifications.invokeMethod<bool>('suspendLocal', args);
+      check();
+      if (cleared != true) throw 'Chưa tắt được lịch trên iPhone.';
+      final result = await api('push/remote', method: 'POST',
+          body: {...device, 'proof': proof, 'localDisabled': true});
+      check();
+      if (result['enabled'] == true) return;
+    } catch (_) {
+      check();
+    }
+    try {
+      final state = await api('push/remote');
+      check();
+      if (state['enabled'] == true) return;
+      await restoreLocal();
+    } catch (e) {
+      if (e is SessionApiError && e.status == 401) rethrow;
+      throw 'Chưa xác nhận được nguồn nhắc. Kết nối mạng và mở lại Thông báo iPhone để kiểm tra.';
+    }
+    throw 'Chưa chuyển được nguồn. Đã khôi phục lịch trên iPhone.';
+  }
 
-  Future<int?> _syncNotifications(int attempt) async {
+  Future<int?> syncNotifications({bool checkInsOnly = false}) => _syncNotifications(0, checkInsOnly);
+
+  Future<int?> _syncNotifications(int attempt, bool checkInsOnly) async {
     if (!supportsNotifications || demo || userId.isEmpty) {
       throw 'Không thể đồng bộ thông báo trên thiết bị này.';
     }
@@ -310,7 +374,7 @@ class Book {
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     Future<int?> retry() {
       if (attempt >= 2) throw 'Lời nhắc đang thay đổi. Hãy thử đồng bộ lại.';
-      return _syncNotifications(attempt + 1);
+      return _syncNotifications(attempt + 1, checkInsOnly);
     }
     final J snapshot;
     try {
@@ -365,12 +429,14 @@ class Book {
     final prefs = await checkInPreferences();
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
+    final personal = checkInsOnly ? List<J>.of(reminders) : reminders;
+    if (checkInsOnly) reminders.clear();
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
       for (var i = 0; i < 7 && reminders.length < 50; i++) {
         final at = DateTime.utc(vn.year, vn.month, vn.day + i, 13);
-        if (!at.isAfter(now) || reminders.any((r) =>
+        if (!at.isAfter(now) || personal.any((r) =>
             (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
         reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
           'dueAtMs': at.millisecondsSinceEpoch});
@@ -379,6 +445,7 @@ class Book {
     final result = await _notifications.invokeMethod<dynamic>('replace', {
       'owner': owner,
       'session': lease,
+      if (checkInsOnly) 'checkInsOnly': true,
       'reminders': reminders,
     });
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;

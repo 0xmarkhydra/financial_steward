@@ -42,6 +42,42 @@ void main() {
     expect(transferDraft('Thanh toán thành công 25 USD. Số dư: 800.000 VND',today),isNull);
   });
 
+  test('Ảnh và email không coi trạng thái chờ hoặc mâu thuẫn là đã thanh toán', () {
+    final today = DateTime(2026);
+    const image = 'Chuyển khoản thành công\n86.400 VND\n03/09/2025\nMã GD GD123456';
+    for (final status in [
+      'Trạng thái: Hủy', 'Trạng thái giao dịch:\nChờ duyệt',
+      'Tình trạng: 99', 'Status: IN_PROGRESS', 'Chờ\nxác nhận',
+      'Payment status: Not completed', 'Chưa hoàn tất', 'Đang chờ xử lý',
+    ]) {
+      expect(transferDraft('$image\n$status', today), isNull, reason: status);
+      expect(bankNotice('$email\n$status', today), isNull, reason: status);
+    }
+    for (final status in ['Trạng thái:\nThành công', 'Status: Completed', 'Người nhận: Nguyễn Huy']) {
+      expect(transferDraft('$image\n$status', today)?['amount'], 86400, reason: status);
+      expect(bankNotice('$email\n$status', today)?.amount, 86400, reason: status);
+    }
+  });
+
+  test('Ảnh cùng số tiền và ngày: giữ nguyên mã và không cắt số tiền', () {
+    final today = DateTime(2026);
+    Map<String, dynamic>? read(String ref, [String amount = '86.400']) => transferDraft(
+      'Chuyển khoản thành công\nSố tiền: $amount VND\n03/09/2025\nMã GD: $ref', today,
+    );
+    expect(transferDraft('Thanh toán thành công\n03/09/2025\n86.400 VND', today)?['amount'], 86400);
+    expect(transferDraft('Thanh toán thành công\nBalance amount: 86.400 VND',today), isNull);
+    expect(transferDraft('Payment successful VND 12,000,00',today), isNull);
+    expect(transferDraft('Thanh toán thành công\nSố dư\nkhả dụng: 86.400 VND',today), isNull);
+    for (final mark in ['/', '_', '.', '-']) {
+      expect(read('ABC123${mark}01')?['key'], isNot(read('ABC123${mark}02')?['key']));
+      expect(read('ABC123${mark}01')?['key'], read('abc123${mark}01')?['key']);
+    }
+    for (final amount in ['1.200,000', '12 34 555', '12.000.00']) {
+      expect(read('ABC123', amount), isNull, reason: amount);
+    }
+    expect(transferDraft('Thanh toán thành công\nMiễn phí\nSố tiền chuyển: 86.400 VND',today)?['amount'],86400);
+  });
+
   test('EML: chỉ đọc phần chữ, bỏ tệp và từ chối thư mơ hồ', () async {
     Future<BankNotice?> read(String raw) =>
         readBankEmail(utf8.encode(raw), DateTime(2026));
@@ -53,6 +89,7 @@ void main() {
     expect(await read('Content-Transfer-Encoding: quoted-printable\n\nNgày: 03/09/2025\nSố tiền: =2D86.=\n400 VND\nMã GD: GD123456'),expected);
     for (final bad in [
       'Subject: OTP\n$plain',
+      'Subject: Cho duyet\n$plain',
       'Subject: =?UTF-8?B?T1RQ?=\n$plain',
       'Subject: =?UTF-8?Q?Giao_dich_that_bai?=\n$plain',
       'Content-Type: text/html\n\n$email',

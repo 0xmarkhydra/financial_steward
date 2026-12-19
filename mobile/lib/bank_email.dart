@@ -4,8 +4,28 @@ final _foreignNotice = RegExp(
   r'(?<![a-z])(?:usd|eur|gbp|jpy|cny|krw|aud|cad|sgd|thb|hkd|twd|chf|myr|inr|php|idr|nzd|aed|sar|mxn|brl|rub|sek|nok|dkk|kwd|bhd|qar|pln|zar|try|huf|czk|vuv|lak|khr|mmk|bdt|btc|eth|usdt|usdc|sol|bnb|xrp|doge)(?![a-z])|[$€£¥₩₹₿]',
 );
 
+final _unsettled = RegExp(
+  r'\b(?:(?:khong|chua) (?:thanh cong|hoan tat|hoan thanh|duoc xu ly|thanh toan)|that bai|dang xu ly|dang cho|cho (?:duyet|xac nhan|xu ly|thanh toan)|da huy|bi huy|tu choi|tam giu|du kien|pending|processing|failed|unsuccessful|cancel(?:led|ed)?|not (?:successful|completed|paid)|incomplete|declined|rejected|reversed)\b',
+);
+final _statusLine = RegExp(
+  r'^(?:trang thai(?: giao dich| gd)?|tinh trang(?: giao dich)?|(?:transaction |payment )?status)\b\s*:?\s*(.*)$',
+  multiLine: true,
+);
+final _settled = RegExp(
+  r'^(?:(?:giao dich )?thanh cong|(?:da )?(?:hoan tat|hoan thanh)|da thanh toan|da hach toan|success(?:ful)?|completed|posted|paid|settled)[.!]?$',
+);
+
+// Both inputs are accent-folded. OCR may put the status on the next line.
+bool _unconfirmedNotice(String text) {
+  if (_unsettled.hasMatch(text.replaceAll(RegExp(r'\s+'), ' '))) return true;
+  for (final match in _statusLine.allMatches(text.replaceAll(RegExp(r'^[ \t]+', multiLine: true), ''))) {
+    if (!_settled.hasMatch(match[1]!.trim())) return true;
+  }
+  return false;
+}
+
 final _unsafeNotice = RegExp(
-  r'otp|xac thuc|mat khau|khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|bi huy|da huy|tu choi|pending|failed|cancel|unsuccessful|declined|reversed|noi bo|giua cac tai khoan|tra no|tra gop|thanh toan the|tin dung|hoan tien|rut tien|giai ngan',
+  r'otp|xac thuc|mat khau|noi bo|giua cac tai khoan|tra no|tra gop|thanh toan the|tin dung|hoan tien|rut tien|giai ngan',
 );
 
 typedef BankNotice = ({String day, String kind, int amount, String ref});
@@ -14,7 +34,7 @@ typedef BankNotice = ({String day, String kind, int amount, String ref});
 BankNotice? bankNotice(String raw, DateTime today) {
   if (raw.length > 12000) return null;
   final text = _unaccented(raw).replaceAll('\u00a0', ' ');
-  if (_foreignNotice.hasMatch(text) || _unsafeNotice.hasMatch(text)) {
+  if (_foreignNotice.hasMatch(text) || _unsafeNotice.hasMatch(text) || _unconfirmedNotice(text)) {
     return null;
   }
   String? date, kind;
@@ -192,7 +212,8 @@ Future<BankNotice?> readBankEmail(Uint8List bytes, DateTime today) async {
             );
           },
         );
-    if (subject.contains('=?') || _unsafeNotice.hasMatch(_unaccented(subject))) {
+    final title = _unaccented(subject);
+    if (title.contains('=?') || _unsafeNotice.hasMatch(title) || _unconfirmedNotice(title)) {
       return null;
     }
     return bankNotice(bodies.single, today);

@@ -29,7 +29,8 @@ J? transferDraft(
   bool useFallbackDate = true,
   String? asset,
 }) {
-  var s = _unaccented(text).replaceAll(RegExp(r'\s+'), ' ');
+  final folded = _unaccented(text);
+  final s = folded.replaceAll(RegExp(r'\s+'), ' ');
   final standard = RegExp(
     r'(chuyen (khoan|tien)|thanh toan|giao dich|nhan tien) thanh cong|transfer successful',
   ).hasMatch(s);
@@ -39,18 +40,24 @@ J? transferDraft(
   if ((!standard && !(receipt && RegExp(
         r'thanh cong|da thanh toan|hoan tat|successful|completed|success\b',
       ).hasMatch(s))) ||
-      RegExp(r'(?:khong|chua) (?:thanh cong|hoan tat|hoan thanh|duoc xu ly|thanh toan)|that bai|dang xu ly|dang cho|cho xac nhan|da huy|bi huy|tu choi|pending|failed|unsuccessful|cancel|not (?:successful|completed|paid)|incomplete|declined|reversed').hasMatch(s)) {
+      _unconfirmedNotice(folded)) {
     return null;
   }
   // A VND balance next to a foreign payment is not a settlement amount.
   if (_foreignNotice.hasMatch(s)) return null;
+  // Keep OCR line boundaries so a date or account above the amount is
+  // not mistaken for another thousands group.
+  final moneyText = folded.replaceAll(RegExp(r'[ \t\r]*\n\s*'), '\n').replaceAll(RegExp(r'[^\S\n]+'), ' ');
+  if (RegExp(r'\d([.,])\d{3}\1\d{2}\s*(?:vnd|₫|d\b|dong\b)|\bvnd\s*:?\s*\d[\d., ]*([.,])\d{3}\2\d{2}\b').hasMatch(moneyText)) {
+    return null;
+  }
   // Nonstandard currency layouts are drafts only.
-  final normalized = s.replaceAll(RegExp(r'(?<=\d)[.,]00(?=\s*(?:vnd|₫|d\b|dong\b))'), '').replaceAllMapped(
+  final normalized = moneyText.replaceAll(RegExp(r'(?<=\d)[.,]00(?=\s*(?:vnd|₫|d\b|dong\b))'), '').replaceAllMapped(
     RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?:[.,]00)?(?!\d|[.,]\d)'),
     (m) => '${m[2]} vnd',
   ).replaceAll(RegExp(r'\bdong\b'), 'vnd');
   final amounts = RegExp(
-    r'(?:^|[ :+-])(\d{1,3}(?:[., ]\d{3})+|\d{1,12})\s*(?:vnd|₫|d)(?![a-z])',
+    r'(?:^|[\s:+-])(\d{1,3}(?:[., ]\d{3})+|\d{1,12})\s*(?:vnd|₫|d)(?![a-z])',
   ).allMatches(normalized);
   final labelled = RegExp(
     r'(?:so tien(?: giao dich| chuyen(?: khoan)?| thanh toan| nhan)?|transaction amount|amount)\s*[:\-]?\s*$',
@@ -63,12 +70,16 @@ J? transferDraft(
   for (final match in amounts) {
     final prefix = normalized.substring(start, match.start).trim();
     start = match.end;
-    if (other.hasMatch(prefix)) continue;
-    (labelled.hasMatch(prefix) ? primary : unknown).add(match);
+    if (match[0]!.startsWith(' ') && RegExp(r'\d$').hasMatch(prefix)) return null;
+    final context = prefix.replaceAll(RegExp(r'\s+'), ' ');
+    final explicit = labelled.hasMatch(context);
+    if (other.hasMatch(context) && !(explicit && prefix.contains('\nso tien'))) continue;
+    (explicit ? primary : unknown).add(match);
   }
   final candidates = primary.isEmpty ? unknown : primary;
   if (candidates.length != 1) return null;
   final m = candidates.single;
+  if (RegExp(r'[., ]').allMatches(m[1]!).map((v) => v[0]).toSet().length > 1) return null;
   final amount = int.tryParse(m[1]!.replaceAll(RegExp(r'\D'), ''));
   if (amount == null || amount < 1 || amount > 999999999999) return null;
   var date = today;
@@ -86,13 +97,13 @@ J? transferDraft(
   }
   final ref =
       RegExp(
-        r'(?:ma giao dich|ma gd|so tham chieu|transaction id)\s*:?\s*([a-z0-9-]{6,40})',
+        r'(?:ma giao dich|ma gd|(?:ma|so) tham chieu|transaction id|reference(?: number| no[.]?)?)\s*:?\s*([a-z0-9][a-z0-9./_-]{5,99})(?![a-z0-9./_-])',
       ).firstMatch(s)?[1];
   return {
     'key': [iso(date), amount, ref ?? asset ?? s.hashCode].join(':'),
     'amount': amount,
     if (printed != null || useFallbackDate) 'date': iso(date),
-    if (standard && normalized == s && ref != null &&
+    if (standard && normalized == moneyText && ref != null &&
         printed != null &&
         amounts.length == 1 &&
         RegExp(

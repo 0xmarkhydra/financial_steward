@@ -2739,9 +2739,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           ),
                           if (!b.demo && !hide)
                             TextButton.icon(
-                              onPressed: () => shareConversation(index),
-                              icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                              label: const Text('Chia sẻ hội thoại'),
+                              onPressed: () => sendProductFeedback(through: index),
+                              icon: const Icon(Icons.feedback_outlined, size: 16),
+                              label: const Text('Gửi góp ý'),
                             ),
                         ],
                       ),

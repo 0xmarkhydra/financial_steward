@@ -76,8 +76,8 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.FeedbackOnly && (!in.SendFeedback || strings.TrimSpace(in.Feedback) == "" || in.ConversationID != "" || in.Transcript != "" || in.Expected != "") {
-		fail(w, 400, "Chỉ gửi nội dung góp ý, không kèm hội thoại.")
+	if in.FeedbackOnly && (!in.SendFeedback || strings.TrimSpace(in.Feedback) == "" || in.ConversationID != "" || utf8.RuneCountInString(in.Transcript) > 9020 || in.Expected != "") {
+		fail(w, 400, "Góp ý không hợp lệ hoặc ngữ cảnh quá dài.")
 		return
 	}
 	if in.ConversationID != "" && !validReminderUUID(in.ConversationID) {

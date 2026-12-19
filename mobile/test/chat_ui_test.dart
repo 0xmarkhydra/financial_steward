@@ -155,7 +155,7 @@ void main() {
     expect(find.text('https://api.example.test/api/v1/shared/$key'),findsOneWidget);
   });
 
-  testWidgets('Góp ý chỉ gửi một nội dung, không kèm chat hoặc liên kết', (t) async {
+  testWidgets('Góp ý có một ô, gửi riêng tối đa 6 tin đã che', (t) async {
     final calls = <http.Request>[];
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client:MockClient((req) async {
@@ -167,10 +167,16 @@ void main() {
     final h = t.state<AIChatHome>(find.byType(AIChatApp));
     h.update(() {
       h.active = true; book.token='test'; book.userId='user';
-      h.chat.add('Bạn · Không được gửi đoạn này');
+      h.chat.addAll([
+        'Tin quá cũ',
+        'Tin 1', 'Tin 2', 'Tin 3', 'Tin 4',
+        'Bạn · abc@example.org, số 123456789',
+        'Cú · Đây là câu trả lời đang góp ý',
+        'Tin sau không liên quan',
+      ]);
     });
     await t.pumpAndSettle();
-    h.sendProductFeedback();
+    h.sendProductFeedback(through: 6);
     await t.pumpAndSettle();
     expect(find.byType(TextFormField), findsOneWidget);
     final button = find.widgetWithText(FilledButton, 'Gửi');
@@ -185,7 +191,14 @@ void main() {
     expect(json['feedback'], 'Cú hỏi quá nhiều');
     expect(json['feedbackOnly'], true);
     expect(json['sendFeedback'], true);
-    expect(json.containsKey('transcript'), false);
+    final context = json['transcript'] as String;
+    expect(context.split('\n\n'), hasLength(6));
+    expect(context, contains('Đây là câu trả lời đang góp ý'));
+    expect(context, contains('[đã ẩn]'));
+    for (final text in ['example.org', '123456789', 'Tin quá cũ', 'Tin sau không liên quan']) {
+      expect(context, isNot(contains(text)));
+    }
+    expect(find.textContaining('Đây là câu trả lời đang góp ý').hitTestable(), findsNothing);
     expect(json.containsKey('conversationId'), false);
     expect(find.text('Đã gửi góp ý. Cảm ơn bạn!'), findsOneWidget);
     expect(find.text('Sao chép liên kết'), findsNothing);

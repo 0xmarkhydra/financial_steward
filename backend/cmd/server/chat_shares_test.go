@@ -49,8 +49,8 @@ func TestChatShareLifecycle(t *testing.T) {
 	call("GET", "feedback", "", "", 401)
 	call("GET", "feedback", one, "", 401)
 	call("GET", "feedback?cursor=bad", reader, "", 400)
-	call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý","transcript":"Không gửi chat"}`, 400)
-	private := call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý riêng"}`, 201)
+	call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý","conversationId":"`+thread+`","transcript":"Không gửi định danh"}`, 400)
+	private := call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý riêng","transcript":"Bối cảnh đã lọc"}`, 201)
 	if string(private["sent"]) != "true" || private["token"] != nil {
 		t.Fatal("feedback must not produce a shareable token")
 	}
@@ -62,7 +62,7 @@ func TestChatShareLifecycle(t *testing.T) {
 	if string(call("GET", route, one, "", 200)["shares"]) != "[]" {
 		t.Fatal("standalone feedback must not appear in share management")
 	}
-	if !strings.Contains(string(call("GET", "feedback", reader, "", 200)["items"]), "Góp ý riêng") {
+	if items := string(call("GET", "feedback", reader, "", 200)["items"]); !strings.Contains(items, "Góp ý riêng") || !strings.Contains(items, "Bối cảnh đã lọc") {
 		t.Fatal("standalone feedback missing from authenticated feed")
 	}
 	if _, err := db.Exec("DELETE FROM chat_shares WHERE report->>'feedbackOnly'='true'"); err != nil {

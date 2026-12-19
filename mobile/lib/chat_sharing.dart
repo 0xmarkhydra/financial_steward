@@ -1,7 +1,12 @@
 part of 'main.dart';
 
 extension ChatSharing on Home {
-  void sendProductFeedback() {
+  static final _feedbackPrivate = RegExp(
+    r'bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]+|[a-z0-9_-]{40,}|(?:\d[ .-]?){9,}|(?:otp|mật khẩu|password|mã pin|cvv)\s*[:=]?\s*\S+|https?://\S+',
+    caseSensitive: false,
+  );
+
+  void sendProductFeedback({int? through}) {
     final generation = b.sessionGeneration, owner = b.userId;
     bool current() =>
         mounted &&
@@ -12,6 +17,14 @@ extension ChatSharing on Home {
         b.isReminderSession(generation, owner);
     if (!current()) return;
     composerFocus.unfocus();
+    final end = math.min(through ?? chat.length - 1, chat.length - 1);
+    final first = math.max(0, end - 5);
+    final transcript = [
+      for (var i = first; i <= end; i++)
+        String.fromCharCodes(
+          chat[i].replaceAll(_feedbackPrivate, '[đã ẩn]').runes.take(1500),
+        ),
+    ].join('\n\n');
     var message = '', failure = '';
     var sending = false, sent = false;
     sheet('Gửi góp ý', [
@@ -30,7 +43,9 @@ extension ChatSharing on Home {
                 FilledButton(onPressed: close, child: const Text('Xong')),
               ] else ...[
                 txt(
-                  'Chỉ gửi nội dung bạn nhập. Không kèm cuộc trò chuyện hay tệp.',
+                  transcript.isEmpty
+                      ? 'Chỉ đội hỗ trợ của Cú nhận góp ý này.'
+                      : 'Kèm tối đa 6 tin nhắn để đội hỗ trợ hiểu lỗi. Không kèm tệp.',
                   14,
                   muted,
                 ),
@@ -70,6 +85,8 @@ extension ChatSharing on Home {
                                   'feedbackOnly': true,
                                   'sendFeedback': true,
                                   'feedback': message.trim(),
+                                  if (transcript.isNotEmpty)
+                                    'transcript': transcript,
                                   'platform':
                                       kIsWeb
                                           ? 'Web'

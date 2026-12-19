@@ -266,14 +266,28 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if !loadBook() {
 			return
 		}
-		for _, debt := range d.Debts {
-			if debt.ID == input.Target {
-				financeContext[0] = "Khoản đã chọn còn dư gốc " + vnd(debt.Balance) + ". Không suy ra phần gốc từ tổng tiền trả."
-				if debt.InterestFree {
-					financeContext[0] = "Khoản đã chọn không tính lãi. Trừ phí được nêu rõ, còn lại là gốc."
-				}
+		var selected *finance.Debt
+		for i := range d.Debts {
+			if d.Debts[i].ID == input.Target {
+				selected = &d.Debts[i]
 				break
 			}
+		}
+		if selected == nil {
+			finish(aiProposal{Message: "Không còn khoản nợ này trong sổ. Bạn tải lại mục Nợ rồi chọn khoản cần trả nhé."}, false)
+			return
+		}
+		if selected.Balance == 0 {
+			finish(aiProposal{Message: "Khoản này đã hết dư gốc. Cú chưa ghi thêm tiền."}, false)
+			return
+		}
+		if input.Revision != nil && *input.Revision != revision {
+			finish(aiProposal{Message: "Sổ đã thay đổi. Bạn tải lại mục Nợ và kiểm tra các lần trả trước khi ghi tiếp nhé."}, false)
+			return
+		}
+		financeContext[0] = "Khoản đã chọn còn dư gốc " + vnd(selected.Balance) + ". Không suy ra phần gốc từ tổng tiền trả."
+		if selected.InterestFree {
+			financeContext[0] = "Khoản đã chọn không tính lãi. Trừ phí được nêu rõ, còn lại là gốc."
 		}
 	}
 	if input.EntryTool == "record_refund" {
@@ -960,6 +974,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	completed = err == nil
 	result := map[string]any{"proposal": proposal}
+	if input.EntryTool != "" && proposal.Action == nil && proposal.Title == "" {
+		// A selected form stays open across clarification turns, even without punctuation.
+		result["continueEntry"] = true
+	}
 	if report != nil {
 		result["report"] = report
 		proposal.report = report

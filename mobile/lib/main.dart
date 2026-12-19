@@ -3991,6 +3991,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
     }
 
+    if (scope != null && file == null &&
+        const {'hủy', 'huỷ', 'hủy đi', 'huỷ đi', 'thôi', 'bỏ qua', 'không ghi', 'dừng lại'}
+            .contains(raw.toLowerCase().trim().replaceFirst(RegExp(r'[.!]+$'), ''))) {
+      consume();
+      update(() => chat.addAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
+      return;
+    }
     if (file == null && scope == null && photo == null && date == null &&
         pending == null && handleReceiptTurn(raw)) {
       return;
@@ -4294,7 +4301,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           final title = proposal['title'] as String;
           final monthly = proposal['monthly'] == true;
           if (title.isEmpty) {
-            if (scope != null && reply.contains('?')) entryScope = scope;
+            if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {
+              entryScope = scope;
+            }
             if (photo != null) {
               entryDay = date;
               entryPhoto = photo;

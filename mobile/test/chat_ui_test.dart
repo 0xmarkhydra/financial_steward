@@ -749,6 +749,11 @@ void main() {
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client: MockClient((r) async {
         requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        if (requests.length == 1) {
+          return http.Response(jsonEncode({'continueEntry':true,'proposal':{
+            'message':'Cho Cú biết phần lãi và phí nhé.','title':'','dueAt':'','timeZone':'',
+          }}),200);
+        }
         return http.Response(jsonEncode({'proposal': {
           'message':'Check','title':'','dueAt':'','timeZone':'',
           'action':{'name':'record_debt_payment','arguments':{'debtId':'abc','principal':200000,'interest':5000,'fee':0}},
@@ -758,7 +763,7 @@ void main() {
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
     home.update(() { home.active=true; book.token='test'; book.userId='test-user'; });
-    home.message.text='Trả gốc 200k, lãi 5k, không phí';
+    home.message.text='Trả gốc 200k';
     home.startTool('record_debt_payment',{'id':'abc','name':'Vay xe'});
     await t.pumpAndSettle();
     expect(home.message.text,startsWith('Trả gốc'));
@@ -767,11 +772,26 @@ void main() {
     expect(requests.single['targetId'],'abc');
     expect(requests.single['entryTool'],'record_debt_payment');
     expect(requests.single['messages'].toString(),isNot(contains('Vay xe')));
+    expect(home.entryScope?.id, 'abc');
+    home.message.text='Lãi 5k, không phí';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(requests.last['targetId'],'abc');
+    expect(requests.last['entryTool'],'record_debt_payment');
     expect(find.text('205.000 ₫'),findsOneWidget);
     expect(find.textContaining('Vay xe'),findsOneWidget);
     await t.tap(find.text('Hủy'));
     await t.pumpAndSettle();
-    expect(requests,hasLength(1));
+    expect(home.entryScope, isNull);
+    home.startTool('record_debt_payment',{'id':'abc','name':'Vay xe'});
+    await t.pumpAndSettle();
+    home.message.text='Hủy đi';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(home.entryScope, isNull);
+    expect(requests,hasLength(2));
   });
   testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

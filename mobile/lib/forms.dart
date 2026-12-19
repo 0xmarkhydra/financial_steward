@@ -856,69 +856,91 @@ extension Panels on Home {
       }),
     ),
     if (!b.demo)
-      action(
-        'Xóa tài khoản',
-        Icons.delete_outline,
-        () => form(
-          'Xóa vĩnh viễn tài khoản',
-          b.provider.isEmpty ? {'password': 'Nhập mật khẩu để xác nhận'} : {},
-          (v, d, data) {},
-          date: false,
-          custom: (v) async {
-            final owner = b.userId, generation = b.sessionGeneration;
-            if (b.provider.isNotEmpty) {
-              final proof = await socialProof(page, b.provider);
-              if (proof == null) throw 'Đã hủy xác nhận xóa tài khoản.';
-              v.addAll(proof);
-              if (!kIsWeb) v['device'] = defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android';
-            }
-            final lease = b.supportsNotifications ? b.notificationLease : null;
-            if (lease != null) {
-              try {
-                await b.bindNotifications(owner, generation, lease);
-              } catch (_) {
-                // Account deletion must remain possible if the device bridge fails.
-              }
-            }
-            if (!b.isReminderSession(generation, owner)) {
-              throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
-            }
-            final result = await b.api('account', method: 'DELETE', body: v);
-            if (result['deleted'] != true) {
-              throw 'Không thể xác nhận tài khoản đã được xóa. Hãy kiểm tra lại trước khi tiếp tục.';
-            }
-            final sameSession = b.isReminderSession(generation, owner);
-            Object? reminderFailure;
-            try {
-              await b.clearDeletedReminder(owner, generation);
-              if (b.supportsNotifications)
-                await _vault.delete(key: receiptKey(owner));
-            } catch (error) {
-              reminderFailure = error;
-            }
-            try {
-              if (sameSession &&
-                  b.sessionGeneration == generation + 1 &&
-                  b.userId.isEmpty) {
-                await clearAndExit(
-                  notificationOwner: owner,
-                  notificationLease: lease,
-                );
-              } else {
-                await b.clearNotifications(owner, lease: lease);
-              }
-            } catch (error) {
-              if (reminderFailure != null) {
-                throw 'Không thể xóa bản nháp lời nhắc trên thiết bị. $error';
-              }
-              rethrow;
-            }
-            if (reminderFailure != null) throw reminderFailure;
-          },
-          submit: 'Xóa tài khoản và dữ liệu',
-        ),
-      ),
+      action('Xóa tài khoản', Icons.delete_outline, deleteAccount),
   ]);
+
+  void deleteAccount() {
+    final owner = b.userId, generation = b.sessionGeneration;
+    form(
+      'Xóa vĩnh viễn tài khoản\n${b.email}',
+      b.provider.isEmpty ? {'password': 'Nhập mật khẩu để xác nhận'} : {},
+      (v, d, data) {},
+      date: false,
+      custom: (v) async {
+        if (!b.isReminderSession(generation, owner)) {
+          throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
+        }
+        if (b.provider.isNotEmpty) {
+          final proof = await socialProof(page, b.provider);
+          if (proof == null) throw 'Đã hủy xác nhận xóa tài khoản.';
+          v.addAll(proof);
+          if (!kIsWeb) v['device'] = defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android';
+        }
+        final lease = b.supportsNotifications ? b.notificationLease : null;
+        if (lease != null) {
+          try {
+            await b.bindNotifications(owner, generation, lease);
+          } catch (_) {
+            // Account deletion must remain possible if the device bridge fails.
+          }
+        }
+        if (!b.isReminderSession(generation, owner)) {
+          throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
+        }
+        final result = await b.api('account', method: 'DELETE', body: v);
+        if (result['deleted'] != true) {
+          throw 'Không thể xác nhận tài khoản đã được xóa. Hãy kiểm tra lại trước khi tiếp tục.';
+        }
+        final sameSession = b.isReminderSession(generation, owner);
+        final failures = <String>[];
+        try {
+          await b.clearDeletedReminder(owner, generation);
+        } catch (error) {
+          failures.add(error.toString());
+        }
+        if (owner.isNotEmpty) {
+          if (b.supportsPhotoScan) {
+            try {
+              await _vault.delete(key: receiptKey(owner));
+            } catch (_) {
+              failures.add('Không thể xóa dữ liệu quét ảnh trên thiết bị.');
+            }
+          }
+          try {
+            final prefs = await b.checkInPreferences();
+            final key = 'cu.checkIn.$owner';
+            if (prefs != null) {
+              final removed = await Future.wait([
+                for (final name in [key, '$key.last', '$key.slot', '$key.savings',
+                    'cu.aiSharing.v1.${b.apiUrl}.$owner'])
+                  prefs.remove(name),
+              ]);
+              if (removed.contains(false)) throw 'remove';
+            }
+          } catch (_) {
+            failures.add('Không thể xóa tùy chọn tài khoản trên thiết bị.');
+          }
+        }
+        try {
+          if (sameSession &&
+              b.sessionGeneration == generation + 1 &&
+              b.userId.isEmpty) {
+            await clearAndExit(
+              notificationOwner: owner,
+              notificationLease: lease,
+            );
+          } else {
+            await b.clearNotifications(owner, lease: lease);
+          }
+        } catch (error) {
+          failures.add(error.toString());
+        }
+        if (failures.isNotEmpty) throw failures.join(' ');
+      },
+      submit: 'Xóa tài khoản và dữ liệu',
+    );
+  }
+
   void journal() => run(() async {
     final records =
         b.demo

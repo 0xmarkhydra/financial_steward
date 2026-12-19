@@ -86,17 +86,18 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				continue
 			}
 			props := schema["properties"].(map[string]any)
-			for _, key := range []string{"requestKey", "trigger", "need", "note", "originalAmount", "originalCurrency"} {
+			for _, key := range []string{"requestKey", "trigger", "need", "note", "originalAmount", "originalCurrency", "previewRevision", "previewToken"} {
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
 			if name == "manage_category" {
-				delete(props, "previewRevision")
-				delete(props, "previewToken")
 				tool["description"] = "Only on explicit request. Prepare a preview for rename, merge, archive or restore of one exact category label. Specify kind expense or income; use full path for nested categories. The app asks for confirmation."
 			}
 			if name == "correct_transaction" {
 				tool["description"] = "Propose a correction to the selected or uniquely matched transaction. On an explicit edit request, call immediately with the changed fields only and a reason. This only prepares a preview; the app collects confirmation before saving. Do not ask for a second confirmation in text."
+			}
+			if extended && name == "remove_duplicate_debt" {
+				tool["description"] = "Prepare a preview only for two verified duplicate historical debts. The app asks for explicit confirmation. Never remove either when uncertain."
 			}
 			if extended && name == "void_financial_record" {
 				tool["description"] = "Prepare a deletion preview only for an explicit request and a unique verified record. For an entire split bill use kind=shared_bill and the personal transaction ID. The app requires explicit confirmation on the preview before deletion. Never delete a bill if scope is unclear."

@@ -26,6 +26,10 @@ func mcpExtraTools() []any {
 	enum := func(values ...string) any { return map[string]any{"type": "string", "enum": values} }
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
+		if name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" {
+			props["previewRevision"], props["previewToken"] = integer, str
+			description += " For deletion only: first call with confirmed=false, show preview and wait for user confirmation. Repeat with confirmed=true, same requestKey and arguments, adding returned previewRevision and previewToken. If the book changes, preview again."
+		}
 		switch name {
 		case "record_shared_expense", "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
 			props["wallet"] = map[string]any{"type": "string", "description": "Explicit user-provided wallet or bank nickname only, no account numbers. For debt only for new_cash. Omit if unknown."}
@@ -1101,7 +1105,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			duplicate.InterestFree != keep.InterestFree || duplicate.RepaymentType != keep.RepaymentType || duplicate.Minimum != keep.Minimum || duplicate.InterestDueDay != keep.InterestDueDay || duplicate.InterestExpected != keep.InterestExpected {
 			return nil, fmt.Errorf("historical debts do not match")
 		}
-		if len(duplicate.Installments) > 0 || duplicate.PayoffTerms != nil {
+		if len(duplicate.Installments) > 0 || duplicate.PayoffTerms != nil || duplicate.FixedPlan != nil || duplicate.Kind == "card" || keep.Kind == "card" {
 			return nil, fmt.Errorf("duplicate has additional contract data; reconcile manually")
 		}
 		for _, p := range d.Payments {
@@ -1202,6 +1206,74 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	}
 	return output, nil
 }
+
+// Simulate on the freshly decoded book only; never return free-form notes.
+func deletionPreview(d finance.Data, name string, args map[string]any) (string, error) {
+	fields := maps.Clone(args)
+	fields["confirmed"] = true
+	var label string
+	if name == "remove_duplicate_debt" {
+		for _, v := range d.Debts {
+			if v.ID == args["duplicateDebtId"] {
+				label = v.Name
+			}
+		}
+	} else if args["kind"] == "loan_receipt" {
+		for _, l := range d.Receivables {
+			for _, r := range l.Receipts {
+				if r.ID == args["recordId"] {
+					label = l.Borrower
+				}
+			}
+		}
+	}
+	record, err := applyMCPWrite(&d, name, fields, "preview", time.Now().In(spendZone).Format(time.DateOnly))
+	if err != nil {
+		return "", err
+	}
+	switch v := record.(type) {
+	case sharedBill:
+		return v.deletionSummary(), nil
+	case finance.Transaction:
+		c := transactionReceipt(v, name, 0)
+		text := fmt.Sprintf("Xóa %s · %s · %s", c.Title, v.Date, vnd(*c.Amount))
+		if v.CardID != "" {
+			for _, debt := range d.Debts {
+				if debt.ID == v.CardID {
+					text += fmt.Sprintf(" · Dư nợ thẻ %s sau xóa %s", debt.Name, vnd(debt.Balance))
+					break
+				}
+			}
+		} else if v.Wallet != "" {
+			text += " · Ví " + v.Wallet
+		}
+		return text, nil
+	case finance.Transfer:
+		return fmt.Sprintf("Xóa chuyển từ %s sang %s · %s · %s · Phí %s", v.From, v.To, v.Date, vnd(float64(v.Amount)), vnd(float64(v.Fee))), nil
+	case finance.Payment:
+		for _, debt := range d.Debts {
+			if debt.ID == v.DebtID {
+				return fmt.Sprintf("Xóa lần trả %s · %s · Gốc %s · Lãi %s · Phí %s · Dư gốc sau xóa %s", debt.Name, v.Date, vnd(v.Principal), vnd(v.Interest), vnd(v.Fee), vnd(debt.Balance)), nil
+			}
+		}
+	case finance.LoanReceipt:
+		return fmt.Sprintf("Xóa lần thu từ %s · %s · Gốc %s · Lãi %s", label, v.Date, vnd(v.Amount), vnd(v.Interest)), nil
+	case finance.PhuongEntry:
+		for _, g := range d.PhuongGroups {
+			if g.ID == v.GroupID {
+				return fmt.Sprintf("Xóa giao dịch phường %s · Kỳ %d · %s · %s", g.Name, v.Round, v.Date, vnd(v.Amount)), nil
+			}
+		}
+	case finance.SavingsGoal:
+		return fmt.Sprintf("Xóa mục tiêu %s · Bỏ dành riêng %s · Số dư không đổi", v.Name, vnd(v.Saved)), nil
+	case map[string]any:
+		if keep, ok := v["keptDebt"].(finance.Debt); ok {
+			return fmt.Sprintf("Xóa khoản trùng %s · %s · %s · Giữ khoản %s", label, keep.CreatedAt, vnd(keep.Balance), keep.Name), nil
+		}
+	}
+	return "", fmt.Errorf("cannot identify record for deletion")
+}
+
 func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[string]any) (any, error) {
 	if err := validateExtra(name, args); err != nil {
 		return nil, err
@@ -1217,16 +1289,16 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		return readMCPRecords(d, name, args)
 	}
-	if name == "manage_category" {
-		if a.aiKey == "" {
-			return nil, fmt.Errorf("category confirmation unavailable")
+	if name == "manage_category" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" && args["operation"] == "delete" {
+		if a.aiKey == "" || args["confirmed"] == nil {
+			return nil, fmt.Errorf("explicit preview and confirmation required")
 		}
 		sign := func(rev int64) string {
 			fields := maps.Clone(args)
 			delete(fields, "confirmed")
 			delete(fields, "previewRevision")
 			delete(fields, "previewToken")
-			return a.signAction(session{user: user{ID: userID}}, aiAction{Name: "mcp-category-preview", Args: fields, Revision: &rev})
+			return a.signAction(session{user: user{ID: userID}}, aiAction{Name: "mcp-" + name + "-preview", Args: fields, Revision: &rev})
 		}
 		if args["confirmed"] != true {
 			var revision int64
@@ -1238,10 +1310,15 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 			if err != nil {
 				return nil, err
 			}
-			if err := checkCategoryRules(ctx, a.db, userID, args); err != nil {
-				return nil, err
+			var preview string
+			if name == "manage_category" {
+				if err := checkCategoryRules(ctx, a.db, userID, args); err != nil {
+					return nil, err
+				}
+				preview, err = changeCategory(&d, args, "preview")
+			} else {
+				preview, err = deletionPreview(d, name, args)
 			}
-			preview, err := changeCategory(&d, args, "preview")
 			if err != nil {
 				return nil, err
 			}
@@ -1249,12 +1326,12 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		n, ok := args["previewRevision"].(float64)
 		if !ok {
-			return nil, fmt.Errorf("preview category change first")
+			return nil, fmt.Errorf("preview this change first")
 		}
 		expected := int64(n)
 		token, _ := args["previewToken"].(string)
 		if !hmac.Equal([]byte(token), []byte(sign(expected))) {
-			return nil, fmt.Errorf("category preview mismatch")
+			return nil, fmt.Errorf("preview mismatch")
 		}
 		return a.writeMCP(ctx, userID, name, args, &expected)
 	}
@@ -1441,7 +1518,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	source := "mcp:" + name
-	if action != nil || turn != nil || expected != nil && name != "manage_category" {
+	if action != nil || turn != nil || expected != nil && name == "set_cash_opening" {
 		source = "chat:" + name
 	}
 	if err = syncLedger(ctx, tx, userID, revision, previous, next, source, added); err != nil {

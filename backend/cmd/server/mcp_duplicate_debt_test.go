@@ -29,6 +29,11 @@ func TestRemoveDuplicateDebt(t *testing.T) {
 		t.Fatal("linked debt removed")
 	}
 	d.Payments = nil
+	d.Debts[0].FixedPlan = &finance.FixedPlan{Months: 3, LastPayment: 1000}
+	if _, err := applyMCPWrite(&d, "remove_duplicate_debt", args, "unused", "2026-12-12"); err == nil {
+		t.Fatal("removed fixed plan")
+	}
+	d.Debts[0].FixedPlan = nil
 	if _, err := applyMCPWrite(&d, "remove_duplicate_debt", args, "unused", "2026-12-12"); err != nil {
 		t.Fatal(err)
 	}

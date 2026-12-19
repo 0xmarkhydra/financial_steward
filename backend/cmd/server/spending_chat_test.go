@@ -206,13 +206,13 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if _, err := call(token, "record_refund", map[string]any{"requestKey": "over-refund", "transactionId": coffee, "amount": 60001}); err == nil {
 		t.Fatal("over-refund accepted")
 	}
-	remove := map[string]any{"kind": "transaction", "requestKey": "remove-coffee", "reason": "test", "confirmed": true, "recordId": coffee}
+	remove := map[string]any{"kind": "transaction", "requestKey": "remove-coffee", "reason": "test", "confirmed": false, "recordId": coffee}
 	if _, err := call(token, "void_financial_record", remove); err == nil {
 		t.Fatal("orphan refund accepted")
 	}
 	remove["recordId"] = refund["record"].(map[string]any)["id"]
 	remove["requestKey"] = "void-coffee-refund"
-	send(token, "void_financial_record", remove)
+	send(token, "void_financial_record", previewVoid(t, call, token, remove))
 	ask(token, 170000)
 	rule.op = "stop"
 	if _, _, err := a.spendReply(ctx, owner, rule, now); err != nil {

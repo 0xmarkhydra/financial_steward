@@ -75,6 +75,10 @@ void main() {
       deviceSession: device,
       client: MockClient((request) async {
         requests.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('/auth/password')) {
+          expect(jsonDecode(request.body), {'password': ' old password ', 'newPassword': ' new password '});
+          return http.Response('{"changed":true}', status);
+        }
         return http.Response(
           request.method == 'DELETE' && status == 200
               ? jsonEncode({'deleted': deleted ?? true})
@@ -113,6 +117,34 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Cài đặt'));
     await tester.pumpAndSettle();
+  }
+
+  for (final status in [200, 403]) {
+    testWidgets('Đổi mật khẩu giữ khoảng trắng, chỉ thoát khi thành công $status', (tester) async {
+      final (home, device, requests) = await signedIn(tester, status: status);
+      device.failClear = false;
+      await settings(tester);
+      await tester.ensureVisible(find.text('Đổi mật khẩu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đổi mật khẩu'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      final inputs = find.descendant(of: fields, matching: find.byType(EditableText));
+      expect(inputs, findsNWidgets(3));
+      expect(tester.widgetList<EditableText>(inputs).every((x) => x.obscureText), isTrue);
+      await tester.enterText(fields.at(0), ' old password ');
+      await tester.enterText(fields.at(1), ' new password ');
+      await tester.enterText(fields.at(2), 'wrong');
+      await tester.tap(find.text('Đổi và đăng xuất'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hai mật khẩu mới chưa khớp.'), findsOneWidget);
+      await tester.enterText(fields.at(2), ' new password ');
+      await tester.tap(find.text('Đổi và đăng xuất'));
+      await tester.pumpAndSettle();
+      expect(requests.where((r) => r == 'POST /api/v1/auth/password'), hasLength(1));
+      expect(home.active, status != 200);
+      expect(home.b.token.isEmpty, status == 200);
+    });
   }
 
   for (final operation in ['Xóa tài khoản', 'Đăng xuất']) {

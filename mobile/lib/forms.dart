@@ -846,6 +846,8 @@ extension Panels on Home {
         }
       }),
     ),
+    if (!b.demo && b.provider.isEmpty)
+      action('Đổi mật khẩu', Icons.lock_outline, changePassword),
     if (!b.demo) action('Đồng bộ', Icons.sync, () => run(b.reload)),
     action(
       b.demo ? 'Quay lại đăng nhập' : 'Đăng xuất',
@@ -858,6 +860,27 @@ extension Panels on Home {
     if (!b.demo)
       action('Xóa tài khoản', Icons.delete_outline, deleteAccount),
   ]);
+
+  void changePassword() {
+    final owner = b.userId, generation = b.sessionGeneration;
+    form(
+      'Đổi mật khẩu',
+      const {
+        'password': 'Mật khẩu hiện tại',
+        'newPassword': 'Mật khẩu mới',
+        'repeatPassword': 'Nhập lại mật khẩu mới',
+      },
+      (v, d, data) {},
+      date: false,
+      submit: 'Đổi và đăng xuất',
+      custom: (v) async {
+        if (!b.isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+        final result = await b.api('auth/password', method: 'POST', body: v);
+        if (result['changed'] != true) throw 'Chưa xác nhận được việc đổi mật khẩu.';
+        if (b.isReminderSession(generation, owner)) await clearAndExit();
+      },
+    );
+  }
 
   void deleteAccount() {
     final owner = b.userId, generation = b.sessionGeneration;
@@ -1621,6 +1644,7 @@ extension Panels on Home {
     Future<void> Function(J)? custom,
     String submit = 'Lưu',
   }) {
+    bool secret(String key) => const {'password', 'newPassword', 'repeatPassword'}.contains(key);
     bool amountField(String key) =>
         numbers.contains(key) &&
         !const {'round', 'rounds', 'dueDay', 'apr'}.contains(key);
@@ -1637,6 +1661,8 @@ extension Panels on Home {
         builder:
             (c, refresh) => Column(
               children: [
+                if (fields.containsKey('newPassword'))
+                  txt('Mật khẩu mới dài 12–72 byte. Sau khi đổi, Cú sẽ đăng xuất mọi thiết bị và ngắt kết nối các ứng dụng như ChatGPT.', 14, muted),
                 for (final e in options.entries)
                   DropdownButtonFormField<String>(
                     initialValue: v[e.key],
@@ -1720,7 +1746,12 @@ extension Panels on Home {
                                 }),
                               ]
                               : null,
-                      obscureText: e.key == 'password',
+                      obscureText: secret(e.key),
+                      autocorrect: !secret(e.key),
+                      enableSuggestions: !secret(e.key),
+                      autofillHints: !secret(e.key) ? null : e.key == 'password'
+                          ? const [AutofillHints.password]
+                          : const [AutofillHints.newPassword],
                       keyboardType:
                           e.key == 'apr'
                               ? const TextInputType.numberWithOptions(
@@ -1759,7 +1790,7 @@ extension Panels on Home {
                   final clean = J.of(v);
                   for (final k in fields.keys) {
                     final text =
-                        k == 'password'
+                        secret(k)
                             ? v[k] as String
                             : v[k].toString().trim();
                     if (numbers.contains(k)) {
@@ -1806,6 +1837,17 @@ extension Panels on Home {
                         return;
                       }
                       clean[k] = text;
+                    }
+                  }
+                  if (clean.containsKey('newPassword')) {
+                    final size = utf8.encode(clean['newPassword']).length;
+                    if (size < 12 || size > 72 || clean['newPassword'] == clean['password']) {
+                      refresh(() => warning = 'Dùng mật khẩu khác, dài 12–72 byte.');
+                      return;
+                    }
+                    if (clean.remove('repeatPassword') != clean['newPassword']) {
+                      refresh(() => warning = 'Hai mật khẩu mới chưa khớp.');
+                      return;
                     }
                   }
                   close();

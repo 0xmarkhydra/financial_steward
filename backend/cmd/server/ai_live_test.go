@@ -98,6 +98,7 @@ func TestLiveSteward(t *testing.T) {
 	}{
 		{"loan", "", []string{"Tôi nợ ngân hàng Shinhan 55 triệu", "Đến hạn ngày mấy?", "15 hàng"}},
 		{"minimum", "", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp tối thiểu 2 triệu mỗi tháng ngày 25"}},
+		{"fullTermRate", "", []string{"Toi vay ngan hang 50 trieu tra gop 30 thang moi thang 2 trieu khong phi tinh lai suat nam"}},
 		{"installment", "record_debt", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp hằng tháng ngày 25", "Bạn còn mấy kỳ và trả cố định bao nhiêu?", "Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, không phí, không bảo hiểm."}},
 		{"card", "record_debt", []string{"Ghi sao kê thẻ VPBank dư nợ 100 triệu, trả tối thiểu 20 triệu ngày 25/12", "Chưa thể lưu vì không đối chiếu được thẻ VPBank.", "Làm tiếp giúp tôi"}},
 		{"hypothetical", "", []string{"Nếu ngày mai mua máy tính 20 triệu thì còn đủ tiền không?"}},
@@ -204,6 +205,9 @@ func TestLiveSteward(t *testing.T) {
 				}
 			}
 			p := got.Proposal
+			if tc.name == "fullTermRate" && (!strings.Contains(p.Message, "14,63%/năm") || !strings.Contains(p.Message, "10.000.000") || p.Action != nil || got.BalanceSaved) {
+				t.Fatal("expected a read-only full-term estimate on the first turn", p.Message)
+			}
 			name := ""
 			if p.Action != nil {
 				name = p.Action.Name

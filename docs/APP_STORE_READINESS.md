@@ -9,7 +9,7 @@ Personal financial recordkeeping, debt tracking, plans and reminders. No lending
 - [x] Native optional secure device-local remembered session, OS authentication and app background privacy UI; mocked tests.
 - [ ] Physical iPhone: first login, enable Face ID, relaunch, cancellation, passcode fallback, app switcher, background modal, logout and expired session; verify Keychain data and app reinstall behavior.
 - [ ] Android: SDK, signed release, Keystore and biometrics on device.
-- [ ] Verify financial totals against API for multiple months, debts, loans, phuong and rollover. Resolve remaining React/Flutter parity gaps; native must not depend on legacy web for advertised features.
+- [ ] Verify financial totals against API for multiple months, debts, loans, phuong and rollover. See [calendar comparison](FINANCE_CALENDAR.md) for the Dec–Feb loan, fee, rollover and phường fixture. Resolve remaining React/Flutter parity gaps; native must not depend on legacy web for advertised features.
 - [ ] Native reminders and notification permissions; do not imply background notifications before delivery is tested.
 - [x] 2026-12-19, public staging API: disposable email account with chat and payments, DELETE account succeeded; old bearer GET state and fresh password login both returned 401.
 - [ ] Verify deletion from app UI, linked provider accounts, backup retention and support workflow.

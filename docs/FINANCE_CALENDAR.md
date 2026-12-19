@@ -50,6 +50,13 @@ Lịch hiển thị màu phân biệt các nhóm, có bộ lọc **Tất cả / 
 - `cd backend && go test ./... && go vet ./...`
 - `npm run smoke:staging`: đăng ký tài khoản giả, tạo hai khoản dự kiến, xác minh audit, xác nhận khoản phải thu tạo một giao dịch thực tế và dọn tài khoản sau kiểm thử.
 
+### Đối chiếu lịch Flutter và API · 19/12/2026
+
+- Bộ dữ liệu giả trong `mobile/test/widget_test.dart` (“Mốc đối soát”): số dư đầu 10 triệu, cho vay 300 nghìn, đã thu 100 nghìn gốc và 10 nghìn lãi, đã trả phí đáo 30 nghìn. Số dư 9,78 triệu. Còn 50 nghìn phí đáo và 200 nghìn góp phường tháng 12. Sao kê thay mốc đáo trùng kỳ. Không cộng 500 nghìn đối soát tối thiểu vào chi.
+- Cộng 100 nghìn kế hoạch chi cũ chưa trả, dự thu 200 nghìn; bỏ qua 900 nghìn quá hạn chưa thu. Dự báo theo các khoản đã biết là 9,63 triệu. Hiển thị “Cần đối soát” khi chưa rõ nghĩa vụ thực tế thay vì chốt con số đó.
+- Tháng 01/2027: mốc 5 triệu ngày 25 không cộng chi. Phường trừ toàn bộ 200 nghìn tại nguồn, chưa rõ số thực lĩnh. Flutter hiển thị mốc chờ cập nhật; API không cộng dự thu. Tháng 02/2027: góp 250 nghìn ngày 28 do tăng 50 nghìn sau kỳ lĩnh dự kiến.
+- Đã đối chiếu cùng dữ liệu với hàm lịch Go cho ba tháng, kiểm tra API chat công khai tháng 12 và 01 bằng tài khoản tạm đã xóa. Chưa nghiệm thu các màn này trên thiết bị thật.
+
 ## Khoản vay trả góp theo tháng
 
 - Với kế hoạch cố định, kỳ đầu dùng ngày đã xác nhận. Nếu thiếu, đề xuất ngày đến hạn gần nhất từ ngày ghi vào sổ (giờ Việt Nam); khoản cũ chưa có mốc dùng ngày tạo. Ngày 29–31 được giới hạn theo từng tháng, không thay đổi ngày chuẩn tháng sau.

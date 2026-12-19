@@ -256,6 +256,27 @@ func TestAIReminderRouteRequiresAuthenticationAndConsent(t *testing.T) {
 		t.Fatalf("missing consent status = %d", status)
 	}
 }
+func TestAIProviderChangeStopsBeforeSending(t *testing.T) {
+	t.Setenv("AI_PROVIDER_LABEL", "")
+	a := &server{aiEndpoint: "https://9router.codelocal.cloud/v1/chat/completions", aiModel: "cx/gpt-test"}
+	disclosure := httptest.NewRecorder()
+	a.showAIProvider(disclosure, httptest.NewRequest("GET", "/api/v1/ai/provider", nil), session{})
+	if disclosure.Code != 200 || !strings.Contains(disclosure.Body.String(), "OpenAI") || strings.Contains(disclosure.Body.String(), "gpt-test") {
+		t.Fatal(disclosure.Body.String())
+	}
+	body, _ := json.Marshal(map[string]any{"consent": true, "provider": a.aiProvider()})
+	a.aiEndpoint = "https://api.openai.com/v1/responses"
+	w := httptest.NewRecorder()
+	a.aiReminderProposal(w, httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body)), session{})
+	if w.Code != 428 {
+		t.Fatal(w.Code)
+	}
+	a.aiEndpoint = "https://private.invalid/v1/responses"
+	if a.aiProvider() != "" {
+		t.Fatal("unknown route disclosed")
+	}
+}
+
 func TestAIConfigCustomChatCompletions(t *testing.T) {
 	t.Setenv("AI_REMINDERS_ENABLED", "1")
 	t.Setenv("OPENAI_API_KEY", "test-only-key")

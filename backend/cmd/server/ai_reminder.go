@@ -68,6 +68,33 @@ func (a *server) configureAI() {
 	a.aiClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
+// Public disclosure only. Never expose routing URLs, deployment IDs or keys.
+func (a *server) aiProvider() string {
+	u, err := url.Parse(a.aiEndpoint)
+	if err != nil || u.Scheme != "https" {
+		return ""
+	}
+	switch u.Host {
+	case "api.openai.com":
+		return "OpenAI"
+	case "9router.codelocal.cloud":
+		if strings.HasPrefix(a.aiModel, "cx/gpt-") {
+			return "OpenAI (GPT) qua 9Router của CodeLocal"
+		}
+	}
+	return strings.TrimSpace(os.Getenv("AI_PROVIDER_LABEL"))
+}
+
+func (a *server) showAIProvider(w http.ResponseWriter, r *http.Request, s session) {
+	name := a.aiProvider()
+	if name == "" {
+		fail(w, 503, "Chưa xác định được nhà cung cấp AI.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	response(w, 200, map[string]string{"provider": name})
+}
+
 const dailyAIRequests = 500
 
 func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time.Time, error) {
@@ -150,6 +177,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		ToolEvents       bool        `json:"toolEvents"`
 		Conversation     *string     `json:"conversationId"`
 		Consent          bool        `json:"consent"`
+		Provider         *string     `json:"provider"`
 		Messages         []aiMessage `json:"messages"`
 		Owner            string      `json:"owner"`
 		Mode             string      `json:"mode"`
@@ -159,6 +187,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	if !input.Consent {
 		fail(w, http.StatusBadRequest, "Cần đồng ý chia sẻ tin nhắn với nhà cung cấp AI.")
+		return
+	}
+	// Build 34 before the consent patch supplied only the consent flag.
+	if input.Provider != nil && (*input.Provider == "" || *input.Provider != a.aiProvider()) {
+		fail(w, 428, "Nhà cung cấp AI đã thay đổi. Vui lòng xem lại quyền chia sẻ.")
 		return
 	}
 	if a.aiKey == "" || a.aiModel == "" || a.aiClient == nil || a.aiEndpoint == "" {

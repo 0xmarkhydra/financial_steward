@@ -155,6 +155,7 @@ func run() error {
 	mux.HandleFunc("DELETE /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("POST /api/v1/ai/receipt-turn", a.withAuth(a.receiptCommand))
 	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
+	mux.HandleFunc("GET /api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	mux.HandleFunc("POST /api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
 	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.aiReminderProposal))
 	mux.HandleFunc("GET /api/v1/reminders", a.withAuth(a.listReminders))

@@ -398,6 +398,7 @@ extension Panels on Home {
   });
   void exitAccount() {
     idleLock?.cancel();
+    _aiProvider = null;
     lockAt = null;
     receipts = {};
     photoStatus = null;
@@ -827,6 +828,10 @@ extension Panels on Home {
       await prefs.setBool(key, !enabled);
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
+    if (!b.demo)
+      action('Chia sẻ với AI', Icons.chat_bubble_outline, () => run(() async {
+        await aiSharing(settings: true);
+      }), 'Xem bên nhận dữ liệu và thay đổi quyền trên thiết bị này'),
     if (!b.demo)
       action('Kết nối ChatGPT', Icons.chat_bubble_outline, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
     if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),

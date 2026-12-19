@@ -27,7 +27,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, compute, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show kIsWeb, compute, defaultTargetPlatform, listEquals;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
@@ -3169,7 +3169,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               child: Text(
-                'Khi gửi, bạn đồng ý chia sẻ tin nhắn, lịch sử và dữ liệu tài chính liên quan với dịch vụ AI.',
+                'Quản lý quyền chia sẻ với AI trong Cài đặt.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
@@ -3944,6 +3944,50 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
+  String? _aiProvider;
+  Future<String?> aiSharing({bool settings = false}) async {
+    final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
+    final key = 'cu.aiSharing.v1.${b.apiUrl}.$owner';
+    final initialTab = tab;
+    bool current() => mounted && active && !deviceLocked && !obscured &&
+        lifecycle == AppLifecycleState.resumed && tab == initialTab &&
+        aiEpoch == epoch && b.isReminderSession(generation, owner);
+    if (!current() || owner.isEmpty) return null;
+    final prefs = await SharedPreferences.getInstance();
+    if (b.web) await prefs.reload();
+    if (!current()) return null;
+    final saved = prefs.getString(key);
+    final revoke = settings && saved != null;
+    final provider = revoke ? saved : _aiProvider ?? (await b.api('ai/provider'))['provider'];
+    if (!current() || provider is! String || provider.trim().isEmpty) return null;
+    if (!settings) {
+      _aiProvider = provider;
+      if (saved == provider) return provider;
+    }
+    final ok = await showDialog<bool>(
+      context: page,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
+        content: Text(revoke
+            ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
+            : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên iPhone.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+              child: Text(revoke ? 'Ngừng chia sẻ' : settings ? 'Cho phép' : 'Đồng ý và gửi')),
+        ],
+      ),
+    );
+    if (!current() || ok != true) return null;
+    if (revoke) {
+      if (!await prefs.remove(key)) throw 'Chưa tắt được quyền chia sẻ.';
+      return null;
+    }
+    if (!await prefs.setString(key, provider)) throw 'Chưa lưu được quyền chia sẻ.';
+    return current() ? provider : null;
+  }
+
   void ask(String raw, {bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
@@ -4195,14 +4239,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
 
         final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
-        consume();
-        update(() {
-          aiBusy = true;
-          activeTools.clear();
-          streaming = partial;
-          chat.add('Bạn · ${file == null ? raw.trim() : input}');
-        });
+        update(() => aiBusy = true);
         try {
+          final files = chatFiles.toList();
+          final provider = await aiSharing();
+          if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
+              !b.isReminderSession(generation, owner)) return;
+          consume();
+          update(() {
+            activeTools.clear();
+            streaming = partial;
+            chat.add('Bạn · ${file == null ? raw.trim() : input}');
+          });
           while (turns.length > 10 ||
               (turns.isNotEmpty &&
                   turns.fold<int>(
@@ -4239,6 +4287,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             method: 'POST',
             body: {
               'consent': true,
+              'provider': provider,
               'mode': 'chat',
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying)
@@ -4494,8 +4543,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 return;
               }
               final status = e is SessionApiError ? e.status : null;
+              if (status == 428) _aiProvider = null;
               update(
                 () => chat.add(switch (status) {
+                  428 => 'Dịch vụ AI đã thay đổi. Hãy gửi lại để xem quyền chia sẻ mới.',
                   413 => 'Tệp quá lớn. Hãy gửi ít ảnh hơn hoặc chia nhỏ tài liệu.',
                   400 when file != null => 'Không đọc được dữ liệu đính kèm. Hãy kiểm tra tệp hoặc gửi lại từng ảnh.',
                   409 =>

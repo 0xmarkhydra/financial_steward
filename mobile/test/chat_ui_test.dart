@@ -1,5 +1,6 @@
 import 'package:app/main.dart';
 import 'package:app/book.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/device_session.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -21,6 +22,11 @@ class AIChatApp extends Steward {
 class AIChatHome extends Home {
   @override
   Book get b => (widget as AIChatApp).book;
+
+  bool useSharingDialog = false;
+  @override
+  Future<String?> aiSharing({bool settings = false}) =>
+      useSharingDialog ? super.aiSharing(settings: settings) : Future.value('Test AI');
 }
 
 class NoDevice extends DeviceSession {
@@ -1569,4 +1575,65 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  testWidgets('không gửi tin, tệp trước khi đồng ý; thu hồi và đổi tài khoản hỏi lại', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final sent = <J>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/provider') && r.method == 'GET' && r.body.isEmpty) {
+          return http.Response('{"provider":"Example AI"}',200);
+        }
+        sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response('{"proposal":{"title":"","message":"OK","dueAt":"","timeZone":""}}',200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.useSharingDialog = true;
+      h.active = true;
+      h.tab = 2;
+      book.token = 'session';
+      book.userId = 'owner';
+    });
+    await t.pumpAndSettle();
+    h.selectFiles([(name:'file.txt',text:'private-data',image:null)]);
+    h.message.text = 'Phân tích';
+    Future<void> send() async {
+      h.ask(h.message.text);
+      await t.pumpAndSettle();
+    }
+    await send();
+    expect(find.textContaining('Example AI'), findsOneWidget);
+    expect(sent,isEmpty);
+    await t.tap(find.text('Để sau'));
+    await t.pumpAndSettle();
+    expect(sent,isEmpty);
+    expect(h.message.text,'Phân tích');
+    expect(h.chatFiles,hasLength(1));
+    await send();
+    await t.tap(find.text('Đồng ý và gửi'));
+    await t.pumpAndSettle();
+    expect(sent.single['document'],'private-data');
+    expect(sent.single['provider'],'Example AI');
+    h.message.text = 'Câu khác';
+    await send();
+    expect(sent,hasLength(2));
+    final revoked = h.aiSharing(settings:true);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ngừng chia sẻ'));
+    await t.pumpAndSettle();
+    await revoked;
+    h.message.text = 'Hỏi lại';
+    await send();
+    expect(sent,hasLength(2));
+    book.userId = 'other';
+    await t.tap(find.text('Đồng ý và gửi'));
+    await t.pumpAndSettle();
+    expect(sent,hasLength(2));
+    await send();
+    expect(find.text('Đồng ý và gửi'),findsOneWidget);
+    await t.tap(find.text('Để sau'));
+    await t.pumpAndSettle();
+  });
 }

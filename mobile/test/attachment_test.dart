@@ -12,14 +12,15 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 class EmailPicker extends FileSelectorPlatform {
-  EmailPicker(this.raw);
+  EmailPicker(this.raw, [this.path = 'private.eml']);
+  final String path;
   final String raw;
   @override
   Future<XFile?> openFile({List<XTypeGroup>? acceptedTypeGroups, String? initialDirectory, String? confirmButtonText}) async {
     final types = acceptedTypeGroups!.single;
     expect(types.extensions,contains('eml'));
     expect(types.uniformTypeIdentifiers,isNot(contains('public.image')));
-    return XFile.fromData(utf8.encode(raw),path:'private.eml');
+    return XFile.fromData(utf8.encode(raw),path:path);
   }
 }
 
@@ -106,6 +107,22 @@ void main() {
     expect(calls.single,isNot(contains('private')));
   });
   }
+
+  test('Chia sao kê theo dòng, giữ cột và tách trang tính', () {
+    const header = 'Ngày,Chi,Nội dung';
+    const first = '01/12/2026,10000,"A, ""B""\nC"';
+    const last = '02/12/2026,20000,Taxi';
+    final parts = tableParts('$header\r\n$first\r\n$last', 50, excel: false);
+    expect(parts, ['$header\n$first', '$header\n$last']);
+    expect(() => tableParts('$header\n$first', 28, excel: false), throwsA(isA<String>()));
+    expect(() => tableParts('$header\n"chưa đóng', 50, excel: false), throwsA(isA<String>()));
+    const sheet = 'sheet1\nA1: Ngày | B1: Chi';
+    const other = 'sheet2\nA1: Chi | B1: Ngày\nA2: 1 | B2: 03/12/2026';
+    const one = 'A2: 01/12/2026 | B2: 2';
+    const two = 'A3: 02/12/2026 | B3: 3';
+    expect(tableParts('$sheet\n$one\n$two\n$other', 54, excel: true),
+        ['$sheet\n$one', '$sheet\n$two', other]);
+  });
 
   Uint8List office(Map<String, String> parts) {
     final a = Archive();
@@ -252,6 +269,34 @@ void main() {
     await t.pumpAndSettle();
     expect(h.chatFiles, isEmpty);
     expect(h.fileMessages, isEmpty);
+
+    final old = FileSelectorPlatform.instance;
+    addTearDown(() => FileSelectorPlatform.instance = old);
+    const header = 'Ngày,Chi,Nội dung';
+    final longRow = '01/12/2026,50000,${'a' * 23960}';
+    const lastRow = '02/12/2026,60000,Taxi';
+    FileSelectorPlatform.instance = EmailPicker('$header\n$longRow\n$lastRow', 'private.csv');
+    late Future<void> reading;
+    await t.runAsync(() async {
+      reading = h.readFile();
+      await Future.doWhile(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return h.loadingFile && !Navigator.of(h.page).canPop();
+      }).timeout(const Duration(seconds: 3));
+    });
+    // The composer stays busy until the modal returns.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    await t.tap(find.text('Phần 2/2'));
+    await t.runAsync(() => reading.timeout(const Duration(seconds: 3)));
+    await t.pumpAndSettle();
+    expect(find.text('Ghi mới').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Đối chiếu'));
+    await t.pumpAndSettle();
+    final compared = jsonDecode(calls.last);
+    expect(compared['document'], '$header\n$lastRow');
+    expect(compared['messages'].last['content'], '[Tài liệu] Đối chiếu sao kê với sổ');
+    expect(calls.last, isNot(contains('private.csv')));
   });
 
   testWidgets('Màn hẹp: gợi ý không bị tệp che, bàn phím mở vẫn đổi được tệp', (

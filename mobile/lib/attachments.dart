@@ -181,6 +181,7 @@ extension Attachments on Home {
               .replaceAll('\x00', '')
               .trim();
       if (!await ready()) return;
+      if (content.isEmpty && ext != 'pdf') throw 'Tệp không có nội dung để phân tích.';
       if (content.isEmpty)
         throw !kIsWeb && defaultTargetPlatform == TargetPlatform.android
             ? 'PDF cần Android 15 trở lên và có văn bản. Bạn có thể gửi ảnh từng trang.'
@@ -190,7 +191,9 @@ extension Attachments on Home {
         text: String.fromCharCodes(content.runes.take(24000)),
         image: null,
       );
-      if (content.runes.length <= 24000 &&
+      final table = ['xlsx', 'csv', 'tsv'].contains(ext);
+      final multiSheet = ext == 'xlsx' && RegExp(r'\nsheet[0-9]+\n').hasMatch(content);
+      if (!multiSheet && content.runes.length <= 24000 &&
           documentText([...chatFiles, file]).runes.length <= 24000) {
         selectFiles([...chatFiles, file]);
         return;
@@ -203,21 +206,23 @@ extension Attachments on Home {
           ]).runes.length;
       if (available < 2000)
         throw 'Đã đạt giới hạn nội dung. Gỡ tệp cũ rồi thử lại.';
-      final parts = <String>[];
       if (content.runes.length > 500000)
         throw 'Hãy chia tệp thành các bảng nhỏ hơn trước khi gửi.';
-      final chars = content.runes.toList();
+      final parts = table ? tableParts(content, available, excel: ext == 'xlsx') : <String>[];
+      final chars = table ? const <int>[] : content.runes.toList();
       for (var i = 0; i < chars.length;) {
         var end = math.min(i + available, chars.length);
         if (end < chars.length) {
           final line = chars.lastIndexOf(10, end - 1);
-          if (line <= i && ['csv', 'tsv', 'xlsx'].contains(ext)) {
-            throw 'Một dòng quá dài. Hãy tách bảng thành các cột ngắn hơn.';
-          }
           if (line > i) end = line + 1;
         }
         parts.add(String.fromCharCodes(chars.getRange(i, end)));
         i = end;
+      }
+      String preview(String part) {
+        final rows = part.split('\n');
+        final first = table ? rows.skip(ext == 'xlsx' ? 2 : 1).firstOrNull : null;
+        return String.fromCharCodes((first ?? part).trim().runes.take(64));
       }
       await sheet(name, [
         txt(
@@ -229,16 +234,16 @@ extension Attachments on Home {
           txt('PDF dài có thể chỉ đọc được các trang đầu.', 13, muted),
         for (final (i, part) in parts.indexed)
           action(
-            'Phần ${i + 1}/${parts.length}',
+            'Phần ${i + 1}/${parts.length}${ext == 'xlsx' ? ' · ${part.split('\n').first}' : ''}',
             Icons.notes_rounded,
             () {
               if (current())
                 selectFiles([
                   ...chatFiles,
-                  (name: '$name · Phần ${i + 1}', text: part, image: null),
+                  (name: 'Phần ${i + 1} · $name', text: part, image: null),
                 ]);
             },
-            String.fromCharCodes(part.trim().runes.take(64)),
+            preview(part),
           ),
       ]);
     } catch (e) {
@@ -514,7 +519,7 @@ extension Attachments on Home {
         children: [
           if (!compact || chatFiles.any((f) => f.image != null)) ...[
             Text(
-              table ? 'Máy chủ lọc bảng, chỉ gửi dòng mới đủ rõ cho AI.' : 'Mỗi câu hỏi gửi kèm ảnh và chữ đã chọn cho AI.',
+              table ? 'Phân tích gửi bảng cho AI. Ghi mới chỉ gửi các dòng mới đủ rõ.' : 'Mỗi câu hỏi gửi kèm ảnh và chữ đã chọn cho AI.',
               textAlign: TextAlign.center,
               style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
             ),

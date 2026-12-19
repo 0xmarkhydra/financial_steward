@@ -81,7 +81,10 @@ String readOffice((String, Uint8List) file) {
                 : type == null || type == 'n'
                 ? cellValue(c, value)
                 : value;
-        if (text.isNotEmpty) cells.add('${c.getAttribute("r") ?? ""}: $text');
+        if (text.isNotEmpty) {
+          final flat = text.replaceAll(RegExp(r'[\r\n]+'), ' ');
+          cells.add('${c.getAttribute("r") ?? ""}: $flat');
+        }
       }
       if (cells.isNotEmpty) {
         if (out.length == start)
@@ -92,4 +95,53 @@ String readOffice((String, Uint8List) file) {
     }
   }
   return out.toString();
+}
+
+// The server parses each selection independently. Repeat column names and
+// the sheet marker, never split a quoted CSV record across selections.
+List<String> tableParts(String content, int limit, {required bool excel}) {
+  final parts = <String>[];
+  String? header;
+  var sheet = '';
+  var body = StringBuffer();
+  var used = 0;
+  void flush() {
+    if (header == null) return;
+    if (parts.length >= 500) throw 'Quá nhiều phần. Hãy chia tệp theo tháng.';
+    parts.add('$header$body');
+    body = StringBuffer();
+    used = header!.runes.length;
+  }
+
+  var row = StringBuffer();
+  var quoted = false;
+  for (final line in const LineSplitter().convert(content)) {
+    if (excel && RegExp(r'^sheet[0-9]+$').hasMatch(line)) {
+      flush();
+      header = null;
+      sheet = '$line\n';
+      continue;
+    }
+    if (quoted) row.write('\n');
+    row.write(line);
+    if (!excel && '"'.allMatches(line).length.isOdd) quoted = !quoted;
+    if (quoted) continue;
+    final record = row.toString();
+    row = StringBuffer();
+    if (record.isEmpty) continue;
+    if (header == null) {
+      header = '$sheet$record';
+      used = header.runes.length;
+      if (used > limit) throw 'Tiêu đề quá dài. Hãy rút gọn bảng.';
+      continue;
+    }
+    final size = record.runes.length + 1;
+    if (used + size > limit && body.isNotEmpty) flush();
+    if (used + size > limit) throw 'Một dòng quá dài. Hãy tách bảng thành các cột ngắn hơn.';
+    body.write('\n$record');
+    used += size;
+  }
+  if (quoted) throw 'Bảng có ô thiếu dấu ngoặc kép. Kiểm tra tệp rồi thử lại.';
+  flush();
+  return parts;
 }

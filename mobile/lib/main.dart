@@ -2684,7 +2684,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_phuong_entry': 'Ghi kỳ phường',
     'reminder': 'Tạo lời nhắc',
   };
-  ({String tool, String? id, String? name})? entryScope;
+  ({String tool, String? id, String? name, int? paymentRevision})? entryScope;
   void startTool(String tool, [J? target]) {
     if (aiBusy) {
       go(2);
@@ -2696,6 +2696,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         clearEntry();
         entryScope = (
           tool: tool,
+          paymentRevision: tool == 'record_debt_payment' ? b.revision : null,
           id: target?['id'] as String?,
           name: (target?['name'] ?? target?['borrower']) as String?,
         );
@@ -4225,7 +4226,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
-              'revision': b.revision,
+              'revision': scope?.paymentRevision ?? b.revision,
               'owner': owner,
               'messages': [
                 ...turns,
@@ -4303,6 +4304,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (title.isEmpty) {
             if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {
               entryScope = scope;
+            } else if (scope == null && file == null && photo == null && result['continueEntry'] == true) {
+              if (result['paymentChoice'] case {'id': String id, 'label': String label, 'revision': int revision}
+                  when id.isNotEmpty && label.isNotEmpty && revision >= 0) {
+                entryScope = (tool: 'record_debt_payment', id: id, name: label, paymentRevision: revision);
+              }
             }
             if (photo != null) {
               entryDay = date;

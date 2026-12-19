@@ -262,6 +262,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		response(w, 200, result)
 	}
+	var paymentChoice string
 	if n := len(input.Messages); input.Mode == "chat" && input.EntryTool == "" && input.Agent && !document && n >= 3 &&
 		debtChoiceNumber.MatchString(normalizedQuestion(last)) && strings.HasPrefix(input.Messages[n-2].Content, debtChoiceIntro) &&
 		strings.Contains(input.Messages[n-2].Content, ". Bạn đã trả khoản nào?") {
@@ -280,6 +281,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		input.EntryTool, input.Target = "record_debt_payment", selected.ID
+		paymentChoice = selected.Name + " · Khoản " + debtChoiceNumber.FindStringSubmatch(normalizedQuestion(last))[1]
 		financeContext = []string{"", "mcp", input.EntryTool}
 		// The number selects a loan; it is not an amount to post.
 		input.Messages[n-1].Content = "Tôi chọn khoản này cho lần trả vừa nói. Giữ nguyên các số tiền tôi đã cung cấp."
@@ -1012,6 +1014,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if input.EntryTool != "" && proposal.Action == nil && proposal.Title == "" {
 		// A selected form stays open across clarification turns, even without punctuation.
 		result["continueEntry"] = true
+		if paymentChoice != "" {
+			result["paymentChoice"] = map[string]any{"id": input.Target, "label": paymentChoice, "revision": revision}
+		}
 	}
 	if report != nil {
 		result["report"] = report

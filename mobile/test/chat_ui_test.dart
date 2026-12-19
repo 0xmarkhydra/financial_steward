@@ -783,10 +783,12 @@ void main() {
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client: MockClient((r) async {
         requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
-        if (requests.length == 1) {
-          return http.Response(jsonEncode({'continueEntry':true,'proposal':{
-            'message':'Cho Cú biết phần lãi và phí nhé.','title':'','dueAt':'','timeZone':'',
-          }}),200);
+        if (requests.length == 1 || requests.length == 3) {
+          return http.Response(jsonEncode({'continueEntry':true,
+            if (requests.length == 3) 'paymentChoice': {'id':'abc','label':'Shinhan · Khoản 2','revision':7},
+            'proposal':{
+              'message':'Cho Cú biết phần lãi và phí nhé.','title':'','dueAt':'','timeZone':'',
+            }}),200,headers:{'content-type':'application/json; charset=utf-8'});
         }
         return http.Response(jsonEncode({'proposal': {
           'message':'Check','title':'','dueAt':'','timeZone':'',
@@ -806,6 +808,7 @@ void main() {
     expect(requests.single['targetId'],'abc');
     expect(requests.single['entryTool'],'record_debt_payment');
     expect(requests.single['messages'].toString(),isNot(contains('Vay xe')));
+    expect(home.chat.last,'Cho Cú biết phần lãi và phí nhé.');
     expect(home.entryScope?.id, 'abc');
     home.message.text='Lãi 5k, không phí';
     await t.pump();
@@ -826,6 +829,25 @@ void main() {
     await t.pumpAndSettle();
     expect(home.entryScope, isNull);
     expect(requests,hasLength(2));
+
+    book.revision = 7;
+    home.message.text='khoản 2';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(requests.last['targetId'],isNull);
+    expect(home.entryScope?.name, 'Shinhan · Khoản 2', reason: '${requests.length} ${home.chat.last}');
+    expect(find.text('Trả nợ · Shinhan · Khoản 2'),findsOneWidget);
+    book.revision = 8; // Không tự đổi phiên bản sổ khi đang bổ sung lãi.
+    home.message.text='Lãi 5k, không phí';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(requests.last['targetId'],'abc');
+    expect(requests.last['revision'],7);
+    expect(requests.last['entryTool'],'record_debt_payment');
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
   });
   testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

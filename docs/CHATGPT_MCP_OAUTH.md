@@ -8,6 +8,8 @@ Trong Cú mở **Cài đặt → Kết nối ChatGPT → Xem tính năng**. Danh
 
 Đối chiếu URL của ứng dụng trong ChatGPT với địa chỉ Cú hiển thị. Nếu đúng URL nhưng thiếu công cụ, chọn **Manage app → Refresh tools** trong phần quản lý ứng dụng nếu có, rồi thử trong cuộc trò chuyện mới. Nút **Cập nhật trạng thái** trong Cú chỉ đọc lại thông tin máy chủ. Không cần cấp quyền ghi để tính lãi trả góp. Thử “Dư gốc 50 triệu, 30 kỳ tháng bằng nhau, mỗi kỳ 2 triệu, không phí. Tính lãi suất năm, không ghi sổ.” Kết quả dự kiến khoảng 14,63%/năm. Kiểm tra tên công cụ được gọi: `estimate_installment_interest`; chỉ trả lời đúng số chưa chứng minh đã gọi máy chủ.
 
+Thử phí cố định: “Dư gốc 50 triệu, trả 30 kỳ tháng, 2 triệu/kỳ riêng kỳ cuối 1 triệu. Phí 50 nghìn mỗi kỳ kể cả kỳ cuối. Tính thử, không ghi sổ.” Công cụ nhận `periodicFee=50000` thay cho tổng `includedFees`. Chưa rõ phí nằm trong tiền trả hay trả thêm thì bỏ `feeIncluded` để hỏi lại. Đã gồm (`true`): khoảng 11,30%/năm; trả thêm (`false`): khoảng 13,45%/năm. Các trường này chỉ áp dụng khi tính thử.
+
 ## Tài khoản đăng nhập bằng Apple hoặc Google
 
 Từ trang cấp quyền, mở Cú trên web trong cùng trình duyệt và đăng nhập lại bằng phương thức ban đầu. Trở về trang cấp quyền, chọn **Kiểm tra tài khoản Apple / Google**, kiểm tra email và quyền rồi xác nhận. Không nhập mật khẩu Apple/Google vào Cú. Nếu yêu cầu hết hạn, khởi tạo lại từ ChatGPT.

@@ -54,6 +54,24 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	if last <= 0 || total > 9e15 || total < principal || total-principal < fees {
 		return "", "Tổng tiền các kỳ chưa khớp dư gốc và phí. Bạn kiểm tra số kỳ còn lại, tiền kỳ cuối và tổng phí nhé?"
 	}
+	if fee, ok := args["periodicFee"].(float64); ok {
+		included, known := args["feeIncluded"].(bool)
+		if !known {
+			return "", "Phí " + vnd(fee) + " mỗi kỳ, kể cả kỳ cuối, " + feeInclusionPrompt
+		}
+		// Remove the same fee from every payment, even a smaller final payment.
+		if included {
+			payment -= fee
+			last -= fee
+		} else {
+			total += count * fee
+		}
+		fees = count * fee
+		if payment <= 0 || last <= 0 || total-fees < principal || total > 9e15 {
+			return "", "Tiền trả sau khi tách phí chưa khớp dư gốc. Bạn kiểm tra lại số kỳ, tiền trả và phí nhé?"
+		}
+		return fmt.Sprintf("Còn %.0f kỳ · Tổng trả %s\nLãi còn lại: %s · Phí: %s (%s/kỳ)\n%s", count, vnd(total), vnd(total-fees-principal), vnd(fees), vnd(fee), annualRateText(fixedPlan(principal, payment, count, last, 0))), ""
+	}
 	summary = fmt.Sprintf("Còn %.0f kỳ · Tổng trả %s", count, vnd(total))
 	if different && last != payment {
 		summary += " (kỳ cuối " + vnd(last) + ")"
@@ -471,6 +489,7 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	return strings.Join(lines, "\n\n")
 }
 
+const feeInclusionPrompt = "đã nằm trong số tiền bạn vừa nêu hay phải trả thêm? Nhắn “đã gồm” hoặc “trả thêm”."
 const feePrompt = "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
 const quotePrompt = "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?"
 
@@ -533,44 +552,35 @@ func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 	v := rows[0]
 	reply := interestReply(d, v.Name, true)
 	args := map[string]any{"amount": v.Balance}
-	askingInclusion := false
 	for ; i < len(turns); i += 2 {
 		if turns[i].Role != "assistant" || turns[i].Content != reply || turns[i+1].Role != "user" || strings.ContainsAny(turns[i+1].Content, "?？") {
 			return ""
 		}
 		answer := strings.ReplaceAll(normalizedQuestion(turns[i+1].Content), "không phí, không bảo hiểm", "không phí")
 		prefix := v.Name + " · Dư gốc **" + vnd(v.Balance) + "**\n"
-		if askingInclusion {
-			if i+2 < len(turns) {
-				return ""
-			}
+		if strings.HasSuffix(reply, feeInclusionPrompt) {
 			switch answer {
 			case "đã gồm", "đã bao gồm", "đã tính", "đã gồm phí", "đã bao gồm phí", "trong đó":
-				return prefix + periodicQuote(args, true)
+				args["feeIncluded"] = true
 			case "trả thêm", "ngoài", "chưa gồm", "chưa bao gồm", "phí riêng", "trả riêng":
-				return prefix + periodicQuote(args, false)
-			}
-			return ""
-		}
-		askingFees := strings.HasSuffix(reply, feePrompt)
-		for _, part := range strings.Split(answer, ", ") {
-			key, value, ok := quoteField(part, askingFees)
-			if !ok || args[key] != nil {
+				args["feeIncluded"] = false
+			default:
 				return ""
 			}
-			args[key] = value
+		} else {
+			askingFees := strings.HasSuffix(reply, feePrompt)
+			for _, part := range strings.Split(answer, ", ") {
+				key, value, ok := quoteField(part, askingFees)
+				if !ok || args[key] != nil {
+					return ""
+				}
+				args[key] = value
+			}
+			if args["periodicFee"] != nil && args["includedFees"] != nil {
+				return ""
+			}
 		}
 		summary, question := installmentQuote(args)
-		if fee, ok := args["periodicFee"].(float64); ok {
-			if args["includedFees"] != nil {
-				return ""
-			}
-			if question == feePrompt {
-				askingInclusion = true
-				reply = prefix + "Phí " + vnd(fee) + " mỗi kỳ, kể cả kỳ cuối, đã nằm trong số tiền bạn vừa nêu hay phải trả thêm? Nhắn “đã gồm” hoặc “trả thêm”."
-				continue
-			}
-		}
 		reply = prefix + strings.TrimSpace(summary+"\n"+question)
 		if question == "" {
 			if i+2 < len(turns) {
@@ -580,28 +590,6 @@ func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 		}
 	}
 	return reply
-}
-
-// A flat fee is removed from each payment, including a different final payment.
-func periodicQuote(args map[string]any, included bool) string {
-	principal := args["amount"].(float64)
-	payment := args["fixedPayment"].(float64)
-	count := args["remainingPayments"].(float64)
-	fee := args["periodicFee"].(float64)
-	last, ok := args["lastPayment"].(float64)
-	if !ok {
-		last = payment
-	}
-	if included {
-		payment -= fee
-		last -= fee
-	}
-	fees := fee * count
-	net := (count-1)*payment + last
-	if payment <= 0 || last <= 0 || net < principal || net+fees > 9e15 {
-		return "Tiền trả sau khi tách phí chưa khớp dư gốc. Bạn kiểm tra lại số kỳ, tiền trả và phí nhé?"
-	}
-	return fmt.Sprintf("Còn %.0f kỳ · Tổng trả %s\nLãi còn lại: %s · Phí: %s (%s/kỳ)\n%s\nƯớc tính với kỳ đầu sau một tháng. Chưa thay đổi sổ.", count, vnd(net+fees), vnd(net-principal), vnd(fees), vnd(fee), annualRateText(fixedPlan(principal, payment, count, last, 0)))
 }
 
 func planArgs(v finance.Debt, args map[string]any) map[string]any {

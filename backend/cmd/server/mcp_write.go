@@ -48,6 +48,10 @@ func mcpExtraTools() []any {
 			props["lastPayment"] = money
 			props["includedFees"] = map[string]any{"type": "integer", "minimum": 0, "description": "Sum of all remaining fees and insurance included in payments; zero only if explicitly none"}
 		}
+		if name == "estimate_installment_interest" {
+			props["periodicFee"] = map[string]any{"type": "integer", "minimum": 1, "description": "Flat fee in VND for EACH month including the last. Use instead of includedFees."}
+			props["feeIncluded"] = map[string]any{"type": "boolean", "description": "Only with periodicFee: true if included in quoted payments, false if paid on top. Omit if unknown; ask the user."}
+		}
 		if write {
 			props["requestKey"] = map[string]any{"type": "string", "minLength": 8, "maxLength": 100, "description": "Unique operation key; reuse EXACTLY on retry"}
 			required = append(required, "requestKey")
@@ -69,7 +73,7 @@ func mcpExtraTools() []any {
 	}, []string{"amount", "category", "shares"}, true)
 	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
-	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total fees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
+	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total or flat monthly fees. For a flat monthly fee pass quoted payments unchanged and periodicFee, never includedFees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
 	add("record_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "dueDate": date, "minimumDue": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind"}, true)
 	add("update_debt", "For an installment debt without payments, add fixedPayment, remainingPayments and includedFees together; reuse principal. To replace an expired schedule only on explicit request, also pass replaceExpiredPlan=true and firstDueDate. Prior payments are preserved; the first new period must follow all recorded payment periods. Use remaining balance, not original principal. Never replace an active schedule. apr is the explicit contractual annual percentage, never an estimate. Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "replaceExpiredPlan": map[string]any{"type": "boolean"}, "apr": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000}, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
 	add("set_card_statement", "Save confirmed card statement and chosen method for one due month. No cash movement; does not change live principal. For rollover, supply estimated service fee separately; bank minimum remains independently tracked.", map[string]any{"debtId": str, "period": str, "dueDate": date, "overdueDate": date, "statementBalance": money, "minimumDue": money, "method": enum("minimum", "rollover"), "rolloverFee": money}, []string{"debtId", "period", "dueDate", "statementBalance", "minimumDue", "method"}, true)
@@ -259,6 +263,15 @@ func validateExtra(name string, args map[string]any) error {
 				if !ok || n < 0 || n > 9000000000000000 || (p["type"] == "integer" && n != float64(int64(n))) {
 					return fmt.Errorf("invalid %s", k)
 				}
+			}
+		}
+		if name == "estimate_installment_interest" {
+			if fee, ok := args["periodicFee"].(float64); ok {
+				if fee <= 0 || args["includedFees"] != nil {
+					return fmt.Errorf("use a positive periodicFee instead of includedFees")
+				}
+			} else if args["feeIncluded"] != nil {
+				return fmt.Errorf("feeIncluded requires periodicFee")
 			}
 		}
 		if name == "list_financial_records" && len(args) > 1 {

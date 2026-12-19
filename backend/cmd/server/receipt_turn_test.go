@@ -56,6 +56,22 @@ func TestCardProtocol(t *testing.T) {
 	if got := call("tools/call", `{"name":"estimate_installment_interest","arguments":{"amount":50000000,"fixedPayment":2000000,"remainingPayments":30,"includedFees":0}}`); !strings.Contains(got, "Lãi còn lại: 10.000.000 ₫") {
 		t.Fatal(got)
 	}
+	for _, tc := range []struct{ extra, want string }{
+		{`"periodicFee":50000`, "hay phải trả thêm"},
+		{`"periodicFee":50000,"feeIncluded":true`, "11,30%/năm"},
+		{`"periodicFee":50000,"feeIncluded":false`, "13,45%/năm"},
+		{`"periodicFee":50000,"includedFees":1500000`, `"isError":true`},
+		{`"feeIncluded":false`, `"isError":true`},
+		{`"periodicFee":0`, `"isError":true`},
+		{`"periodicFee":1.5`, `"isError":true`},
+		{`"periodicFee":50000,"feeIncluded":"false"`, `"isError":true`},
+		{`"periodicFee":1000000,"feeIncluded":true`, "chưa khớp"},
+	} {
+		got := call("tools/call", `{"name":"estimate_installment_interest","arguments":{"amount":50000000,"fixedPayment":2000000,"lastPayment":1000000,"remainingPayments":30,`+tc.extra+`}}`)
+		if !strings.Contains(got, tc.want) {
+			t.Fatal(tc.extra, got)
+		}
+	}
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{{ID: "test", Type: "expense", Category: "Đồ uống", Date: "2026-12-01", Amount: 60000, Note: "private"}, {ID: "test2", Type: "income", Date: "2026-12-01", Amount: 70000}, {ID: "test3", Type: "expense", Date: "2026-11-01", Amount: 10000}}
 	for _, name := range []string{"get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior"} {

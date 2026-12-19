@@ -707,8 +707,13 @@ func TestChatMCPConfirm(t *testing.T) {
 
 	a.aiEndpoint = "https://example.invalid/responses"
 	tool := "estimate_installment_interest"
+	monthlyFee := false
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		args := map[string]any{"amount": 5e7, "fixedPayment": 2e6, "remainingPayments": 30, "includedFees": 0}
+		if monthlyFee {
+			delete(args, "includedFees")
+			args["periodicFee"], args["feeIncluded"], args["lastPayment"] = 50000, true, 1000000
+		}
 		if tool == "record_debt" {
 			args["name"], args["kind"], args["repaymentType"], args["dueDay"] = "Shinhan", "bank", "installment", 25
 		}
@@ -721,6 +726,13 @@ func TestChatMCPConfirm(t *testing.T) {
 	if json.Unmarshal(post("chat", quote, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "10.000.000 ₫") {
 		t.Fatal(got)
 	}
+	monthlyFee = true
+	got.Proposal = aiProposal{}
+	withFee := strings.Replace(quote, "không phí", "kỳ cuối 1 triệu, đã gồm 50k phí mỗi kỳ", 1)
+	if json.Unmarshal(post("chat", withFee, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "11,30%/năm") {
+		t.Fatal(got)
+	}
+	monthlyFee = false
 	tool = "record_debt"
 	got.Proposal = aiProposal{}
 	if json.Unmarshal(post("chat", strings.Replace(quote, "lãi bao nhiêu?", "thêm khoản vay Shinhan hạn ngày 25", 1), 200), &got) != nil || got.Proposal.Action == nil || !strings.Contains(strings.Join(got.Proposal.Action.Preview, " "), "10.000.000 ₫") {

@@ -227,7 +227,7 @@ func planSummary(d finance.Debt, paid paymentTotals) string {
 	return "Lãi còn lại theo kế hoạch: " + vnd(left.Interest) + " · Phí còn lại: " + vnd(left.Fees) + "\nTổng còn phải trả theo lịch: " + vnd(left.Total)
 }
 
-var interestQuestion = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
+var interestQuestion = regexp.MustCompile(`^(?:(?:khoản (?:vay |nợ )?)?(.{1,100}?) )??(?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|(?:tiền )?lãi còn lại (?:là )?bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
 
 // Rate questions are reads, including a short follow-up to a debt receipt.
 // Never reuse a prior number, a balance or an assistant-supplied percentage.
@@ -237,7 +237,7 @@ const rateSuffix = `(?:lãi suất(?: năm)? ` + rateAmount + `|lãi ` + ratePer
 
 var rateFirst = regexp.MustCompile(`^lãi suất (?:năm )?(?:của )?(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateAmount + `$`)
 var rateLast = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateSuffix + `$`)
-var rateFollowUp = regexp.MustCompile(`^(?:còn )?(?:khoản (?:vay |nợ )?(?:này|đó) )?(?:` + rateSuffix + `|` + ratePercent + `)$`)
+var rateFollowUp = regexp.MustCompile(`^(?:còn )?(?:khoản (?:vay |nợ )?(?:này|đó) )?(?:` + rateSuffix + `|` + ratePercent + `|(?:hiện |cho xem |tính )?(?:thêm )?% (?:lãi|lãi suất) ?/ ?năm(?: chứ| nhé| đi)?)$`)
 var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi))`)
 
 func rateRequest(q string, messages []aiMessage) string {
@@ -249,9 +249,14 @@ func rateRequest(q string, messages []aiMessage) string {
 		if match == nil {
 			return ""
 		}
-		if match[1] != "này" && match[1] != "đó" {
-			return match[1]
-		}
+		return debtReference(match[1], messages)
+	}
+	return debtReference("", messages)
+}
+
+func debtReference(name string, messages []aiMessage) string {
+	if name != "" && name != "này" && name != "đó" {
+		return name
 	}
 	for i := len(messages) - 2; i >= 1 && messages[i].Role == "assistant"; i -= 2 {
 		answer := messages[i].Content
@@ -411,6 +416,11 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 			return debt.Name + " · " + rate
 		}
 		lines = append(lines, rate)
+	} else if len(debt.Installments) > 0 {
+		lines = append(lines, "Lịch trả không đều nên chưa thể quy đổi %/năm. Hợp đồng ghi lãi suất bao nhiêu?")
+	}
+	if debt.Balance > 0 && debt.RepaymentType == "interest_only" && debt.Minimum > 0 {
+		lines = append(lines, "Lãi cố định: "+vnd(debt.Minimum)+"/tháng")
 	}
 	if summary := planSummary(*debt, paid); summary != "" {
 		lines = append(lines, summary)
@@ -419,7 +429,9 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	} else if debt.Kind == "card" && !debt.InterestFree {
 		lines = append(lines, "Cần lãi suất và sao kê thẻ để đối chiếu tiền lãi.")
 	} else if !debt.InterestFree {
-		if debt.RepaymentType == "installment" {
+		if debt.RepaymentType == "interest_only" && debt.Minimum > 0 {
+			lines = append(lines, "Bạn còn phải trả lãi mấy tháng nữa?")
+		} else if debt.RepaymentType == "installment" {
 			lines = append(lines, "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?")
 		} else {
 			lines = append(lines, "Chưa đủ lịch trả để tính tổng lãi còn lại. Bạn có bảng trả nợ không?")

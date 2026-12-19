@@ -648,7 +648,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if !loadBook() {
 			return
 		}
-		proposal.Message = interestReply(d, match[1], match[2] == "lãi suất" || strings.Contains(interestText, "%"), selection...)
+		if name := debtReference(match[1], input.Messages); name != "" {
+			proposal.Message = interestReply(d, name, match[2] == "lãi suất" || strings.Contains(interestText, "%"), selection...)
+		}
 	} else if match := loanQuestion.FindStringSubmatch(question); extended && match != nil {
 		if !loadBook() {
 			return

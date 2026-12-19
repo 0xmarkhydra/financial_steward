@@ -135,6 +135,32 @@ func TestRateRequest(t *testing.T) {
 	}
 }
 
+func TestInterestFollowUp(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "a", Name: "Shinhan", Original: 50e6, Balance: 50e6, Minimum: 500000, RepaymentType: "interest_only"}}
+	turns := []aiMessage{{"user", "Lãi suất Shinhan bao nhiêu?"}, {"assistant", "Shinhan · Lãi suất: 18%/năm"}, {"user", ""}}
+	for _, q := range []string{"Còn bao nhiêu tiền lãi?", "Khoản này đã trả bao nhiêu lãi?", "Tiền lãi còn lại là bao nhiêu?", "Khoản vay đó còn phải trả lãi bao nhiêu?"} {
+		m := interestQuestion.FindStringSubmatch(normalizedQuestion(q))
+		if m == nil || debtReference(m[1], turns) != "Shinhan" {
+			t.Fatal(q, m)
+		}
+	}
+	reply := interestReply(d, "Shinhan", false)
+	for _, part := range []string{"500.000 ₫/tháng", "12,00%/năm", "mấy tháng"} {
+		if !strings.Contains(reply, part) {
+			t.Fatal(reply)
+		}
+	}
+	turns[1].Content = reply
+	if name := rateRequest(normalizedQuestion("Hiện thêm % lãi /năm chứ"), turns); name != "Shinhan" {
+		t.Fatal(name)
+	}
+	turns[1].Content = "Đã ghi chi 50.000 ₫"
+	if debtReference("", turns) != "" || debtReference("vietcombank", turns) != "vietcombank" {
+		t.Fatal("wrong context")
+	}
+}
+
 func TestExpiredPlanConversation(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "old", Name: "Shinhan", CreatedAt: "2020-01-01", DueDay: 25, Original: 2e6, Balance: 2e6, Minimum: 2.1e6, FixedPlan: fixedPlan(2e6, 2.1e6, 1, 2.1e6, 0)}}

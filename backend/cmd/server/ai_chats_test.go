@@ -76,6 +76,22 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		return w.Body.String()
 	}
 	call(other, "GET", thread, 404)
+	const photo = "Ảnh giao dịch ngày 2026-12-15, 250000 ₫. Chưa rõ chiều tiền. Cú hỏi: Khoản này là gì? Người dùng trả lời: Chi ăn trưa"
+	photoID, err := a.saveChat(ctx, other, "", "", photo, aiProposal{Message: "Đã ghi."}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"", "latest", photoID} {
+		got := call(other, "GET", key, 200)
+		if !strings.Contains(got, "Chi ăn trưa") || strings.Contains(got, "Cú hỏi:") {
+			t.Fatal(got)
+		}
+	}
+	turns, _, err := a.chatTurns(ctx, other, photoID, []aiMessage{{"user", "Giao dịch ngày nào?"}}, false)
+	if err != nil || len(turns) != 3 || turns[0].Content != photo {
+		t.Fatal(turns, err)
+	}
+	call(other, "DELETE", photoID, 200)
 	for _, secret := range []string{"Mã xác thực 123456", "Mã email: cu-abcdef0123456789abcdef0123456789"} {
 		hidden, err := a.saveChat(ctx, other, "", "", secret, aiProposal{Message: "đã nhận"}, time.Now())
 		if err != nil || !strings.Contains(call(other, "GET", "", 200), "[ẩn thông tin bảo mật]") {

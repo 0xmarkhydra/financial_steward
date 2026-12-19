@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -185,6 +186,9 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 	return thread, err
 }
 
+// Keep the receipt context in the model history, but show only the user's reply.
+var photoQuestionPrefix = regexp.MustCompile(`^Ảnh giao dịch ngày [0-9]{4}-[0-9]{2}-[0-9]{2}, [0-9]{1,12} ₫\. (?:Tiền chuyển đi|Chưa rõ chiều tiền)\. Cú hỏi: Khoản này là gì\? Người dùng trả lời: `)
+
 func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 	owner := s.user.ID
 	if r.URL.Query().Get("owner") != owner {
@@ -195,7 +199,7 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 	thread := r.PathValue("id")
 	if thread == "" {
 		rows, err := a.db.QueryContext(ctx, `SELECT id,CASE WHEN messages->0->>'content' ~* $2 THEN '[ẩn thông tin bảo mật]'
- ELSE left(messages->0->>'content',100) END,updated_at FROM ai_chats WHERE user_id=$1 ORDER BY updated_at DESC`, owner, secretChatPattern)
+ ELSE left(messages->0->>'content',256) END,updated_at FROM ai_chats WHERE user_id=$1 ORDER BY updated_at DESC`, owner, secretChatPattern)
 		if err != nil {
 			fail(w, 503, "Không thể tải lịch sử.")
 			return
@@ -213,6 +217,8 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 				fail(w, 503, "Không thể tải lịch sử.")
 				return
 			}
+			title := []rune(photoQuestionPrefix.ReplaceAllString(c.Title, ""))
+			c.Title = string(title[:min(len(title), 100)])
 			list = append(list, c)
 		}
 		if rows.Err() != nil {
@@ -245,6 +251,21 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	if err != nil {
 		fail(w, 503, "Không thể truy cập lịch sử.")
+		return
+	}
+	if bytes.Contains(raw, []byte("Ảnh giao dịch ngày ")) {
+		var messages []map[string]json.RawMessage
+		if json.Unmarshal(raw, &messages) != nil {
+			fail(w, 503, "Không thể tải lịch sử.")
+			return
+		}
+		for _, m := range messages {
+			var content string
+			if string(m["role"]) == `"user"` && json.Unmarshal(m["content"], &content) == nil && photoQuestionPrefix.MatchString(content) {
+				m["content"], _ = json.Marshal(photoQuestionPrefix.ReplaceAllString(content, ""))
+			}
+		}
+		response(w, 200, map[string]any{"conversationId": thread, "messages": messages})
 		return
 	}
 	response(w, 200, map[string]any{"conversationId": thread, "messages": raw})

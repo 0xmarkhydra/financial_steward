@@ -49,6 +49,59 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Kết nối ChatGPT: kiểm tra địa chỉ, đổi tài khoản, hủy và thu hồi quyền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const api = 'https://api.example.test';
+    var revoked = false, valid = false;
+    final book = Book(web: false, apiUrl: api, deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        if (r.url.path == '/api/v1/mcp/revoke') {
+          expect(r.method, 'POST');
+          revoked = true;
+          return http.Response('{"revoked":true}', 200);
+        }
+        expect(r.url.path, '/api/v1/mcp/status');
+        return http.Response(jsonEncode({
+          'configured': true, 'oauthIssuer': api,
+          'endpoint': valid ? '$api/mcp' : '$api/mcp?token=secret',
+          'authorizedConnections': revoked ? 0 : 3, 'writeConnections': revoked ? 0 : 1,
+        }), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'one'; });
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await t.ensureVisible(find.text(label));
+      await t.pumpAndSettle();
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    home.settings();
+    await t.pumpAndSettle();
+    await tap('Kết nối ChatGPT');
+    expect(find.text('2 chỉ đọc · 1 được đọc và ghi'), findsOneWidget);
+    expect(find.text('Sao chép địa chỉ'), findsNothing);
+    expect(find.textContaining('secret'), findsNothing);
+    valid = true;
+    await tap('Cập nhật trạng thái');
+    expect(find.text('$api/mcp'), findsOneWidget);
+    await tap('Ngắt tất cả kết nối');
+    await tap('Hủy');
+    expect(revoked, isFalse);
+    await tap('Ngắt tất cả kết nối');
+    book.userId = 'two';
+    await tap('Thu hồi quyền');
+    expect(revoked, isFalse);
+    await tap('Cập nhật trạng thái');
+    await tap('Ngắt tất cả kết nối');
+    await tap('Thu hồi quyền');
+    expect(revoked, isTrue);
+    expect(find.text('Chưa có phiên kết nối'), findsOneWidget);
+    expect(find.text('Ngắt tất cả kết nối'), findsNothing);
+  });
+
   testWidgets('Chạm số dư mở chat, không tự gửi hay ghi đè nháp', (t) async {
     final b = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
         client: MockClient((r) async => http.Response('{}', 200)));

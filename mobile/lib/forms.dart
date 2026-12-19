@@ -591,6 +591,80 @@ extension Panels on Home {
     ]);
   });
 
+  void chatConnections() => run(() async {
+    final generation = b.sessionGeneration, owner = b.userId;
+    bool current() => mounted && active && !deviceLocked && !obscured &&
+        b.isReminderSession(generation, owner);
+    if (!current()) return;
+    final status = await b.api('mcp/status');
+    if (!current()) return;
+    final count = status['authorizedConnections'], writers = status['writeConnections'];
+    if (count is! int || count < 0) throw 'Không đọc được số phiên kết nối.';
+    final endpoint = '${b.apiUrl}/mcp';
+    final ready = status['configured'] == true && status['oauthIssuer'] == b.apiUrl &&
+        status['endpoint'] == endpoint && Uri.tryParse(endpoint)?.scheme == 'https';
+    sheet('Kết nối ChatGPT', [
+      box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt(count == 0 ? 'Chưa có phiên kết nối' : '$count phiên còn hiệu lực', 17, ink, FontWeight.w700),
+        if (count > 0) ...[
+          gap(4),
+          txt(writers is int && writers >= 0 && writers <= count
+              ? '${count - writers} chỉ đọc · $writers được đọc và ghi'
+              : 'Chưa xác định được quyền ghi', 14, ink),
+          gap(4),
+          txt('Gồm ChatGPT và các ứng dụng khác đã được cấp quyền.', 13, muted),
+        ],
+      ])),
+      gap(),
+      if (ready) ...[
+        txt('Trên ChatGPT web, mở Cài đặt › Ứng dụng. Nếu tài khoản hỗ trợ tạo ứng dụng, bật chế độ nhà phát triển rồi chọn Tạo ứng dụng.', 14, ink),
+        gap(8),
+        txt('Dán địa chỉ dưới đây vào ô URL máy chủ MCP, chọn OAuth và đăng nhập Cú để cấp quyền.', 14, ink),
+        action('Sao chép địa chỉ', Icons.copy_rounded, () => run(() async {
+          if (!current()) return;
+          try {
+            await Clipboard.setData(ClipboardData(text: endpoint));
+          } catch (_) {
+            throw 'Không thể sao chép địa chỉ.';
+          }
+          if (current()) ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Đã sao chép địa chỉ kết nối.')));
+        }), endpoint),
+        txt('Quyền ghi cho phép thay đổi sổ thu chi. Ứng dụng không thể chuyển tiền ngân hàng.', 13, muted),
+      ] else
+        txt('Địa chỉ kết nối chưa sẵn sàng. Thử lại sau nhé.', 14, muted),
+      action('Cập nhật trạng thái', Icons.refresh_rounded, chatConnections),
+      if (count > 0)
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: red),
+          icon: const Icon(Icons.link_off_rounded),
+          label: const Text('Ngắt tất cả kết nối'),
+          onPressed: () async {
+            if (!current()) return;
+            final ok = await showDialog<bool>(
+              context: page,
+              builder: (c) => AlertDialog(
+                title: const Text('Thu hồi quyền truy cập?'),
+                content: const Text('ChatGPT và mọi ứng dụng đã kết nối sẽ mất quyền đọc và ghi. Sổ thu chi và phiên đăng nhập Cú vẫn được giữ.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+                  TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Thu hồi quyền')),
+                ],
+              ),
+            );
+            if (ok != true || !current() || busy) return;
+            close();
+            await run(() async {
+              final result = await b.api('mcp/revoke', method: 'POST');
+              if (!current()) return;
+              if (result['revoked'] != true) throw 'Chưa xác nhận được việc thu hồi quyền.';
+              ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Đã thu hồi quyền kết nối.')));
+            });
+            if (current() && error.isEmpty) chatConnections();
+          },
+        ),
+    ]);
+  });
+
   void settings() => sheet('Cú Quản Gia Thu Chi', [
     box(
       Row(
@@ -648,7 +722,7 @@ extension Panels on Home {
         'Bản tương thích',
         Icons.open_in_browser,
         openLegacy,
-        'Quản lý chi tiết và kết nối với ChatGPT',
+        'Quản lý chi tiết trên giao diện web cũ',
       ),
     if (b.nativeSession && !b.demo)
       action(
@@ -710,6 +784,8 @@ extension Panels on Home {
       await prefs.setBool(key, !enabled);
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
+    if (!b.demo)
+      action('Kết nối ChatGPT', Icons.link_rounded, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
     if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(

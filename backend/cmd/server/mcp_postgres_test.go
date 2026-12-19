@@ -88,6 +88,38 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	}
 	uid, write := seed("test1@example.invalid", oauthReadScope+" "+oauthWriteScope)
 	other, read := seed("test2@example.invalid", oauthReadScope)
+	t.Run("account scoped connection permissions and revocation", func(t *testing.T) {
+		account, _ := seed("revoke@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		check := func(owner string, count, writers int) {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			a.mcpOAuthStatus(rec, httptest.NewRequest("GET", "/api/v1/mcp/status", nil), session{user: user{ID: owner}})
+			var status struct {
+				AuthorizedConnections, WriteConnections int
+			}
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers {
+				t.Fatal(rec.Body.String())
+			}
+		}
+		check(account, 1, 1)
+		check(other, 1, 0)
+		if _, err := db.Exec("UPDATE mcp_oauth_tokens SET access_expires_at=now()-interval '1 hour' WHERE user_id=$1", account); err != nil {
+			t.Fatal(err)
+		}
+		check(account, 0, 0)
+		if _, err := db.Exec("UPDATE mcp_oauth_tokens SET refresh_expires_at=now()+interval '1 day',refresh_hash='live' WHERE user_id=$1", account); err != nil {
+			t.Fatal(err)
+		}
+		check(account, 1, 1)
+		rec := httptest.NewRecorder()
+		a.revokeMCPAccess(rec, httptest.NewRequest("POST", "/api/v1/mcp/revoke", nil), session{user: user{ID: account}})
+		if rec.Code != 200 {
+			t.Fatal(rec.Body.String())
+		}
+		check(account, 0, 0)
+		check(uid, 1, 1)
+		check(other, 1, 0)
+	})
 	call := func(tok, name string, args map[string]any) (map[string]any, error) {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
 		req := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(b)))

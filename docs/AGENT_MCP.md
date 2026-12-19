@@ -24,22 +24,14 @@
 - Chuyển giữa ví của mình: `record_transfer` ghi một sự kiện, `amount` là tiền đến ví nhận, `fee` là phí trả thêm. `accountChanges` ghi thay đổi từng ví, không phải số dư. Tra cứu bằng `list_financial_records` với `kind=transfer`. Không thực hiện chuyển tiền ngân hàng.
 - Hoàn tiền: `record_refund` liên kết khoản chi qua `transactionId`. Thu hồi cho vay: `record_loan_repayment` tách `amount` (gốc) và `interest` (thu nhập lãi). Không ghi thêm giao dịch thu cho hai trường hợp này.
 - Rollover planner: track due dates, fees, funding sources and status. Completing a rollover does NOT change principal automatically.
-- Go JSON-RPC endpoint POST /mcp has four read-only summary tools and additional detailed-read and financial-write tools. Expanded tools require `finance:write`; they can change the authenticated account's records.
-- OAuth grants are scoped to an account; the legacy app bearer is limited to read scope. Never expose bearer tokens in prompts, logs or public repositories.
+- `POST /mcp`: `finance:read` cho phép dùng 7 công cụ trong `mcpReadTools`, tra cứu chi tiêu, định giá tài sản và ước tính lãi trả góp. Các công cụ mở rộng khác cần thêm `finance:write`, kể cả một số truy vấn chi tiết.
 
-## OAuth MCP integration — staging implementation, chưa xác nhận ChatGPT thật
-Mã local có OAuth discovery, DCR (callback ChatGPT được giới hạn), authorization-code+PKCE S256, consent theo tài khoản, opaque hashed tokens có scope/audience, refresh rotation và thu hồi quyền. Quyền `finance:write` cho phép đọc chi tiết và thay đổi một số bản ghi tài chính; không chuyển tiền thật. Một số thao tác có trường xác nhận, không phải mọi lệnh ghi đều có xác nhận độc lập. Chưa có tool MCP tạo lời nhắc cá nhân.
+## Kết nối ChatGPT
+Trong Flutter (web, iOS, Android), đăng nhập rồi mở Cài đặt → Kết nối ChatGPT. Chỉ sao chép URL công khai. Không gửi token ứng dụng cho ChatGPT. Trên ChatGPT web, nếu tài khoản được tạo ứng dụng, dùng URL đó và OAuth. Kiểm tra quyền trước khi đồng ý. Xem [hướng dẫn ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
 
-**Chỉ dùng staging để test, chưa đánh dấu ChatGPT đã kết nối thành công.** Phải cấu hình `MCP_PUBLIC_ORIGIN`, xử lý DNS của tên miền tùy chỉnh, chạy end-to-end OAuth flow và thử quét tool từ ChatGPT. Xem `docs/CHATGPT_MCP_OAUTH.md`. Legacy Bearer token từ PWA vẫn được hỗ trợ để không phá client cũ nhưng không được sao chép vào ChatGPT.
+Cập nhật trạng thái để xem số phiên OAuth còn hiệu lực (kể cả có thể gia hạn), không phải số thiết bị hay bằng chứng ChatGPT đã gọi công cụ. Ngắt tất cả kết nối thu hồi mọi phiên OAuth và mã cấp quyền của tài khoản, không đăng xuất Cú. Xem `docs/CHATGPT_MCP_OAUTH.md`.
 
-## Web guide and developer validation
-The Quản gia web sidebar includes **Kết nối ChatGPT** and connection diagnostics. Verify its current scope descriptions against the deployed backend before release.
-
-Run `npm run smoke:staging` to verify all MCP tools with an automatically deleted test account as part of the Railway integration test. **Successful internal tests do not mean ChatGPT can connect.**
-
-Once the compliant remote MCP transport and per-user OAuth are implemented, the user can use ChatGPT web > Settings > Apps > Create (where developer mode and custom apps are supported), enter the public MCP URL, authorize the Quản gia account using OAuth, scan tools, then select the custom app in chat. The exact UI and plan eligibility follow OpenAI's current documentation: https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt
-
-Never display, export, or copy account bearer tokens in the PWA's connection guide. Do not publish the current bearer-only /mcp endpoint as a ChatGPT-ready connector.
+Kiểm thử PostgreSQL cục bộ: trong `backend`, chạy `MCP_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMCPPostgresIntegration`. Chỉ chạy `SMOKE_ALLOW_OAUTH_CLIENT=1 npm run smoke:staging` khi được phép tạo OAuth client tồn tại lâu dài trên staging. Script cố xóa tài khoản thử, không xóa client. Cần kiểm tra riêng ngay trong ChatGPT để xác nhận tích hợp.
 
 ## Notifications
 The agent currently calculates warnings on screen only. Server-side scheduled checks, notification delivery, push permissions, deduplication and notification history remain TODO.

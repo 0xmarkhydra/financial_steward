@@ -27,8 +27,8 @@ Trước khi sửa, `GET /oauth/authorize` mang header `Origin: https://chatgpt.
 - `POST /oauth/register`: Dynamic Client Registration, public clients không có secret, **chỉ cho phép URI callback HTTPS của chatgpt.com trong danh sách**. Không bật OAuth Client ID Metadata Documents (CIMD) để ChatGPT có thể dùng DCR.
 - `GET/POST /oauth/authorize`: trang đăng nhập và đồng ý theo scope yêu cầu; nếu chỉ yêu cầu đọc, người dùng có thể chọn thêm quyền ghi. Nếu client yêu cầu ghi, biểu mẫu hiển thị phạm vi đọc và ghi. Không dùng session token ứng dụng trong redirect/callback. Mã ủy quyền được hash, tồn tại 5 phút và sử dụng một lần.
 - `POST /oauth/token`: authorization_code + PKCE S256 và refresh_token rotation; access token 15 phút, refresh token 30 ngày khi được cấp `offline_access`. DB chỉ lưu hash token; người dùng có thể thu hồi.
-- `GET /api/v1/mcp/status`: endpoint và trạng thái cấp quyền cho tài khoản đăng nhập. `POST /api/v1/mcp/revoke`: thu hồi mọi OAuth grant của tài khoản.
-- `POST /mcp`: yêu cầu OAuth token có `finance:read` và audience `MCP_PUBLIC_ORIGIN/mcp`. Bốn tool tổng hợp chỉ đọc; các tool mở rộng, kể cả đọc chi tiết, yêu cầu thêm `finance:write`. Quyền này cho phép tạo, sửa hoặc hủy một số bản ghi tài chính. Session bearer cũ được giới hạn phạm vi đọc để tương thích ngược; không gửi token này cho ChatGPT.
+- `GET /api/v1/mcp/status`: endpoint, số phiên còn hiệu lực (`authorizedConnections`) và số phiên trong đó có quyền ghi (`writeConnections`) của tài khoản đăng nhập. `POST /api/v1/mcp/revoke`: thu hồi mọi OAuth grant của tài khoản.
+- `POST /mcp`: yêu cầu OAuth token có `finance:read` và audience `MCP_PUBLIC_ORIGIN/mcp`. Bảy tool tổng hợp, `query_spending`, `value_asset` và `estimate_installment_interest` dùng quyền đọc; các tool mở rộng còn lại, kể cả đọc chi tiết, yêu cầu thêm `finance:write`. Quyền này cho phép tạo, sửa hoặc hủy một số bản ghi tài chính. Session bearer cũ được giới hạn phạm vi đọc để tương thích ngược; không gửi token này cho ChatGPT.
 
 Các grant được phân tách theo tài khoản trong PostgreSQL `003_mcp_oauth.sql`; authorization codes, access/refresh tokens là ngẫu nhiên và được hash trước khi lưu. Các tool ghi thay đổi dữ liệu trong ứng dụng, không thực hiện chuyển tiền ngân hàng. Một số thao tác yêu cầu trường xác nhận, không được suy ra rằng mọi thao tác ghi đều có xác nhận độc lập từ người dùng. Chưa xác minh luồng thực tế với ChatGPT.
 
@@ -48,7 +48,7 @@ Trên service Go API trong Railway phải cấu hình:
 2. `GET https://<origin>/.well-known/oauth-authorization-server` trả issuer, endpoint `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `code_challenge_methods_supported=["S256"]`.
 3. `POST https://<origin>/mcp` không bearer phải trả 401 với `WWW-Authenticate` chứa `resource_metadata`.
 4. ChatGPT → Cài đặt → Plugin/Apps → Tạo → URL server `https://<origin>/mcp`, chọn OAuth, đăng ký/khám phá, đăng nhập và đồng ý, Scan Tools.
-5. Dùng tài khoản thử kiểm chứng bốn tool tổng hợp, từ chối tool mở rộng với token chỉ đọc, xác nhận phạm vi khi cấp quyền ghi, cách hiển thị xác nhận và khả năng thu hồi. Không dùng dữ liệu tài chính thật.
+5. Dùng tài khoản thử kiểm chứng các tool chỉ đọc, từ chối tool cần quyền ghi với token chỉ đọc, xác nhận phạm vi khi cấp quyền ghi, cách hiển thị xác nhận và khả năng thu hồi. Không dùng dữ liệu tài chính thật.
 
 ## Những việc còn phải kiểm chứng
 

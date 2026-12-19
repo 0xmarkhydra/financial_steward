@@ -512,7 +512,7 @@ void main() {
         for (var i=0; i<10; i++) {
           'asset':'image-$i', 'clear':false,
           'created':DateTime.utc(2026,12,15,9,i).millisecondsSinceEpoch/1000,
-          'text':'Chuyển khoản thành công 20.000 VND',
+          'text':'Chuyển khoản thành công 20.000 VND${i < 5 ? "" : "\nMã GD ABC123/$i"}',
         },
         {'asset':'other','created':1.0,'text':'ảnh khác'},
       ]};

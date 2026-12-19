@@ -2771,6 +2771,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'correct_transaction': 'Sửa giao dịch',
     'remove_duplicate_debt': 'Xóa khoản nợ trùng',
     'void_financial_record': 'Xóa bản ghi',
+    'restore_transaction': 'Khôi phục giao dịch',
+    'spending_alert': 'Nhắc hạn mức chi',
     'record_debt': 'Thêm khoản nợ',
     'record_shared_expense': 'Chia hóa đơn',
     'record_loan_given': 'Cho vay',
@@ -4163,17 +4165,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
       return;
     }
-    if (file == null && scope == null && photo == null && date == null &&
-        pending == null && handleReceiptTurn(raw)) {
-      return;
-    }
     if (input.trim().runes.length > 2000) {
       update(
         () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 2.000 ký tự nhé.'),
       );
       return;
     }
-    if (file == null &&
+    if (b.demo && file == null &&
         scope == null &&
         photo == null &&
         date == null &&
@@ -4317,6 +4315,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             partial.value = buffer.toString();
         }
 
+        final receipt = receiptCards[chat.length - 1];
         final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
         update(() => aiBusy = true);
         try {
@@ -4371,6 +4370,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
+              if (file == null && scope == null && photo == null && !replying &&
+                  !viewingHistory && conversationId.isNotEmpty &&
+                  receipt?['type'] == 'transaction' && receipt?['revision'] == b.revision)
+                'lastReceiptId': receipt!['id'],
               'toolEvents': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null && photo == null) 'agent': true,

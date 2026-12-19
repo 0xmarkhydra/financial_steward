@@ -722,7 +722,7 @@ class Book {
 
   // Only these writes have durable server receipts. Never replay the AI prompt.
   Future<J> chatWrite(String path, J body, bool Function() current) async {
-    if (path != 'ai/confirm' && path != 'ai/receipt-turn') {
+    if (path != 'ai/confirm') {
       throw ArgumentError.value(path);
     }
     final owner = userId, generation = _sessionGeneration;

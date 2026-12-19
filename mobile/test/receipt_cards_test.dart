@@ -144,7 +144,7 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     var revision = 0;
-    final words = <String>[];
+    final requests = <J>[];
     final receipts = <String,http.Response>{};
     final attempts = <String>[];
     final rows = ['Đã ghi', 'Đã sửa', 'Đã xóa', 'Đã khôi phục'];
@@ -178,7 +178,19 @@ void main() {
         }
         final body = jsonDecode(utf8.decode(req.bodyBytes));
         if (req.url.path.endsWith('/chat')) {
-          expect(revision, 0);
+          requests.add(body);
+          if (revision > 0) {
+            final edit = revision == 1;
+            return response({'conversationId':'thread','proposal':{
+              'message':'Xem trước','title':'','dueAt':'','timeZone':'',
+              if (revision <= 3) 'action':{
+                'name': edit ? 'correct_transaction' : revision == 2 ? 'void_financial_record' : 'restore_transaction',
+                'preview':['Trà sữa · 50.000 ₫'],
+                'arguments':{if(edit) 'amount':50000,'requestKey':'key-$revision'},
+                'signature':'signed-$revision',
+              },
+            }});
+          }
           return response({
             'conversationId': 'thread',
             'proposal': {
@@ -203,14 +215,8 @@ void main() {
         final key = '${req.url.path}:${utf8.decode(req.bodyBytes)}';
         attempts.add(key);
         if (receipts[key] case final receipt?) return receipt;
-        if (req.url.path.endsWith('/receipt-turn')) {
-          expect(body['conversationId'], 'thread');
-          expect(body['transactionId'], 'tea');
-          expect(body['revision'], revision);
-          words.add(body['text']);
-        } else {
-          expect(req.url.path, endsWith('/confirm'));
-          expect(revision, 0);
+        if (!req.url.path.endsWith('/confirm') || body['confirmed'] != true) {
+          return http.Response('{}',400);
         }
         revision++;
         receipts[key] = response({
@@ -261,6 +267,11 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
+      if (i == 1 || i == 3) {
+        expect(revision, i);
+        await t.tap(find.text('Xác nhận lưu'));
+        await t.pumpAndSettle();
+      }
       if (i == 2) {
         expect(revision, 2);
         expect(find.textContaining('Trà sữa · 50.000 ₫'), findsOneWidget);
@@ -285,12 +296,13 @@ void main() {
       }
       expect(t.takeException(), isNull);
     }
-    expect(words, inputs.skip(1).toList());
+    expect(requests.map((r) => r['messages'].last['content']), [inputs[0],inputs[1],inputs[2],inputs[2],inputs[3]]);
+    expect(requests.map((r) => r['lastReceiptId']), [null,'tea','tea',null,'tea']);
     expect(book.items('transactions').last['amount'], 50000);
     book.revision++;
     h.ask('xóa khoản vừa rồi');
     await t.pumpAndSettle();
-    expect(words.length, 3);
-    expect(h.chat.last, contains('khoản nào'));
+    expect(requests.last.containsKey('lastReceiptId'),isFalse);
+    expect(revision, 4);
   });
 }

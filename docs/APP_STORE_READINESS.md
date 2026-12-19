@@ -13,7 +13,8 @@ Personal financial recordkeeping, debt tracking, plans and reminders. No lending
 - [ ] Native reminders and notification permissions; do not imply background notifications before delivery is tested.
 - [x] 2026-12-19, public staging API: disposable email account with chat and payments, DELETE account succeeded; old bearer GET state and fresh password login both returned 401.
 - [ ] Verify deletion from app UI, linked provider accounts, backup retention and support workflow.
-- [ ] Verify privacy manifest and required-reason API declarations for all SDKs in final archive; review encryption export compliance.
+- [x] 2026-12-19: unsigned patch archive, build 34: `node scripts/ios-privacy-manifest.check.mjs` passed. 17 manifests parsed, declared API categories have reasons; Runner declares CA92.1 for UserDefaults.
+- [ ] Audit SDK coverage and actual API usage against declarations in the final signed archive; review encryption export compliance.
 - [ ] Publish accurate privacy policy and support URL, identify legal operator/contact, complete App Privacy and age rating declarations; verify data handling/retention before publishing. Obtain explicit consent before sharing financial data with any third-party AI provider.
 - [ ] App Store Connect record, bundle identifier ownership, signing team, distribution certificate/profile, signed archive, screenshots, review instructions/demo account.
 - [ ] TestFlight internal testing and review on physical devices; only then external beta/public submission.

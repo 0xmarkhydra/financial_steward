@@ -91,7 +91,7 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 ## 2. Build iOS
 
 - [ ] macOS, Xcode 26.0+ (máy hiện có Xcode 26.3), Apple Developer Program hợp lệ.
-- [ ] Nếu build Shorebird với `--no-codesign`, chạy `bash scripts/export-ios.sh` từ gốc dự án. Không xuất trực tiếp archive chưa ký: Xcode có thể bỏ quyền đăng nhập Apple. Trước khi tải lên, kiểm tra chính IPA bằng `python3 scripts/check-ios-signature.py đường-dẫn.ipa` trên đúng nhánh nguồn (cần macOS và Node). Kiểm tra chữ ký lồng nhau, entitlement của ứng dụng và profile, khai báo quyền riêng tư. Khi nhánh có APNs, bản xuất App Store Connect phải có `aps-environment=production` dù mã nguồn đặt development.
+- [ ] Nếu build Shorebird với `--no-codesign`, chạy `bash scripts/export-ios.sh` từ gốc dự án. Không xuất trực tiếp archive chưa ký: Xcode có thể bỏ quyền đăng nhập Apple. Trước khi tải lên, kiểm tra chính IPA bằng `python3 scripts/check-ios-signature.py đường-dẫn.ipa` trên đúng nhánh nguồn (cần macOS và Node). Kiểm tra chữ ký lồng nhau, entitlement của ứng dụng và profile, khai báo quyền riêng tư, bundle ID, tên cài đặt, GIDClientID và URL scheme đảo ngược cho Google. IPA 34 đạt ngày 19/12/2026 với nguồn iOS tại `c06dc0b`. Khi nhánh có APNs, bản xuất App Store Connect phải có `aps-environment=production` dù mã nguồn đặt development.
 - [ ] Điền bundle ID thật và bảo đảm đã đăng ký.
 - [ ] `shorebird release ios --dart-define="API_URL=$API_URL"` với API HTTPS thật, cấu hình ATS không cho HTTP.
 - [ ] Trong Xcode, thiết lập team, signing, iOS deployment target, app icon, launch image.
@@ -119,6 +119,8 @@ Bằng chứng 19/12/2026 — `cloud.financialsteward.app`:
 Đăng nhập Google Android: AAB 34 dùng OAuth Web làm serverClientId, khớp audience của API. Trên Google Auth Platform, kiểm tra từng OAuth Android cho package trên với SHA-1 của chứng thư ký phân phối Play, không dùng khoá upload. Kiểm tra 19/12 ghi nhận chỉ có Android Debug. Hai chứng thư phân phối cần đối chiếu:
 - `deployment_cert.der`: `B3:53:48:49:CE:46:3C:AD:CA:43:0B:0B:F4:41:81:A6:80:D9:90:E7`.
 - `hybrid_classical_cert.der`: `F6:47:89:A3:12:2E:2A:6F:51:1B:B1:5C:B4:3A:3B:84:96:43:5B:6C`.
+
+AAB 34: đã xác minh tên cài đặt và bộ lọc nhận `signinwithapple://callback` từ trình duyệt. Với phản hồi hủy giả lập, API công khai trả 303 về đúng package, giữ nguyên state và báo không lưu cache. Chưa thử đăng nhập Apple bằng tài khoản thật.
 
 Dùng bundletool 1.18.3, llvm-readelf trong NDK, keytool và jarsigner. Chỉ đọc AAB và tạo kho chứng thư công khai tạm thời.
 

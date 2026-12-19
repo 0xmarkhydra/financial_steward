@@ -16,11 +16,22 @@ run([*cli, 'validate', '--bundle='+bundle], check=True, stdout=DEVNULL)
 manifest = ET.fromstring(check_output([*cli, 'dump', 'manifest', '--bundle='+bundle]))
 app = manifest.find('application')
 if (manifest.get('package') != 'cloud.financialsteward.app' or
+        app.get(android+'label') != 'Cú Quản Gia' or
         manifest.get(android+'versionCode') != build or
         int(manifest.find('uses-sdk').get(android+'targetSdkVersion')) < 36 or
         app.get(android+'allowBackup') != 'false' or
         app.get(android+'debuggable', 'false') != 'false'):
     sys.exit('Unexpected Android app, build, SDK, backup or debug settings')
+callback = 'com.aboutyou.dart_packages.sign_in_with_apple.SignInWithAppleCallback'
+if not any(
+        activity.get(android+'name') == callback and activity.get(android+'exported') == 'true'
+        and intent.find(f"action[@{android}name='android.intent.action.VIEW']") is not None
+        and {c.get(android+'name') for c in intent.findall('category')} >= {
+            'android.intent.category.DEFAULT', 'android.intent.category.BROWSABLE'}
+        and any(d.get(android+'scheme') == 'signinwithapple' and d.get(android+'host') == 'callback'
+                for d in intent.findall('data'))
+        for activity in app.findall('activity') for intent in activity.findall('intent-filter')):
+    sys.exit('Missing Android browser callback for Sign in with Apple')
 config = json.loads(check_output([*cli, 'dump', 'config', '--bundle='+bundle]))
 if config['optimizations']['uncompressNativeLibraries']['alignment'] != 'PAGE_ALIGNMENT_16K':
     sys.exit('Native libraries require 16 KB page alignment')

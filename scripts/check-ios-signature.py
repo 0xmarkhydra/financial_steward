@@ -11,9 +11,17 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
     profile = app / 'embedded.mobileprovision'
     info = plistlib.loads((app / 'Info.plist').read_bytes())
+    runner = Path(__file__).resolve().parents[1] / 'mobile/ios/Runner'
+    source = plistlib.loads((runner / 'Info.plist').read_bytes())
+    scheme = '.'.join(reversed(source['GIDClientID'].split('.')))
+    if (info.get('CFBundleIdentifier') != 'cloud.financialsteward.app' or
+            info.get('CFBundleDisplayName') != source['CFBundleDisplayName'] or
+            info.get('GIDClientID') != source['GIDClientID'] or
+            not any(scheme in item.get('CFBundleURLSchemes', []) for item in info.get('CFBundleURLTypes', []))):
+        sys.exit('IPA app identity or Google sign-in callback mismatch')
     signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', app]))
     allowed = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', profile]))['Entitlements']
-    expected = plistlib.loads((Path(__file__).resolve().parents[1] / 'mobile/ios/Runner/Runner.entitlements').read_bytes())
+    expected = plistlib.loads((runner / 'Runner.entitlements').read_bytes())
     expected['application-identifier'] = '5SW8LWW4HW.cloud.financialsteward.app'
     expected['get-task-allow'] = False
     # Xcode replaces the development entitlement when exporting for App Store Connect.

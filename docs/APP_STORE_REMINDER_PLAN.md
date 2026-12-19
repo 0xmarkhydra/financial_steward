@@ -1,8 +1,15 @@
 # Kế hoạch App Store và nhắc việc qua chat
 
-Trạng thái: kế hoạch đang thực hiện; API lời nhắc mới chỉ có trong mã local, chưa triển khai hay nộp Apple. Không đưa dữ liệu thật, khóa API hay chứng chỉ vào Git.
+Không đưa dữ liệu thật, khóa API hay chứng chỉ vào Git.
 
-## Hiện trạng — 13/12/2026
+## Kiểm tra ngày 19/12/2026
+
+- API và web Railway staging đã triển khai. Kiểm tra HTTP với tài khoản tạm trên API công khai: cookie web, chặn nhầm tài khoản, gửi lại không trùng, lịch tháng 31/1 → 28/2 → 31/3, sửa và xóa có kiểm tra phiên bản đều đạt. Tài khoản tạm đã xóa. Chưa chứng minh giao thông báo trên thiết bị.
+- Bản 1.0.0+34 có CodePush stable iOS #101 và Android #100. Flutter 172/172; Go với PostgreSQL tạm và go vet đạt. CodePush không thay thế xét duyệt trên cửa hàng.
+- ChatGPT: máy chủ công bố 4 công cụ lời nhắc trong 51 công cụ. Quyền riêng `reminders:manage` không tự thêm cho phiên cũ khi làm mới danh sách. Xem [hướng dẫn kiểm tra](CHATGPT_MCP_OAUTH.md). Cần kiểm tra trong phiên ChatGPT mới được cấp quyền và Claude.
+- Chưa nghiệm thu thông báo cục bộ trên iPhone thật. Android chưa có thông báo hệ thống. Chưa có tiến trình gửi APNs. Các tiêu chí nghiệm thu cuối tài liệu vẫn áp dụng.
+
+## Lịch sử — 13/12/2026
 
 - App Flutter có danh sách kỳ hạn và giao diện chat. Nhánh thử nghiệm yêu cầu đồng ý trước mỗi lần gửi hội thoại nhắc việc tới API AI, hỗ trợ trả lời câu hỏi bổ sung, chặn gửi đồng thời và thoát phiên khi API trả 401. Đề xuất giờ Việt Nam có thể được xác nhận và lưu qua luồng chống trùng hiện có; thời gian không phù hợp được chuyển sang tạo thủ công. Kiểm thử giả gồm hủy, đổi phiên trước xác nhận và mất phản hồi; khi lưu lỗi, chat hướng dẫn kiểm tra yêu cầu chờ trước khi tạo lại. Chưa thử OpenAI thật hoặc iPhone. Chat khác vẫn dùng quy tắc.
 - Backend local có hàm thử gọi OpenAI Responses để nhận đề xuất tạo lời nhắc một lần, kiểm tra cấu trúc và thời gian; có truyền ngữ cảnh nhiều lượt với giới hạn độ dài, chỉ mới thử với HTTP server giả. Endpoint yêu cầu phiên và cờ đồng ý, mặc định tắt; code hỗ trợ cấu hình `AI_REMINDERS_ENABLED=1`, `OPENAI_API_KEY`, `OPENAI_MODEL` trên server. Client chờ AI tối đa 30 giây, dài hơn giới hạn xử lý server 24 giây; các API khác giữ 15 giây. Kiểm thử giả xác minh endpoint dùng bộ đếm trước khi gọi nhà cung cấp. Chưa triển khai hay kiểm thử thật. Không bật với dữ liệu thật ở trạng thái này.

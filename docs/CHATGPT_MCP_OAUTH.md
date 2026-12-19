@@ -6,7 +6,7 @@
 
 Trong Cú mở **Cài đặt → Kết nối ChatGPT → Xem tính năng**. Danh sách lấy từ `catalog` của `GET /api/v1/mcp/status`, nhóm theo quyền cần thêm ngoài quyền đọc. Đây là danh sách máy chủ công bố, không phải quyền của từng phiên hay bằng chứng ChatGPT đã cập nhật.
 
-Đối chiếu URL của ứng dụng trong ChatGPT với địa chỉ Cú hiển thị. Nếu đúng URL nhưng thiếu công cụ, làm mới danh sách công cụ trong phần quản lý ứng dụng nếu có, rồi thử trong cuộc trò chuyện mới. Nút **Cập nhật trạng thái** trong Cú chỉ đọc lại thông tin máy chủ. Không cần cấp quyền ghi để tính lãi trả góp. Thử “Dư gốc 50 triệu, 30 kỳ tháng bằng nhau, mỗi kỳ 2 triệu, không phí. Tính lãi suất năm, không ghi sổ.” Kết quả dự kiến khoảng 14,63%/năm. Kiểm tra tên công cụ được gọi: `estimate_installment_interest`; chỉ trả lời đúng số chưa chứng minh đã gọi máy chủ.
+Đối chiếu URL của ứng dụng trong ChatGPT với địa chỉ Cú hiển thị. Nếu đúng URL nhưng thiếu công cụ, chọn **Manage app → Refresh tools** trong phần quản lý ứng dụng nếu có, rồi thử trong cuộc trò chuyện mới. Nút **Cập nhật trạng thái** trong Cú chỉ đọc lại thông tin máy chủ. Không cần cấp quyền ghi để tính lãi trả góp. Thử “Dư gốc 50 triệu, 30 kỳ tháng bằng nhau, mỗi kỳ 2 triệu, không phí. Tính lãi suất năm, không ghi sổ.” Kết quả dự kiến khoảng 14,63%/năm. Kiểm tra tên công cụ được gọi: `estimate_installment_interest`; chỉ trả lời đúng số chưa chứng minh đã gọi máy chủ.
 
 ## Tài khoản đăng nhập bằng Apple hoặc Google
 

@@ -819,6 +819,12 @@ extension Panels on Home {
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
+    if (!b.demo && !hide) ...[
+      action('Chia sẻ & phản hồi', Icons.chat_bubble_outline,
+          () => shareConversation(chat.length - 1), 'Xem lại đoạn chat và tạo liên kết'),
+      action('Liên kết đã chia sẻ', Icons.history_rounded, manageShares,
+          'Xem hạn dùng hoặc thu hồi'),
+    ],
     if (!b.demo) action('Danh mục thu chi', Icons.edit_outlined, categories,
         'Tạo nhóm, đổi tên và gộp với Cú'),
     if (!b.demo) action('Quy tắc phân loại', Icons.edit_outlined, () {

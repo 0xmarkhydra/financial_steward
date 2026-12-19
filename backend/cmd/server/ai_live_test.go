@@ -96,6 +96,9 @@ func TestLiveSteward(t *testing.T) {
 		name, want string
 		turns      []string
 	}{
+		{"rate", "", []string{"Toi vay ngan hang 50 trieu tra gop 30 thang moi thang 2 trieu khong phi tinh lai suat nam"}},
+		{"correctRate", "", []string{"Vay 50 triệu trả đều 20 kỳ mỗi kỳ 2 triệu không phí tính lãi", mismatchPrompt, "Nhầm, 30 kỳ"}},
+		{"missingFee", "", []string{"Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"}},
 		{"loan", "", []string{"Tôi nợ ngân hàng Shinhan 55 triệu", "Đến hạn ngày mấy?", "15 hàng"}},
 		{"minimum", "", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp tối thiểu 2 triệu mỗi tháng ngày 25"}},
 		{"installment", "record_debt", []string{"Ghi khoản vay cũ Shinhan còn dư gốc 50 triệu, trả góp hằng tháng ngày 25", "Bạn còn mấy kỳ và trả cố định bao nhiêu?", "Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, không phí, không bảo hiểm."}},
@@ -226,6 +229,12 @@ func TestLiveSteward(t *testing.T) {
 				} else {
 					t.Errorf("category %q, expected %q", cat, want)
 				}
+			}
+			if (tc.name == "rate" || tc.name == "correctRate") && !strings.Contains(p.Message, "14,63%/năm") {
+				t.Error(p.Message)
+			}
+			if tc.name == "missingFee" && !strings.Contains(p.Message, "phí") {
+				t.Error(p.Message)
 			}
 			if tc.name == "foreign" && !strings.ContainsAny(p.Message, "?？") {
 				t.Error("missing currency clarification")

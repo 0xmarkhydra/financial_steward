@@ -8,95 +8,6 @@ import (
 	"time"
 )
 
-func TestQuoteFollowUp(t *testing.T) {
-	d := finance.Empty()
-	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 50e6, Balance: 50e6, Minimum: 2e6, DueDay: 25, CreatedAt: "2026-01-01"}}
-	begin := []aiMessage{{"user", "Lãi suất Shinhan bao nhiêu?"}, {"assistant", interestReply(d, "Shinhan", true)}}
-	turns := begin
-	for _, step := range []struct{ answer, want string }{
-		{"30 kỳ", "trả cố định bao nhiêu"},
-		{"2 triệu/tháng", "Chi phí gồm lãi và phí ≈ 14,63%/năm"},
-		{"không phí, không bảo hiểm", "Lãi suất ≈ 14,63%/năm"},
-	} {
-		turns = append(turns, aiMessage{"user", step.answer})
-		got := quoteFollowUp(d, turns)
-		if !strings.Contains(got, step.want) {
-			t.Fatal(step.answer, got)
-		}
-		turns = append(turns, aiMessage{"assistant", got})
-	}
-	turns[6].Content = "Không có"
-	if got := quoteFollowUp(d, turns[:7]); !strings.Contains(got, "14,63%/năm") || !strings.Contains(got, "Phí: 0 ₫") {
-		t.Fatal(got)
-	}
-	turns = append(turns[:6], aiMessage{"user", "Kỳ cuối trả 1 triệu"})
-	preview := quoteFollowUp(d, turns)
-	if !strings.Contains(preview, "Tổng trả 59.000.000 ₫") || !strings.HasSuffix(preview, feePrompt) {
-		t.Fatal(preview)
-	}
-	turns = append(turns, aiMessage{"assistant", preview}, aiMessage{"user", "1 triệu"})
-	got := quoteFollowUp(d, turns)
-	if !strings.Contains(got, "Lãi còn lại: 8.000.000 ₫") || !strings.Contains(got, "12,02%/năm") {
-		t.Fatal(got)
-	}
-	turns[len(turns)-1].Content = "50k/tháng"
-	question := quoteFollowUp(d, turns)
-	if !strings.Contains(question, "50.000 ₫ mỗi kỳ") || strings.Contains(question, "%/năm") {
-		t.Fatal(question)
-	}
-	turns = append(turns, aiMessage{"assistant", question}, aiMessage{"user", "đã gồm"})
-	got = quoteFollowUp(d, turns)
-	if !strings.Contains(got, "Tổng trả 59.000.000 ₫") || !strings.Contains(got, "Lãi còn lại: 7.500.000 ₫ · Phí: 1.500.000 ₫") || !strings.Contains(got, "11,30%/năm") {
-		t.Fatal(got)
-	}
-	turns[len(turns)-1].Content = "trả thêm"
-	got = quoteFollowUp(d, turns)
-	if !strings.Contains(got, "Tổng trả 60.500.000 ₫") || !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") || !strings.Contains(got, "13,45%/năm") {
-		t.Fatal(got)
-	}
-	turns[len(turns)-1].Content = "không biết"
-	if got := quoteFollowUp(d, turns); got != "" {
-		t.Fatal(got)
-	}
-	ask := func(text string) string { return quoteFollowUp(d, append(begin, aiMessage{"user", text})) }
-	countQuestion := ask("2tr/tháng")
-	for _, answer := range []string{"30", "30 kỳ", "30 thang"} {
-		next := []aiMessage{begin[0], begin[1], {"user", "2tr/tháng"}, {"assistant", countQuestion}, {"user", answer}}
-		got := quoteFollowUp(d, next)
-		if !strings.HasSuffix(got, feePrompt) || !strings.Contains(got, "14,63%/năm") {
-			t.Fatal(answer, got)
-		}
-	}
-	for _, answer := range []string{"30 ky, 2 trieu/thang, khong phi", "30 tháng; mỗi tháng 2 triệu; không phí", "30 ky moi ky tra 2tr ko phi"} {
-		if got := ask(answer); !strings.Contains(got, "Lãi suất ≈ 14,63%/năm") {
-			t.Fatal(answer, got)
-		}
-	}
-	if got := ask("30 kỳ, 2,5tr/tháng, không phí"); !strings.Contains(got, "Lãi còn lại: 25.000.000 ₫") {
-		t.Fatal(got)
-	}
-	if got := ask("Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, tổng phí 1 triệu"); !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") {
-		t.Fatal(got)
-	}
-	if got := ask("30 kỳ, 2 triệu, phí 50k/tháng"); !strings.Contains(got, "hay phải trả thêm") {
-		t.Fatal(got)
-	}
-	for _, text := range []string{"30 kỳ, 2 triệu, phí 50k/tháng, tổng phí 50k", "tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu, kỳ cuối 3 triệu", "30 kỳ, 2 triệu, tổng phí 50k/tháng"} {
-		if got := ask(text); got != "" {
-			t.Fatal(text, got)
-		}
-	}
-	d.Debts[0].Balance = 48e6
-	if got := ask("30 kỳ, 2 triệu, không phí"); got != "" {
-		t.Fatal(got)
-	}
-	d.Debts[0].Balance = 50e6
-	d.Debts = append(d.Debts, d.Debts[0])
-	if got := ask("30 kỳ, 2 triệu, không phí"); got != "" {
-		t.Fatal(got)
-	}
-}
-
 func TestMonthlyInterestQuote(t *testing.T) {
 	d := finance.Empty()
 	v := finance.Debt{ID: "loan", Name: "Shinhan", Kind: "bank", Original: 50e6, Balance: 40e6, Minimum: 2e6, InterestExpected: 500000, InterestDueDay: 12, DueDay: 25, CreatedAt: "2026-01-01"}
@@ -530,102 +441,50 @@ func TestScheduleAnnualRate(t *testing.T) {
 	}
 }
 
-func TestQuoteCorrection(t *testing.T) {
-	turns := []aiMessage{{"user", "Vay 50tr 20 tháng mỗi tháng 2tr không phí lãi bao nhiêu?"}}
-	ask := func(answer string) string {
-		return fullTermAnswer(append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer}))
+func TestEstimateFromTool(t *testing.T) {
+	d := finance.Empty()
+	v := finance.Debt{ID: "bank", Name: "Shinhan", Original: 70e6, Balance: 50e6, Minimum: 2e6, RepaymentType: "installment", Kind: "bank", CreatedAt: "2026-01-01"}
+	d.Debts = []finance.Debt{v}
+	ask := func(extra map[string]any, turns ...aiMessage) string {
+		args := map[string]any{"debtName": "Shinhan", "amount": 70e6, "fixedPayment": 2e6, "remainingPayments": 30.0}
+		for k, v := range extra {
+			args[k] = v
+		}
+		return estimateFromTool(d, args, turns, time.Now().In(spendZone))
 	}
-	if got := ask("30 kỳ"); !strings.Contains(got, "14,63%/năm") {
-		t.Fatal(got)
-	}
-	turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", "nhầm, 30 kỳ"})
-	if got := ask("Sửa lại mỗi tháng 2,5tr"); !strings.Contains(got, "Lãi còn lại: 25.000.000 ₫") {
-		t.Fatal(got)
-	}
-	for _, text := range []string{"2tr", "nhầm 30 kỳ, 31 kỳ", "đã trả 2tr", "ghi chi 50k", "nhầm 35 kỳ?"} {
-		if got := ask(text); got != "" {
-			t.Fatal(text, got)
+	for _, tc := range []struct {
+		terms map[string]any
+		want  string
+	}{
+		{nil, feePrompt},
+		{map[string]any{"includedFees": 0.0}, "14,63%/năm"},
+		{map[string]any{"periodicFee": 5e4}, feeInclusionPrompt},
+		{map[string]any{"periodicFee": 5e4, "feeIncluded": true, "lastPayment": 1e6}, "11,30%/năm"},
+		{map[string]any{"periodicFee": 5e4, "feeIncluded": false, "lastPayment": 1e6}, "13,45%/năm"},
+		{map[string]any{"remainingPayments": 20.0}, mismatchPrompt},
+		{map[string]any{"debtName": "Unknown"}, "Không tìm thấy"},
+	} {
+		if got := ask(tc.terms); !strings.Contains(got, tc.want) {
+			t.Fatal(tc.want, got)
 		}
 	}
-	if got := ask("nhầm 2,5tr"); got != correctionPrompt {
+	v.ID = "second"
+	d.Debts = append(d.Debts, v)
+	prompt := ask(nil)
+	if !strings.HasPrefix(prompt, debtChoiceIntro) {
+		t.Fatal(prompt)
+	}
+	turns := []aiMessage{{"user", "tính giúp lãi Shinhan"}, {"assistant", prompt}, {"user", "khoản 2"}}
+	if got := ask(map[string]any{"includedFees": 0.0}, turns...); !strings.Contains(got, "14,63%/năm") {
 		t.Fatal(got)
 	}
-	turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", "nhầm 2,5tr"})
-	if got := ask("mỗi tháng 2,5tr"); !strings.Contains(got, "Tổng trả 75.000.000 ₫") {
+	d.Debts[1].Balance = 48e6
+	if got := ask(nil, turns...); !strings.HasPrefix(got, debtChoiceIntro) {
 		t.Fatal(got)
 	}
-	turns[0].Content = "Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"
-	turns = turns[:1]
-	if got := ask("nhầm, mỗi tháng 2,5tr"); !strings.Contains(got, "Tổng trả 75.000.000 ₫") || !strings.HasSuffix(got, feePrompt) {
-		t.Fatal(got)
-	}
-}
-
-func TestStandaloneQuoteFees(t *testing.T) {
-	turns := []aiMessage{{"user", "Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"}}
-	ask := func(answer string) string {
-		return fullTermAnswer(append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer}))
-	}
-	if !strings.Contains(ask("khong phi"), "14,63%/năm") || ask("ghi chi 50k") != "" {
-		t.Fatal("unexpected response to fee question")
-	}
-	for _, answer := range []string{"kỳ cuối trả 1 triệu", "phí 50k/tháng"} {
-		turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer})
-	}
-	if !strings.Contains(ask("đã gồm"), "11,30%/năm") || !strings.Contains(ask("tra them"), "13,45%/năm") {
-		t.Fatal(fullTermAnswer(turns), ask("đã gồm"), ask("tra them"))
-	}
-	turns[0].Content = "Vay 48tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"
-	if ask("đã gồm") != "" {
-		t.Fatal("replayed fees against another principal")
-	}
-}
-
-func TestDebtCardRate(t *testing.T) {
-	d := finance.Empty()
-	debt := finance.Debt{ID: "a", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 70e6, Balance: 50e6, CreatedAt: "2026-01-01"}
-	d.Debts = []finance.Debt{debt}
-	const start = "Tính lãi và %/năm cho khoản Shinhan đã lưu. Còn "
-	ask := func(text string) string { return quoteFollowUp(d, []aiMessage{{"user", start + text}}) }
-	if got := ask("30 tháng mỗi tháng 2 triệu không phí"); !strings.Contains(got, "14,63%/năm") || !strings.Contains(got, "10.000.000") {
-		t.Fatal(got)
-	}
-	if got := ask("30 kỳ, tối thiểu 2 triệu"); !strings.HasSuffix(got, quotePrompt) {
-		t.Fatal(got)
-	}
-	const terms = "30 kỳ, 2tr/tháng"
-	turns := []aiMessage{{"user", start + terms}, {"assistant", ask(terms)}, {"user", "không phí"}}
-	if got := quoteFollowUp(d, turns); !strings.Contains(got, "14,63%/năm") {
-		t.Fatal(got)
-	}
-	corrected := append(turns, aiMessage{"assistant", quoteFollowUp(d, turns)}, aiMessage{"user", "nhầm, phí 50k/tháng"})
-	question := quoteFollowUp(d, corrected)
-	if !strings.HasSuffix(question, feeInclusionPrompt) {
-		t.Fatal(question)
-	}
-	corrected = append(corrected, aiMessage{"assistant", question}, aiMessage{"user", "đã gồm"})
-	if got := quoteFollowUp(d, corrected); !strings.Contains(got, "Lãi còn lại: 8.500.000 ₫") {
-		t.Fatal(got)
-	}
-	d.Debts[0].Balance = 48e6
-	if got := quoteFollowUp(d, corrected); got != "" {
-		t.Fatal(got)
-	}
-	if got := quoteFollowUp(d, turns); got != "" {
-		t.Fatal(got)
-	}
-	debt.ID = "b"
-	d.Debts = append(d.Debts, debt)
-	list := ask(terms + ", không phí")
-	if !strings.HasPrefix(list, debtChoiceIntro) {
-		t.Fatal(list)
-	}
-	if got := quoteFollowUp(d, []aiMessage{{"user", start + terms + ", không phí"}, {"assistant", list}, {"user", "khoản 2"}}); !strings.Contains(got, "14,63%/năm") {
-		t.Fatal(got)
-	}
-	d.Debts[1].InterestFree = true
-	d.Debts = d.Debts[1:]
-	if got := ask(terms); !strings.Contains(got, "0%/năm") {
+	d.Debts = d.Debts[:1]
+	d.Debts[0].InterestFree = true
+	if got := ask(nil); !strings.Contains(got, "0%/năm") {
 		t.Fatal(got)
 	}
 }

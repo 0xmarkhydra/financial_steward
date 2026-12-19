@@ -767,6 +767,8 @@ func TestChatMCPConfirm(t *testing.T) {
 			}
 		case "còn mấy đồng trong túi vậy Cú":
 			tool = "query_balance"
+		case "Nhắc tôi khi chi ăn uống quá 150k mỗi ngày", "Nhắc tôi khi chi ăn uống quá 300k mỗi ngày":
+			tool, args = "spending_alert", `{"operation":"set","period":"day","category":"Ăn uống","amount":150000}`
 		case "hôm nay chi bao nhiêu":
 			tool, args = "query_spending", `{"period":"day"}`
 		}
@@ -807,7 +809,9 @@ func TestChatMCPConfirm(t *testing.T) {
 			t.Fatal(current)
 		}
 	}
-	for text, want := range map[string]string{"tổng số dư 1tr": "Chưa thay đổi sổ", "còn mấy đồng trong túi vậy Cú": "1.050.000", "hôm nay chi bao nhiêu": "Tổng chi"} {
+	for text, want := range map[string]string{"tổng số dư 1tr": "Chưa thay đổi sổ", "còn mấy đồng trong túi vậy Cú": "1.050.000", "hôm nay chi bao nhiêu": "Tổng chi",
+		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày": "Đã bật nhắc",
+		"Nhắc tôi khi chi ăn uống quá 300k mỗi ngày": "Chưa thay đổi nhắc"} {
 		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": rev + 2, "consent": true, "messages": []aiMessage{{"user", text}}})
 		before := calls
 		raw := post("chat", string(msg), 200)
@@ -988,20 +992,5 @@ func TestMonthlyCardReminderContext(t *testing.T) {
 	turns[4].Content = "Chi cà phê 25k"
 	if active, _ := reminderThread(turns); active {
 		t.Fatal("unrelated expense became a reminder")
-	}
-}
-
-func TestFullTermRate(t *testing.T) {
-	for q, want := range map[string]string{
-		"Toi vay ngan hang 50 trieu tra gop 30 thang moi thang 2 trieu khong phi tinh lai suat nam": "14,63%/năm",
-		"Vay 50 triệu, trả góp 30 tháng, mỗi tháng trả 2 triệu, không phí, lãi suất bao nhiêu?":     "10.000.000 ₫",
-		"Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?":                                            feePrompt,
-		"Vay 50tr 30 tháng mỗi tháng tối thiểu 2tr lãi bao nhiêu?":                                  "",
-		"Vay 50tr 30 tháng mỗi tháng 2tr đã trả 5 kỳ lãi bao nhiêu?":                                "",
-	} {
-		got := fullTermAnswer([]aiMessage{{"user", q}})
-		if want == "" && got != "" || !strings.Contains(got, want) {
-			t.Errorf("%s: %s", q, got)
-		}
 	}
 }

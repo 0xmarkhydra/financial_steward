@@ -67,6 +67,13 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 	available := append(mcpReadTools(), mcpExtraTools()...)
 	if extended {
 		available = append(available, spendTool(), valuationTool(),
+			map[string]any{"name": "spending_alert", "description": "Manage in-chat spending threshold alerts, not time reminders. Use set only for an explicit request with threshold VND and period, stop only on an explicit cancellation. Omit category for total.", "inputSchema": map[string]any{
+				"type": "object", "additionalProperties": false, "required": []string{"operation"}, "properties": map[string]any{
+					"operation": map[string]any{"type": "string", "enum": []string{"set", "stop", "list"}},
+					"period":    map[string]any{"type": "string", "enum": []string{"day", "week", "month"}},
+					"amount":    map[string]any{"type": "integer", "minimum": 1},
+					"category":  map[string]string{"type": "string"},
+				}}},
 			map[string]any{"name": "query_balance", "description": "Read the current total cash balance from the ledger, not a wallet, income, net worth or spending allowance.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "set_current_balance", "description": "Set total cash only when the user explicitly declares the present total across all wallets and bank accounts. Never a wallet, expense, or remaining debt.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "minimum": 0}}, "required": []string{"amount"}, "additionalProperties": false}})
 	}
@@ -87,6 +94,10 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		}
 		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
 			continue
+		}
+		if extended && name == "estimate_installment_interest" {
+			schema["properties"].(map[string]any)["debtName"] = map[string]string{"type": "string", "description": "Exact saved debt name. For a saved loan always pass debtName instead of amount. The ledger supplies outstanding principal. Keep this name in follow-up corrections."}
+			schema["required"] = []string{}
 		}
 		if tool["annotations"] != nil && name != "query_spending" && name != "value_asset" {
 			if !extended && !aiWritable(name) && scope != name {

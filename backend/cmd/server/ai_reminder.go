@@ -460,6 +460,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(aiProposal{Message: askSettlement}, false)
 			return
 		}
+	}
+	if !input.Agent && chatWrite && !document && input.EntryTool == "" {
 		cmd, ok := spendThread(input.Messages)
 		if !ok {
 			if query, known := parseSpend(last); !known && query.op == "query" && query.key != "" {
@@ -474,7 +476,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 			}
 		}
-		if ok && (!input.Agent || cmd.op != "query" && cmd.op != "budgets") {
+		if ok {
 			message, report, err := a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 			if err != nil {
 				fail(w, 503, "Chưa xác nhận được hạn mức. Hãy kiểm tra lại sổ.")
@@ -546,6 +548,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	reminding, recurring := reminderThread(input.Messages)
 	reminding = reminding && chatWrite && !document && input.EntryTool == ""
+	if input.Agent && reminding {
+		if cmd, ok := parseSpend(last); ok && (cmd.op == "set" || cmd.op == "stop" || cmd.op == "help") {
+			reminding = false
+		}
+	}
 	if reminding {
 		financeContext = []string{"", "reminder", ""}
 	}
@@ -913,12 +920,25 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				err = errors.New("invalid arguments")
 				break
 			}
-			if tool == "query_spending" || tool == "query_balance" || tool == "value_asset" {
+			if tool == "spending_alert" || tool == "query_spending" || tool == "query_balance" || tool == "value_asset" {
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
 					return
 				}
 				proposal = aiProposal{}
 				switch tool {
+				case "spending_alert":
+					cmd, valid := parseSpend(last)
+					if params["operation"] == "list" && len(params) == 1 {
+						cmd = spendCommand{op: "list"}
+					} else {
+						category, _ := params["category"].(string)
+						amount, _ := params["amount"].(float64)
+						if !valid || (cmd.op != "set" && cmd.op != "stop") || params["operation"] != cmd.op || params["period"] != cmd.period || amount != float64(cmd.amount) || categoryKey(category) != cmd.key {
+							proposal.Message = "Bạn muốn nhắc nhóm chi nào, mỗi ngày, tuần hay tháng và hạn mức bao nhiêu? Chưa thay đổi nhắc chi tiêu."
+							break
+						}
+					}
+					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 				case "query_spending":
 					cmd, valid := spendingQuery(params)
 					if !valid {
@@ -989,22 +1009,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
 					return
 				}
-				if answer := fullTermAnswer(input.Messages); answer != "" {
-					proposal = aiProposal{Message: answer}
-				} else if answer := quoteFollowUp(d, input.Messages); answer != "" {
-					proposal = aiProposal{Message: answer}
-				} else if validateExtra(tool, params) != nil {
-					switch {
-					case params["periodicFee"] != nil || params["feeIncluded"] != nil:
-						proposal = aiProposal{Message: "Phí tính theo từng kỳ hay là tổng phí cả khoản vay? Tiền trả bạn nêu đã gồm phí chưa?"}
-					case params["amount"] == nil:
-						proposal = aiProposal{Message: "Dư gốc hiện tại là bao nhiêu, chưa tính lãi và phí?"}
-					default:
-						proposal = aiProposal{Message: "Bạn kiểm tra lại dư gốc, tiền trả mỗi kỳ và số kỳ còn lại nhé. Số tiền cần tính bằng đồng, số kỳ là số nguyên."}
-					}
-				} else {
-					proposal = aiProposal{Message: installmentAnswer(params)}
-				}
+				proposal = aiProposal{Message: estimateFromTool(d, params, input.Messages, sentAt.In(spendZone))}
 				break
 			}
 			if tool == "list_financial_records" || tool == "estimate_debt_payoff" || tool == "get_phuong_projection" {
@@ -1252,8 +1257,8 @@ const stewardTools = `
 - “Sửa khoản vừa rồi” là chỉnh giao dịch đã ghi, không thêm mới. Tra cứu đúng khoản trong sổ trước khi đề xuất sửa; nếu không phân biệt được, hỏi ngày, số tiền hoặc danh mục. Không yêu cầu người dùng bấm xác nhận cho khoản chi mới. Chỉ báo thành công sau khi sổ đã cập nhật.
 - “40k cà phê”, “chi ăn trưa 85k”, “nhận lương 12tr” là yêu cầu ghi giao dịch đã phát sinh. Gọi record_transaction với loại chi hoặc thu tương ứng, đúng ngày được chọn, mặc định hôm nay. Nếu chỉ có số tiền chuyển khoản, hỏi thu hay chi và mục đích trước khi phân loại. Với khoản dự kiến trong tương lai dùng create_cash_plan. Lịch thu chi lặp lại dùng frequency daily/weekly/monthly/yearly và occurrences (2–120 kỳ, tính cả kỳ đầu), amount là tiền mỗi kỳ. Hỏi ngày đầu và số kỳ nếu chưa rõ, không mặc định số kỳ, không ghi thành giao dịch thực. Nếu ngày 31 gặp tháng ngắn thì lấy ngày cuối tháng đó. Khi hủy, tra đúng ID kỳ đang mở; chỉ dùng following=true nếu người dùng muốn hủy cả các kỳ sau, không hủy kỳ đã hoàn tất. Khi đã rõ lịch và phạm vi hủy thì gọi cancel_cash_plan ngay để hiện thẻ xác nhận, không hỏi xác nhận thêm bằng tin nhắn.
 - Bắt buộc gọi query_balance khi hỏi tổng số dư hiện tại. Khi người dùng khai tổng tiền hiện có hoặc trả lời câu hỏi về tổng số dư, gọi set_current_balance với amount VND. Không dùng cho một ví, khoản nợ, dự kiến hoặc câu hỏi, không tự xác nhận đã lưu.
-- Tra chi tiêu thực tế theo kỳ hoặc nhóm bằng query_spending, kể cả khi người dùng chỉ hỏi tiếp “còn hôm qua?”. Ngân sách nhóm dùng view=budgets. Định giá theo tỷ giá người dùng cung cấp bằng value_asset.
-- Khi người dùng trả lời lời nhắc đến hạn, dùng list_upcoming_payments đối chiếu trước, không lấy câu trả lời ngắn làm lệnh ghi tiền. Tính lãi hoặc sửa dữ kiện tính thử luôn gọi estimate_installment_interest, giữ nguyên thông tin chưa sửa từ cùng ngữ cảnh, không ghi sổ.
+- Tra chi tiêu thực tế theo kỳ hoặc nhóm bằng query_spending, kể cả khi người dùng chỉ hỏi tiếp “còn hôm qua?”. Ngân sách nhóm dùng view=budgets. Nhắc khi chi vượt ngưỡng dùng spending_alert, không tạo nhắc theo giờ. Định giá theo tỷ giá người dùng cung cấp bằng value_asset.
+- Khi người dùng trả lời lời nhắc đến hạn, dùng list_upcoming_payments đối chiếu trước, không lấy câu trả lời ngắn làm lệnh ghi tiền. Tính lãi hoặc sửa dữ kiện tính thử luôn gọi estimate_installment_interest. Khoản đã lưu bắt buộc dùng debtName đúng tên trong sổ thay cho amount; khoản giả định dùng amount. Không coi mức tối thiểu là số trả cố định. Nếu chưa rõ phí, bỏ trường phí. Nếu người dùng sửa, giữ nguyên thông tin chưa sửa từ cùng ngữ cảnh, không ghi sổ.
 - Lời kể ngắn về khoản chi vừa phát sinh như “xong 15k bú bò húc” là yêu cầu đề xuất ghi chi 15.000 ₫, danh mục Ăn uống. Dùng record_transaction với số tiền thực trong tin mới, không dùng số dư hoặc khoản nợ trong lịch sử. Nếu chỉ hỏi giá, dự tính hoặc giả định thì không đề xuất ghi.
 - Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng reconcile_ledger khi người dùng yêu cầu đối soát nội bộ sổ, không dùng để so với sao kê. Dùng query_net_worth cho tài sản ròng hiện tại theo sổ (không dùng cho dự báo hoặc quá khứ). Dùng get_financial_summary cho tổng quan thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
 - Chỉ đề xuất một thao tác ghi khi người dùng yêu cầu rõ và đủ dữ liệu. Câu giả định, ví dụ, câu hỏi và lời than không phải lệnh ghi. Thiếu gì hỏi đúng phần đó. Không ghi tiền vay thành thu chi. Không lặp lại thao tác đã ghi hoặc hủy. Gọi hàm ghi chỉ tạo đề xuất chờ xác nhận.`

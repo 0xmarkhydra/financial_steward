@@ -194,7 +194,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql", "030_session_ids.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -590,7 +590,7 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			// UPDATE cannot revive a deleted or expired session.
 			var expiry time.Time
 			err = a.db.QueryRowContext(ctx, `UPDATE sessions s
-			SET expires_at=LEAST(now()+interval '30 days',s.created_at+interval '90 days')
+			SET device='Web',expires_at=LEAST(now()+interval '30 days',s.created_at+interval '90 days')
 			FROM users u WHERE u.id=s.user_id AND s.token_hash=$1
 			AND s.expires_at>now() AND s.created_at+interval '90 days'>now()
 			RETURNING u.id,u.email,s.expires_at`, hash).Scan(&u.ID, &u.Email, &expiry)
@@ -650,7 +650,7 @@ func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session
 		return
 	}
 	var hash, provider, subject, device string
-	err := a.db.QueryRowContext(r.Context(), `SELECT u.password_hash,coalesce(u.provider,''),coalesce(u.subject,''),coalesce(s.device,'')
+	err := a.db.QueryRowContext(r.Context(), `SELECT u.password_hash,coalesce(u.provider,''),coalesce(u.subject,''),coalesce(nullif(s.device,'Web'),'')
 		FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.token_hash=$2`, s.user.ID, s.hash).Scan(&hash, &provider, &subject, &device)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 401, "Phiên đã hết hạn. Hãy đăng nhập lại.")

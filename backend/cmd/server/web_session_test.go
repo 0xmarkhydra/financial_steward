@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -148,6 +149,35 @@ func testWebSessionDatabase(t *testing.T, a *server) {
 	}
 	if w := send("GET", "/api/v1/me", "", nil, false, cookie.Value, me); w.Code != 401 {
 		t.Fatal("web cookie accepted as bearer")
+	}
+	second := send("POST", "/api/v1/auth/login", credentials, nil, true, "", a.login).Result().Cookies()[0]
+	devices := send("GET", "/api/v1/auth/devices?all=1", "", cookie, true, "", a.withAuth(a.mobileDevices))
+	var list struct {
+		Devices []struct {
+			ID, Device string
+			ExpiresAt  time.Time
+			Current    bool
+		}
+	}
+	if devices.Code != 200 || json.Unmarshal(devices.Body.Bytes(), &list) != nil || len(list.Devices) != 2 ||
+		strings.Contains(devices.Body.String(), second.Value) || strings.Contains(devices.Body.String(), webTokenHash(second.Value)) {
+		t.Fatal("expected two safe session descriptors")
+	}
+	for _, device := range list.Devices {
+		if device.Device != "Web" || !device.ExpiresAt.After(time.Now()) || !validReminderUUID(device.ID) {
+			t.Fatal("missing session metadata")
+		}
+		handler := a.withAuth(func(w http.ResponseWriter, r *http.Request, s session) {
+			r.SetPathValue("id", device.ID)
+			a.revokeMobile(w, r, s)
+		})
+		w := send("DELETE", "/api/v1/auth/devices/"+device.ID, "", cookie, true, "", handler)
+		if device.Current && w.Code != 404 || !device.Current && w.Code != 200 {
+			t.Fatalf("session revoke: %d", w.Code)
+		}
+	}
+	if send("GET", "/api/v1/me", "", second, true, "", me).Code != 401 || send("GET", "/api/v1/me", "", cookie, true, "", me).Code != 200 {
+		t.Fatal("wrong browser revoked")
 	}
 	if _, err := a.db.Exec("UPDATE sessions SET created_at=now()-interval '89 days',expires_at=now()+interval '1 hour' WHERE token_hash=$1", webTokenHash(cookie.Value)); err != nil {
 		t.Fatal(err)

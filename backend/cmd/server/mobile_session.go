@@ -27,8 +27,9 @@ func createSession(ctx context.Context, db interface {
 	if device == "" {
 		if web {
 			hash = webTokenHash(raw)
+			device = "Web"
 		}
-		_, err = db.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '30 days')", hash, u.ID)
+		_, err = db.ExecContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at,device_id,device) VALUES ($1,$2,now()+interval '30 days',gen_random_uuid(),NULLIF($3,''))", hash, u.ID, device)
 		return auth, err
 	}
 	deviceID, err := id()
@@ -104,8 +105,9 @@ func (a *server) refreshMobile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *server) mobileDevices(w http.ResponseWriter, r *http.Request, s session) {
-	rows, err := a.db.QueryContext(r.Context(), `SELECT device_id,device,created_at,token_hash=$2 FROM sessions
- WHERE user_id=$1 AND device_id IS NOT NULL AND expires_at>now() ORDER BY created_at DESC`, s.user.ID, s.hash)
+	rows, err := a.db.QueryContext(r.Context(), `SELECT device_id,coalesce(device,'Phiên cũ'),created_at,expires_at,token_hash=$2 FROM sessions
+ WHERE user_id=$1 AND device_id IS NOT NULL AND expires_at>now()
+ AND ($3 OR refresh_hash IS NOT NULL) ORDER BY created_at DESC`, s.user.ID, s.hash, r.URL.Query().Get("all") == "1")
 	if err != nil {
 		fail(w, 503, "Không thể tải thiết bị.")
 		return
@@ -114,13 +116,13 @@ func (a *server) mobileDevices(w http.ResponseWriter, r *http.Request, s session
 	devices := []map[string]any{}
 	for rows.Next() {
 		var device, id string
-		var created time.Time
+		var created, expires time.Time
 		var current bool
-		if err := rows.Scan(&id, &device, &created, &current); err != nil {
+		if err := rows.Scan(&id, &device, &created, &expires, &current); err != nil {
 			fail(w, 503, "Không thể đọc thiết bị.")
 			return
 		}
-		devices = append(devices, map[string]any{"id": id, "device": device, "createdAt": created, "current": current})
+		devices = append(devices, map[string]any{"id": id, "device": device, "createdAt": created, "expiresAt": expires, "current": current})
 	}
 	if rows.Err() != nil {
 		fail(w, 503, "Không thể tải thiết bị.")
@@ -135,7 +137,7 @@ func (a *server) revokeMobile(w http.ResponseWriter, r *http.Request, s session)
 		fail(w, 400, "Mã thiết bị không hợp lệ.")
 		return
 	}
-	result, err := a.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id=$1 AND device_id=$2 AND token_hash<>$3`, s.user.ID, device, s.hash)
+	result, err := a.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id=$1 AND device_id=$2 AND token_hash<>$3 AND expires_at>now()`, s.user.ID, device, s.hash)
 	if err != nil {
 		fail(w, 503, "Không thể đăng xuất thiết bị.")
 		return

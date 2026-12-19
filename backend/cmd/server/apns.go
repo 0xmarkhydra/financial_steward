@@ -20,7 +20,6 @@ import (
 	"time"
 )
 
-// ponytail: this client is not wired to the worker until logout and delivery races are resolved.
 func newAPNSClient(roots *x509.CertPool) *http.Client {
 	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{
 		MinVersion: tls.VersionTLS12, RootCAs: roots, NextProtos: []string{"h2"},
@@ -88,6 +87,10 @@ func apnsProviderToken(key *ecdsa.PrivateKey, keyID, teamID string, now time.Tim
 
 // sendAPNS reports acceptance only; delivery and retries require a durable worker.
 func sendAPNS(ctx context.Context, client *http.Client, environment, token, providerToken string) (int, error) {
+	return postAPNS(ctx, client, environment, token, providerToken, "")
+}
+
+func postAPNS(ctx context.Context, client *http.Client, environment, token, providerToken, proof string) (int, error) {
 	host := ""
 	switch environment {
 	case "sandbox":
@@ -105,13 +108,26 @@ func sendAPNS(ctx context.Context, client *http.Client, environment, token, prov
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/3/device/"+token, strings.NewReader(`{"aps":{"alert":"Bạn có lời nhắc đến hạn.","sound":"default"}}`))
+	payload := `{"aps":{"alert":"Bạn có lời nhắc đến hạn.","sound":"default"}}`
+	if proof != "" {
+		body, err := json.Marshal(map[string]any{"aps": map[string]int{"content-available": 1}, "cuProof": proof})
+		if err != nil {
+			return 0, err
+		}
+		payload = string(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/3/device/"+token, strings.NewReader(payload))
 	if err != nil {
 		return 0, errors.New("invalid APNs request")
 	}
 	req.Header.Set("authorization", "bearer "+providerToken)
 	req.Header.Set("apns-topic", "cloud.financialsteward.app")
-	req.Header.Set("apns-push-type", "alert")
+	if proof != "" {
+		req.Header.Set("apns-push-type", "background")
+		req.Header.Set("apns-priority", "5")
+	} else {
+		req.Header.Set("apns-push-type", "alert")
+	}
 	req.Header.Set("apns-expiration", "0")
 	req.Header.Set("content-type", "application/json")
 	safeClient := *client

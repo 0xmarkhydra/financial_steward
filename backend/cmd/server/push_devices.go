@@ -32,7 +32,7 @@ func (a *server) registerPushDevice(w http.ResponseWriter, r *http.Request, s se
 		return
 	}
 	result, err := a.db.ExecContext(r.Context(), `INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES($1,$2,$3,$4)
-		ON CONFLICT (token,environment) DO UPDATE SET session_hash=EXCLUDED.session_hash WHERE push_devices.user_id=EXCLUDED.user_id`, in.Token, in.Environment, s.user.ID, s.hash)
+		ON CONFLICT (token,environment) DO UPDATE SET session_hash=EXCLUDED.session_hash WHERE push_devices.user_id=EXCLUDED.user_id AND push_devices.remote_since IS NULL`, in.Token, in.Environment, s.user.ID, s.hash)
 	if err != nil {
 		fail(w, 500, "Không thể đăng ký thiết bị.")
 		return

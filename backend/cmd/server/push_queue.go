@@ -8,22 +8,23 @@ import (
 	"time"
 )
 
-// ponytail: limit stale alerts to five minutes; add a product-defined recovery policy before enabling the worker.
-func enqueueDuePushes(ctx context.Context, db *sql.DB) error {
+// Only reminders due after verified remote opt-in can leave the server.
+func enqueueDuePushes(ctx context.Context, db *sql.DB, env string) error {
 	_, err := db.ExecContext(ctx, `WITH due AS MATERIALIZED (
 		SELECT r.id,r.revision,n AS occurrence,d.token,d.environment,d.session_hash
 		FROM reminders r
 		JOIN push_devices d ON d.user_id=r.user_id
 		JOIN sessions s ON s.token_hash=d.session_hash AND s.user_id=d.user_id
 		CROSS JOIN LATERAL due_push_occurrences(r.due_at,r.monthly,now()) n
-		WHERE s.expires_at > now()
+		WHERE s.expires_at > now() AND ($1='' OR d.environment=$1)
+		AND d.remote_since <= reminder_occurrence(r.due_at,n)
 		ORDER BY d.token,d.environment,r.id FOR UPDATE OF d
 	)
 	INSERT INTO push_queue(reminder_id,revision,occurrence,token,environment,session_hash)
 	SELECT id,revision,occurrence,token,environment,session_hash FROM due
 	ON CONFLICT (reminder_id,revision,occurrence,token,environment) DO UPDATE
 	SET session_hash=EXCLUDED.session_hash,claimed_at=NULL,claim_generation=push_queue.claim_generation+1
-	WHERE push_queue.started_at IS NULL AND push_queue.session_hash<>EXCLUDED.session_hash`)
+	WHERE push_queue.started_at IS NULL AND push_queue.session_hash<>EXCLUDED.session_hash`, env)
 	return err
 }
 
@@ -34,8 +35,8 @@ type pushClaim struct {
 	occurrence                                  int
 }
 
-// ponytail: begun attempts are never automatically retried; add a reviewed ambiguity policy before enabling delivery.
-func claimDuePush(ctx context.Context, db *sql.DB) (*pushClaim, error) {
+// Never retry a started send: APNs may have accepted it before a connection failure.
+func claimDuePush(ctx context.Context, db *sql.DB, env string) (*pushClaim, error) {
 	var claim pushClaim
 	err := db.QueryRowContext(ctx, `WITH candidate AS (
 		SELECT q.reminder_id,q.revision,q.occurrence,q.token,q.environment
@@ -43,13 +44,14 @@ func claimDuePush(ctx context.Context, db *sql.DB) (*pushClaim, error) {
 		JOIN reminders r ON r.id=q.reminder_id AND r.revision=q.revision
 		JOIN push_devices d ON d.token=q.token AND d.environment=q.environment AND d.session_hash=q.session_hash AND d.user_id=r.user_id
 		JOIN sessions s ON s.token_hash=q.session_hash AND s.user_id=r.user_id
-		WHERE q.started_at IS NULL AND (q.claimed_at IS NULL OR q.claimed_at < now()-interval '30 seconds') AND s.expires_at > now() AND reminder_occurrence(r.due_at,q.occurrence) BETWEEN now()-interval '5 minutes' AND now()
+		WHERE ($1='' OR d.environment=$1) AND d.remote_since <= reminder_occurrence(r.due_at,q.occurrence)
+		AND q.started_at IS NULL AND (q.claimed_at IS NULL OR q.claimed_at < now()-interval '30 seconds') AND s.expires_at > now() AND reminder_occurrence(r.due_at,q.occurrence) BETWEEN now()-interval '5 minutes' AND now()
 		ORDER BY q.created_at,q.reminder_id,q.token
 		FOR UPDATE OF q SKIP LOCKED LIMIT 1
 	)
 	UPDATE push_queue q SET claimed_at=now(),claim_generation=q.claim_generation+1 FROM candidate c
 	WHERE q.reminder_id=c.reminder_id AND q.revision=c.revision AND q.occurrence=c.occurrence AND q.token=c.token AND q.environment=c.environment
-	RETURNING q.reminder_id,q.revision,q.token,q.environment,q.session_hash,q.claim_generation,q.occurrence`).Scan(&claim.reminderID, &claim.revision, &claim.token, &claim.environment, &claim.sessionHash, &claim.generation, &claim.occurrence)
+	RETURNING q.reminder_id,q.revision,q.token,q.environment,q.session_hash,q.claim_generation,q.occurrence`, env).Scan(&claim.reminderID, &claim.revision, &claim.token, &claim.environment, &claim.sessionHash, &claim.generation, &claim.occurrence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -66,6 +68,7 @@ func beginPushAttempt(ctx context.Context, db *sql.DB, claim pushClaim) (bool, e
 		WHERE q.reminder_id=$1 AND q.revision=$2 AND q.token=$3 AND q.environment=$4 AND q.session_hash=$5
 		AND q.claim_generation=$6 AND q.occurrence=$7 AND q.started_at IS NULL AND q.claimed_at >= now()-interval '30 seconds'
 		AND r.id=q.reminder_id AND r.revision=q.revision AND reminder_occurrence(r.due_at,q.occurrence) BETWEEN now()-interval '5 minutes' AND now()
+		AND d.remote_since <= reminder_occurrence(r.due_at,q.occurrence)
 		AND d.token=q.token AND d.environment=q.environment AND d.session_hash=q.session_hash AND d.user_id=r.user_id
 		AND s.token_hash=q.session_hash AND s.user_id=r.user_id AND s.expires_at > now()
 		RETURNING q.reminder_id,q.revision,q.token,q.environment,q.session_hash,q.claim_generation,q.occurrence
@@ -107,12 +110,7 @@ func finishPushAttempt(ctx context.Context, db *sql.DB, claim pushClaim, status 
 	return recorded, nil
 }
 
-// ponytail: test-only orchestration until session races, local scheduling and retries are resolved.
-func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, providerToken string) error {
-	claim, err := claimDuePush(ctx, db)
-	if err != nil || claim == nil {
-		return err
-	}
+func sendClaim(ctx context.Context, db *sql.DB, client *http.Client, providerToken string, claim *pushClaim) error {
 	started, err := beginPushAttempt(ctx, db, *claim)
 	if err != nil || !started {
 		return err
@@ -129,6 +127,7 @@ func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, provi
 		JOIN push_devices d ON d.token=q.token AND d.environment=q.environment AND d.session_hash=q.session_hash AND d.user_id=r.user_id
 		JOIN sessions s ON s.token_hash=q.session_hash AND s.user_id=r.user_id
 		WHERE q.reminder_id=$1 AND q.revision=$2 AND q.token=$3 AND q.environment=$4 AND q.session_hash=$5
+		AND d.remote_since <= reminder_occurrence(r.due_at,q.occurrence)
 		AND q.claim_generation=$6 AND q.occurrence=$7 AND q.started_at IS NOT NULL AND s.expires_at > clock_timestamp()
 		AND reminder_occurrence(r.due_at,q.occurrence) BETWEEN clock_timestamp()-interval '5 minutes' AND clock_timestamp()
 		FOR SHARE OF s,r FOR UPDATE OF d`, claim.reminderID, claim.revision, claim.token, claim.environment, claim.sessionHash, claim.generation, claim.occurrence).Scan(&valid)

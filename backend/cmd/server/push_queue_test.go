@@ -21,7 +21,7 @@ func TestStartedPushIsNotRepeatedAfterSessionDeletion(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','deletion@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ('old','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'),('new','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
@@ -29,7 +29,7 @@ func TestStartedPushIsNotRepeatedAfterSessionDeletion(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
 	sends := 0
@@ -43,10 +43,10 @@ func TestStartedPushIsNotRepeatedAfterSessionDeletion(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM sessions WHERE token_hash='old'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','new')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','new')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := processPushOnce(ctx, db, client, "test"); err != nil {
@@ -78,7 +78,7 @@ func TestPushOutcomeSurvivesSessionDeletionAfterAttemptStarted(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','inflight@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ('old','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
@@ -86,10 +86,10 @@ func TestPushOutcomeSurvivesSessionDeletionAfterAttemptStarted(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
-	claim, err := claimDuePush(ctx, db)
+	claim, err := claimDuePush(ctx, db, "")
 	if err != nil || claim == nil {
 		t.Fatalf("claim: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestPushSendDoesNotOverlapCompletedLogout(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','locking@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
@@ -126,7 +126,7 @@ func TestPushSendDoesNotOverlapCompletedLogout(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
 	var deleted bool
@@ -167,7 +167,7 @@ func TestEnqueueRebindsUnstartedPushToCurrentSession(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','rebind@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ('old','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'),('new','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
@@ -175,23 +175,23 @@ func TestEnqueueRebindsUnstartedPushToCurrentSession(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
-	old, err := claimDuePush(ctx, db)
+	old, err := claimDuePush(ctx, db, "")
 	if err != nil || old == nil {
 		t.Fatalf("old claim: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE push_devices SET session_hash='new' WHERE token='aa'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := beginPushAttempt(ctx, db, *old); err != nil || ok {
 		t.Fatalf("old claim started: %v", err)
 	}
-	current, err := claimDuePush(ctx, db)
+	current, err := claimDuePush(ctx, db, "")
 	if err != nil || current == nil || current.sessionHash != "new" {
 		t.Fatalf("new session claim=%+v err=%v", current, err)
 	}
@@ -201,10 +201,10 @@ func TestEnqueueRebindsUnstartedPushToCurrentSession(t *testing.T) {
 	if _, err := db.Exec(`UPDATE push_devices SET session_hash='old' WHERE token='aa'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := claimDuePush(ctx, db); err != nil || again != nil {
+	if again, err := claimDuePush(ctx, db, ""); err != nil || again != nil {
 		t.Fatalf("started push claimed again: %+v err=%v", again, err)
 	}
 }
@@ -219,14 +219,14 @@ func TestProcessPushOnceSendsAndRecordsOutcome(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','worker@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aabb','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aabb','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','private',now()-interval '1 minute','Asia/Ho_Chi_Minh')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := enqueueDuePushes(context.Background(), db); err != nil {
+	if err := enqueueDuePushes(context.Background(), db, ""); err != nil {
 		t.Fatal(err)
 	}
 	sends := 0
@@ -250,7 +250,7 @@ func TestProcessPushOnceSendsAndRecordsOutcome(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('cccccccc-cccc-4ccc-8ccc-cccccccccccc','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','private',now()-interval '1 minute','Asia/Ho_Chi_Minh')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := enqueueDuePushes(context.Background(), db); err != nil {
+	if err := enqueueDuePushes(context.Background(), db, ""); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -276,9 +276,10 @@ func TestAPNSGoneRetiresOnlyMatchingRegistration(t *testing.T) {
 	ctx := context.Background()
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','expired@example.invalid','x')`,
-		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash)
-		 SELECT token,env,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session' FROM
+		`INSERT INTO sessions(token_hash,user_id,expires_at) SELECT v,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'
+		 FROM (VALUES ('aasandbox'),('aaproduction'),('bbsandbox')) sessions(v)`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash)
+		 SELECT '-infinity',token,env,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',token||env FROM
 		 (VALUES ('aa','sandbox'),('aa','production'),('bb','sandbox')) devices(token,env)`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
 	} {
@@ -286,7 +287,7 @@ func TestAPNSGoneRetiresOnlyMatchingRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := enqueueDuePushes(ctx, db); err != nil {
+	if err := enqueueDuePushes(ctx, db, ""); err != nil {
 		t.Fatal(err)
 	}
 	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -301,7 +302,7 @@ func TestAPNSGoneRetiresOnlyMatchingRegistration(t *testing.T) {
 			if _, err = tx.Exec(`SET LOCAL lock_timeout = '100ms'`); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = tx.Exec(`UPDATE push_devices SET session_hash='session' WHERE token='aa' AND environment='sandbox'`); err == nil || !strings.Contains(err.Error(), "lock timeout") {
+			if _, err = tx.Exec(`UPDATE push_devices SET session_hash='aasandbox' WHERE token='aa' AND environment='sandbox'`); err == nil || !strings.Contains(err.Error(), "lock timeout") {
 				t.Fatalf("registration was not serialized: %v", err)
 			}
 			status = 410
@@ -332,7 +333,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 	statements := []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','queue@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES ('active1','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'),('active2','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'),('expired','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()-interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES ('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','active1'),('bb','production','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','active2'),('cc','production','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','expired')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES ('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','active1'),('-infinity', 'bb','production','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','active2'),('-infinity', 'cc','production','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','expired')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now()-interval '1 minute','Asia/Ho_Chi_Minh'),('cccccccc-cccc-4ccc-8ccc-cccccccccccc','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','future',now()+interval '1 hour','Asia/Ho_Chi_Minh')`,
 	}
 	for _, statement := range statements {
@@ -345,7 +346,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := enqueueDuePushes(context.Background(), db); err != nil {
+			if err := enqueueDuePushes(context.Background(), db, ""); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -366,7 +367,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			claim, err := claimDuePush(context.Background(), db)
+			claim, err := claimDuePush(context.Background(), db, "")
 			if err != nil {
 				t.Error(err)
 			}
@@ -392,7 +393,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 	if _, err := db.Exec(`UPDATE push_queue SET claimed_at=now()-interval '1 minute' WHERE token='aa'`); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := claimDuePush(context.Background(), db)
+	recovered, err := claimDuePush(context.Background(), db, "")
 	if err != nil || recovered == nil {
 		t.Fatalf("cannot recover unstarted claim: %v", err)
 	}
@@ -440,7 +441,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 	if _, err := db.Exec(`UPDATE push_queue SET claimed_at=now()-interval '1 minute' WHERE token='aa'`); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := claimDuePush(context.Background(), db); err != nil || again != nil {
+	if again, err := claimDuePush(context.Background(), db, ""); err != nil || again != nil {
 		t.Fatalf("started attempt reclaimed: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE sessions SET expires_at=now()+interval '1 day' WHERE token_hash='active2'`); err != nil {
@@ -449,7 +450,7 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 	if _, err := db.Exec(`UPDATE reminders SET revision=revision+1 WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'`); err != nil {
 		t.Fatal(err)
 	}
-	claim, err := claimDuePush(context.Background(), db)
+	claim, err := claimDuePush(context.Background(), db, "")
 	if err != nil || claim != nil {
 		t.Fatalf("stale revision claimed: %v", err)
 	}
@@ -486,7 +487,7 @@ func TestMonthlyPushOccurrences(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','monthly@example.invalid','x')`,
 		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
-		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
+		`INSERT INTO push_devices(remote_since,token,environment,user_id,session_hash) VALUES('-infinity', 'aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
 		`INSERT INTO reminders(id,user_id,title,due_at,time_zone,monthly)
 		 VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','monthly',
 		 ((now()-interval '1 minute') AT TIME ZONE 'Asia/Ho_Chi_Minh' - interval '4 years') AT TIME ZONE 'Asia/Ho_Chi_Minh','Asia/Ho_Chi_Minh',true)`,
@@ -506,7 +507,7 @@ func TestMonthlyPushOccurrences(t *testing.T) {
 		return &http.Response{StatusCode: 200, ProtoMajor: 2, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
 	for i := 0; i < 2; i++ {
-		if err := enqueueDuePushes(ctx, db); err != nil {
+		if err := enqueueDuePushes(ctx, db, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := processPushOnce(ctx, db, client, "test"); err != nil {
@@ -520,4 +521,12 @@ func TestMonthlyPushOccurrences(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM push_receipts WHERE occurrence IN (0,48) AND outcome='accepted'`).Scan(&receipts); err != nil || receipts != 2 || sends != 1 {
 		t.Fatal(receipts, sends, err)
 	}
+}
+
+func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, providerToken string) error {
+	claim, err := claimDuePush(ctx, db, "")
+	if err != nil || claim == nil {
+		return err
+	}
+	return sendClaim(ctx, db, client, providerToken, claim)
 }

@@ -7,6 +7,7 @@ BEGIN
   -- Also cascades to push devices, challenges, recovery and queued deliveries.
   DELETE FROM sessions;
   DELETE FROM email_codes;
+  DELETE FROM auth_limits;
   DELETE FROM mcp_oauth_tokens;
   DELETE FROM mcp_oauth_codes;
   DELETE FROM mcp_oauth_pending;

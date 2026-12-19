@@ -23,7 +23,7 @@ func TestEmailRecovery(t *testing.T) {
 	if status != 201 || json.Unmarshal(auth["user"], &u) != nil || json.Unmarshal(auth["token"], &bearer) != nil {
 		t.Fatal(status)
 	}
-	a := server{db: db, attempts: map[string]attempt{}}
+	a := server{db: db}
 	call := func(owner user, code string) int {
 		body := map[string]string{"email": email, "code": code}
 		if code != "" && owner.ID == "" {

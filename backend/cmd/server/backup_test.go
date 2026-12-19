@@ -111,7 +111,7 @@ func TestBackupRestore(t *testing.T) {
 		}
 	}
 	var clean bool
-	if err = restored.QueryRow("SELECT NOT EXISTS(SELECT FROM sessions) AND NOT EXISTS(SELECT FROM email_codes) AND NOT EXISTS(SELECT FROM mcp_oauth_tokens) AND NOT EXISTS(SELECT FROM push_devices)").Scan(&clean); err != nil || !clean {
+	if err = restored.QueryRow("SELECT NOT EXISTS(SELECT FROM sessions) AND NOT EXISTS(SELECT FROM auth_limits) AND NOT EXISTS(SELECT FROM email_codes) AND NOT EXISTS(SELECT FROM mcp_oauth_tokens) AND NOT EXISTS(SELECT FROM push_devices)").Scan(&clean); err != nil || !clean {
 		t.Fatal("stale credentials", err)
 	}
 	recovered := server{db: restored}

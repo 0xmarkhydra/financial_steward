@@ -19,7 +19,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"financialsteward/backend/internal/finance"
@@ -40,12 +39,6 @@ type server struct {
 	aiClient   *http.Client
 	origins    map[string]bool
 	production bool
-	limitMu    sync.Mutex
-	attempts   map[string]attempt
-}
-type attempt struct {
-	count int
-	reset time.Time
 }
 type user struct {
 	ID    string `json:"id"`
@@ -120,7 +113,7 @@ func run() error {
 	if err = migrate(ctx, db); err != nil {
 		return err
 	}
-	a := &server{db: db, origins: origins, production: production, attempts: map[string]attempt{}}
+	a := &server{db: db, origins: origins, production: production}
 	a.configureAI()
 	a.sendCode = configuredMail()
 	a.push, err = configuredPush()
@@ -201,7 +194,7 @@ func run() error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -348,46 +341,54 @@ func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) 
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	emailHash := sha256.Sum256([]byte(normalizedEmail(email)))
-	keys := []struct {
-		key   string
-		limit int
-	}{
-		{key: "account:" + hex.EncodeToString(emailHash[:]), limit: 12},
-		{key: "ip:" + host, limit: 1000},
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	wait, err := reserveAuthAttempt(ctx, a.db, normalizedEmail(email), host)
+	if err != nil {
+		fail(w, 503, "Chưa thể kiểm tra giới hạn đăng nhập. Hãy thử lại sau.")
+		return false
 	}
-	now := time.Now()
-	a.limitMu.Lock()
-	defer a.limitMu.Unlock()
-	// In-memory defense in depth. Use a distributed limiter at the edge for multiple instances.
-	if len(a.attempts) > 5000 {
-		for key, v := range a.attempts {
-			if now.After(v.reset) {
-				delete(a.attempts, key)
-			}
-		}
-	}
-	for _, key := range keys {
-		v := a.attempts[key.key]
-		if now.After(v.reset) {
-			v = attempt{reset: now.Add(15 * time.Minute)}
-		}
-		if v.count >= key.limit {
-			w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(v.reset).Seconds()+1)))
-			fail(w, 429, "Quá nhiều lần thử. Hãy thử lại sau.")
-			return false
-		}
-	}
-	for _, key := range keys {
-		v := a.attempts[key.key]
-		if now.After(v.reset) {
-			v = attempt{reset: now.Add(15 * time.Minute)}
-		}
-		v.count++
-		a.attempts[key.key] = v
+	if wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(wait))
+		fail(w, 429, "Quá nhiều lần thử. Hãy thử lại sau.")
+		return false
 	}
 	return true
 }
+
+// Lock both counters in the same order across replicas. A rejected attempt
+// rolls back both increments and never extends the original window.
+func reserveAuthAttempt(ctx context.Context, db *sql.DB, account, host string) (int, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var wait int
+	err = tx.QueryRowContext(ctx, `
+		WITH counted AS (
+			INSERT INTO auth_limits AS a (bucket, attempts, expires_at)
+			VALUES ($1, 1, now()+interval '15 minutes'), ($2, 1, now()+interval '15 minutes')
+			ON CONFLICT (bucket) DO UPDATE SET
+				attempts = CASE WHEN a.expires_at <= now() THEN 1 ELSE a.attempts+1 END,
+				expires_at = CASE WHEN a.expires_at <= now() THEN excluded.expires_at ELSE a.expires_at END
+			RETURNING bucket, attempts, expires_at
+		)
+		SELECT coalesce(max(ceil(extract(epoch FROM expires_at-now()))),0)::int
+		FROM counted WHERE attempts > CASE WHEN bucket=$1 THEN 12 ELSE 1000 END`,
+		oauthHash("account:"+account), oauthHash("ip:"+host)).Scan(&wait)
+	if err != nil || wait > 0 {
+		return wait, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	// Bound cleanup work and skip rows another login is updating.
+	_, _ = db.ExecContext(ctx, `DELETE FROM auth_limits WHERE bucket IN (
+		SELECT bucket FROM auth_limits WHERE expires_at <= now() ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED)`)
+	return 0, nil
+}
+
 func (a *server) register(w http.ResponseWriter, r *http.Request) {
 	web, ok := a.webAuthMode(w, r)
 	if !ok {

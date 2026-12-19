@@ -97,7 +97,6 @@ func TestCredentialedWebCORS(t *testing.T) {
 func testWebSessionDatabase(t *testing.T, a *server) {
 	t.Helper()
 	a.origins = map[string]bool{"https://quan-gia.codelocal.cloud": true}
-	a.attempts = map[string]attempt{}
 	const email = "browser-session@example.invalid"
 	const credentials = `{"email":"browser-session@example.invalid","password":"test-only-password-123!"}`
 	send := func(method, path, body string, c *http.Cookie, web bool, bearer string, handler http.HandlerFunc) *httptest.ResponseRecorder {

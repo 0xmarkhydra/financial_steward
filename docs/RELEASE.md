@@ -14,8 +14,9 @@
 ## 1. Trước khi cấp quyền truy cập người dùng thật
 
 - [ ] Migrate/backup PostgreSQL; giám sát, logs không chứa email/password/token/tài chính.
-- [ ] API HTTPS, cấu hình đúng `APP_ENV=production`, `DATABASE_URL`, `CORS_ORIGINS`.
-- [ ] Rate limit đủ mạnh và phân tán khi chạy nhiều instance (Redis hoặc API gateway).
+- [x] Ngày 19/12/2026: API HTTPS Railway, `APP_ENV=production`, URL PostgreSQL không tắt SSL tường minh, `CORS_ORIGINS=https://quan-gia.codelocal.cloud`.
+- [x] Giới hạn xác thực chung qua PostgreSQL (migration 027): 12 lượt/khóa tài khoản và 1.000 lượt/địa chỉ kết nối trong 15 phút. Chỉ lưu mã băm, số đếm và hạn; dọn tối đa 32 mục hết hạn mỗi lượt được phép. HTTP 429 có Retry-After; lỗi DB trả 503. Kiểm thử hai máy chủ: `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestRateLimitSeparatesAccounts`.
+- [ ] Kiểm tra giới hạn tại proxy theo IP thiết bị trước khi tăng tải. API dùng địa chỉ kết nối trực tiếp, không tin tiêu đề chuyển tiếp do máy khách gửi.
 - [x] Đổi mật khẩu khi đã đăng nhập: giới hạn chung với xác nhận xóa, thu hồi phiên web, di động và quyền OAuth. Kiểm tra bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMobileRotation` trong `backend/`.
 - [x] Xác thực email, quên mật khẩu, giới hạn gửi và nhập mã: kiểm thử PostgreSQL với hộp thư giả lập (`TestEmailRecovery`). Mã một lần, hết hạn sau 10 phút hoặc 5 lần sai. Gửi lại sau 60 giây. Chỉ email đã xác minh mới có thể đặt lại.
 - [ ] Tại dịch vụ API cấu hình bí mật `SMTP_HOST` (chỉ hostname, TLS trực tiếp cổng 465), `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` (AUTH PLAIN qua TLS). Kiểm tra `GET /api/v1/auth/email-status` trả `emailEnabled: true`, sau đó thử nhận thư thật, kiểm tra mã và đăng nhập lại. Cờ chỉ phản ánh cấu hình, không đảm bảo thư đã tới.

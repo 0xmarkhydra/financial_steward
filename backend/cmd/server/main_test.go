@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,21 +38,64 @@ func TestCORS(t *testing.T) {
 	}
 }
 func TestRateLimitSeparatesAccounts(t *testing.T) {
-	a := &server{attempts: map[string]attempt{}}
-	r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
-	r.RemoteAddr = "127.0.0.1:51234"
-	for i := 0; i < 12; i++ {
-		w := httptest.NewRecorder()
-		if !a.throttle(w, r, "somebody@example.com") {
-			t.Fatalf("attempt %d unexpectedly blocked", i)
+	_, url := reminderTestServer(t)
+	var replicas [2]server
+	for i := range replicas {
+		db, err := sql.Open("pgx", url)
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer db.Close()
+		replicas[i].db = db
 	}
-	w := httptest.NewRecorder()
-	if a.throttle(w, r, "somebody@example.com") || w.Code != 429 {
-		t.Fatal("throttle did not reject 13th attempt")
+	request := func(a *server, email string) int {
+		r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
+		r.RemoteAddr = "127.0.0.1:51234"
+		w := httptest.NewRecorder()
+		a.throttle(w, r, email)
+		if w.Code == 429 && w.Header().Get("Retry-After") == "" {
+			return -1
+		}
+		return w.Code
 	}
-	w = httptest.NewRecorder()
-	if !a.throttle(w, r, "different@example.com") {
-		t.Fatal("different email should use its own quota")
+	results := make(chan int, 20)
+	for i := 0; i < cap(results); i++ {
+		go func(i int) {
+			results <- request(&replicas[i%2], []string{"somebody@example.com", " SOMEBODY@example.com "}[i%2])
+		}(i)
+	}
+	counts := map[int]int{}
+	for i := 0; i < cap(results); i++ {
+		counts[<-results]++
+	}
+	if counts[200] != 12 || counts[429] != 8 {
+		t.Fatal(counts)
+	}
+	if code := request(&replicas[1], "different@example.com"); code != 200 {
+		t.Fatal(code)
+	}
+	db := replicas[0].db
+	var n int
+	if err := db.QueryRow("SELECT attempts FROM auth_limits WHERE bucket=$1", oauthHash("ip:127.0.0.1")).Scan(&n); err != nil || n != 13 {
+		t.Fatal(err, n)
+	}
+	if _, err := db.Exec("UPDATE auth_limits SET attempts=1000 WHERE bucket=$1", oauthHash("ip:127.0.0.1")); err != nil {
+		t.Fatal(err)
+	}
+	if code := request(&replicas[0], "third@example.com"); code != 429 {
+		t.Fatal(code)
+	}
+	if _, err := db.Exec("UPDATE auth_limits SET expires_at=now()-interval '1 minute'"); err != nil {
+		t.Fatal(err)
+	}
+	if code := request(&replicas[1], "somebody@example.com"); code != 200 {
+		t.Fatal(code)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM auth_limits").Scan(&n); err != nil || n != 2 {
+		t.Fatal(err, n)
+	}
+	db.Close()
+	if code := request(&replicas[0], "different@example.com"); code != 503 {
+		t.Fatal(code)
 	}
 }

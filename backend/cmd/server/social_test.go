@@ -30,7 +30,7 @@ func checkSocialLogin(t *testing.T, provider, issuer, platform string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	a := server{db: db, attempts: map[string]attempt{}}
+	a := server{db: db}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)

@@ -1850,6 +1850,7 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 			paymentTotals
 			*planBalance
 			Rate     string `json:"annualRateLabel,omitempty"`
+			RateNote string `json:"planRateNote,omitempty"`
 			Schedule string `json:"scheduleSummary,omitempty"`
 		}
 		rows := make([]listedDebt, len(d.Debts))
@@ -1859,6 +1860,9 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 			rows[i].paymentTotals = paid[v.ID]
 			if !expiredPlan(v, asOf) {
 				rows[i].planBalance = remainingPlan(v, paid[v.ID])
+				if rows[i].planBalance != nil {
+					rows[i].RateNote = planRateNote(v)
+				}
 			} else if v.Kind != "card" && v.RepaymentType == "installment" && v.InterestExpected == 0 {
 				rows[i].CanReplace = true
 			}

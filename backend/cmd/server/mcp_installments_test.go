@@ -221,11 +221,31 @@ func TestDebtProgress(t *testing.T) {
 		t.Fatal(r)
 	}
 	rate := interestQuestion.FindStringSubmatch("shinhan lãi suất bao nhiêu%/năm")
-	if rate == nil || rate[2] != "lãi suất" || interestReply(book, rate[1], true) != "Shinhan · "+debtRate(d) {
+	if rate == nil || rate[2] != "lãi suất" {
 		t.Fatal(rate)
 	}
+	got := interestReply(book, rate[1], true)
+	if !strings.HasPrefix(got, "Shinhan · "+debtRate(d)) || !strings.Contains(got, "9.110.000 ₫") {
+		t.Fatal(got)
+	}
+	book.Debts[0].APR = 12.5
+	note := planRateNote(book.Debts[0])
+	if note == "" || read()["planRateNote"] != note {
+		t.Fatal(note)
+	}
+	turns := []aiMessage{{"user", "Trả Shinhan 2 triệu"}, {"assistant", "Đã ghi trả Shinhan · 2026-12-15\nGốc 1.400.000 ₫ · Lãi 590.000 ₫ · Phí 10.000 ₫\nDư gốc còn 48.600.000 ₫"}, {"user", "Mấy %/năm?"}}
+	got = interestReply(book, rateRequest("mấy %/năm", turns), true)
+	for _, part := range []string{"12,5%/năm", note, "9.110.000 ₫", "58.000.000 ₫"} {
+		if !strings.Contains(got, part) {
+			t.Fatal(got)
+		}
+	}
+	book.Debts[0].APR = d.FixedPlan.EstimatedAnnualRate
+	if read()["planRateNote"] != nil {
+		t.Fatal("matching rates")
+	}
 	book.Payments[1].Fee = 400000
-	if read()["plannedTotalRemaining"] != nil || !strings.Contains(interestReply(book, "shinhan", false), "đối chiếu") {
+	if read()["plannedTotalRemaining"] != nil || !strings.Contains(interestReply(book, "shinhan", true), "đối chiếu") || !strings.Contains(interestReply(book, "shinhan", false), "đối chiếu") {
 		t.Fatal("extra fees")
 	}
 	book.Debts = append(book.Debts, d)

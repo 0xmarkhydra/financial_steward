@@ -213,6 +213,28 @@ func reconcileReply(d finance.Data, now time.Time, previous, answer string) stri
 	return "Sổ đã thay đổi. Bạn kiểm tra lại khoản vay trong mục Nợ nhé."
 }
 
+// A contract rate change does not reprice an existing payment schedule.
+func planRateNote(d finance.Debt) string {
+	if d.APR <= 0 || d.Balance <= 0 {
+		return ""
+	}
+	var rate float64
+	basis := "bình quân theo dư gốc đầu kỳ"
+	if d.FixedPlan != nil {
+		rate = d.FixedPlan.EstimatedAnnualRate
+		basis = "theo dư nợ giảm dần"
+	} else {
+		var ok bool
+		if rate, ok = scheduleRate(d); !ok {
+			return ""
+		}
+	}
+	if math.Round(d.APR*100) == math.Round(rate*100) {
+		return ""
+	}
+	return strings.Replace(fmt.Sprintf("Theo lịch trả: ≈ %.2f%%/năm %s, khác mức hợp đồng. Tiền lãi còn lại tính theo lịch đã lưu.", rate, basis), ".", ",", 1)
+}
+
 func planSummary(d finance.Debt, paid paymentTotals) string {
 	if expiredPlan(d, time.Now().In(spendZone)) {
 		return expiredQuestion(d)
@@ -224,7 +246,11 @@ func planSummary(d finance.Debt, paid paymentTotals) string {
 	if left == nil {
 		return "Lãi hoặc phí đã ghi vượt kế hoạch. Cần đối chiếu lại lịch trả."
 	}
-	return "Lãi còn lại theo kế hoạch: " + vnd(left.Interest) + " · Phí còn lại: " + vnd(left.Fees) + "\nTổng còn phải trả theo lịch: " + vnd(left.Total)
+	summary := "Lãi còn lại theo kế hoạch: " + vnd(left.Interest) + " · Phí còn lại: " + vnd(left.Fees) + "\nTổng còn phải trả theo lịch: " + vnd(left.Total)
+	if note := planRateNote(d); note != "" {
+		return note + "\n" + summary
+	}
+	return summary
 }
 
 var interestQuestion = regexp.MustCompile(`^(?:(?:khoản (?:vay |nợ )?)?(.{1,100}?) )??(?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|(?:tiền )?lãi còn lại (?:là )?bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
@@ -238,7 +264,7 @@ const rateSuffix = `(?:lãi suất(?: năm)? ` + rateAmount + `|lãi ` + ratePer
 var rateFirst = regexp.MustCompile(`^lãi suất (?:năm )?(?:của )?(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateAmount + `$`)
 var rateLast = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateSuffix + `$`)
 var rateFollowUp = regexp.MustCompile(`^(?:còn )?(?:khoản (?:vay |nợ )?(?:này|đó) )?(?:` + rateSuffix + `|` + ratePercent + `|(?:hiện |cho xem |tính )?(?:thêm )?% (?:lãi|lãi suất) ?/ ?năm(?: chứ| nhé| đi)?)$`)
-var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi))`)
+var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi)|Đã ghi trả ([^\n]+) · \d{4}-\d{2}-\d{2}\nGốc )`)
 
 func rateRequest(q string, messages []aiMessage) string {
 	if !rateFollowUp.MatchString(q) {
@@ -261,7 +287,7 @@ func debtReference(name string, messages []aiMessage) string {
 	for i := len(messages) - 2; i >= 1 && messages[i].Role == "assistant"; i -= 2 {
 		answer := messages[i].Content
 		if m := debtAnswer.FindStringSubmatch(answer); m != nil {
-			return m[1] + m[2]
+			return m[1] + m[2] + m[3]
 		}
 		if !strings.HasPrefix(answer, debtChoiceIntro+" ") || !strings.Contains(answer, viewDebt) {
 			break
@@ -413,9 +439,10 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	lines := []string{debt.Name + " · Dư gốc **" + vnd(debt.Balance) + "**", "Đã ghi trả: lãi " + vnd(paid.Interest) + " · phí " + vnd(paid.Fees)}
 	if rate := debtRate(*debt); rate != "" {
 		if rateOnly {
-			return debt.Name + " · " + rate
+			lines = []string{debt.Name + " · " + rate}
+		} else {
+			lines = append(lines, rate)
 		}
-		lines = append(lines, rate)
 	} else if len(debt.Installments) > 0 {
 		lines = append(lines, "Lịch trả không đều nên chưa thể quy đổi %/năm. Hợp đồng ghi lãi suất bao nhiêu?")
 	}
@@ -424,6 +451,8 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	}
 	if summary := planSummary(*debt, paid); summary != "" {
 		lines = append(lines, summary)
+	} else if rateOnly && debtRate(*debt) != "" {
+		return strings.Join(lines, "\n")
 	} else if debt.Balance <= 0 {
 		lines = append(lines, "Đã hết dư gốc. Cần đối chiếu giấy tất toán để xác định lãi và phí cuối cùng.")
 	} else if debt.Kind == "card" && !debt.InterestFree {

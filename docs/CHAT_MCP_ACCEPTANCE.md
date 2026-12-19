@@ -10,6 +10,7 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 ## Lãi suất khoản vay
 - 50 triệu, tối thiểu 2 triệu/tháng, ngày 25: hỏi mức trả cố định, số kỳ và phí; không suy ra 25 kỳ hoặc 0%.
 - Nếu trả đều 30 kỳ × 2 triệu, kỳ đầu sau một tháng, không phí: tổng trả 60 triệu, lãi 10 triệu, lãi suất danh nghĩa ≈ 14,63%/năm theo dư nợ giảm dần. Lãi suất hợp đồng đã cập nhật ưu tiên hơn số ước tính.
+- Sau khi ghi trả nợ, hỏi “Mấy %/năm?”: lấy tên từ biên nhận, đọc lại sổ và hỏi chọn nếu trùng tên. Nếu hợp đồng là 12,5% nhưng lịch tương đương 14,63%, nêu rõ nguồn từng mức và lãi còn lại theo lịch, không tự đổi kỳ trả. MCP trả `planRateNote` khi hai mức khác nhau đến hai chữ số thập phân và lịch còn đối chiếu được.
 - Hỏi lại theo tên trùng: hiển thị danh sách, chọn theo số thứ tự, không ghi sổ. Đã kiểm tra API với 12,5% và 21%/năm trên hai khoản cùng tên.
 
 ## Đổi lịch trả góp đã hết kỳ

@@ -8,6 +8,29 @@ import (
 	"time"
 )
 
+func TestMonthlyInterestQuote(t *testing.T) {
+	d := finance.Empty()
+	v := finance.Debt{ID: "loan", Name: "Shinhan", Kind: "bank", Original: 50e6, Balance: 40e6, Minimum: 2e6, InterestExpected: 500000, InterestDueDay: 12, DueDay: 25, CreatedAt: "2026-01-01"}
+	d.Debts = []finance.Debt{v}
+	for _, got := range []string{interestReply(d, v.Name, true), debtReceiptTerms(v, "")} {
+		if !strings.Contains(got, "12,00%/năm trên gốc ban đầu") || !strings.Contains(got, "500.000 ₫/tháng") {
+			t.Fatal(got)
+		}
+	}
+	v.APR = 11.5
+	if got := debtReceiptTerms(v, ""); !strings.Contains(got, "11,5%/năm") || strings.Count(got, "%/năm") != 1 {
+		t.Fatal(got)
+	}
+	v.APR, v.Kind = 0, "card"
+	if debtRate(v) != "" {
+		t.Fatal("card opening balance is not the interest basis")
+	}
+	v.Kind, v.InterestExpected = "bank", 0
+	if debtRate(v) != "" {
+		t.Fatal("minimum is not interest")
+	}
+}
+
 func TestInstallmentMCP(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = append(d.Debts, finance.Debt{ID: "loan", Name: "Example", Kind: "installment", Original: 3000, Balance: 3000, APR: 63, Minimum: 1800, DueDay: 10, CreatedAt: "2026-12-10"})

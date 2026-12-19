@@ -448,6 +448,8 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	}
 	if debt.Balance > 0 && debt.RepaymentType == "interest_only" && debt.Minimum > 0 {
 		lines = append(lines, "Lãi cố định: "+vnd(debt.Minimum)+"/tháng")
+	} else if debt.Balance > 0 && debt.InterestExpected > 0 && debt.FixedPlan == nil && len(debt.Installments) == 0 {
+		lines = append(lines, "Lãi dự kiến: "+vnd(debt.InterestExpected)+"/tháng")
 	}
 	if summary := planSummary(*debt, paid); summary != "" {
 		lines = append(lines, summary)
@@ -638,8 +640,12 @@ func debtRate(v finance.Debt) string {
 		}
 		return ""
 	}
-	if v.RepaymentType == "interest_only" && v.Minimum > 0 && v.Original > 0 {
-		return strings.Replace(fmt.Sprintf("Lãi suất ≈ %.2f%%/năm trên gốc ban đầu", v.Minimum*1200/v.Original), ".", ",", 1)
+	monthly := v.InterestExpected
+	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
+		monthly = v.Minimum
+	}
+	if monthly > 0 && v.Original > 0 && v.Kind != "card" {
+		return strings.Replace(fmt.Sprintf("Lãi suất ≈ %.2f%%/năm trên gốc ban đầu", monthly*1200/v.Original), ".", ",", 1)
 	}
 	return ""
 }

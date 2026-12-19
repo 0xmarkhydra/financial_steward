@@ -367,17 +367,17 @@ func debtReceiptTerms(v finance.Debt, quote string) string {
 			text += fmt.Sprintf("\nTối thiểu: %s/tháng · ngày %d", vnd(v.Minimum), v.DueDay)
 		}
 	}
-	if v.APR > 0 || v.InterestFree || (v.FixedPlan != nil && quote == "") {
-		text += "\n" + debtRate(v)
+	if v.InterestExpected > 0 && v.FixedPlan == nil {
+		text += "\nLãi dự kiến: " + vnd(v.InterestExpected) + "/tháng"
+	}
+	if quote != "" && v.APR == 0 && !v.InterestFree {
+		return text
+	}
+	if rate := debtRate(v); rate != "" {
+		text += "\n" + rate
 		if v.InterestFree && v.DueDay == 0 {
 			text += " · Trả linh hoạt, không có hạn cố định"
 		}
-		return text
-	}
-	if v.InterestExpected > 0 {
-		return text + "\nLãi dự kiến: " + vnd(v.InterestExpected)
-	}
-	if quote != "" {
 		return text
 	}
 	if v.RepaymentType == "installment" {

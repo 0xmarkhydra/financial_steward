@@ -141,6 +141,7 @@ func run() error {
 	mux.HandleFunc("POST /api/v1/auth/refresh", a.refreshMobile)
 	mux.HandleFunc("GET /api/v1/auth/devices", a.withAuth(a.mobileDevices))
 	mux.HandleFunc("DELETE /api/v1/auth/devices/{id}", a.withAuth(a.revokeMobile))
+	mux.HandleFunc("POST /api/v1/auth/password", a.withAuth(a.changePassword))
 	mux.HandleFunc("POST /api/v1/auth/logout", a.withAuth(a.logout))
 	mux.HandleFunc("GET /api/v1/me", a.withAuth(a.me))
 	mux.HandleFunc("GET /api/v1/push/remote", a.withAuth(a.remotePush))
@@ -456,17 +457,66 @@ func (a *server) login(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	var u user
 	var hash string
-	err := a.db.QueryRowContext(ctx, "SELECT id,email,password_hash FROM users WHERE email=$1", in.Email).Scan(&u.ID, &u.Email, &hash)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		fail(w, 503, "Không thể kiểm tra tài khoản.")
+		return
+	}
+	defer tx.Rollback()
+	// Keep password verification and session issuance on the same side of a rotation.
+	err = tx.QueryRowContext(ctx, "SELECT id,email,password_hash FROM users WHERE email=$1 FOR SHARE", in.Email).Scan(&u.ID, &u.Email, &hash)
+	if err != nil || len(in.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		fail(w, 401, "Email hoặc mật khẩu không chính xác.")
 		return
 	}
-	auth, err := createSession(ctx, a.db, u, web, in.Device)
-	if err != nil {
+	auth, err := createSession(ctx, tx, u, web, in.Device)
+	if err != nil || tx.Commit() != nil {
 		fail(w, 500, "Không thể tạo phiên đăng nhập.")
 		return
 	}
 	a.authReply(w, 200, auth, web)
+}
+
+func (a *server) changePassword(w http.ResponseWriter, r *http.Request, s session) {
+	var in struct{ Password, NewPassword string }
+	if !decode(w, r, &in) || !a.throttle(w, r, "password:"+s.user.ID) {
+		return
+	}
+	if len(in.NewPassword) < 12 || len(in.NewPassword) > 72 || in.NewPassword == in.Password {
+		fail(w, 400, "Mật khẩu mới cần 12–72 byte và khác mật khẩu hiện tại.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		fail(w, 503, "Không thể kiểm tra tài khoản.")
+		return
+	}
+	defer tx.Rollback()
+	var hash string
+	err = tx.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id=$1 AND provider IS NULL FOR UPDATE", s.user.ID).Scan(&hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		fail(w, 503, "Không thể kiểm tra tài khoản.")
+		return
+	}
+	if err != nil || len(in.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+		fail(w, 403, "Mật khẩu hiện tại không chính xác.")
+		return
+	}
+	next, err := bcrypt.GenerateFromPassword([]byte(in.NewPassword), bcrypt.DefaultCost)
+	if err == nil {
+		// Migration 015 deletes all sessions on a password hash change.
+		_, err = tx.ExecContext(ctx, "UPDATE users SET password_hash=$2 WHERE id=$1", s.user.ID, string(next))
+	}
+	if err != nil || revokeGrants(ctx, tx, s.user.ID) != nil || tx.Commit() != nil {
+		fail(w, 500, "Không thể đổi mật khẩu.")
+		return
+	}
+	if s.web {
+		w.Header().Del("Set-Cookie")
+		clearWebCookie(w)
+	}
+	response(w, 200, map[string]bool{"changed": true})
 }
 
 type authContextKey struct{}

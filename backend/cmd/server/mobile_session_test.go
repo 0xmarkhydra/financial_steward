@@ -72,6 +72,20 @@ func TestMobileRotation(t *testing.T) {
 	exec("UPDATE sessions SET expires_at=now()-interval '1 minute'")
 	refresh(401, expired)
 	last := call(200, "POST", "auth/login", "", creds)
-	exec("UPDATE users SET password_hash='changed'")
+	current := field(last, "token")
+	legacy := call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-001"}`)
+	exec(`INSERT INTO mcp_oauth_clients VALUES ('client','test','[]')`)
+	exec(`INSERT INTO mcp_oauth_codes SELECT 'code',id,'client','uri','challenge','read','resource',now()+interval '5 minutes' FROM users`)
+	exec(`INSERT INTO mcp_oauth_tokens SELECT id,id,'client','access','refresh','read','resource',now()+interval '5 minutes' FROM users`)
+	call(403, "POST", "auth/password", current, `{"password":"wrong","newPassword":"Test-Only-Password-002"}`)
+	call(400, "POST", "auth/password", current, `{"password":"Test-Only-Password-001","newPassword":"short"}`)
+	call(200, "GET", "me", current, "")
+	call(200, "POST", "auth/password", current, `{"password":"Test-Only-Password-001","newPassword":"Test-Only-Password-002"}`)
 	refresh(401, last)
+	call(401, "GET", "me", field(legacy, "token"), "")
+	call(401, "POST", "auth/login", "", creds)
+	call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-002"}`)
+	if err = db.QueryRow("SELECT EXISTS(SELECT FROM mcp_oauth_codes) OR EXISTS(SELECT FROM mcp_oauth_tokens)").Scan(&exists); err != nil || exists {
+		t.Fatal("old grants survived password change", err)
+	}
 }

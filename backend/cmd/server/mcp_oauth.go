@@ -442,8 +442,8 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		var hashed string
-		err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
-		if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
+		err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1 FOR SHARE", email).Scan(&u.ID, &u.Email, &hashed)
+		if err != nil || len(r.PostForm.Get("password")) > 72 || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
 			oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.", scope)
 			return
 		}

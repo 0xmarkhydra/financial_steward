@@ -129,7 +129,12 @@ int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
 Event transferEvent(J x) => Event(x['date'], '${x["from"]} → ${x["to"]}',
     -numOf(x['fee']), true, 'transfers', x);
 
+Event loanReceiptEvent(J loan, J r) => Event(
+    r['date'], '${loan["borrower"]} trả', numOf(r['amount']) + numOf(r['interest']),
+    true, 'receipts', r, loan: loan);
+
 class Event {
+  final J? loan;
   final String day, name, kind;
   final int value;
   final bool done;
@@ -146,7 +151,7 @@ class Event {
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
   int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
   String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.cardPayment = false});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.cardPayment = false, this.loan});
 }
 
 class SessionApiError implements Exception {
@@ -1161,13 +1166,7 @@ class Book {
       );
       int remaining = numOf(x['amount']);
       for (final r in list(x, 'receipts')) {
-        add(
-          r,
-          'receipts',
-          '${x["borrower"]} trả',
-          r['date'],
-          numOf(r['amount']) + numOf(r['interest']),
-        );
+        out.add(loanReceiptEvent(x, r));
         remaining -= numOf(r['amount']);
       }
       if (remaining > 0 && (x['dueDate'] ?? '') != '') {

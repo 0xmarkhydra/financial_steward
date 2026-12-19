@@ -4,6 +4,12 @@
 
 Tab **Lịch tài chính** trong sidebar, thanh điều hướng điện thoại và liên kết nhanh từ màn Tổng quan. Lịch tháng hiển thị theo **ngày lịch tại thiết bị**, bắt đầu từ thứ Hai; khi bấm một ngày, bảng bên phải (hoặc phía dưới trên mobile) hiển thị nghĩa vụ, dự kiến thu và các giao dịch thực tế.
 
+### Lần thu khoản cho vay trên Flutter
+
+- Mở từ lịch hoặc mục Cho vay. Lịch sử theo ngày mới nhất, hiện gốc còn lại, gốc đã thu, lãi đã thu và hạn. Chỉ lãi là thu nhập; tiền về ví gồm gốc và lãi.
+- Sửa theo ID khoản cho vay và ID lần thu, giữ ví nhận, không cho vượt gốc sau khi trừ các lần thu khác. Ngày thực thu từ ngày cho vay đến hôm nay. Khoản chia hóa đơn không tính lãi.
+- Xóa cần xác nhận, hiển thị dư gốc sau xóa và phần giảm thu nhập do lãi. Hủy không ghi. Sổ thay đổi thì phải chọn lại.
+
 ### Dữ liệu xuất hiện trong lịch
 
 - **Cần chi**: trả nợ tối thiểu theo kỳ (trừ các thanh toán đã ghi đúng kỳ), lãi dự kiến có ngày riêng, góp phường ngày/tuần/tháng chưa ghi đủ và lịch phải chi do người dùng đặt.

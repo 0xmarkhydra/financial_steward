@@ -513,6 +513,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			if l.ID != s("loanId") {
 				continue
 			}
+			if l.BillID != "" && n("interest") > 0 {
+				return nil, fmt.Errorf("bill: Khoản chia hóa đơn không tính lãi.")
+			}
 			found = true
 			l.Receipts = append(l.Receipts, finance.LoanReceipt{Wallet: s("wallet"), ID: recordID, Amount: amount, Interest: n("interest"), Date: date})
 			output = *l

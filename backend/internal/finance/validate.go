@@ -679,6 +679,34 @@ func (d Data) Validate() error {
 
 // Check new payments without invalidating old statements when terms change.
 func (d Data) CheckPaymentChanges(previous Data, today string) error {
+	// Preserve old receipts on unrelated syncs, but do not create future income or charge interest on a split bill.
+	type receiptKey struct {
+		loan, bill string
+		receipt    LoanReceipt
+	}
+	var legacy map[receiptKey]bool
+	for _, loan := range d.Receivables {
+		for _, receipt := range loan.Receipts {
+			if receipt.Date <= today && (loan.BillID == "" || receipt.Interest == 0) {
+				continue
+			}
+			if legacy == nil {
+				legacy = make(map[receiptKey]bool)
+				for _, old := range previous.Receivables {
+					for _, r := range old.Receipts {
+						legacy[receiptKey{old.ID, old.BillID, r}] = true
+					}
+				}
+			}
+			if legacy[receiptKey{loan.ID, loan.BillID, receipt}] {
+				continue
+			}
+			if receipt.Date > today {
+				return errors.New("Ngày thu không được sau hôm nay. Nếu chưa nhận tiền, hãy đặt hạn thu.")
+			}
+			return errors.New("Khoản chia hóa đơn không tính lãi.")
+		}
+	}
 	if len(d.Payments) == 0 {
 		return nil
 	}

@@ -158,6 +158,53 @@ void main() {
     expect(total(events.map((e) => e.value)), -60000);
   });
 
+  testWidgets('Sửa lần thu đúng khoản, giữ ví và chỉ xóa khi xác nhận', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final button = find.text(label).last;
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+    }
+    await tap('Khám phá bằng dữ liệu mẫu');
+    final h = t.state<Home>(find.byType(Steward));
+    final today = iso(h.b.today);
+    h.b.data['receivables'] = [
+      for (final id in ['a','b'])
+        {'id':id, 'borrower':'Tú', 'date':today, 'amount':3000000, 'receipts':[
+          {'id':'r$id', 'date':today, 'amount':1000000, 'interest':50000, 'wallet':'VCB'},
+        ]},
+    ];
+    Event second() => h.b.events(h.b.today).singleWhere((e) => e.raw['id']=='rb');
+    for (final principal in ['4000000', '1500000']) {
+      h.showEvent(second());
+      await t.pumpAndSettle();
+      await tap('Sửa lần thu');
+      await t.enterText(find.byType(TextFormField).first, principal);
+      await t.enterText(find.byType(TextFormField).last, '25000');
+      await tap('Lưu');
+      expect(second().value, principal=='4000000' ? 1050000 : 1525000);
+    }
+    expect(second().raw['wallet'], 'VCB');
+    expect(second().ledgerValue, 25000);
+    final loans = h.b.items('receivables');
+    expect(h.left(loans.first), 2000000);
+    expect(h.left(loans.last), 1500000);
+    for (final choice in ['Hủy','Xóa']) {
+      h.loanHistory(h.b.items('receivables').last);
+      await t.pumpAndSettle();
+      await tap(h.signed(1525000));
+      await tap('Xóa lần thu');
+      expect(find.textContaining('Gốc còn phải thu sau khi xóa: 3.000.000'), findsOneWidget);
+      expect(find.textContaining('Thu nhập từ lãi giảm 25.000'), findsOneWidget);
+      expect(second().value, 1525000);
+      await tap(choice);
+    }
+    expect(h.left(h.b.items('receivables').last), 3000000);
+    expect(h.b.events(h.b.today).singleWhere((e) => e.kind=='receipts').raw['id'], 'ra');
+  });
+
   test('Lịch cộng cả lãi thực nhận, chỉ giảm gốc phải thu', () {
     final book = Book();
     book.data['receivables'] = [

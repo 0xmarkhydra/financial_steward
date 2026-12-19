@@ -1942,6 +1942,20 @@ extension Panels on Home {
     }
     final owed = total(shares.map((r) => numOf(r['amount'])));
     sheet('Xác nhận xóa', [
+      if (e.loan case final loan?) ...[
+        box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          txt('Lần thu từ ${loan["borrower"]}', 16, ink, FontWeight.w600),
+          gap(6),
+          row(txt(localDate(e.day), 14, muted), fit(cash(e.value), 19)),
+          gap(4),
+          txt('Khoản ${loan["billId"] == null ? "cho vay" : "chia hóa đơn"} ngày ${localDate(loan["date"])}', 13, muted),
+        ]), color: bg),
+        gap(),
+        txt('Gốc còn phải thu sau khi xóa: ${cash(left(loan) + numOf(e.raw["amount"]))}', 15, ink, FontWeight.w600),
+        if (numOf(e.raw['interest']) > 0)
+          txt('Thu nhập từ lãi giảm ${cash(numOf(e.raw["interest"]))}.', 13, muted),
+        gap(8),
+      ],
       if (shares.isNotEmpty) ...[
         txt('Xóa cả hóa đơn ${cash(owed - e.value)}', 18, ink, FontWeight.w700),
         txt(e.onCard ? 'Giảm dư nợ thẻ. Tiền mặt không đổi.' : 'Hoàn lại số tiền vào số dư theo sổ.', 13, muted),
@@ -1951,7 +1965,7 @@ extension Panels on Home {
         gap(8),
         txt('Phần của bạn', 13, muted),
       ],
-      box(
+      if (e.loan == null) box(
         Row(
           children: [
             transactionIcon(e),
@@ -1967,6 +1981,7 @@ extension Panels on Home {
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Flexible(
               child: fit(e.transfer ? cash(e.displayAmount) : signed(e.value), 18, e.transfer ? ink : e.value < 0 ? red : incomeColor),
             ),
@@ -1996,7 +2011,9 @@ extension Panels on Home {
                   if (revision != b.revision)
                     throw 'Sổ đã thay đổi. Hãy chọn lại giao dịch.';
                   await b.edit((data) {
-                    final rows = data[e.kind] as List;
+                    final rows = e.loan == null
+                        ? data[e.kind] as List
+                        : list(receiptOwner(data, e.loan!), 'receipts');
                     final index = rows.indexWhere(
                       (x) => x['id'] == e.raw['id'],
                     );
@@ -2041,7 +2058,7 @@ extension Panels on Home {
       if (shares.isNotEmpty) ...[
         txt('Tổng hóa đơn ${cash(total(shares.map((r) => numOf(r["amount"]))) - e.value)}', 17, ink, FontWeight.w700),
         for (final r in shares)
-          action(r['borrower'], Icons.handshake_outlined, () => manage('receivables', r),
+          action(r['borrower'], Icons.handshake_outlined, () => loanHistory(r),
               left(r) == 0 ? 'Đã thu đủ' : 'Còn phải thu ${cash(left(r))}'),
         txt('Phần của bạn', 13, muted),
       ],
@@ -2116,6 +2133,9 @@ extension Panels on Home {
         }),
       if (e.kind == 'transactions' && e.raw['type'] == 'expense' && !b.demo)
         refundAction(e),
+      if (e.loan case final loan?)
+        action('Sửa lần thu', Icons.edit_outlined, () => loanReceipt(loan, old: e.raw),
+            'Khoản ngày ${localDate(loan["date"])}'),
       if (e.transfer)
         action('Sửa chuyển nội bộ', Icons.edit_outlined, () {
           form('Sửa chuyển nội bộ', {'from':'Từ ví', 'to':'Đến ví', 'amount':'Số tiền chuyển', 'fee':'Phí'}, (v, date, data) {
@@ -2148,9 +2168,9 @@ extension Panels on Home {
             }
           }));
         }),
-      if (editable || e.transfer)
+      if (editable || e.transfer || e.loan != null)
         action(
-          shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
+          e.loan != null ? 'Xóa lần thu' : shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
           Icons.delete_outline,
           () => confirmDeletion(e),
         ),
@@ -2948,16 +2968,11 @@ extension Panels on Home {
       ),
       onTap: () {
         close();
-        if (!b.demo && k != 'rollovers' && x['kind'] != 'card') {
+        if (k == 'receivables') {
+          loanHistory(x);
+        } else if (!b.demo && k != 'rollovers' && x['kind'] != 'card') {
           sheet(name, [
-            action(
-              'Ghi với Cú',
-              Icons.auto_awesome,
-              () => startTool(switch (k) {
-                'receivables' => 'record_loan_repayment',
-                _ => 'record_phuong_entry',
-              }, x),
-            ),
+            action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_phuong_entry', x)),
             action('Nhập thủ công', Icons.edit_outlined, () => manage(k, x)),
           ]);
         } else {
@@ -3313,6 +3328,95 @@ extension Panels on Home {
     ]);
   }
 
+  void loanHistory(J loan) {
+    final receipts = list(loan, 'receipts').reversed.toList()
+      ..sort((a, b) => (b['date'] as String).compareTo(a['date']));
+    final remaining = left(loan);
+    final shared = loan['billId'] != null;
+    final interest = total(receipts.map((r) => numOf(r['interest'])));
+    final due = loan['dueDate'] as String? ?? '';
+    final late = remaining > 0 && due.isNotEmpty && due.compareTo(iso(b.today)) < 0;
+    sheet(loan['borrower'], [
+      box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt('${shared ? "Chia hóa đơn" : "Cho vay"} · ${localDate(loan["date"])}', 13, muted),
+        if ((loan['note'] ?? '').toString().trim().isNotEmpty) txt(loan['note'], 13, muted),
+        gap(6),
+        row(txt(remaining == 0 ? 'Đã thu đủ gốc' : 'Còn phải thu'),
+            fit(cash(remaining), 20, late ? red : green)),
+        if (due.isNotEmpty && remaining > 0)
+          txt('${late ? "Quá hạn" : "Hạn thu"} ${localDate(due)}', 13, late ? red : muted),
+        gap(10),
+        row(txt('Gốc đã thu', 13, muted), fit(cash(numOf(loan['amount']) - remaining))),
+        if (interest > 0) row(txt('Lãi đã thu', 13, muted), fit(cash(interest))),
+      ]), color: bg),
+      if (!shared || remaining > 0) ...[
+        if (!b.demo) action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_loan_repayment', loan)),
+        action('Nhập thủ công', Icons.edit_outlined, () => loanReceipt(loan)),
+      ],
+      if (receipts.isNotEmpty) ...[
+        gap(8),
+        title('Lịch sử thu · ${receipts.length} lần'),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .4),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: receipts.length,
+            itemBuilder: (_, i) {
+              final e = loanReceiptEvent(loan, receipts[i]);
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: row(txt(localDate(e.day), 14), fit(signed(e.value), 15, incomeColor)),
+                subtitle: numOf(e.raw['interest']) > 0
+                    ? txt('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 12, muted)
+                    : null,
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showEvent(e),
+              );
+            },
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  J receiptOwner(J data, J loan) {
+    final row = list(data, 'receivables').where((x) => x['id'] == loan['id']).firstOrNull;
+    if (row == null || jsonEncode(row) != jsonEncode(loan)) {
+      throw 'Khoản phải thu đã thay đổi. Bạn chọn lại nhé.';
+    }
+    return row;
+  }
+
+  void loanReceipt(J loan, {J? old}) {
+    final generation = b.sessionGeneration, revision = b.revision;
+    final shared = loan['billId'] != null;
+    form(
+      '${old == null ? "Thu từ" : "Sửa lần thu từ"} ${loan["borrower"]}',
+      {'principal': shared ? 'Tiền hoàn trả' : 'Gốc thu về',
+       if (!shared || numOf(old?['interest']) > 0) 'interest': 'Lãi thực nhận'},
+      (v, date, data) {
+        if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Bạn chọn lại nhé.';
+        final row = receiptOwner(data, loan);
+        final day = iso(date);
+        if (day.compareTo(row['date']) < 0 || day.compareTo(iso(b.today)) > 0) {
+          throw 'Ngày thu phải từ ${localDate(row["date"])} đến hôm nay.';
+        }
+        final principal = numOf(v['principal']), interest = numOf(v['interest']);
+        if (principal + interest == 0) throw 'Nhập tiền gốc hoặc lãi.';
+        if (shared && interest > 0) throw 'Khoản chia hóa đơn không tính lãi.';
+        if (principal > left(row) + numOf(old?['amount'])) throw 'Vượt số còn phải thu.';
+        final values = {'amount': principal, 'interest': interest, 'date': day};
+        if (old == null) {
+          (row['receipts'] ??= []).add({...values, 'id': id()});
+        } else {
+          list(row, 'receipts').singleWhere((r) => r['id'] == old['id']).addAll(values);
+        }
+      },
+      start: old == null ? b.today : DateTime.parse(old['date']),
+      initial: {'principal': old?['amount'] ?? left(loan), 'interest': old?['interest'] ?? 0},
+    );
+  }
+
   void manage(String k, J x) {
     J item(J d) => list(d, k).firstWhere((y) => y['id'] == x['id']);
     switch (k) {
@@ -3342,17 +3446,7 @@ extension Panels on Home {
           initial: {'interest': 0, 'fee': 0},
         );
       case 'receivables':
-        form(
-          'Thu từ ${x["borrower"]}',
-          {'principal': 'Gốc thu về', 'interest': 'Lãi thực nhận'},
-          (v, t, d) {
-            v['amount'] = v.remove('principal');
-            if (v['amount'] + v['interest'] == 0) throw 'Nhập tiền gốc hoặc lãi.';
-            if (v['amount'] > left(x)) throw 'Vượt số còn phải thu.';
-            item(d)['receipts'].add({...v, 'date': iso(t), 'id': id()});
-          },
-          initial: {'principal': left(x), 'interest': 0},
-        );
+        loanReceipt(x);
       case 'phuongGroups':
         form(
           x['name'],

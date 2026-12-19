@@ -177,6 +177,33 @@ func TestRefundMonth(t *testing.T) {
 		t.Fatal("early refund accepted")
 	}
 }
+func TestReceiptChanges(t *testing.T) {
+	const today = "2026-12-19"
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{{ID: "loan", Date: "2026-12-10", Borrower: "An", Amount: 100000, Receipts: []finance.LoanReceipt{{ID: "r", Amount: 50000, Interest: 2000, Date: today}}}}
+	if err := d.CheckPaymentChanges(finance.Empty(), today); err != nil {
+		t.Fatal(err)
+	}
+	l := &d.Receivables[0]
+	l.Receipts[0].Date = "2026-12-20"
+	if d.CheckPaymentChanges(finance.Empty(), today) == nil || d.CheckPaymentChanges(d, today) != nil {
+		t.Fatal("future receipt")
+	}
+	l.Receipts[0].Date = today
+	l.BillID = "bill"
+	if d.CheckPaymentChanges(finance.Empty(), today) == nil || d.CheckPaymentChanges(d, today) != nil {
+		t.Fatal("bill interest")
+	}
+	l.Receipts[0].Interest = 0
+	if err := d.CheckPaymentChanges(finance.Empty(), today); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"loanId": "loan", "requestKey": "bill-interest", "amount": 10000.0, "interest": 2000.0}
+	if _, err := applyMCPWrite(&d, "record_loan_repayment", args, "next", today); err == nil || len(l.Receipts) != 1 {
+		t.Fatal("bill interest posted")
+	}
+}
+
 func TestLoanInterestAccounting(t *testing.T) {
 	d := finance.Empty()
 	day := "2026-12-12"

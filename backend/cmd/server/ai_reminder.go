@@ -262,6 +262,28 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		response(w, 200, result)
 	}
+	if n := len(input.Messages); input.Mode == "chat" && input.EntryTool == "" && input.Agent && !document && n >= 3 &&
+		debtChoiceNumber.MatchString(normalizedQuestion(last)) && strings.HasPrefix(input.Messages[n-2].Content, debtChoiceIntro) &&
+		strings.Contains(input.Messages[n-2].Content, ". Bạn đã trả khoản nào?") {
+		if !loadBook() {
+			return
+		}
+		label, _, _ := strings.Cut(strings.TrimPrefix(input.Messages[n-2].Content, debtChoiceIntro+" "), ". Bạn đã trả khoản nào?")
+		rows := namedDebts(d, spendKey(label), true)
+		selected := selectedDebt(rows, input.Messages, true)
+		if selected == nil {
+			if len(rows) > 1 {
+				finish(aiProposal{Message: debtChoices(rows, true)}, false)
+			} else {
+				finish(aiProposal{Message: "Danh sách khoản nợ đã thay đổi. Bạn chọn lại trong mục Nợ nhé."}, false)
+			}
+			return
+		}
+		input.EntryTool, input.Target = "record_debt_payment", selected.ID
+		financeContext = []string{"", "mcp", input.EntryTool}
+		// The number selects a loan; it is not an amount to post.
+		input.Messages[n-1].Content = "Tôi chọn khoản này cho lần trả vừa nói. Giữ nguyên các số tiền tôi đã cung cấp."
+	}
 	if input.EntryTool == "record_debt_payment" {
 		if !loadBook() {
 			return
@@ -517,11 +539,24 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
-	if match := interestQuestion.FindStringSubmatch(question); extended && match != nil {
+	interestText := question
+	var selection []aiMessage
+	if n := len(input.Messages); n >= 3 && debtChoiceNumber.MatchString(question) && strings.HasPrefix(input.Messages[n-2].Content, debtChoiceIntro) {
+		interestText = normalizedQuestion(input.Messages[n-3].Content)
+		selection = input.Messages[n-2:]
+	}
+	if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
 		if !loadBook() {
 			return
 		}
-		proposal.Message = interestReply(d, match[1], match[2] == "lãi suất" || strings.Contains(question, "%"))
+		if rows := namedDebts(d, spendKey(match[1]), true); len(rows) > 1 {
+			proposal.Message = debtChoices(rows, true)
+		}
+	} else if match := interestQuestion.FindStringSubmatch(interestText); extended && match != nil {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = interestReply(d, match[1], match[2] == "lãi suất" || strings.Contains(interestText, "%"), selection...)
 	} else if match := loanQuestion.FindStringSubmatch(question); extended && match != nil {
 		if !loadBook() {
 			return

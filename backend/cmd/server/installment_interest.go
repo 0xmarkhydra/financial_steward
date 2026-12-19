@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -187,20 +188,83 @@ func planSummary(d finance.Debt, paid paymentTotals) string {
 
 var interestQuestion = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
 
-// Resolve exact names only. A settlement request needs different terms.
-func interestReply(d finance.Data, name string, rateOnly bool) string {
-	var debt *finance.Debt
-	for i := range d.Debts {
-		v := &d.Debts[i]
-		if spendKey(v.Name) != name {
-			continue
+const debtChoiceIntro = "Có nhiều khoản cùng tên"
+
+var namedDebtPayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?(?:(?:tôi|mình|em|anh) )?(?:đã |vừa |mới )?trả (?:nợ |góp )?(.{1,100}?) (?:tổng (?:cộng )?)?[0-9]`)
+var debtChoiceNumber = regexp.MustCompile(`^(?:chọn )?(?:khoản )?(?:số |thứ )?([1-9][0-9]?)$`)
+
+func namedDebts(d finance.Data, name string, activeOnly bool) []finance.Debt {
+	var rows []finance.Debt
+	for _, v := range d.Debts {
+		if (!activeOnly || v.Balance > 0) && spendKey(v.Name) == name {
+			rows = append(rows, v)
 		}
-		if debt != nil {
-			return "Có nhiều khoản cùng tên. Bạn cho Cú biết ngày vay và số tiền gốc để phân biệt nhé."
-		}
-		debt = v
 	}
-	if debt == nil || debt.Kind == "card" {
+	return rows
+}
+
+func debtChoices(rows []finance.Debt, payment bool) string {
+	if len(rows) > 8 {
+		return "Có nhiều khoản cùng tên. Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu và dư gốc nhé."
+	}
+	question := "Bạn muốn xem khoản nào?"
+	if payment {
+		question = "Bạn đã trả khoản nào?"
+	}
+	lines := []string{debtChoiceIntro + " " + rows[0].Name + ". " + question}
+	shown := make(map[string]bool)
+	for i, v := range rows {
+		rate := debtRate(v)
+		if rate == "" {
+			rate = "Chưa rõ lãi suất"
+		}
+		date := v.CreatedAt
+		if t, err := time.Parse(time.DateOnly, date); err == nil {
+			date = t.Format("02/01/2006")
+		}
+		line := fmt.Sprintf("%s · Gốc ban đầu %s · Còn %s · %s", date, vnd(v.Original), vnd(v.Balance), rate)
+		if payment && shown[line] {
+			return "Các khoản cùng tên có thông tin giống nhau. Bạn mở mục Nợ, kiểm tra lịch sử rồi chọn Trả nợ trên đúng khoản nhé."
+		}
+		shown[line] = true
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, line))
+	}
+	return strings.Join(lines, "\n\n") + "\n\nBạn nhắn số thứ tự, ví dụ “khoản 2”."
+}
+
+// A number only refers to the exact list shown on the immediately preceding turn.
+func selectedDebt(rows []finance.Debt, messages []aiMessage, payment bool) *finance.Debt {
+	n := len(messages)
+	if len(rows) < 2 || len(rows) > 8 || n < 2 || messages[n-2].Role != "assistant" || messages[n-2].Content != debtChoices(rows, payment) {
+		return nil
+	}
+	match := debtChoiceNumber.FindStringSubmatch(normalizedQuestion(messages[n-1].Content))
+	if match == nil {
+		return nil
+	}
+	index, _ := strconv.Atoi(match[1])
+	if index > len(rows) {
+		return nil
+	}
+	return &rows[index-1]
+}
+
+func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessage) string {
+	rows := namedDebts(d, spendKey(name), false)
+	if len(rows) < 2 && len(turns) > 0 {
+		return "Danh sách khoản nợ đã thay đổi. Bạn hỏi lại theo tên khoản vay nhé."
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	debt := &rows[0]
+	if len(rows) > 1 {
+		debt = selectedDebt(rows, turns, false)
+		if debt == nil {
+			return debtChoices(rows, false)
+		}
+	}
+	if debt.Kind == "card" && !rateOnly && len(turns) == 0 {
 		return ""
 	}
 	paid := paymentsByDebt(d.Payments)[debt.ID]
@@ -215,6 +279,8 @@ func interestReply(d finance.Data, name string, rateOnly bool) string {
 		lines = append(lines, summary)
 	} else if debt.Balance <= 0 {
 		lines = append(lines, "Đã hết dư gốc. Cần đối chiếu giấy tất toán để xác định lãi và phí cuối cùng.")
+	} else if debt.Kind == "card" && !debt.InterestFree {
+		lines = append(lines, "Cần lãi suất và sao kê thẻ để đối chiếu tiền lãi.")
 	} else if !debt.InterestFree {
 		if debt.RepaymentType == "installment" {
 			lines = append(lines, "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?")

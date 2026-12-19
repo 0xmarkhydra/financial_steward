@@ -865,6 +865,17 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		args = withExpenseDefaults(prefs, call.Name, args, today)
+		if call.Name == "record_debt_payment" && call.target == "" {
+			for _, debt := range d.Debts {
+				if debt.ID == args["debtId"] {
+					rows := namedDebts(d, spendKey(debt.Name), true)
+					if len(rows) > 1 {
+						return aiProposal{Message: debtChoices(rows, true)}, nil
+					}
+					break
+				}
+			}
+		}
 		if call.Name == "record_debt_payment" && len(messages) > 0 {
 			last := normalizedQuestion(messages[len(messages)-1].Content)
 			if unclearSplit.MatchString(last) {
@@ -908,7 +919,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["date"] = payment.Date
 			for _, debt := range d.Debts {
 				if debt.ID == payment.DebtID {
-					action.Preview = []string{"Dư gốc sau khi trả: " + vnd(debt.Balance)}
+					if call.target != "" && len(namedDebts(before, spendKey(debt.Name), true)) > 1 {
+						action.Preview = append(action.Preview, debt.Name+" · Ngày bắt đầu "+debt.CreatedAt+" · Gốc ban đầu "+vnd(debt.Original))
+					}
+					action.Preview = append(action.Preview, "Dư gốc sau khi trả: "+vnd(debt.Balance))
 					if rate := debtRate(debt); rate != "" {
 						action.Preview = append(action.Preview, rate)
 					}

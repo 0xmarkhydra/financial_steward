@@ -153,6 +153,41 @@ func TestDebtProgress(t *testing.T) {
 	}
 }
 
+func TestSameNameInterestAndPayment(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "first", Name: "Shinhan", Kind: "bank", Original: 10e6, Balance: 10e6, APR: 21, DueDay: 15, CreatedAt: "2025-01-14"},
+		{ID: "second", Name: "SHINHAN", Kind: "bank", Original: 20e6, Balance: 20e6, APR: 12.5, DueDay: 20, CreatedAt: "2025-02-10"},
+	}
+	choices := interestReply(d, "shinhan", true)
+	for _, part := range []string{"14/01/2025", "10.000.000 ₫", "21%/năm", "10/02/2025", "20.000.000 ₫", "12,5%/năm"} {
+		if !strings.Contains(choices, part) {
+			t.Fatal(choices)
+		}
+	}
+	turns := []aiMessage{{"assistant", choices}, {"user", "Khoản 2"}}
+	if got := interestReply(d, "shinhan", true, turns...); got != "SHINHAN · Lãi suất: 12,5%/năm" {
+		t.Fatal(got)
+	}
+	if selectedDebt(d.Debts, turns, true) != nil {
+		t.Fatal("read choice used to pay")
+	}
+	rev := int64(1)
+	call := aiCall{Name: "record_debt_payment", revision: &rev, Arguments: `{"debtId":"first","totalPaid":2000000,"interest":300000,"fee":0}`}
+	r, err := (&server{}).runAITool(nil, session{}, d, turns, nil, call, nil, "")
+	if err != nil || r.Action != nil || !strings.Contains(r.Message, "Bạn đã trả khoản nào?") {
+		t.Fatal(err, r)
+	}
+	turns[0].Content = r.Message
+	if v := selectedDebt(d.Debts, turns, true); v == nil || v.ID != "second" {
+		t.Fatal(v)
+	}
+	d.Debts[0], d.Debts[1] = d.Debts[1], d.Debts[0]
+	if selectedDebt(d.Debts, turns, true) != nil {
+		t.Fatal("stale selection")
+	}
+}
+
 func TestScheduleAnnualRate(t *testing.T) {
 	d := finance.Debt{ID: "test", Kind: "bank", Original: 3000000, Balance: 1500000, DueDay: 31, CreatedAt: "2028-01-31", Installments: []finance.Installment{
 		{Date: "2028-02-29", Principal: 1500000, Interest: 30000, Fee: 80000},

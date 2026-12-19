@@ -121,6 +121,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 #### Mã tham chiếu sao kê (migration 022)
 
+- Nếu có cột Trạng thái giao dịch / Status, chỉ nhập khi xác định đã hoàn tất. Trạng thái trống, chờ duyệt, bị hủy hoặc chưa nhận diện: báo kiểm tra ngân hàng. Khi chọn “Ghi mới”, gom số dòng theo lý do, đếm từ 1 sau tiêu đề trong phần đang chọn. Không đưa mã giao dịch vào lời nhắc.
 - Khi nhập bảng, nhận cột Mã giao dịch, Mã GD, Mã tham chiếu, Số tham chiếu, Transaction ID hoặc Reference. Chuẩn hóa chữ hoa, giữ số 0 đầu, hỗ trợ 6–100 ký tự chữ/số ASCII và dấu chấm, gạch ngang, gạch dưới, gạch chéo. Mã trống hoặc không hợp lệ dùng kiểm tra sơ bộ. Nên định dạng mã Excel là văn bản.
 - Cột mã hợp lệ được thay bằng số dòng trước khi gửi phân loại. Không gửi mã gốc trong action; dấu băm gắn với chủ sổ và ID giao dịch, lưu cùng giao dịch PostgreSQL. Khi trùng ngày, chiều và tiền, chỉ tách các dòng có mã khác nhau và xác định được dòng nguồn. Nếu đã có dòng sổ chưa gắn mã có thể khớp thì dừng.
 - Mã duy nhất trong phạm vi một chủ sổ. Nếu hai ngân hàng dùng cùng mã, Cú yêu cầu kiểm tra thay vì ghi lần nữa. Không xác thực với hệ thống ngân hàng. Đổi ngày, số tiền hoặc xóa bản ghi không giải phóng mã; không tự phục hồi khoản đã xóa. Xóa tài khoản xóa liên kết. Các khoản trước migration không tự được gắn mã.

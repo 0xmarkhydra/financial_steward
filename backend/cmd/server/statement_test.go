@@ -183,8 +183,13 @@ func TestSelectNewStatementRows(t *testing.T) {
 	s.tagged = map[string]bool{"old": true, "edited": true}
 	s.linked = map[string]string{"REF001": "old", "REF003": "edited", "REF005": "gone"}
 	next, summary := s.newRows(d, day)
-	if len(next.rows) != 1 || next.lines[0] != 2 || next.ref(0) != "REF002" || summary != "1 dòng đã có · 8 dòng cần kiểm tra: 3, 4, 5, 6, 7, 8, 9, 10" {
+	if len(next.rows) != 1 || next.lines[0] != 2 || next.ref(0) != "REF002" || !strings.HasPrefix(summary, "1 dòng đã có · 8 dòng cần kiểm tra:") {
 		t.Fatal(next, summary)
+	}
+	for _, want := range []string{"3 (mã cũ", "4 (có thể trùng sổ)", "5 (đã xóa khỏi sổ)", "6, 7 (mã lặp trong tệp)", "8 (ngày trong tương lai)", "9, 10 (kiểm tra ngày"} {
+		if !strings.Contains(summary, want) || strings.Contains(summary, "REF") {
+			t.Fatal(summary)
+		}
 	}
 	if text := next.document(); !strings.Contains(text, "NEW") || strings.Contains(text, "REF") || strings.Count(text, "\n") != 2 {
 		t.Fatal(text)
@@ -297,5 +302,17 @@ func TestStatementNonSpendingRows(t *testing.T) {
 	broken, _ := parseStatement(malformed)
 	if broken.preflight(malformed, d) == "" || broken.preflight("Ngày giao dịch | Ghi nợ | Ghi có", d) == "" {
 		t.Fatal("malformed statement fell back to free text")
+	}
+}
+
+func TestStatementStatus(t *testing.T) {
+	d := finance.Empty()
+	for _, status := range []string{"Hủy", "Chờ duyệt", "Đang chờ xác nhận", "NOT COMPLETED", "", "IN_PROGRESS", "99", "Thành công nhưng đã hủy"} {
+		doc := "Ngày,Chi,Trạng thái giao dịch,Mã GD\n2026-12-12,50000," + status + ",BANK01\n2026-12-12,70000,Đã hạch toán,BANK02"
+		table, ok := parseStatement(doc)
+		batch, summary := table.newRows(d, "2026-12-19")
+		if !ok || len(batch.rows) != 1 || batch.ref(0) != "BANK02" || !strings.Contains(summary, "1 (chưa xác nhận thành công)") || table.preflight(doc, d) == "" || !strings.Contains(table.compare(d), "kiểm tra trạng thái") || strings.Contains(table.compare(d), "cùng số tiền") {
+			t.Fatal(status, summary, table)
+		}
 	}
 }

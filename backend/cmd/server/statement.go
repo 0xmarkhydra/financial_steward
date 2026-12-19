@@ -115,11 +115,13 @@ var sheetName = regexp.MustCompile(`^sheet[0-9]+$`)
 
 // A bank movement is not always income or an expense. Keep these rows for
 // reconciliation, but never send them to the ordinary transaction writer.
+const unconfirmedMovement = "chưa xác nhận thành công"
+
 var statementExceptions = []struct {
 	pattern *regexp.Regexp
 	reason  string
 }{
-	{regexp.MustCompile(`\b(?:pending|processing|failed|declined|rejected|reversed|unsuccessful|cancelled|canceled|cho xu ly|dang xu ly|chua thanh cong|khong thanh cong|that bai|tu choi|tam giu|da huy|bi huy|du kien)\b`), "chưa xác nhận thành công"},
+	{regexp.MustCompile(`\b(?:pending|processing|failed|declined|rejected|reversed|unsuccessful|cancelled|canceled|incomplete|not (?:completed|paid|successful)|cho (?:xu ly|duyet|xac nhan|thanh toan)|dang (?:xu ly|cho)|(?:chua|khong) (?:thanh cong|hoan tat|hoan thanh|thanh toan|duoc xu ly)|that bai|tu choi|tam giu|da huy|bi huy|du kien)\b`), unconfirmedMovement},
 	{regexp.MustCompile(`^(?:tong cong|tong thu|tong chi|tong phat sinh|so du dau ky|so du cuoi ky|opening balance|closing balance|total|subtotal)$`), "tổng hoặc số dư"},
 	{regexp.MustCompile(`\b(?:hoan tien|hoan tra giao dich|dao giao dich|refund|reversal|chargeback)\b`), "hoàn tiền, cần khoản gốc"},
 	{regexp.MustCompile(`\b(?:tra sao ke|tra no the|tra the tin dung|thanh toan sao ke|thanh toan (?:du no |sao ke )?the tin dung|thanh toan du no the|credit card payment)\b`), "trả thẻ, cần tên thẻ"},
@@ -128,7 +130,7 @@ var statementExceptions = []struct {
 }
 
 func parseStatement(doc string) (statement, bool) {
-	var result statement
+	result := statement{special: map[int]string{}}
 	doc = strings.Trim(strings.TrimPrefix(doc, "\ufeff"), " \r\n")
 	first, _, _ := strings.Cut(doc, "\n")
 	excel := sheetName.MatchString(strings.TrimSpace(first))
@@ -198,6 +200,8 @@ func parseStatement(doc string) (statement, bool) {
 			key = "kind"
 		case "mã giao dịch", "mã gd", "mã tham chiếu", "số tham chiếu", "transaction id", "reference number", "reference no", "reference", "ref no":
 			key = "ref"
+		case "trạng thái", "trạng thái giao dịch", "trạng thái gd", "tình trạng", "tình trạng giao dịch", "status", "transaction status":
+			key = "status"
 		case "tiền tệ", "currency", "loại tiền":
 			key = "currency"
 		default:
@@ -246,19 +250,23 @@ func parseStatement(doc string) (statement, bool) {
 			result.invalid = append(result.invalid, i+1)
 			continue
 		}
+		if col := cols["status"]; col != "" {
+			switch searchText(row[col]) {
+			case "thanh cong", "giao dich thanh cong", "hoan tat", "da hoan tat", "hoan thanh", "da hoan thanh", "da thanh toan", "da hach toan", "success", "successful", "completed", "posted", "paid", "settled":
+			default:
+				result.special[i+1] = unconfirmedMovement
+			}
+		}
 		for _, field := range result.fields[i+1] {
+			if result.special[i+1] != "" {
+				break
+			}
 			text := searchText(field)
 			for _, rule := range statementExceptions {
 				if rule.pattern.MatchString(text) {
-					if result.special == nil {
-						result.special = map[int]string{}
-					}
 					result.special[i+1] = rule.reason
 					break
 				}
-			}
-			if result.special[i+1] != "" {
-				break
 			}
 		}
 		result.rows = append(result.rows, m)
@@ -420,7 +428,7 @@ func (s statement) compare(d finance.Data) string {
 			untagged[m] = true
 		}
 	}
-	var candidate, ambiguous, missing, exact, conflict int
+	var candidate, ambiguous, missing, exact, conflict, unconfirmed int
 	var details []string
 	issues := 0
 	for i, m := range s.rows {
@@ -435,6 +443,9 @@ func (s statement) compare(d finance.Data) string {
 		case ref != "" && refs[ref] > 1:
 			ambiguous++
 			reason = "Mã lặp trong tệp"
+		case s.special[s.lines[i]] == unconfirmedMovement:
+			unconfirmed++
+			reason = "Chưa xác nhận thành công, kiểm tra trạng thái tại ngân hàng"
 		case found && current[id] == m:
 			exact++
 			continue
@@ -464,7 +475,7 @@ func (s statement) compare(d finance.Data) string {
 		count int
 		label string
 	}{
-		{exact, "khớp mã và dòng tiền"}, {conflict, "mã cần kiểm tra lại"}, {candidate, "có thể khớp"}, {missing, "chưa thấy"}, {ambiguous, "cần phân biệt"}, {len(s.invalid), "chưa đọc được"},
+		{exact, "khớp mã và dòng tiền"}, {conflict, "mã cần kiểm tra lại"}, {candidate, "có thể khớp"}, {missing, "chưa thấy"}, {ambiguous, "cần phân biệt"}, {unconfirmed, unconfirmedMovement}, {len(s.invalid), "chưa đọc được"},
 	} {
 		if item.count > 0 {
 			totals = append(totals, fmt.Sprintf("%d %s", item.count, item.label))
@@ -482,7 +493,7 @@ func (s statement) compare(d finance.Data) string {
 	}
 	text += "\n\nSo với sổ trên tất cả ví, chưa xác minh với ngân hàng. Số âm là tiền ra."
 	if ambiguous > 0 {
-		text += " Bạn kiểm tra giúp Cú các khoản cùng số tiền có phải những lần giao dịch khác nhau không?"
+		text += " Bạn kiểm tra lại mã giao dịch và số tiền của các dòng cần phân biệt nhé."
 	}
 	return text
 }
@@ -630,16 +641,34 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 		}
 	}
 	review := slices.Clone(s.invalid)
+	reasons := map[int]string{}
+	for _, line := range review {
+		reasons[line] = "kiểm tra ngày, số tiền, loại tiền và mã"
+	}
 	matched, remaining := 0, 0
 	for i, m := range s.rows {
 		ref := s.ref(i)
 		id, known := s.linked[ref]
+		line := s.lines[i]
 		switch {
 		case ref != "" && refs[ref] > 1:
+			reasons[line] = "mã lặp trong tệp"
+		case s.special[line] != "":
+			reasons[line] = s.special[line]
 		case known && current[id] == m:
 			matched++
 			continue
-		case known, s.special[s.lines[i]] != "", m.day > today, unknown[m] > 0, ref == "" && all[m] > 0, counts[m] > 1 && untagged[m]:
+		case known:
+			reasons[line] = "mã cũ, ngày hoặc số tiền đã đổi"
+			if _, ok := current[id]; !ok {
+				reasons[line] = "đã xóa khỏi sổ"
+			}
+		case m.day > today:
+			reasons[line] = "ngày trong tương lai"
+		case unknown[m] > 0, ref == "" && all[m] > 0:
+			reasons[line] = "có thể trùng sổ"
+		case counts[m] > 1 && untagged[m]:
+			reasons[line] = "cùng ngày và số tiền, thiếu mã"
 		default:
 			if len(next.rows) == 12 {
 				remaining++
@@ -661,17 +690,22 @@ func (s statement) newRows(d finance.Data, today string) (statement, string) {
 	if len(review) > 0 {
 		slices.Sort(review)
 		numbers := []string{}
+		groups := map[string][]string{}
+		var order []string
 		for _, line := range review[:min(12, len(review))] {
-			label := strconv.Itoa(line)
-			if reason := s.special[line]; reason != "" {
-				label += " (" + reason + ")"
+			reason := reasons[line]
+			if groups[reason] == nil {
+				order = append(order, reason)
 			}
-			numbers = append(numbers, label)
+			groups[reason] = append(groups[reason], strconv.Itoa(line))
 		}
-		if len(review) > len(numbers) {
+		for _, reason := range order {
+			numbers = append(numbers, strings.Join(groups[reason], ", ")+" ("+reason+")")
+		}
+		if len(review) > 12 {
 			numbers = append(numbers, "…")
 		}
-		parts = append(parts, fmt.Sprintf("%d dòng cần kiểm tra: %s", len(review), strings.Join(numbers, ", ")))
+		parts = append(parts, fmt.Sprintf("%d dòng cần kiểm tra: %s", len(review), strings.Join(numbers, "; ")))
 	}
 	if remaining > 0 {
 		parts = append(parts, fmt.Sprintf("Còn %d dòng mới chưa ghi. Gửi lại cùng tệp và chọn “Ghi mới” để tiếp tục.", remaining))

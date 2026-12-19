@@ -71,6 +71,11 @@ Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain servic
 
 ## Gate
 Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịch trùng tên; retry; mất mạng; quyền chỉ đọc; xuyên tenant; số dư sau sửa/xóa; lỗi tool; card mobile; kiểm thử thực tế từng MCP client. Chưa xác nhận tương thích hoặc hiệu năng. Triển khai từng PR, không đổi schema phá hủy hay deploy trước regression.
+## Trả lời nhắc nợ và khai số dư
+
+- API 19/12/2026, `5a33704`: thử AI thật với Shinhan đến hạn 2 triệu. Trả một phần 800 nghìn không lãi/phí: hỏi ngày chuyển. Không nhớ: gợi ý kiểm tra sao kê. Chưa trả: đề nghị đặt nhắc. Chỉ nói “2tr”: hỏi thực trả hay dự kiến. Chuyển chủ đề hỏi chi hôm nay: tra chi tiêu. Cả năm lượt giữ nguyên phiên bản sổ. Lịch bị xóa hoặc trùng tên, ngày và số tiền phải đối chiếu lại.
+- API `b750fae`: thử AI thật sau khi ghi chi trà sữa 60 nghìn. Khai tổng các ví và ngân hàng còn 500 nghìn bằng câu tự do: đề xuất số dư đầu ngày 560 nghìn, chưa ghi. Gửi cùng xác nhận hai lần chỉ tăng một phiên bản. Hỏi lại số dư được 500 nghìn. Đã xóa tài khoản thử.
+
 ## Hạn mức chi thực tế
 
 - “Nhắc tôi khi chi ăn uống quá 150k mỗi ngày”, “Xem hạn mức chi tiêu”, “Tắt nhắc ăn uống mỗi ngày”. Tối đa 12 hạn mức mỗi tài khoản. Nhắc trong ứng dụng khi ghi vượt, không gửi push. Đúng bằng hạn mức chưa cảnh báo; sửa giảm rồi vượt lại không nhắc lần hai trong kỳ.

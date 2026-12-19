@@ -83,6 +83,7 @@
 
 ## Code Push cho Cú (từ 1.0.0+33)
 
+- 19/12/2026: stable 121 iOS và Android cho `1.0.0+34` (`2f13570`, main `d001af7`). Tăng tương phản thanh trạng thái màn đăng nhập, giữ ảnh chờ khi đang gửi và chặn thao tác lặp. 187 kiểm thử Flutter bản 34 và 193 trên main đạt. Chưa bao gồm quét thư mục Android.
 - 19/12/2026: iOS stable 120 cho `1.0.0+34` (`dda5422`), main `9f7bfa9`. Hỏi đúng ảnh trong lô, chọn theo số, loại trạng thái chưa hoàn tất và tiền VND dạng tiền tố có phần lẻ khác 0. Android giữ 119 vì không có hàng đợi PhotoKit. 187 kiểm thử Flutter bản 34 đạt; cần kiểm tra tải bản vá, ảnh thật và đăng nhập trên iPhone. Shorebird báo khác biệt nhị phân CwlCatchException và GTMAppAuth, mã native và tài nguyên không đổi so với nền.
 - 19/12/2026: iOS và Android stable 119 cho `1.0.0+34` (`5c20e59`), API và web `f3ba44f`. Lưu phí cố định mỗi kỳ, tính và hiển thị %/năm nhất quán cả khi kỳ cuối khác. Kiểm tra sau lưu trên API: 50 triệu, 29 kỳ 2 triệu, kỳ cuối 1 triệu, mỗi kỳ đã gồm 50.000 phí, lãi 7,5 triệu, ≈ 11,30%/năm.
 

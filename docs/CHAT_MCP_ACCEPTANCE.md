@@ -139,6 +139,8 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 ### Đo AI trên dữ liệu thử · 19/12/2026
 
+19/12/2026 · API staging `dd365df`: gửi riêng từng tin cùng conversationId, không gửi lại lịch sử: “Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?” → “Kỳ cuối trả 1 triệu” → “phí 50k/tháng” → “đã gồm”. Kết quả: 59 triệu tổng trả, 1,5 triệu phí, 7,5 triệu lãi, 11,30%/năm trên dư nợ giảm dần. Không có thao tác ghi, revision không đổi. Đã xóa tài khoản mẫu, token trả 401.
+
 Chạy TestLiveSteward với bộ lọc `-run '^TestLiveSteward$/(minimum|installment|batch)$'`. Ba lượt: hỏi lại khi thiếu kỳ trả góp, đề xuất Shinhan 30 kỳ, ghi ba khoản cùng lúc. Cả ba đúng loại thao tác, một câu hỏi lại, p95 9,86 giây (chỉ 3 mẫu, chính là giá trị lớn nhất). 3/3 lần gọi có usage: 42.962 token vào, trong đó 17.664 cache, 199 token ra. Chưa có đơn giá của dịch vụ đang dùng. Không suy rộng thành độ chính xác hay chi phí của toàn bộ chat.
 
 ### Tra giao dịch lịch sử

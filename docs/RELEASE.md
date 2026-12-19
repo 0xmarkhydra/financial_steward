@@ -131,7 +131,7 @@ Dùng bundletool 1.18.3, llvm-readelf trong NDK, keytool và jarsigner. Chỉ đ
 - [x] [Chính sách quyền riêng tư](https://quan-gia.codelocal.cloud/help.html#privacy) và [hướng dẫn xóa tài khoản](https://quan-gia.codelocal.cloud/help.html#delete) công khai. Cài đặt → Hỗ trợ và quyền riêng tư. Đối chiếu nhãn trên từng kho riêng.
 - [ ] Điều khoản sử dụng, liên hệ hỗ trợ, hiển thị thông báo về kế hoạch trả nợ chỉ mang tính mô phỏng.
 - [ ] Thử chuyển phát email xác minh và khôi phục trên môi trường phát hành.
-- [ ] App icon PNG / adaptive icon đủ kích thước theo Apple/Google.
+- [x] Kiểm tra nguồn bằng `python3 scripts/check-app-metadata.py`: tên cài đặt, ID ứng dụng, PNG iOS theo catalog (gồm 1024 RGB), Android 48–192 px và lớp trước 432 px, icon web và trang hỗ trợ. Chưa kiểm tra hiển thị sau cài đặt hoặc ảnh tải lên kho.
 - [ ] Test crash/performance trên mobile, accessibility và nội dung ở vùng tai thỏ/safe area.
-- [ ] CI release kiểm tra build, test, ký app và store metadata.
+- [ ] CI release kiểm tra build, test, ký app và store metadata. Đã thêm kiểm tra nguồn vào Quality checks. Ngày 19/12/2026, [GitHub Actions](https://github.com/0xmarkhydra/financial_steward/actions/runs/50461761140) không khởi chạy do tài khoản bị khóa thanh toán. Chạy cục bộ, kiểm tra chữ ký IPA/AAB riêng; không đưa khóa ký vào repo.
 - [ ] Xác nhận app đủ tính năng, không phải trang web tối giản được đóng gói nguyên trạng; reviewer có thể yêu cầu cải thiện.

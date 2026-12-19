@@ -39,6 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: App identity, icon dimensions and support page
+        run: python3 scripts/check-app-metadata.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

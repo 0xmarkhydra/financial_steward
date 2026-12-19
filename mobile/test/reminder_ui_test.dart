@@ -586,11 +586,33 @@ void main() {
     expect(find.text('Thêm lời nhắc'), findsOneWidget);
   });
 
-  testWidgets('chỉ xin quyền và lập lịch iPhone sau khi người dùng bật', (
+  testWidgets('Android 34 không có kênh đặt lịch vẫn kiểm tra phiên đăng nhập', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('cloud.financialsteward.app/notifications');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async {
+      throw MissingPluginException();
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await Book.detectNotifications();
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: ReminderTestDevice());
+    expect(book.supportsNotifications, isFalse);
+    expect(book.supportsPhotoScan, isFalse);
+    expect(book.canRestore, isTrue);
+    expect(await book.restoreSession(), isFalse);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+  testWidgets('chỉ xin quyền và lập lịch $platform sau khi người dùng bật', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    debugDefaultTargetPlatformOverride = platform;
+    addTearDown(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await Book.detectNotifications();
+      debugDefaultTargetPlatformOverride = null;
+    });
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -601,6 +623,7 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
+      if (call.method == 'supported') return true;
       calls.add(call);
       if (call.method == 'bind') return true;
       if (call.method == 'status') {
@@ -622,6 +645,7 @@ void main() {
         null,
       ),
     );
+    await Book.detectNotifications();
     final book = Book(
       web: false,
       apiUrl: 'https://api.example.test',
@@ -650,10 +674,11 @@ void main() {
       book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       home.active = true;
     });
+    expect(book.supportsPhotoScan, platform == TargetPlatform.iOS);
     home.personalReminders();
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.method == 'enable'), isEmpty);
-    await tester.tap(find.text('Bật thông báo iPhone'));
+    await tester.tap(find.text('Bật thông báo ${book.notificationDevice}'));
     await tester.pumpAndSettle();
     final scheduled = calls.singleWhere((call) => call.method == 'replace');
     expect(scheduled.arguments['owner'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -673,6 +698,7 @@ void main() {
     expect(find.textContaining('chỉ cập nhật khi mở ứng dụng'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
+  }
 
   testWidgets('quyền bị từ chối không mời xin lại bằng nút bật', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;

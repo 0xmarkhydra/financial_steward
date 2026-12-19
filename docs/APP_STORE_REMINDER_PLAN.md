@@ -7,7 +7,7 @@ Không đưa dữ liệu thật, khóa API hay chứng chỉ vào Git.
 - API và web Railway staging đã triển khai. Kiểm tra HTTP với tài khoản tạm trên API công khai: cookie web, chặn nhầm tài khoản, gửi lại không trùng, lịch tháng 31/1 → 28/2 → 31/3, sửa và xóa có kiểm tra phiên bản đều đạt. Tài khoản tạm đã xóa. Chưa chứng minh giao thông báo trên thiết bị.
 - Bản 1.0.0+34 có CodePush stable iOS #101 và Android #100. Flutter 172/172; Go với PostgreSQL tạm và go vet đạt. CodePush không thay thế xét duyệt trên cửa hàng.
 - ChatGPT: máy chủ công bố 4 công cụ lời nhắc trong 51 công cụ. Quyền riêng `reminders:manage` không tự thêm cho phiên cũ khi làm mới danh sách. Xem [hướng dẫn kiểm tra](CHATGPT_MCP_OAUTH.md). Cần kiểm tra trong phiên ChatGPT mới được cấp quyền và Claude.
-- Chưa nghiệm thu thông báo cục bộ trên iPhone thật. Android chưa có thông báo hệ thống. Chưa có tiến trình gửi APNs. Các tiêu chí nghiệm thu cuối tài liệu vẫn áp dụng.
+- Chưa nghiệm thu thông báo cục bộ trên iPhone thật. Android 34 chưa có thông báo hệ thống. Mã native cho bản tiếp theo đã thử trên máy ảo Android 15 (API 35), bằng entrypoint kiểm tra với dữ liệu giả và quyền thông báo cấp qua adb: mặc định tắt, từ chối thay lịch từ phiên cũ, gom hai lịch trùng giờ sau khi tiến trình bị dừng. Receiver chạy lúc 09:23:25 cho lịch 09:23:10, thông báo PRIVATE không chứa tiêu đề hay số tiền. AlarmManager không bảo đảm chính xác từng phút. Cần thử hộp thoại quyền, khởi động lại, tiết kiệm pin và thiết bị thật trước khi phát hành. Chưa có tiến trình gửi APNs. Các tiêu chí nghiệm thu cuối tài liệu vẫn áp dụng.
 
 ## Lịch sử — 13/12/2026
 

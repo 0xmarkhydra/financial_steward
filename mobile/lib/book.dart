@@ -234,7 +234,26 @@ class Book {
       generation == _sessionGeneration && userId == owner && !demo;
   bool get canRestore =>
       (web || nativeSession) && apiUrl.startsWith('https://');
-  bool get supportsNotifications =>
+  static bool _androidReminders = false;
+  static Future<void> detectNotifications() async {
+    _androidReminders = false;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      _androidReminders = await _notifications.invokeMethod<bool>('supported')
+          .timeout(const Duration(seconds: 2)) == true;
+    } on MissingPluginException {
+      // ponytail: Android build 34 lacks the native scheduler. Drop probe after retirement.
+    } on PlatformException {
+      // Notification failure must not prevent login.
+    } on TimeoutException {
+      // Retry on next launch.
+    }
+  }
+
+  bool get supportsNotifications => nativeSession && !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS || _androidReminders);
+  String get notificationDevice => _androidReminders ? 'Android' : 'iPhone';
+  bool get supportsPhotoScan =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && nativeSession;
 
   String get notificationLease {
@@ -301,9 +320,9 @@ class Book {
       try {
         await clearNotifications(owner, lease: lease);
       } catch (_) {
-        throw const SessionApiError(
+        throw SessionApiError(
           401,
-          'Phiên đăng nhập hết hạn. Không thể xóa thông báo cũ; hãy tắt thông báo trong Cài đặt iPhone.',
+          'Phiên đăng nhập hết hạn. Không thể xóa thông báo cũ; hãy tắt thông báo trong Cài đặt $notificationDevice.',
         );
       }
       throw const SessionApiError(
@@ -363,7 +382,7 @@ class Book {
       'reminders': reminders,
     });
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
-    if (result != true) throw 'Chưa thể xác nhận lịch thông báo trên iPhone.';
+    if (result != true) throw 'Chưa thể xác nhận lịch thông báo trên $notificationDevice.';
     if (epoch != _reminderEpoch) return retry();
     return total;
   }
@@ -1007,7 +1026,7 @@ class Book {
                   if (generation != _sessionGeneration ||
                       await device.read(apiUrl) != _savedRecord) return false;
                   if (supportsNotifications && savedOwner == null) {
-                    throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt iPhone trước khi đăng nhập lại.';
+                    throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt $notificationDevice trước khi đăng nhập lại.';
                   }
                   if (savedOwner != null && savedLease != null) {
                     await clearNotifications(savedOwner, lease: savedLease);

@@ -40,7 +40,11 @@ part 'voice.dart';
 part 'receipts.dart';
 part 'receipt_cards.dart';
 
-void main() => runApp(const Steward());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Book.detectNotifications();
+  runApp(const Steward());
+}
 
 class Steward extends StatefulWidget {
   const Steward({super.key});
@@ -3139,7 +3143,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
-          if (!b.demo && b.supportsNotifications && !compact && !dictating &&
+          if (!b.demo && b.supportsPhotoScan && !compact && !dictating &&
               entryScope == null && entryDay == null && chatFiles.isEmpty && !aiBusy)
             photoBar(),
           if (scanning)

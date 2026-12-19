@@ -781,7 +781,7 @@ extension Panels on Home {
             ? 'Khóa khi mở lại hoặc sau 5 phút không thao tác'
             : b.remembered ? 'Đã ghi nhớ đăng nhập trên máy này' : 'Bảo vệ phiên đăng nhập trên thiết bị',
       ),
-    if (b.supportsNotifications && !b.demo)
+    if (b.supportsPhotoScan && !b.demo)
       action(
         'Ảnh trên iPhone',
         Icons.photo_library_outlined,
@@ -791,7 +791,7 @@ extension Panels on Home {
     action('Nhắc hạn', Icons.notifications_none, reminders),
     if (b.supportsNotifications && !b.demo)
       action(
-        'Thông báo iPhone',
+        'Thông báo ${b.notificationDevice}',
         Icons.notifications_outlined,
         () => notificationSettings(),
       ),
@@ -817,7 +817,7 @@ extension Panels on Home {
       final enabled = prefs.getBool(key) ?? true;
       final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
         title: Text(enabled ? 'Tắt câu hỏi chủ động?' : 'Bật câu hỏi chủ động?'),
-        content: const Text('Cú hỏi tối đa 3 lần/ngày trong chat. Nếu đã bật thông báo iPhone, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
+        content: const Text('Cú hỏi tối đa 3 lần/ngày trong chat. Nếu đã bật thông báo trên máy, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Quay lại')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(enabled ? 'Tắt' : 'Bật')),
@@ -1084,7 +1084,7 @@ extension Panels on Home {
           if (notificationError != null) txt(notificationError, 14, red),
           if (notificationExpired)
             action(
-              'Thử tắt thông báo iPhone',
+              'Thử tắt thông báo ${b.notificationDevice}',
               Icons.notifications_off_outlined,
               () => changeNotifications(false),
             )
@@ -1093,7 +1093,7 @@ extension Panels on Home {
           else ...[
             if (notification['permission'] == 'denied')
               txt(
-                'Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.',
+                'Thông báo đang bị từ chối. Hãy bật trong Cài đặt ${b.notificationDevice}.',
                 14,
                 muted,
               ),
@@ -1111,13 +1111,13 @@ extension Panels on Home {
                   muted,
                 ),
               action(
-                'Tắt thông báo iPhone',
+                'Tắt thông báo ${b.notificationDevice}',
                 Icons.notifications_off_outlined,
                 () => changeNotifications(false),
               ),
             ] else if (notification['permission'] != 'denied')
               action(
-                'Bật thông báo iPhone',
+                'Bật thông báo ${b.notificationDevice}',
                 Icons.notifications_active_outlined,
                 () => changeNotifications(true),
               ),
@@ -1172,7 +1172,9 @@ extension Panels on Home {
     if (!mounted || !b.isReminderSession(generation, owner)) return;
     var syncing = sync, started = false, syncExpired = false;
     String? syncError;
-    sheet('Thông báo iPhone', [
+    sheet('Thông báo ${b.notificationDevice}', [
+      if (defaultTargetPlatform == TargetPlatform.android)
+        txt('Android có thể báo trễ khi tiết kiệm pin. Mở Cú để cập nhật 50 lời nhắc gần nhất.', 14, muted),
       StatefulBuilder(
         builder: (context, refresh) {
           if (syncing && !started) {
@@ -1206,14 +1208,14 @@ extension Panels on Home {
               if (syncError != null) txt(syncError!, 14, red),
               if (syncExpired)
                 action(
-                  'Thử tắt thông báo iPhone',
+                  'Thử tắt thông báo ${b.notificationDevice}',
                   Icons.notifications_off_outlined,
                   () => changeNotifications(false, fromSettings: true),
                 )
               else ...[
                 if (notification['permission'] == 'denied')
                   txt(
-                    'Thông báo đang bị từ chối. Hãy bật trong Cài đặt iPhone.',
+                    'Thông báo đang bị từ chối. Hãy bật trong Cài đặt ${b.notificationDevice}.',
                     14,
                     muted,
                   ),
@@ -1225,13 +1227,13 @@ extension Panels on Home {
                       muted,
                     ),
                   action(
-                    'Tắt thông báo iPhone',
+                    'Tắt thông báo ${b.notificationDevice}',
                     Icons.notifications_off_outlined,
                     () => changeNotifications(false, fromSettings: true),
                   ),
                 ] else if (notification['permission'] != 'denied')
                   action(
-                    'Bật thông báo iPhone',
+                    'Bật thông báo ${b.notificationDevice}',
                     Icons.notifications_active_outlined,
                     () => changeNotifications(true, fromSettings: true),
                   ),

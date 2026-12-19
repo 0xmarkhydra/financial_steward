@@ -34,7 +34,7 @@ extension Attachments on Home {
       if (!b.demo)
         action('Dán email ngân hàng', Icons.content_paste_rounded,
             () => pick(bankEmailSheet), 'Đọc trên máy · Không truy cập hộp thư'),
-      if (b.supportsNotifications && !b.demo)
+      if (b.supportsPhotoScan && !b.demo)
         action(
           receipts['cursor'] == null
               ? 'Nhận diện ảnh thanh toán'

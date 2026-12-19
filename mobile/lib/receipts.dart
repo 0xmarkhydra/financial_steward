@@ -115,7 +115,7 @@ extension Receipts on Home {
   }
 
   Future<void> scanPhotos({bool todayOnly = false, bool retry = false}) async {
-    if (!b.supportsNotifications ||
+    if (!b.supportsPhotoScan ||
         b.demo ||
         !active ||
         deviceLocked ||

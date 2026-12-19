@@ -11,9 +11,37 @@ import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 
 class MainActivity : FlutterFragmentActivity() {
+    private var permissionResult: ((Boolean) -> Unit)? = null
+    private val requestNotifications = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val callback = permissionResult
+        permissionResult = null
+        callback?.invoke(granted)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val reminders = LocalReminders(applicationContext)
+        MethodChannel(messenger, "cloud.financialsteward.app/notifications")
+            .setMethodCallHandler { call, result ->
+                fun handle(granted: Boolean? = null) {
+                    try {
+                        if (call.method == "enable" && granted == null &&
+                            Build.VERSION.SDK_INT >= 33 && reminders.canRequest(call)) {
+                            check(permissionResult == null)
+                            permissionResult = { handle(it) }
+                            requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            return
+                        }
+                        result.success(reminders.handle(call, granted))
+                    } catch (_: Exception) {
+                        result.error("notifications", "Không thể cập nhật thông báo.", null)
+                    }
+                }
+                handle()
+            }
         MethodChannel(
             messenger, "cloud.financialsteward.app/receipts",
             StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue()

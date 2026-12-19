@@ -31,7 +31,7 @@ class NoDevice extends DeviceSession {
 class PhotoBook extends Book {
   PhotoBook(): super(web:false, apiUrl:'https://api.example.test',deviceSession:NoDevice());
   @override
-  bool get supportsNotifications => true;
+  bool get supportsPhotoScan => true;
 }
 
 class ChatDevice extends DeviceSession {

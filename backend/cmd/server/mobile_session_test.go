@@ -46,7 +46,22 @@ func TestMobileRotation(t *testing.T) {
 	}
 	exec("UPDATE sessions SET access_expires_at=now()-interval '1 minute'")
 	call(401, "GET", "me", access, "")
-	next := refresh(200, first)
+	retry := func(status int, v map[string]json.RawMessage, key string) map[string]json.RawMessage {
+		body, _ := json.Marshal(map[string]any{"refreshToken": v["refreshToken"], "retryKey": key})
+		return call(status, "POST", "auth/refresh", "", string(body))
+	}
+	const key = "009ecf3d-ce57-48a5-a614-61f73dcf5e51"
+	retry(400, first, "invalid")
+	next := retry(200, first, key)
+	replayed := retry(200, first, key)
+	for _, k := range []string{"token", "refreshToken"} {
+		if field(next, k) != field(replayed, k) {
+			t.Fatal("duplicate rotation")
+		}
+	}
+	retry(401, first, "009ecf3d-ce57-48a5-a614-61f73dcf5e52")
+	exec("UPDATE sessions SET access_expires_at=now()+interval '14 minutes'")
+	retry(401, first, key)
 	refresh(401, first)
 	token := field(next, "token")
 	call(200, "GET", "me", token, "")
@@ -66,13 +81,17 @@ func TestMobileRotation(t *testing.T) {
 	call(404, "DELETE", "auth/devices/"+rows[1].ID, token, "")
 	call(200, "DELETE", "auth/devices/"+rows[0].ID, token, "")
 	refresh(401, other)
+	next = retry(200, next, key)
+	retry(401, first, key)
+	token = field(next, "token")
 	call(200, "POST", "auth/logout", token, "")
+	retry(401, replayed, key)
 	refresh(401, next)
 	expired := call(200, "POST", "auth/login", "", creds)
 	exec("UPDATE sessions SET expires_at=now()-interval '1 minute'")
 	refresh(401, expired)
 	last := call(200, "POST", "auth/login", "", creds)
-	current := field(last, "token")
+	current := field(retry(200, last, key), "token")
 	legacy := call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-001"}`)
 	exec(`INSERT INTO mcp_oauth_clients VALUES ('client','test','[]')`)
 	exec(`INSERT INTO mcp_oauth_codes SELECT 'code',id,'client','uri','challenge','read','resource',now()+interval '5 minutes' FROM users`)
@@ -82,6 +101,7 @@ func TestMobileRotation(t *testing.T) {
 	call(200, "GET", "me", current, "")
 	call(200, "POST", "auth/password", current, `{"password":"Test-Only-Password-001","newPassword":"Test-Only-Password-002"}`)
 	refresh(401, last)
+	retry(401, last, key)
 	call(401, "GET", "me", field(legacy, "token"), "")
 	call(401, "POST", "auth/login", "", creds)
 	fresh := call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-002"}`)

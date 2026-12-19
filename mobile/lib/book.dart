@@ -536,6 +536,7 @@ class Book {
     'locked': locked,
     'token': access,
     'refreshToken': refresh,
+    'retryKey': _secureUuid(),
     'owner': owner,
     'lease': lease,
     'renewAt': renewAt.toIso8601String(),
@@ -564,22 +565,37 @@ class Book {
       if (remembered && (saved == null || await device.read(apiUrl) != saved))
         throw 'Phiên đã thay đổi.';
       if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
-      final result = await _send(
+      final record = remembered ? jsonDecode(saved!) as J : null;
+      final retryKey = record?['retryKey'] as String? ?? _secureUuid();
+      if (record != null && record['retryKey'] == null) {
+        final pending = jsonEncode({...record, 'retryKey': retryKey});
+        await device.write(apiUrl, pending);
+        if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+        _savedRecord = pending;
+      }
+      Future<J> rotate() => _send(
         'auth/refresh',
         method: 'POST',
-        body: {'refreshToken': secret},
+        body: {'refreshToken': secret, 'retryKey': retryKey},
       );
+      J result;
+      try {
+        result = await rotate();
+      } catch (e) {
+        if (generation != _sessionGeneration ||
+            !(e is http.ClientException || e is TimeoutException || e is FormatException ||
+              e is SessionApiError && const [502, 503, 504].contains(e.status))) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+        result = await rotate();
+      }
       if (generation != _sessionGeneration || token != used)
         throw 'Phiên đã thay đổi.';
       final renewAt = _renewTime(result);
       final access = result['token'] as String,
           refresh = result['refreshToken'] as String;
-      final record = remembered ? jsonDecode(saved!) as J : null;
       final owner = record?['owner'] ?? userId;
       if (result['user']?['id'] != owner) throw 'Tài khoản đã thay đổi.';
-      token = access;
-      _refreshToken = refresh;
-      _renewAt = renewAt;
       if (record != null) {
         final updated = _record(
           access,
@@ -593,6 +609,9 @@ class Book {
         if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
         _savedRecord = updated;
       }
+      token = access;
+      _refreshToken = refresh;
+      _renewAt = renewAt;
     }).whenComplete(() {
       if (generation == _sessionGeneration) _renewal = null;
     });

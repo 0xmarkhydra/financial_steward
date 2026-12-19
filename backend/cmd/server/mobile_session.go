@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"time"
@@ -48,32 +49,49 @@ func createSession(ctx context.Context, db interface {
 func (a *server) refreshMobile(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Refresh string `json:"refreshToken"`
+		Retry   string `json:"retryKey"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	if len(in.Refresh) != 43 || r.Header.Get(webAuthHeader) != "" || r.Header.Get("Authorization") != "" {
+	if len(in.Refresh) != 43 || (in.Retry != "" && !validReminderUUID(in.Retry)) || r.Header.Get(webAuthHeader) != "" || r.Header.Get("Authorization") != "" {
 		fail(w, 400, "Yêu cầu gia hạn không hợp lệ.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	old := sha256.Sum256([]byte(in.Refresh))
-	access, ah, err := token()
+	nonce, _, err := token()
 	if err != nil {
 		fail(w, 500, "Không thể gia hạn.")
 		return
 	}
-	refresh, rh, err := token()
-	if err != nil {
-		fail(w, 500, "Không thể gia hạn.")
-		return
+	// A lost response may be retried with the original per-request secret for 45s.
+	// Reproduce the same pair without persisting either plaintext credential.
+	pair := in.Refresh + in.Retry
+	derive := func(kind string) string {
+		mac := hmac.New(sha256.New, []byte(pair))
+		mac.Write([]byte(kind + ":" + nonce))
+		return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	}
+	access, refresh := derive("access"), derive("refresh")
 	var u user
+	var retryHash *string
+	if in.Retry != "" {
+		h := oauthHash("retry:" + pair)
+		retryHash = &h
+	}
 	err = a.db.QueryRowContext(ctx, `UPDATE sessions s SET access_hash=$2,refresh_hash=$3,
+ retry_hash=$4,retry_nonce=$5,
  access_expires_at=now()+interval '15 minutes',expires_at=now()+interval '90 days'
  FROM users u WHERE u.id=s.user_id AND s.refresh_hash=$1 AND s.expires_at>now()
- RETURNING u.id,u.email`, hex.EncodeToString(old[:]), ah, rh).Scan(&u.ID, &u.Email)
+ RETURNING u.id,u.email`, oauthHash(in.Refresh), oauthHash(access), oauthHash(refresh), retryHash, nonce).Scan(&u.ID, &u.Email)
+	if errors.Is(err, sql.ErrNoRows) && in.Retry != "" {
+		err = a.db.QueryRowContext(ctx, `SELECT u.id,u.email,s.retry_nonce FROM sessions s JOIN users u ON u.id=s.user_id
+			WHERE s.retry_hash=$1 AND s.expires_at>now() AND s.access_expires_at>now()+interval '15 minutes'-interval '45 seconds'`, oauthHash("retry:"+pair)).Scan(&u.ID, &u.Email, &nonce)
+		if err == nil {
+			access, refresh = derive("access"), derive("refresh")
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 401, "Phiên đăng nhập đã hết hạn.")
 		return

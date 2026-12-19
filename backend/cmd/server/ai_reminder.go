@@ -656,6 +656,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	} else if answer := fullTermAnswer(input.Messages); extended && answer != "" {
 		proposal.Message = answer
 		lookupTool = "estimate_installment_interest"
+	} else if extended && savedQuote.MatchString(interestText) {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = quoteFollowUp(d, input.Messages)
+		lookupTool = "estimate_installment_interest"
 	} else if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
 		if !loadBook() {
 			return

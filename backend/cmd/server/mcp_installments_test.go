@@ -533,3 +533,40 @@ func TestStandaloneQuoteFees(t *testing.T) {
 		t.Fatal("replayed fees against another principal")
 	}
 }
+
+func TestDebtCardRate(t *testing.T) {
+	d := finance.Empty()
+	debt := finance.Debt{ID: "a", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 70e6, Balance: 50e6, CreatedAt: "2026-01-01"}
+	d.Debts = []finance.Debt{debt}
+	const start = "Tính lãi và %/năm cho khoản Shinhan đã lưu. Còn "
+	ask := func(text string) string { return quoteFollowUp(d, []aiMessage{{"user", start + text}}) }
+	if got := ask("30 tháng mỗi tháng 2 triệu không phí"); !strings.Contains(got, "14,63%/năm") || !strings.Contains(got, "10.000.000") {
+		t.Fatal(got)
+	}
+	if got := ask("30 kỳ, tối thiểu 2 triệu"); !strings.HasSuffix(got, quotePrompt) {
+		t.Fatal(got)
+	}
+	const terms = "30 kỳ, 2tr/tháng"
+	turns := []aiMessage{{"user", start + terms}, {"assistant", ask(terms)}, {"user", "không phí"}}
+	if got := quoteFollowUp(d, turns); !strings.Contains(got, "14,63%/năm") {
+		t.Fatal(got)
+	}
+	d.Debts[0].Balance = 48e6
+	if got := quoteFollowUp(d, turns); got != "" {
+		t.Fatal(got)
+	}
+	debt.ID = "b"
+	d.Debts = append(d.Debts, debt)
+	list := ask(terms + ", không phí")
+	if !strings.HasPrefix(list, debtChoiceIntro) {
+		t.Fatal(list)
+	}
+	if got := quoteFollowUp(d, []aiMessage{{"user", start + terms + ", không phí"}, {"assistant", list}, {"user", "khoản 2"}}); !strings.Contains(got, "14,63%/năm") {
+		t.Fatal(got)
+	}
+	d.Debts[1].InterestFree = true
+	d.Debts = d.Debts[1:]
+	if got := ask(terms); !strings.Contains(got, "0%/năm") {
+		t.Fatal(got)
+	}
+}

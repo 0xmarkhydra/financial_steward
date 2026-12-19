@@ -574,20 +574,60 @@ func quoteField(part string, askingFees bool) (string, float64, bool) {
 	return key, value, ok && (value > 0 || key == "includedFees")
 }
 
+// The mobile debt card pre-fills this request. Its name is a lookup key,
+// never a source of principal or permission to update a debt.
+var savedQuote = regexp.MustCompile(`^tính lãi và %/năm cho khoản (.{1,100}) đã lưu[.] còn(?: (.*))?$`)
+var monthlyTerms = regexp.MustCompile(`^([0-9]{1,3} (?:tháng|kỳ))[,;]? mỗi (?:tháng|kỳ) (?:trả )?(.+?)(?:[,;]? (không phí|không có phí))?$`)
+
+func cardQuote(d finance.Data, match []string, selection, rest []aiMessage) string {
+	rows := namedDebts(currentDebts(d, time.Now().In(spendZone).Format(time.DateOnly)), spendKey(match[1]), false)
+	if len(rows) == 0 {
+		return "Không tìm thấy khoản này. Bạn mở lại mục Nợ để chọn khoản cần tính nhé."
+	}
+	if len(rows) == 1 && len(selection) > 0 {
+		return "Danh sách khoản nợ đã thay đổi. Bạn chọn lại khoản cần tính nhé."
+	}
+	v := &rows[0]
+	if len(rows) > 1 {
+		v = selectedDebt(rows, selection, viewDebt)
+		if v == nil {
+			return debtChoices(rows, viewDebt)
+		}
+	}
+	if v.Balance <= 0 || v.Kind == "card" || v.RepaymentType != "installment" || v.FixedPlan != nil || len(v.Installments) > 0 || debtRate(*v) != "" {
+		return interestReply(d, v.Name, true, selection...)
+	}
+	prefix := v.Name + " · Dư gốc **" + vnd(v.Balance) + "**\n"
+	args := map[string]any{"amount": v.Balance}
+	if match[2] == "" || strings.Contains(match[2], "tối thiểu") {
+		return continueQuote(rest, args, prefix, prefix+quotePrompt)
+	}
+	// Feed the pre-filled answer through the same validation as a typed reply.
+	turns := append([]aiMessage{{"assistant", quotePrompt}, {"user", match[2]}}, rest...)
+	return continueQuote(turns, args, prefix, quotePrompt)
+}
+
 // Replay only consecutive replies to our own quote. Re-read principal from
 // the ledger, never from a chat message. No mutation or payment proposal.
 func quoteFollowUp(d finance.Data, turns []aiMessage) string {
-	i := len(turns) - 2
-	// Count, payment, last payment, fee and whether the fee is included.
-	start := max(1, len(turns)-10)
+	i := len(turns) - 1
+	start := max(0, len(turns)-11)
 	for ; i >= start; i -= 2 {
-		if strings.HasSuffix(turns[i].Content, quotePrompt) {
+		request, selection := debtRequest(turns[:i+1])
+		if match := savedQuote.FindStringSubmatch(normalizedQuestion(request)); match != nil {
+			return cardQuote(d, match, selection, turns[i+1:])
+		}
+		if i == 0 || turns[i-1].Role != "assistant" || !strings.Contains(turns[i-1].Content, " · Dư gốc **") {
+			return ""
+		}
+		if strings.HasSuffix(turns[i-1].Content, quotePrompt) && (i < 2 || !savedQuote.MatchString(normalizedQuestion(turns[i-2].Content))) {
 			break
 		}
 	}
 	if i < start {
 		return ""
 	}
+	i--
 	m := debtAnswer.FindStringSubmatch(turns[i].Content)
 	if m == nil || m[2] == "" {
 		return ""
@@ -620,6 +660,12 @@ func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string)
 			}
 		} else {
 			askingFees := strings.HasSuffix(reply, feePrompt)
+			if m := monthlyTerms.FindStringSubmatch(answer); !askingFees && m != nil {
+				answer = m[1] + ", " + m[2]
+				if m[3] != "" {
+					answer += ", " + m[3]
+				}
+			}
 			for _, part := range strings.Split(answer, ", ") {
 				key, value, ok := quoteField(part, askingFees)
 				if !ok || args[key] != nil {

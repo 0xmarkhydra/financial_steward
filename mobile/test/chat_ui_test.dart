@@ -1258,6 +1258,7 @@ void main() {
     t.view.physicalSize = const Size(393, 852);
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
+    final bodies = <J>[];
     final sent = <String>[];
     var writes = 0;
     J action = {
@@ -1282,8 +1283,14 @@ void main() {
         }), 200, headers: {'content-type':'application/json; charset=utf-8'});
       }
       expect(body['mode'], 'chat');
+      bodies.add(body);
       sent.add(body['messages'].last['content']);
-      return http.Response(jsonEncode({'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      final report = sent.last == 'Báo cáo tháng này';
+      return http.Response(jsonEncode({
+        if (body['pendingBatch'] != null) 'resolvedPending':'batch',
+        if (body['pendingPhoto'] != null && !report && !sent.last.startsWith('sửa khoản')) 'resolvedPending':'photo',
+        'proposal': {'message': report ? 'Tổng chi tháng này' : 'Check', 'title': '', 'dueAt': '', 'timeZone': '', if (!report) 'action': action}
+      }), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -1304,10 +1311,6 @@ void main() {
     expect(home.expenseAmounts('cà phê 65 nghìn ngày 20'), [65000]);
     expect(home.expenseAmounts('cà phê 65k đi xe hết 20 phút'), [65000]);
     expect(home.expenseAmounts('đi xe hết 20'), isEmpty);
-    expect(home.isReceiptAnswer('sửa xe'), isTrue);
-    expect(home.isReceiptAnswer('Tính lãi Shinhan'), isFalse);
-    expect(home.isReceiptAnswer('Báo cáo tháng này'), isFalse);
-    expect(home.isReceiptAnswer('lai suat Shinhan'), isFalse);
     await say('Chi ăn trưa 85k');
     expect(writes, 1);
     expect(home.chat.last, contains('Đã ghi sổ'));
@@ -1352,17 +1355,23 @@ void main() {
     home.update(() => home.receipts['pending'] = home.pendingPhotos.reversed.toList());
     await t.pumpAndSettle();
     await say('Ảnh số 2: ăn trưa');
-    expect(sent.last, endsWith('trả lời: ăn trưa'));
+    expect(sent.last, 'ăn trưa');
+    expect(bodies.last['pendingPhoto'], {'amount':85000,'date':'2026-12-16','outgoing':true});
+    expect(jsonEncode(bodies.last), isNot(contains('secret')));
     expect(writes, 2);
-    expect(sent.last, contains('85000 ₫'));
-    expect(sent.last, isNot(contains('secret')));
+
+
     expect(home.pendingPhotos.single['id'], 'other');
     expect(find.textContaining('lúc 14:20'), findsOneWidget);
+    await say('Báo cáo tháng này');
+    expect(home.chat.last,'Tổng chi tháng này');
+    expect(home.entryPhoto,isNull);
+    expect(home.pendingPhotos.single['id'],'other');
     await say('sửa khoản vừa rồi thành 85k');
     expect(sent.last,'sửa khoản vừa rồi thành 85k');
     expect(writes, 2);
     await say('cà phê');
-    expect(sent.last,contains('35000 ₫'));
+    expect(bodies.last['pendingPhoto']['amount'],35000);
     expect(writes, 2, reason:'Không lưu khi AI trả sai số tiền trên ảnh');
     expect(home.pendingPhotos.single['id'],'other');
     expect(book.revision, 2);
@@ -1381,7 +1390,9 @@ void main() {
     await say('Ăn cơm 35.000 cà phê 65 nghìn đi xe ô tô hết 20');
     expect(writes, 2);
     expect(home.chat.last, contains('đúng không?'));
-    await say('Đúng rồi');
+    await say('Ừ giá xe như Cú vừa nói là chuẩn luôn');
+    expect(sent.last,'Ừ giá xe như Cú vừa nói là chuẩn luôn');
+    expect(bodies.last['pendingBatch']['missing']['amount'],20000);
     expect(writes, 3);
     await say('Tôi đã nói rõ rồi mà');
     expect(writes, 3);
@@ -1389,8 +1400,9 @@ void main() {
     expect(home.chat.last, contains('Khoản Xe'));
     expect(writes, 3);
     action['arguments']['items'].last['amount'] = 25000;
-    await say('25k');
-    expect(sent.last, contains('Xe 25000 ₫'));
+    await say('Đi xe hôm ấy hết 25k nha');
+    expect(sent.last,'Đi xe hôm ấy hết 25k nha');
+    expect(bodies.last['pendingBatch']['missing']['amount'],isNull);
     expect(writes, 4);
   });
   for (final cancel in [true, false]) {

@@ -90,6 +90,35 @@ func TestSavingsGoals(t *testing.T) {
 	}
 }
 
+func TestDebtCashCutoff(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Amount: 10e6, Date: "2026-12-01"}
+	d.Debts = []finance.Debt{{ID: "loan", Original: 2e6, Minimum: 2e6, DueDay: 25, CreatedAt: "2026-12-01"}}
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-20", Principal: 2e6}}
+	before := calculateRoom(d, now)
+	after := calculateRoom(d, now.AddDate(0, 0, 1))
+	if before.Due != 2e6 || *before.Cash != 10e6 || *before.Spendable != 8e6 || after.Due != 0 || *after.Cash != 8e6 || *after.Spendable != 8e6 {
+		t.Fatal(before, after)
+	}
+	if d.Debts[0].Balance != 0 || len(d.Payments) != 1 || !strings.Contains(monthlyReply(d, now, nil), "2.000.000 ₫") {
+		t.Fatal("changed source or inconsistent chat")
+	}
+}
+
+func TestUnreconciledLastInstallment(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Amount: 5e6, Date: "2026-12-01"}
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Bank", Original: 2e6, Balance: 2e6, DueDay: 31, CreatedAt: "2026-11-01", Installments: []finance.Installment{{Date: "2026-12-31", Principal: 2e6}}}}
+	if r := calculateRoom(d, now.AddDate(0, 0, -1)); r.Spendable == nil || *r.Spendable != 3e6 {
+		t.Fatal(r)
+	}
+	if r := calculateRoom(d, now); r.Spendable != nil || !strings.Contains(r.question, "lịch trả mới") {
+		t.Fatal(r)
+	}
+}
+
 func TestCashRoom(t *testing.T) {
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, spendZone)
 	d := finance.Empty()

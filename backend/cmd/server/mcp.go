@@ -5,6 +5,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -447,6 +448,7 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 	now = now.In(spendZone)
 	start := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone)
 	month := start.Format("2006-01")
+	d = paymentsThrough(d, now.Format(time.DateOnly))
 	rows := scheduleAsOf(d, start, true, now.Format(time.DateOnly))
 	due := rows[:0]
 	for _, r := range rows {
@@ -468,18 +470,39 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 // The calendar includes unpaid items earlier this month. Upcoming queries
 // instead start today and can span the next calendar month.
 func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline {
-	return scheduleAsOf(d, now, calendar, now.Format(time.DateOnly))
+	cutoff := now.Format(time.DateOnly)
+	return scheduleAsOf(paymentsThrough(d, cutoff), now, calendar, cutoff)
+}
+
+// Imported books can include future payments already deducted from debt balances.
+// Keep early payments for a later period if the cash actually moved by cutoff.
+func paymentsThrough(d finance.Data, cutoff string) finance.Data {
+	future := func(p finance.Payment) bool { return p.Date > cutoff }
+	if !slices.ContainsFunc(d.Payments, future) {
+		return d
+	}
+	unpaid := map[string]float64{}
+	d.Payments = slices.DeleteFunc(slices.Clone(d.Payments), func(p finance.Payment) bool {
+		if !future(p) {
+			return false
+		}
+		unpaid[p.DebtID] += p.Principal
+		return true
+	})
+	d.Debts = slices.Clone(d.Debts)
+	for i, v := range d.Debts {
+		d.Debts[i].Balance += unpaid[v.ID]
+	}
+	return d
 }
 
 func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) []mcpDeadline {
 	upcoming := make([]mcpDeadline, 0)
-	today := now.Format("2006-01-02")
-	start, asOf := today, today
+	start := now.Format(time.DateOnly)
 	end := now.AddDate(0, 0, 30).Format("2006-01-02")
 	if calendar {
 		start = now.Format("2006-01") + "-01"
 		end = time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
-		asOf = ""
 	}
 	debtNames := map[string]string{}
 	for _, v := range d.Debts {
@@ -568,9 +591,9 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 				if row.DueDate > end || (calendar && row.DueDate < start) {
 					continue
 				}
-				left := finance.CardMinimumRemaining(v, row, d.Payments, asOf)
+				left := finance.CardMinimumRemaining(v, row, d.Payments, cutoff)
 				if row.Method == "rollover" {
-					if fee := finance.CardRolloverFeeRemaining(v, row, d.Payments, asOf); fee > 0 {
+					if fee := finance.CardRolloverFeeRemaining(v, row, d.Payments, cutoff); fee > 0 {
 						upcoming = append(upcoming, mcpDeadline{Name: "Phí đáo: " + v.Name, Date: row.DueDate, Amount: fee, Kind: "card_rollover_fee"})
 					}
 					if left > 0 {

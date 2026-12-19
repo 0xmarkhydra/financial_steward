@@ -283,7 +283,11 @@ func TestScheduleAnnualRate(t *testing.T) {
 	book.Debts = []finance.Debt{d}
 	book.Payments = []finance.Payment{{DebtID: "test", Date: "2028-02-29", Principal: 1500000, Interest: 110000}}
 	for _, calendar := range []bool{true, false} {
-		rows := paymentSchedule(book, time.Date(2028, 2, 10, 0, 0, 0, 0, time.UTC), calendar)
+		before := paymentSchedule(book, time.Date(2028, 2, 10, 0, 0, 0, 0, time.UTC), calendar)
+		if len(before) == 0 || before[0].Amount != 1610000 {
+			t.Fatal("future payment reduced installment", before)
+		}
+		rows := paymentSchedule(book, time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC), calendar)
 		if len(rows) == 0 || rows[0].Amount != 80000 {
 			t.Fatal("excess interest cannot pay fee", rows)
 		}

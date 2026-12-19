@@ -1427,8 +1427,9 @@ func resolveStatement(d finance.Data, raw string, seen map[string]string) (*aiCa
 }
 
 func missingPaymentQuestion(d finance.Data, now time.Time) string {
-	for _, v := range d.Debts {
-		if v.Balance <= 0 || v.CreatedAt > now.Format("2006-01-02") {
+	today := now.Format(time.DateOnly)
+	for _, v := range paymentsThrough(d, today).Debts {
+		if v.Balance <= 0 || v.CreatedAt > today {
 			continue
 		}
 		question := ""
@@ -1443,7 +1444,8 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 			if !found {
 				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
 			}
-		} else if v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months {
+		} else if (v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months) ||
+			(len(v.Installments) > 0 && v.Installments[len(v.Installments)-1].Date < today[:7]+"-01") {
 			question = fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. Bạn đã trả hết hay có lịch trả mới?", v.Name, vnd(v.Balance))
 		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))

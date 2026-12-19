@@ -57,7 +57,17 @@ func TestChatShareLifecycle(t *testing.T) {
 		call("POST", "ai/shares?owner="+userID, bearer, `{"feedback":"Sai","sendFeedback":true}`, 201)
 	}
 	call("POST", route, one, `{"transcript":"private"}`, 201)
-	page := call("GET", "feedback", reader, "", 200)
+	req, _ := http.NewRequest("GET", base+"/api/v1/feedback", nil)
+	req.Header.Set("X-API-Key", reader)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var page map[string]json.RawMessage
+	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&page) != nil {
+		t.Fatal("API key rejected")
+	}
 	var cursor string
 	if json.Unmarshal(page["nextCursor"], &cursor) != nil || cursor == "" {
 		t.Fatal("missing cursor")

@@ -168,7 +168,13 @@ func (a *server) sharedChat(w http.ResponseWriter, r *http.Request) {
 func (a *server) agentFeedback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, noarchive")
 	key := os.Getenv("FEEDBACK_READ_KEY")
-	if len(key) < 32 || subtle.ConstantTimeCompare([]byte("Bearer "+key), []byte(r.Header.Get("Authorization"))) != 1 {
+	provided := r.Header.Get("X-API-Key")
+	if provided == "" {
+		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			provided = bearer
+		}
+	}
+	if len(key) < 32 || subtle.ConstantTimeCompare([]byte(key), []byte(provided)) != 1 {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="feedback"`)
 		fail(w, 401, "Cần khóa chỉ đọc FEEDBACK_READ_KEY.")
 		return

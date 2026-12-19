@@ -10,14 +10,32 @@ func spendTool() map[string]any {
 }
 func (a *server) querySpending(ctx context.Context, owner string, args map[string]any) any {
 	bad := func() any { return mcpToolResult(map[string]any{"error": "Invalid period or category"}, true) }
+	cmd, ok := spendingQuery(args)
+	if !ok {
+		return bad()
+	}
+	p, key, op := cmd.period, cmd.key, cmd.op
+	now := time.Now()
+	msg, card, err := a.spendReply(ctx, owner, cmd, now)
+	if err != nil {
+		return mcpToolResult(map[string]any{"error": "Cannot read spending"}, true)
+	}
+	start, end := spendRange(now, p)
+	if op == "budgets" {
+		return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "summary": msg, "card": card, "currency": "VND"}, nil)
+	}
+	return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "expense": *card.Amount, "currency": "VND", "summary": msg, "card": card}, nil)
+}
+
+func spendingQuery(args map[string]any) (spendCommand, bool) {
 	p, _ := args["period"].(string)
 	if spendPeriod[p] == "" {
-		return bad()
+		return spendCommand{}, false
 	}
 	op := "query"
 	if v, ok := args["view"]; ok {
 		if v != "budgets" || p != "month" {
-			return bad()
+			return spendCommand{}, false
 		}
 		op = "budgets"
 	}
@@ -30,17 +48,8 @@ func (a *server) querySpending(ctx context.Context, owner string, args map[strin
 		var valid bool
 		key, valid = spendFilterKey(s)
 		if k != "category" || !ok || !valid {
-			return bad()
+			return spendCommand{}, false
 		}
 	}
-	now := time.Now()
-	msg, card, err := a.spendReply(ctx, owner, spendCommand{op, p, key, 0}, now)
-	if err != nil {
-		return mcpToolResult(map[string]any{"error": "Cannot read spending"}, true)
-	}
-	start, end := spendRange(now, p)
-	if op == "budgets" {
-		return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "summary": msg, "card": card, "currency": "VND"}, nil)
-	}
-	return cardResult("query_spending", map[string]any{"from": start, "to": end, "category": key, "expense": *card.Amount, "currency": "VND", "summary": msg, "card": card}, nil)
+	return spendCommand{op, p, key, 0}, true
 }

@@ -64,7 +64,13 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		scope = ""
 	}
 	var tools []any
-	for _, raw := range append(mcpReadTools(), mcpExtraTools()...) {
+	available := append(mcpReadTools(), mcpExtraTools()...)
+	if extended {
+		available = append(available, spendTool(), valuationTool(),
+			map[string]any{"name": "query_balance", "description": "Read the current total cash balance from the ledger, not a wallet, income, net worth or spending allowance.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+			map[string]any{"name": "set_current_balance", "description": "Set total cash only when the user explicitly declares the present total across all wallets and bank accounts. Never a wallet, expense, or remaining debt.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "minimum": 0}}, "required": []string{"amount"}, "additionalProperties": false}})
+	}
+	for _, raw := range available {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
@@ -82,7 +88,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
 			continue
 		}
-		if tool["annotations"] != nil {
+		if tool["annotations"] != nil && name != "query_spending" && name != "value_asset" {
 			if !extended && !aiWritable(name) && scope != name {
 				continue
 			}

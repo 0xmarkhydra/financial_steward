@@ -750,9 +750,28 @@ func TestChatMCPConfirm(t *testing.T) {
 	if json.Unmarshal(post("chat", fx, 200), &got) != nil || got.Proposal.Action != nil || !strings.Contains(got.Proposal.Message, "VND") {
 		t.Fatal(got)
 	}
-	a.aiClient = &http.Client{Transport: testRoundTrip(func(*http.Request) (*http.Response, error) {
-		t.Fatal("unexpected upstream call for explicit balance")
-		return nil, nil
+	calls := 0
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(req *http.Request) (*http.Response, error) {
+		calls++
+		var body struct{ Input []aiMessage }
+		if json.NewDecoder(req.Body).Decode(&body) != nil {
+			t.Fatal("invalid model request")
+		}
+		last := body.Input[len(body.Input)-1].Content
+		tool, args := "list_upcoming_payments", "{}"
+		switch last {
+		case "500k", "1tr05", "tổng số dư 1tr":
+			tool, args = "set_current_balance", `{"amount":500000}`
+			if last == "1tr05" {
+				args = `{"amount":1050000}`
+			}
+		case "còn mấy đồng trong túi vậy Cú":
+			tool = "query_balance"
+		case "hôm nay chi bao nhiêu":
+			tool, args = "query_spending", `{"period":"day"}`
+		}
+		raw, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": tool, "arguments": args}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
 	})}
 	var rev int64
 	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
@@ -786,6 +805,14 @@ func TestChatMCPConfirm(t *testing.T) {
 		current := finance.CurrentCash(book, time.Now().In(spendZone).Format(time.DateOnly))
 		if current == nil || *current != []float64{500000, 1050000}[i] {
 			t.Fatal(current)
+		}
+	}
+	for text, want := range map[string]string{"tổng số dư 1tr": "Chưa thay đổi sổ", "còn mấy đồng trong túi vậy Cú": "1.050.000", "hôm nay chi bao nhiêu": "Tổng chi"} {
+		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": rev + 2, "consent": true, "messages": []aiMessage{{"user", text}}})
+		before := calls
+		raw := post("chat", string(msg), 200)
+		if calls != before+1 || !bytes.Contains(raw, []byte(want)) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
+			t.Fatal(text, string(raw))
 		}
 	}
 	var debtID string

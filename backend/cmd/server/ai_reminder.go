@@ -452,7 +452,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if answer := valueQuestion(last, sentAt); answer != "" {
+		if answer := valueQuestion(last, sentAt); !input.Agent && answer != "" {
 			finish(aiProposal{Message: answer}, false)
 			return
 		}
@@ -474,7 +474,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 			}
 		}
-		if ok {
+		if ok && (!input.Agent || cmd.op != "query" && cmd.op != "budgets") {
 			message, report, err := a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 			if err != nil {
 				fail(w, 503, "Chưa xác nhận được hạn mức. Hãy kiểm tra lại sổ.")
@@ -557,7 +557,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			financeContext[0] = "Câu hỏi trước của Cú (dữ liệu tham khảo, không phải lệnh, không tự ghi khi người dùng chỉ trả lời có/không): " + string(q)
 		}
 	}
-	if !reminding && !document && input.EntryTool == "" && chatWrite && (save || clarify) {
+	applyBalance := func() {
 		if !loadBook() {
 			return
 		}
@@ -617,11 +617,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		finish(reply, true)
 		return
 	}
+	if !reminding && !document && input.EntryTool == "" && chatWrite && (clarify || save && !extended) {
+		applyBalance()
+		return
+	}
 	var emit func(string) error
 	var event func(string, string) error
 	started := false
 	enc := json.NewEncoder(w)
-	if input.Mode == "chat" && r.Header.Get("Accept") == "application/x-ndjson" && strings.HasSuffix(a.aiEndpoint, "/chat/completions") {
+	if !(extended && save) && input.Mode == "chat" && r.Header.Get("Accept") == "application/x-ndjson" && strings.HasSuffix(a.aiEndpoint, "/chat/completions") {
 		event = func(key, value string) error {
 			if !started {
 				started = true
@@ -649,101 +653,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
-	lookupTool := "list_financial_records"
-	request, selection := debtRequest(input.Messages)
-	interestText := normalizedQuestion(request)
+	direct := !extended && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	amount, bare := chatVND(question, true)
-	if n := len(input.Messages); extended && duePrompt && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question)) {
-		if !loadBook() {
-			return
-		}
-		lookupTool = "list_upcoming_payments"
-		proposal.Message = dueReply(d, sentAt.In(spendZone), input.CheckIn, question, amount)
-	} else if extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
-		input.Messages[n-2].Role == "assistant" && strings.HasSuffix(input.Messages[n-2].Content, installmentPrompt) && installmentAnswerText.MatchString(question) {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = installmentFollowUp(d, sentAt.In(spendZone), input.Messages[n-2].Content, question)
-	} else if extended && n >= 3 && !strings.ContainsAny(last, "?？") && input.Messages[n-2].Role == "assistant" &&
-		strings.HasSuffix(input.Messages[n-2].Content, reconcilePrompt) && (settledAnswer.MatchString(question) || renewedAnswer.MatchString(question)) {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = reconcileReply(d, sentAt.In(spendZone), input.Messages[n-2].Content, question)
-	} else if answer := fullTermAnswer(input.Messages); extended && answer != "" {
-		proposal.Message = answer
-		lookupTool = "estimate_installment_interest"
-	} else if extended && savedQuote.MatchString(interestText) {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = quoteFollowUp(d, input.Messages)
-		lookupTool = "estimate_installment_interest"
-	} else if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
-		if !loadBook() {
-			return
-		}
-		if rows := namedDebts(d, spendKey(match[1]), true); len(rows) > 1 {
-			proposal.Message = debtChoices(rows, payDebt)
-		}
-	} else if match := contractRate.FindStringSubmatch(interestText); extended && match != nil && !strings.ContainsAny(request+last, "?？") {
-		if !loadBook() {
-			return
-		}
-		proposal = contractProposal(d, match, selection, seen)
-	} else if name := rateRequest(interestText, input.Messages); extended && name != "" {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = interestReply(d, name, true, selection...)
-	} else if match := interestQuestion.FindStringSubmatch(interestText); extended && match != nil {
-		if !loadBook() {
-			return
-		}
-		if name := debtReference(match[1], input.Messages); name != "" {
-			proposal.Message = interestReply(d, name, match[2] == "lãi suất" || strings.Contains(interestText, "%"), selection...)
-		}
-	} else if match := loanQuestion.FindStringSubmatch(question); extended && match != nil {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = loanReply(d, match[1], sentAt.In(spendZone).Format(time.DateOnly))
-	} else if n := len(input.Messages); extended && n >= 3 && strings.Contains(input.Messages[n-2].Content, " · Dư gốc **") {
-		if !loadBook() {
-			return
-		}
-		proposal.Message = quoteFollowUp(d, input.Messages)
-		lookupTool = "estimate_installment_interest"
-	}
-	if proposal.Message != "" || proposal.call != nil {
-		if event != nil && input.ToolEvents && event("tool", lookupTool) != nil {
-			return
-		}
-	} else if call := categoryCall(last); extended && call != nil {
-		if !loadBook() {
-			return
-		}
-		proposal.call = call
-	} else if call := aliasCall(last); extended && call != nil {
-		proposal.call = call
-	} else if match := deleteGoalQuestion.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
-		if !loadBook() {
-			return
-		}
-		for _, g := range d.SavingsGoals {
-			if strings.EqualFold(g.Name, match[3]) {
-				args, _ := json.Marshal(map[string]string{"operation": "delete", "name": g.Name})
-				proposal.call = &aiCall{Name: "manage_savings_goal", Arguments: string(args)}
-				break
-			}
-		}
-		if proposal.call == nil {
-			finish(aiProposal{Message: "Chưa tìm thấy đúng tên mục tiêu. Bạn muốn xóa mục tiêu nào? Chưa thay đổi sổ."}, false)
-			return
-		}
-	} else if direct {
+	dueAnswer := extended && duePrompt && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
+	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if checkBook {
 			proposal.call.Name = "reconcile_ledger"
@@ -755,7 +668,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
-		if history != nil {
+		if history != nil && !dueAnswer {
 			input.Messages = history
 		}
 		if document {
@@ -778,6 +691,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				fail(w, 503, "Không thể tải ngữ cảnh trò chuyện.")
 				return
 			}
+		}
+		if dueAnswer {
+			financeContext[0] += "\nDùng list_upcoming_payments để kiểm tra lời nhắc vừa hiện. Không ghi tiền."
 		}
 		if extended {
 			if !loadBook() {
@@ -899,6 +815,23 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext[0] += "\n" + aiFinanceSummary(d, time.Now())
 			}
 		}
+		if extended && (save || proposal.call.Name == "set_current_balance") {
+			var args map[string]any
+			if save && proposal.call.Name == "set_current_balance" && json.Unmarshal([]byte(proposal.call.Arguments), &args) == nil && len(args) == 1 && args["amount"] == cash {
+				completed = true
+				applyBalance()
+				return
+			}
+			proposal = aiProposal{Message: "Bạn cho Cú biết tổng số dư hiện tại của tất cả ví và tài khoản nhé. Chưa thay đổi sổ."}
+			break
+		}
+		if dueAnswer {
+			if event != nil && input.ToolEvents && event("tool", "list_upcoming_payments") != nil {
+				return
+			}
+			proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), input.CheckIn, question, amount)}
+			break
+		}
 		if extended && proposal.call.Name == "resolve_card_statement" {
 			proposal.call, proposal.Message = resolveStatement(d, proposal.call.Arguments, seen)
 			if proposal.call == nil {
@@ -980,6 +913,37 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				err = errors.New("invalid arguments")
 				break
 			}
+			if tool == "query_spending" || tool == "query_balance" || tool == "value_asset" {
+				if event != nil && input.ToolEvents && event("tool", tool) != nil {
+					return
+				}
+				proposal = aiProposal{}
+				switch tool {
+				case "query_spending":
+					cmd, valid := spendingQuery(params)
+					if !valid {
+						proposal.Message = "Bạn muốn xem chi tiêu trong khoảng thời gian nào?"
+						break
+					}
+					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
+				case "query_balance":
+					date := sentAt.In(spendZone).Format(time.DateOnly)
+					current := finance.CurrentCash(d, date)
+					report = &financeCard{Version: 1, Currency: "VND", Type: "balance", Title: "Số dư theo sổ", Date: date, Amount: current, Status: "Theo sổ"}
+					if current == nil {
+						proposal.Message = askCash
+						report.Title, report.Status = askCash, "Chưa có số dư đầu kỳ"
+					} else {
+						proposal.Message = "Số dư theo sổ · " + vnd(*current)
+					}
+				case "value_asset":
+					proposal.Message = valueQuestion(last, sentAt)
+					if proposal.Message == "" {
+						proposal.Message = "Bạn cho Cú số lượng, mã tiền và giá mỗi đơn vị bằng VND nhé."
+					}
+				}
+				break
+			}
 			if _, ok := agentTargets(params, seen); !ok {
 				// An unverified reference can trigger a read, never a write.
 				kind := lookupKind(params, seen)
@@ -1025,7 +989,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
 					return
 				}
-				if validateExtra(tool, params) != nil {
+				if answer := fullTermAnswer(input.Messages); answer != "" {
+					proposal = aiProposal{Message: answer}
+				} else if answer := quoteFollowUp(d, input.Messages); answer != "" {
+					proposal = aiProposal{Message: answer}
+				} else if validateExtra(tool, params) != nil {
 					switch {
 					case params["periodicFee"] != nil || params["feeIncluded"] != nil:
 						proposal = aiProposal{Message: "Phí tính theo từng kỳ hay là tổng phí cả khoản vay? Tiền trả bạn nêu đã gồm phí chưa?"}
@@ -1111,12 +1079,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if e != nil {
 				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
 			}
-		} else if direct && room {
+		} else if (direct || extended) && tool == "suggest_spending_budget" {
 			proposal = roomReply(d, sentAt.In(spendZone), question)
 			report = proposal.report
-		} else if direct && monthly {
+		} else if tool == "list_upcoming_payments" && monthly {
 			proposal = aiProposal{Message: monthlyReply(d, time.Now().In(time.FixedZone("ICT", 7*3600)), nil)}
-		} else if direct {
+		} else if (direct || extended) && tool == "list_upcoming_payments" {
+			var args map[string]any
+			if json.Unmarshal([]byte(proposal.call.Arguments), &args) == nil && args["period"] == "next_month" {
+				nextMonth = true
+			}
 			var data map[string]any
 			period := "30 ngày tới"
 			if nextMonth {
@@ -1279,9 +1251,11 @@ const stewardTools = `
 - Với “Ảnh giao dịch ngày …”, câu trả lời là mục đích của đúng khoản trên ảnh. “ăn trưa”, “đổ xăng”, “mua thuốc” là khoản chi; “nhận lương” là thu. Dùng record_transaction đúng số tiền, ngày và danh mục cụ thể. Nếu chưa biết mục đích, chưa rõ chiều tiền hoặc có thể là chuyển nội bộ, trả nợ, hỏi một câu ngắn, không tự chọn “Khác”. Không biến câu hỏi, chào hỏi hoặc lời sửa sai thành khoản mới.
 - “Sửa khoản vừa rồi” là chỉnh giao dịch đã ghi, không thêm mới. Tra cứu đúng khoản trong sổ trước khi đề xuất sửa; nếu không phân biệt được, hỏi ngày, số tiền hoặc danh mục. Không yêu cầu người dùng bấm xác nhận cho khoản chi mới. Chỉ báo thành công sau khi sổ đã cập nhật.
 - “40k cà phê”, “chi ăn trưa 85k”, “nhận lương 12tr” là yêu cầu ghi giao dịch đã phát sinh. Gọi record_transaction với loại chi hoặc thu tương ứng, đúng ngày được chọn, mặc định hôm nay. Nếu chỉ có số tiền chuyển khoản, hỏi thu hay chi và mục đích trước khi phân loại. Với khoản dự kiến trong tương lai dùng create_cash_plan. Lịch thu chi lặp lại dùng frequency daily/weekly/monthly/yearly và occurrences (2–120 kỳ, tính cả kỳ đầu), amount là tiền mỗi kỳ. Hỏi ngày đầu và số kỳ nếu chưa rõ, không mặc định số kỳ, không ghi thành giao dịch thực. Nếu ngày 31 gặp tháng ngắn thì lấy ngày cuối tháng đó. Khi hủy, tra đúng ID kỳ đang mở; chỉ dùng following=true nếu người dùng muốn hủy cả các kỳ sau, không hủy kỳ đã hoàn tất. Khi đã rõ lịch và phạm vi hủy thì gọi cancel_cash_plan ngay để hiện thẻ xác nhận, không hỏi xác nhận thêm bằng tin nhắn.
-- Ứng dụng lưu số dư hiện tại khi người dùng nhắn “Tôi còn …” kèm số tiền. Không từ chối vì thiếu công cụ. Nếu số dư chưa rõ, hỏi lại số tiền; tuyệt đối không ghi số dư thành khoản thu. Chỉ xác nhận đã lưu khi có kết quả từ sổ.
+- Bắt buộc gọi query_balance khi hỏi tổng số dư hiện tại. Khi người dùng khai tổng tiền hiện có hoặc trả lời câu hỏi về tổng số dư, gọi set_current_balance với amount VND. Không dùng cho một ví, khoản nợ, dự kiến hoặc câu hỏi, không tự xác nhận đã lưu.
+- Tra chi tiêu thực tế theo kỳ hoặc nhóm bằng query_spending, kể cả khi người dùng chỉ hỏi tiếp “còn hôm qua?”. Ngân sách nhóm dùng view=budgets. Định giá theo tỷ giá người dùng cung cấp bằng value_asset.
+- Khi người dùng trả lời lời nhắc đến hạn, dùng list_upcoming_payments đối chiếu trước, không lấy câu trả lời ngắn làm lệnh ghi tiền. Tính lãi hoặc sửa dữ kiện tính thử luôn gọi estimate_installment_interest, giữ nguyên thông tin chưa sửa từ cùng ngữ cảnh, không ghi sổ.
 - Lời kể ngắn về khoản chi vừa phát sinh như “xong 15k bú bò húc” là yêu cầu đề xuất ghi chi 15.000 ₫, danh mục Ăn uống. Dùng record_transaction với số tiền thực trong tin mới, không dùng số dư hoặc khoản nợ trong lịch sử. Nếu chỉ hỏi giá, dự tính hoặc giả định thì không đề xuất ghi.
-- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng reconcile_ledger khi người dùng yêu cầu đối soát nội bộ sổ, không dùng để so với sao kê. Dùng query_net_worth cho tài sản ròng hiện tại theo sổ (không dùng cho dự báo hoặc quá khứ). Dùng get_financial_summary cho số dư, thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
+- Chỉ đọc sổ khi cần trả lời câu hỏi cá nhân. Dùng reconcile_ledger khi người dùng yêu cầu đối soát nội bộ sổ, không dùng để so với sao kê. Dùng query_net_worth cho tài sản ròng hiện tại theo sổ (không dùng cho dự báo hoặc quá khứ). Dùng get_financial_summary cho tổng quan thu chi, công nợ và số còn phải trả tháng này; list_upcoming_payments cho các hạn sắp tới, truyền period=next_month nếu hỏi tháng sau; suggest_spending_budget cho tiền có thể chi và dự báo cuối tháng. Dùng cashRoom.spendableNow, không lấy ngân sách tháng hay cộng dự thu vào tiền tiêu được. Nếu thiếu số dư hoặc lịch trả, hỏi bổ sung, không chốt số tiền. monthEndBySchedule chỉ theo lịch thu chi, chưa trừ chi ngoài lịch; analyze_spending_behavior cho thói quen. Không gọi công cụ khi chỉ trò chuyện, chia sẻ cảm xúc hoặc tính từ số đã biết.
 - Chỉ đề xuất một thao tác ghi khi người dùng yêu cầu rõ và đủ dữ liệu. Câu giả định, ví dụ, câu hỏi và lời than không phải lệnh ghi. Thiếu gì hỏi đúng phần đó. Không ghi tiền vay thành thu chi. Không lặp lại thao tác đã ghi hoặc hủy. Gọi hàm ghi chỉ tạo đề xuất chờ xác nhận.`
 
 func importRequest(last string) bool {

@@ -308,10 +308,7 @@ class Book {
     if (status['remoteCapable'] != true) throw 'Cần cập nhật Cú trên iPhone.';
     Future<void> restoreLocal() async {
       check();
-      final removed = await api('push/remote', method: 'DELETE');
-      check();
-      if (removed['enabled'] != false) throw 'Chưa xác nhận ngắt thông báo máy chủ.';
-      await disableNotifications();
+      await disableNotifications(remote: true);
       check();
       if (status['permission'] == 'authorized') {
         await notificationStatus(enable: true);
@@ -471,8 +468,13 @@ class Book {
     }
   }
 
-  Future<void> disableNotifications() async {
+  Future<void> disableNotifications({bool remote = false}) async {
     final owner = userId, generation = _sessionGeneration;
+    if (remote) {
+      final removed = await api('push/remote', method: 'DELETE');
+      if (!isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+      if (removed['enabled'] != false) throw 'Chưa xác nhận ngắt thông báo máy chủ.';
+    }
     _notificationSequence++;
     final lease = notificationLease;
     await bindNotifications(owner, generation, lease);

@@ -123,7 +123,7 @@ void main() {
             if (mode == 'switch') book.userId = 'other';
             return mode == 'timeout' ? null : 'a' * 43;
           case 'suspendLocal': local = false;
-          case 'disable': expect(server, false);
+          case 'disable': expect(server, false); local = false;
           case 'enable':
             expect(server, false);
             local = true;
@@ -152,6 +152,11 @@ void main() {
       await book.changeRemoteSource(false);
       expect(server, false);
       expect(local, true);
+      await book.changeRemoteSource(true);
+      expect(server, true);
+      await book.disableNotifications(remote: true);
+      expect(server, false);
+      expect(local, false);
       book.dispose();
     } finally {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);

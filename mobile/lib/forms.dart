@@ -1200,8 +1200,12 @@ extension Panels on Home {
             ? 'Đang nhận lời nhắc từ máy chủ. Cú vẫn có thể nhắc lúc 20:00 theo cài đặt trên máy.'
             : 'Lịch trên iPhone đang tắt. Chưa xác nhận được thông báo từ máy chủ.',
             14, ink),
-        action('Chuyển về lịch trên iPhone', Icons.notifications_outlined,
-            () => switchSource(false), 'Cần mạng để ngắt nguồn nhắc cũ'),
+        if (notification['permission'] == 'authorized')
+          action('Chuyển về lịch trên iPhone', Icons.notifications_outlined,
+              () => switchSource(false), 'Cần mạng để ngắt nguồn nhắc cũ'),
+        action('Tắt thông báo iPhone', Icons.notifications_off_outlined,
+            () => changeNotifications(false, fromSettings: true, remote: true),
+            'Ngắt lời nhắc từ máy chủ và trên iPhone này. Cần kết nối mạng.'),
       ] else if (remote?['available'] == true && notification['permission'] == 'authorized') ...[
         action('Nhận lời nhắc từ máy chủ', Icons.sync, () => switchSource(true),
             'Cập nhật thay đổi từ thiết bị khác. Giữ Cú mở tối đa 40 giây để xác minh. Máy chủ sẽ thay iPhone nhắc các lịch cá nhân.'),
@@ -1278,7 +1282,7 @@ extension Panels on Home {
     ]);
   });
 
-  void changeNotifications(bool enable, {bool fromSettings = false}) async {
+  void changeNotifications(bool enable, {bool fromSettings = false, bool remote = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     var changed = false;
     var sync = false;
@@ -1289,7 +1293,7 @@ extension Panels on Home {
         sync =
             status['enabled'] == true && status['permission'] == 'authorized';
       } else {
-        await b.disableNotifications();
+        await b.disableNotifications(remote: remote);
       }
       changed = true;
     });

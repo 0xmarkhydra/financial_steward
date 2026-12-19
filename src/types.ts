@@ -11,7 +11,7 @@ export interface CardStatement { period:string; dueDate:string; overdueDate?:str
 export interface Debt {wallet?:string; interestFree?:boolean; fixedPlan?:{months:number;lastPayment:number;fees:number;estimatedAnnualRate:number;firstDueDate?:string}; cardStatements?:CardStatement[]; origin?:DebtOrigin; cashReceived?:number; repaymentType?:RepaymentType; installments?:Installment[]; payoffTerms?:PayoffTerms; id: string; name: string; lender: string; kind: DebtKind; original: number; balance: number; apr: number; minimum: number; dueDay: number; interestDueDay?: number; interestExpected?: number; createdAt: string; note: string; }
 export type SpendingNeed = 'essential' | 'flexible';
 export type SpendingTrigger = 'planned' | 'impulse' | 'promotion' | 'emotion' | 'social';
-export interface Transaction {cardId?:string;wallet?:string; refundOf?:string; id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
+export interface Transaction {originalCurrency?:string;originalAmount?:string;cardId?:string;wallet?:string; refundOf?:string; id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
 export interface Payment {wallet?:string; cardMethod?:CardPaymentMethod; id: string; debtId: string; date: string; period?: string; principal: number; interest: number; fee: number; note: string; }
 export interface Budget { category: string; limit: number; }
 export interface Preferences { expenseAliases?:{name:string;group:string}[]; defaultWallet?:string; monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }

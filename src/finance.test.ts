@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import { currentCash,debtOrder,forecast,monthStats,dueDate,daysUntil } from './finance';
+import { annualLabel,currentCash,debtOrder,forecast,monthStats,dueDate,daysUntil } from './finance';
 import {parseData} from './storage';
 import { analyzeFinance } from './AgentPage';
 import { localISO } from './finance';
@@ -7,6 +7,14 @@ import type {Debt,FinanceData} from './types';
 import {EMPTY_DATA} from './types';
 const debt=(id:string,balance:number,apr:number,minimum=200000):Debt=>({id,name:id,lender:'',kind:'bank',original:balance,balance,apr,minimum,dueDay:31,createdAt:'2026-01-01',note:''});
 describe('financial accounting',()=>{
+ it('distinguishes a monthly minimum from yearly interest',()=>{
+  const loan=debt('Shinhan',50000000,0,2000000);
+  expect(annualLabel(loan)).toBe('Chưa rõ lãi suất (%/năm)');
+  expect(annualLabel({...loan,interestFree:true})).toBe('0%/năm');
+  const fixedPlan={months:30,lastPayment:2000000,fees:0,estimatedAnnualRate:14.63};
+  expect(annualLabel({...loan,fixedPlan})).toBe('≈ 14,63%/năm');
+  expect(annualLabel({...loan,fixedPlan,apr:12.5})).toBe('12,5%/năm');
+ });
  it('counts a card purchase on purchase date and cash only on repayment',()=>{
   const date='2026-12-01';
   const d=parseData({...structuredClone(EMPTY_DATA),cashOpening:{date,amount:5000000},

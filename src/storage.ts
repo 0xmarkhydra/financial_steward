@@ -56,6 +56,7 @@ function validTransfer(t:unknown):t is Transfer {
 }
 function validTransaction(t:unknown):t is Transaction {
   return obj(t)&&id(t.id)&&(t.refundOf===undefined||(t.type==='income'&&id(t.refundOf)))&&(t.type==='income'||t.type==='expense')&&num(t.amount)&&t.amount>0&&str(t.category,100)&&date(t.date)&&str(t.note,2000)&&
+    ((t.originalCurrency===undefined&&t.originalAmount===undefined)||(!t.refundOf&&typeof t.originalCurrency==='string'&&/^[A-Z]{3,4}$/.test(t.originalCurrency)&&typeof t.originalAmount==='string'&&/^(0|[1-9][0-9]{0,14})(?:[.][0-9]{1,18})?$/.test(t.originalAmount)&&Number(t.originalAmount)>0))&&
     (t.need===undefined||((t.type==='expense'||t.refundOf!==undefined)&&['essential','flexible'].includes(String(t.need))))&&
     (t.trigger===undefined||((t.type==='expense'||t.refundOf!==undefined)&&['planned','impulse','promotion','emotion','social'].includes(String(t.trigger))));
 }
@@ -91,7 +92,7 @@ const backupFields:Record<string,string[]>={
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
-  transactions:['cardId','wallet','id','refundOf','type','amount','category','date','note','need','trigger'],payments:['wallet','id','debtId','date','period','principal','interest','fee','note','cardMethod'],
+  transactions:['originalCurrency','originalAmount','cardId','wallet','id','refundOf','type','amount','category','date','note','need','trigger'],payments:['wallet','id','debtId','date','period','principal','interest','fee','note','cardMethod'],
   budgets:['category','limit'],expenseAliases:['name','group'],preferences:['expenseAliases','defaultWallet','monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],

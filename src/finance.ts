@@ -76,7 +76,28 @@ export function dueDate(debt:Debt,today=localISO()) {
   return localISO(new Date(next.getFullYear(),next.getMonth(),Math.min(debt.dueDay,new Date(next.getFullYear(),next.getMonth()+1,0).getDate())));
 }
 export function daysUntil(iso:string,today=localISO()) { const d=(s:string)=>{const [y,m,day]=s.split('-').map(Number);return Date.UTC(y,m-1,day)};return Math.round((d(iso)-d(today))/86400000); }
-export function debtOrder(debts:Debt[],strategy:Strategy):Debt[] { return [...debts].filter(d=>d.balance>0).sort((a,b)=>strategy==='avalanche' ? (b.apr-a.apr)||(a.balance-b.balance) : (a.balance-b.balance)||(b.apr-a.apr)); }
+export function annualRate(d:Debt):number|undefined {
+  if(d.apr>0)return d.apr;
+  if(d.interestFree)return 0;
+  if(d.fixedPlan)return d.fixedPlan.estimatedAnnualRate;
+  if(d.installments?.length){
+    if(d.kind==='card'||!d.dueDay)return;
+    let balance=d.original, exposure=0, interest=0;
+    for(const [i,row] of d.installments.entries()){
+      if(balance<=0||row.date!==dueDate(d,addMonths(monthKey(d.createdAt),i+1)+'-01'))return;
+      exposure+=balance;interest+=row.interest;balance-=row.principal;
+    }
+    return balance===0?interest*1200/exposure:undefined;
+  }
+  const monthly=d.interestExpected||(d.repaymentType==='interest_only'?d.minimum:0);
+  if(monthly>0&&d.original>0)return monthly*1200/d.original;
+}
+export function annualLabel(d:Debt){
+  const rate=annualRate(d);
+  if(rate===undefined)return 'Chưa rõ lãi suất (%/năm)';
+  return (d.apr>0||d.interestFree?'':'≈ ')+rate.toLocaleString('vi-VN',{maximumFractionDigits:2})+'%/năm';
+}
+export function debtOrder(debts:Debt[],strategy:Strategy):Debt[] { return [...debts].filter(d=>d.balance>0).sort((a,b)=>strategy==='avalanche' ? ((annualRate(b)??0)-(annualRate(a)??0))||(a.balance-b.balance) : (a.balance-b.balance)||(b.apr-a.apr)); }
 export interface Forecast { months: number|null; interest: number; paid: number; schedule: {month:number; remaining:number; paid:number; interest:number}[]; shortfall: number; }
 export function forecast(debts:Debt[], income:number, essentials:number, reserve:number, strategy:Strategy):Forecast {
   const active=debtOrder(debts,strategy);

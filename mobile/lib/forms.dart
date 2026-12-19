@@ -1691,21 +1691,20 @@ extension Panels on Home {
     DateTime? date,
     Event? old,
   }) {
-    if (old?.raw['refundOf'] != null) {
-      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Sửa khoản hoàn bằng Cú trong chat.')));
-      return;
-    }
+    final refund = old?.raw['refundOf'] != null;
+    final hasRefunds = old?.kind == 'transactions' &&
+        b.items('transactions').any((r) => r['refundOf'] == old!.raw['id']);
     final shared = old != null && old.kind == 'transactions' &&
         b.items('receivables').any((r) => r['billId'] == old.raw['id']);
     final planned = old != null && !old.done;
     final k = planned ? 'cashPlans' : 'transactions';
     const none = '—';
-    final wallets = old == null || planned || old.onCard ? <String>[] : b.walletBalances(b.today, events).keys.toList();
+    final wallets = old == null || planned || old.onCard || refund ? <String>[] : b.walletBalances(b.today, events).keys.toList();
     form(
-      old == null ? 'Thêm giao dịch' : shared ? 'Sửa phần của bạn' : 'Sửa giao dịch',
-      {'title': 'Tên giao dịch', 'amount': 'Số tiền', 'note': 'Ghi chú'},
+      old == null ? 'Thêm giao dịch' : refund ? 'Sửa khoản hoàn' : shared ? 'Sửa phần của bạn' : 'Sửa giao dịch',
+      {if (!refund) 'title': 'Tên giao dịch', 'amount': 'Số tiền', 'note': 'Ghi chú'},
       (v, d, data) {
-        final plus = v['type'] == 'Thu';
+        final plus = refund || v['type'] == 'Thu';
         final plan = v['state'] == 'Dự kiến';
         final target = old == null ? (plan ? 'cashPlans' : 'transactions') : k;
         final record = <String, dynamic>{
@@ -1715,7 +1714,7 @@ extension Panels on Home {
           'note': v['note'],
           if (target == 'transactions') ...{
             'type': plus ? 'income' : 'expense',
-            'category': v['title'],
+            'category': refund ? old!.raw['category'] : v['title'],
             'date': iso(d),
           } else ...{
             'direction': plus ? 'in' : 'out',
@@ -1731,6 +1730,23 @@ extension Panels on Home {
         }
         final rows = data[target] ??= [];
         if (old != null) {
+          if (!planned) {
+            final entries = list(data, 'transactions');
+            final current = entries.where((r) => r['id'] == old.raw['id']).firstOrNull;
+            if (jsonEncode(current) != jsonEncode(old.raw)) throw 'Giao dịch đã thay đổi.';
+            final source = refund ? entries.firstWhere((r) => r['id'] == record['refundOf']) : record;
+            final refunds = entries.where((r) => r['refundOf'] == source['id']);
+            var returned = 0;
+            for (final row in refunds) {
+              final item = row['id'] == record['id'] ? record : row;
+              if (source['type'] != 'expense' || item['date'].compareTo(source['date']) < 0) {
+                throw 'Ngày hoàn tiền phải từ ngày chi trở đi.';
+              }
+              returned += numOf(item['amount']);
+              item['category'] = source['category'];
+            }
+            if (returned > numOf(source['amount'])) throw 'Tổng hoàn vượt số tiền đã chi.';
+          }
           if (shared) {
             for (final r in list(data, 'receivables').where((r) => r['billId'] == old.raw['id'])) {
               if (list(r, 'receipts').any((p) => p['date'].toString().compareTo(iso(d)) < 0)) {
@@ -1745,7 +1761,7 @@ extension Panels on Home {
               }
             }
           }
-          adjustPurchase(data, old.raw, numOf(record['amount']) - old.value.abs());
+          adjustPurchase(data, old.raw, (refund ? -1 : 1) * (numOf(record['amount']) - old.value.abs()));
           rows.removeWhere((x) => x['id'] == old.raw['id']);
         }
         rows.add(record);
@@ -1759,7 +1775,7 @@ extension Panels on Home {
       options: {
         if (wallets.isNotEmpty)
           'wallet': {old?.raw['wallet'] as String? ?? none, none, ...wallets}.toList(),
-        'type': shared || old?.onCard == true ? ['Chi'] :
+        if (!refund) 'type': shared || hasRefunds || old?.onCard == true ? ['Chi'] :
             (old?.value ?? (income ? 1 : -1)) > 0
                 ? ['Thu', 'Chi']
                 : ['Chi', 'Thu'],
@@ -2110,7 +2126,7 @@ extension Panels on Home {
             row.addAll({...v, 'date':iso(date)});
           }, initial:e.raw, start:DateTime.parse(e.day));
         }),
-      if (editable && e.raw['refundOf'] == null)
+      if (editable)
         action(shares.isNotEmpty ? 'Sửa phần của bạn' : series == null ? 'Chỉnh sửa' : 'Sửa riêng kỳ này', Icons.edit_outlined, () => entry(old: e)),
       if (following.length > 1)
         action('Hủy từ kỳ này trở đi', Icons.delete_outline, () async {
@@ -2465,7 +2481,7 @@ extension Panels on Home {
         x['interestFree'] == true && apr(x) == 0
             ? 'Không tính lãi · 0%/năm'
             : apr(x) <= 0 && x['fixedPlan'] == null && scheduleRate(x) == null
-            ? 'Chưa rõ lãi suất'
+            ? 'Chưa rõ lãi suất (%/năm)'
             : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm',
         12,
         high ? red : muted,

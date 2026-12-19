@@ -4,6 +4,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Đổi nhóm chi đồng bộ hai lần hoàn, chặn hoàn vượt tiền mua', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['transactions'] = [
+      for (final id in ['buy','r1','r2'])
+        {'id':id, 'category':'Sách', 'date':iso(h.b.today), 'type':id=='buy'?'expense':'income',
+         'amount':id=='buy'?150000:50000, if(id!='buy') 'refundOf':'buy'},
+    ];
+    Future<void> change(String id, String value) async {
+      h.entry(old:h.b.events(h.b.today).firstWhere((e)=>e.raw['id']==id));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField).first,value);
+      await t.ensureVisible(find.text('Lưu'));
+      await t.tap(find.text('Lưu'));
+      await t.pumpAndSettle();
+    }
+    await change('buy','Giáo dục');
+    expect(h.b.items('transactions').map((t)=>t['category']).toSet(),{'Giáo dục'});
+    await change('r2','70000');
+    expect(total(h.b.items('transactions').map(spending)),30000);
+    await change('r1','90000');
+    expect(total(h.b.items('transactions').map(spending)),30000);
+  });
   testWidgets('Hủy từ kỳ đã chọn phải xác nhận và giữ kỳ đã thu', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
@@ -320,7 +346,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('≈ 6%/năm'), findsOneWidget);
     expect(find.textContaining('Kỳ tới'), findsOneWidget);
-    expect(find.text('Chưa rõ lãi suất'), findsOneWidget);
+    expect(find.text('Chưa rõ lãi suất (%/năm)'), findsOneWidget);
     expect(find.text('Chưa có lịch trả'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

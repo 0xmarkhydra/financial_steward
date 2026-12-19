@@ -692,8 +692,8 @@ void main() {
     expect(home.message.text, 'Tính lãi và %/năm cho khoản Shinhan đã lưu. Còn ');
     expect(find.textContaining('Chưa rõ'), findsNothing);
   });
-  for (final fixed in [false, true]) {
-    testWidgets('Thẻ nợ hẹp (cố định: $fixed): không lặp tên, tách dư nợ, kỳ trả và lãi', (t) async {
+  for (final (fixed,hidden) in [(false,false),(true,false),(true,true)]) {
+    testWidgets('Thẻ nợ hẹp (cố định: $fixed, ẩn: $hidden): không lặp tên, tách dư nợ, kỳ trả và lãi', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(360, 780);
@@ -715,6 +715,7 @@ void main() {
       await t.pumpAndSettle();
       final home = t.state<AIChatHome>(find.byType(AIChatApp));
       home.update(() { home.active = true; book.token = 'test'; book.userId = 'test-user'; });
+      home.hide = hidden;
       home.message.text = 'Ngày 25 hằng tháng';
       home.startTool('record_debt');
       await t.pumpAndSettle();
@@ -722,8 +723,11 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Thêm khoản nợ · Shinhan'), findsOneWidget);
       expect(find.textContaining('Shinhan'), findsOneWidget);
-      expect(find.text('50.000.000 ₫'), findsOneWidget);
-      if (fixed) {
+      expect(find.text('50.000.000 ₫'), hidden ? findsNothing : findsOneWidget);
+      if (hidden) {
+        expect(find.text('Lãi suất ≈ 14,63%/năm'), findsOneWidget);
+        expect(find.textContaining('10.000.000'), findsNothing);
+      } else if (fixed) {
         expect(find.textContaining('Cố định 2.000.000 ₫/tháng'), findsOneWidget);
         expect(find.textContaining('Lãi còn lại: 10.000.000 ₫'), findsOneWidget);
         expect(find.text('Lãi suất ≈ 14,63%/năm · Dư nợ giảm dần'), findsOneWidget);

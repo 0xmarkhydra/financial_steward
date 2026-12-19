@@ -3715,7 +3715,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (args['dueDate'] == null && numOf(args['dueDay']) > 0) monthly > 0
             ? 'Ngày ${args['dueDay']}' : 'Ngày ${args['dueDay']} hằng tháng',
       ].join(' · '),
-      if (!fixed || !hide) ...? (action['preview'] as List?)?.cast<String>(),
+      if (!fixed || !hide) ...? (action['preview'] as List?)?.cast<String>()
+      else if ((args['apr'] as num? ?? 0) == 0 && args['interestExpected'] != 0)
+        for (final line in (action['preview'] as List? ?? []).cast<String>())
+          if (_annualLine.firstMatch(line) case final match?) 'Lãi suất ≈ ${match[1]}%/năm',
       if (args['interestExpected'] == 0) 'Không tính lãi · 0%/năm',
       if (!fixed && args['kind'] != 'card' && args['interestExpected'] == null && (args['apr'] as num? ?? 0) == 0)
         args['repaymentType'] == 'installment'

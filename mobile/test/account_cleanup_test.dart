@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FailingDevice extends DeviceSession {
   String? saved;
@@ -335,6 +336,23 @@ void main() {
     expect(home.error.toLowerCase(), contains('thiết bị'));
   });
 
+  testWidgets('đổi tài khoản khi đang xác nhận không gửi yêu cầu xóa', (tester) async {
+    final (home, _, requests) = await signedIn(tester, status: 200);
+    home.b.userId = 'user-a';
+    await settings(tester);
+    await tester.ensureVisible(find.text('Xóa tài khoản'));
+    await tester.tap(find.text('Xóa tài khoản'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('test@example.invalid'), findsWidgets);
+    home.b.userId = 'user-b';
+    await tester.enterText(find.byType(TextFormField), 'test-password');
+    await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+    await tester.pumpAndSettle();
+    expect(requests, isNot(contains('DELETE /api/v1/account')));
+    expect(home.b.userId, 'user-b');
+    expect(home.error, contains('Phiên đã thay đổi'));
+  });
+
   testWidgets('không thoát khi server chưa xác nhận xóa tài khoản', (
     tester,
   ) async {
@@ -366,6 +384,18 @@ void main() {
     home.b.userId = 'user-a';
     device.reminders['$url:user-a'] = 'nháp A';
     device.reminders['$url:user-b'] = 'nháp B';
+    SharedPreferences.setMockInitialValues({
+      for (final user in ['user-a', 'user-b']) ...{
+        'cu.aiSharing.v1.$url.$user': true,
+        'cu.checkIn.$user': false,
+        'cu.checkIn.$user.slot': 'today',
+        'cu.checkIn.$user.last': 123,
+        'cu.checkIn.$user.savings': 'yesterday',
+      },
+      'owlSounds': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final keep = prefs.getKeys().where((k) => !k.contains('user-a')).toSet();
     await settings(tester);
     await tester.ensureVisible(find.text('Xóa tài khoản'));
     await tester.tap(find.text('Xóa tài khoản'));
@@ -373,6 +403,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'test-password');
     await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
     await tester.pumpAndSettle();
+    expect(prefs.getKeys(), keep);
     expect(home.active, isFalse);
     expect(device.reminders['$url:user-a'], isNull);
     expect(device.reminders['$url:user-b'], 'nháp B');
@@ -577,6 +608,9 @@ void main() {
       final (home, device, requests) = await signedIn(tester, status: 200);
       device.failClear = false;
       home.b.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      device.failReminderClear = true;
+      final key = home.receiptKey(home.b.userId);
+      FlutterSecureStorage.setMockInitialValues({key: 'queue', 'other': 'keep'});
       await settings(tester);
       await tester.ensureVisible(find.text('Xóa tài khoản'));
       await tester.tap(find.text('Xóa tài khoản'));
@@ -585,6 +619,8 @@ void main() {
       await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
       await tester.pumpAndSettle();
       expect(requests, contains('DELETE /api/v1/account'));
+      expect(await const FlutterSecureStorage().read(key: key), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'other'), 'keep');
       expect(calls, ['bind', 'clear']);
       expect(home.active, isFalse);
       expect(home.error.toLowerCase(), contains('thông báo'));

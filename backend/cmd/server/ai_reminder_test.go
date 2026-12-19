@@ -788,7 +788,7 @@ func TestChatMCPConfirm(t *testing.T) {
 			args = `{"paymentStatus":"unpaid"}`
 		case "2tr":
 			tool, args = "record_transaction", `{"amount":2000000,"type":"expense","category":"Khác"}`
-		case "500k", "1tr05", "tổng số dư 1tr":
+		case "500k", "1tr05", "tổng số dư 1tr", "Gộp hết các ví với ngân hàng lại giờ mình có 500k":
 			tool, args = "set_current_balance", `{"amount":500000}`
 			if last == "1tr05" {
 				args = `{"amount":1050000}`
@@ -849,6 +849,18 @@ func TestChatMCPConfirm(t *testing.T) {
 		if calls != before+1 || !bytes.Contains(raw, []byte(want)) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
 			t.Fatal(text, string(raw))
 		}
+	}
+	msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": rev + 2, "consent": true, "messages": []aiMessage{{"user", "Gộp hết các ví với ngân hàng lại giờ mình có 500k"}}})
+	got.Proposal = aiProposal{}
+	if raw := post("chat", string(msg), 200); json.Unmarshal(raw, &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Name != "set_cash_opening" || !strings.Contains(got.Proposal.Action.Preview[0], "500.000") {
+		t.Fatal(string(raw))
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	var after int64
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&after); err != nil || after != rev+3 {
+		t.Fatal(after, err)
 	}
 	var debtID string
 	if err := db.QueryRow("SELECT revision,data->'debts'->0->>'id' FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev, &debtID); err != nil {

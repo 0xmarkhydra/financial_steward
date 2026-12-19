@@ -77,8 +77,8 @@ func spendCategory(text string) (string, bool) {
 	return key, spendName.MatchString(s) && (spendParents[key] != "" || key != s)
 }
 
-// The model chooses the intent. Verify the threshold independently of word order.
-var alertAmount = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)*(?: *(?:nghìn|ngàn|triệu|tr|tỷ|tỉ|k|đồng|đ|₫|vnd)[0-9]*)?`)
+// Verify a single amount independently of word order.
+var amountToken = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)*(?: *(?:nghìn|ngàn|triệu|tr|tỷ|tỉ|k|đồng|đ|₫|vnd)[0-9]*)?`)
 
 func alertCommand(args map[string]any, text string) (spendCommand, bool) {
 	op, _ := args["operation"].(string)
@@ -105,14 +105,17 @@ func alertCommand(args map[string]any, text string) (spendCommand, bool) {
 		stop, ok := parseSpend(text)
 		return cmd, ok && stop == cmd && len(args) == fields
 	}
-	values := alertAmount.FindAllString(spendKey(text), 2)
-	if op != "set" || len(values) != 1 || len(args) != fields+1 ||
-		foreignAmount.MatchString(text) || strings.ContainsAny(text, "-−") {
-		return spendCommand{}, false
-	}
-	n, ok := chatVND(values[0], true)
+	n, ok := singleVND(text)
 	cmd.amount = int64(n)
-	return cmd, ok && n > 0 && args["amount"] == n
+	return cmd, op == "set" && len(args) == fields+1 && ok && n > 0 && args["amount"] == n
+}
+
+func singleVND(text string) (float64, bool) {
+	values := amountToken.FindAllString(spendKey(text), 2)
+	if len(values) != 1 || foreignAmount.MatchString(text) || strings.ContainsAny(text, "-−") {
+		return 0, false
+	}
+	return chatVND(values[0], true)
 }
 
 func parseSpend(text string) (spendCommand, bool) {

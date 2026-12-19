@@ -844,10 +844,31 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		if extended && (save || proposal.call.Name == "set_current_balance") {
 			var args map[string]any
-			if save && proposal.call.Name == "set_current_balance" && json.Unmarshal([]byte(proposal.call.Arguments), &args) == nil && len(args) == 1 && args["amount"] == cash {
-				completed = true
-				applyBalance()
-				return
+			if proposal.call.Name == "set_current_balance" && json.Unmarshal([]byte(proposal.call.Arguments), &args) == nil && len(args) == 1 {
+				if save && args["amount"] == cash {
+					completed = true
+					applyBalance()
+					return
+				}
+				// Free-form declarations get a signed preview, never a silent balance replacement.
+				if total, ok := singleVND(last); !save && ok && !paymentCheck && !bare && !strings.ContainsAny(last, "?？") && total <= 999999999999 && args["amount"] == total && input.Revision != nil && *input.Revision == revision {
+					date := sentAt.In(spendZone).Format(time.DateOnly)
+					opening := total - finance.CashMovement(d, date, date).Net
+					if opening < 0 {
+						proposal = aiProposal{Message: "Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé. Chưa thay đổi sổ."}
+						break
+					}
+					if event != nil && input.ToolEvents && event("tool", "set_current_balance") != nil {
+						return
+					}
+					raw, _ := json.Marshal(map[string]any{"amount": opening, "date": date})
+					proposal, err = a.runAITool(r, s, d, input.Messages, financeContext, aiCall{Name: "set_cash_opening", Arguments: string(raw), revision: &revision}, emit, memory)
+					if act := proposal.Action; act != nil {
+						act.Preview = []string{"Tổng số dư hiện tại sau cập nhật: " + vnd(total), "Số dư đầu ngày đã trừ biến động hôm nay. Không ghi thêm thu chi."}
+						act.Signature = a.signAction(s, *act)
+					}
+					break
+				}
 			}
 			proposal = aiProposal{Message: "Bạn cho Cú biết tổng số dư hiện tại của tất cả ví và tài khoản nhé. Chưa thay đổi sổ."}
 			break

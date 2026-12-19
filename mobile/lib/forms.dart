@@ -52,10 +52,11 @@ Future<J?> socialProof(BuildContext context, String provider) async {
     if (provider == 'apple') {
       final browser = kIsWeb || defaultTargetPlatform == TargetPlatform.android;
       final random = math.Random.secure();
-      final state = base64UrlEncode(List.generate(32, (_) => random.nextInt(256))).replaceAll('=', '');
+      String fresh() => base64UrlEncode(List.generate(32, (_) => random.nextInt(256))).replaceAll('=', '');
+      final state = fresh(), nonce = fresh();
       final result = await SignInWithApple.getAppleIDCredential(
         state: state,
-        nonce: state,
+        nonce: nonce,
         webAuthenticationOptions: browser ? WebAuthenticationOptions(
           clientId: 'cloud.financialsteward.web',
           redirectUri: Uri.parse(kIsWeb ? 'https://quan-gia.codelocal.cloud/' : 'https://api-quan-gia.codelocal.cloud/api/v1/auth/apple/android'),
@@ -63,11 +64,16 @@ Future<J?> socialProof(BuildContext context, String provider) async {
         scopes: [AppleIDAuthorizationScopes.email],
       );
       token = result.identityToken;
-      if (browser && token != null) {
+      if (token != null) {
+        // Bind the callback to this request. The API verifies the signed token.
+        const mismatch = 'Phiên xác thực Apple không khớp.';
         final parts = token.split('.');
-        if (result.state != state || parts.length != 3 ||
-            jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))['nonce'] != state) {
-          throw 'Phiên xác thực Apple không khớp.';
+        if (result.state != state || parts.length != 3) throw mismatch;
+        try {
+          final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+          if (claims is! Map || claims['nonce'] != nonce) throw mismatch;
+        } on FormatException {
+          throw mismatch;
         }
       }
     } else if (kIsWeb) {
@@ -521,31 +527,38 @@ extension Panels on Home {
 
   void mobileDevices() => run(() async {
     final generation = b.sessionGeneration, owner = b.userId;
-    final devices = (await b.api('auth/devices'))['devices'] as List;
+    final devices = (await b.api('auth/devices?all=1'))['devices'] as List;
     if (!mounted || !b.isReminderSession(generation, owner)) return;
     final local = MaterialLocalizations.of(page);
-    String stamp(J d) {
-      final time = DateTime.parse(d['createdAt']).toLocal();
+    String stamp(J d, [String key = 'createdAt']) {
+      final time = DateTime.parse(d[key]).toLocal();
       return '${local.formatShortDate(time)} · ${local.formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: true)}';
     }
 
     sheet('Thiết bị đăng nhập', [
       txt(
-        'Chỉ hiển thị phiên từ ứng dụng di động có hỗ trợ gia hạn.',
+        'Mỗi lần đăng nhập tạo một phiên. Hạn có thể gia hạn khi sử dụng.',
         13,
         muted,
       ),
       if (devices.isEmpty)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('Chưa có phiên di động.'),
+          child: Text('Chưa có phiên đăng nhập.'),
         ),
       for (final d in devices.cast<J>())
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.smartphone_rounded, color: green),
-          title: Text(d['current'] ? "${d['device']} · Máy này" : d['device']),
-          subtitle: Text(stamp(d)),
+          leading: Icon(switch (d['device']) {
+            'Web' => Icons.language_rounded,
+            'Phiên cũ' => Icons.devices_rounded,
+            _ => Icons.smartphone_rounded,
+          }, color: green),
+          title: Text(d['current'] ? "${d['device']} · Phiên này" : d['device']),
+          subtitle: Text([
+            'Đăng nhập: ${stamp(d)}',
+            if (d['expiresAt'] != null) "Hết hạn: ${stamp(d, 'expiresAt')}",
+          ].join('\n')),
           trailing:
               d['current']
                   ? Icon(Icons.check_circle, color: green)
@@ -836,7 +849,7 @@ extension Panels on Home {
       }), 'Xem bên nhận dữ liệu và thay đổi quyền trên thiết bị này'),
     if (!b.demo)
       action('Kết nối ChatGPT', Icons.chat_bubble_outline, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
-    if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
+    if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất phiên web, điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(
       'Hỗ trợ và quyền riêng tư',

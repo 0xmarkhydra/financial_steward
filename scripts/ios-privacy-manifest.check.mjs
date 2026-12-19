@@ -21,15 +21,26 @@ test('release app declares its UserDefaults access', () => {
 test('bundled privacy manifests are readable and provide reasons for declared API access', () => {
   const files = readdirSync(app, { recursive: true }).filter(name => name.endsWith('.xcprivacy'));
   assert.ok(files.includes('Frameworks/Flutter.framework/PrivacyInfo.xcprivacy'));
+  const disclosures = [];
   for (const file of files) {
     const manifest = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', app + file], { encoding: 'utf8' }));
     assert.notEqual(manifest.NSPrivacyTracking, true, file);
     assert.ok(!manifest.NSPrivacyTrackingDomains?.length, file);
     for (const data of manifest.NSPrivacyCollectedDataTypes ?? []) {
-      assert.notEqual(data.NSPrivacyCollectedDataTypeTracking, true, file);
+      assert.equal(data.NSPrivacyCollectedDataTypeTracking, false, file);
+      assert.equal(data.NSPrivacyCollectedDataTypeLinked, true, file);
+      assert.equal(file, 'Frameworks/GoogleSignIn.framework/GoogleSignIn.bundle/PrivacyInfo.xcprivacy');
+      const type = data.NSPrivacyCollectedDataType.replace(/^NSPrivacyCollectedDataType/, '');
+      const purposes = data.NSPrivacyCollectedDataTypePurposes.map(p => p.replace(/^NSPrivacyCollectedDataTypePurpose/, ''));
+      disclosures.push(type + ':' + purposes.sort().join(','));
     }
     for (const entry of manifest.NSPrivacyAccessedAPITypes ?? []) {
       assert.ok(entry.NSPrivacyAccessedAPIType && entry.NSPrivacyAccessedAPITypeReasons?.length, file);
     }
   }
+  assert.deepEqual(disclosures.sort(), [
+    'CoarseLocation:AppFunctionality', 'DeviceID:Analytics', 'EmailAddress:AppFunctionality',
+    'Name:AppFunctionality', 'OtherDataTypes:Analytics,AppFunctionality', 'OtherUsageData:Analytics',
+    'PhoneNumber:AppFunctionality', 'UserID:Analytics,AppFunctionality',
+  ], 'SDK disclosure changed: review App Privacy and the public policy before distribution');
 });

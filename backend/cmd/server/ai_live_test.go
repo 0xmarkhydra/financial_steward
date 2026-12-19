@@ -116,6 +116,8 @@ func TestLiveSteward(t *testing.T) {
 		{"cancel", "", []string{"Đừng ghi khoản ăn trưa 90k nhé, tôi chỉ đang tính thử thôi"}},
 		{"wallet", "set_wallet_balance", []string{"VCB còn 5 triệu"}},
 		{"default", "update_financial_preferences", []string{"Đặt VCB làm ví mặc định"}},
+		{"quickTaxi", "record_transaction", []string{"Chi 73k taxi đi gặp khách"}},
+		{"quickDrink", "record_transaction", []string{"Chi 45k trà sữa"}},
 		{"cacao", "record_transaction", []string{"Nay 40k cacao"}},
 		{"explicit", "record_transaction", []string{"Chi 70k taxi bằng tiền mặt"}},
 		{"clearWallet", "update_financial_preferences", []string{"Bỏ ví mặc định"}},
@@ -218,7 +220,7 @@ func TestLiveSteward(t *testing.T) {
 			if out.Code == 200 && !got.BalanceSaved && name == tc.want && p.Message != "" {
 				correct++
 			}
-			if want := map[string]string{"cacao": "cacao", "explicit": "taxi", "branch": "ăn ngoài > đồ uống > cacao"}[tc.name]; want != "" {
+			if want := map[string]string{"quickTaxi": "Đi lại > Taxi/thuê xe", "quickDrink": "Ăn uống > Đồ uống", "cacao": "Ăn uống > Đồ uống", "explicit": "Đi lại > Taxi/thuê xe", "branch": "Ăn uống > Đồ uống"}[tc.name]; want != "" {
 				classified++
 				cat := ""
 				if p.Action != nil {
@@ -294,6 +296,11 @@ func TestLiveSteward(t *testing.T) {
 			}
 			d := readBook()
 			switch tc.name {
+			case "quickTaxi", "quickDrink":
+				last := d.Transactions[len(d.Transactions)-1]
+				if last.Wallet != "VCB" || last.Category != p.Action.Args["category"] || last.Amount != map[string]float64{"quickTaxi": 73000, "quickDrink": 45000}[tc.name] {
+					t.Fatal("wrong saved category, wallet or amount")
+				}
 			case "oldCorrection":
 				if row := d.Transactions[len(d.Transactions)-116]; row.ID != oldID || row.Amount != 82000 {
 					t.Fatal("wrong historical correction")

@@ -1014,6 +1014,16 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		args = withExpenseDefaults(prefs, call.Name, args, today)
+		if call.Name == "correct_transaction" && args["category"] != nil {
+			for _, t := range d.Transactions {
+				if t.ID == args["transactionId"] {
+					if question := resolveChatCategory(chatCatalog(d), args, categoryKind(t)); question != "" {
+						return aiProposal{Message: question}, nil
+					}
+					break
+				}
+			}
+		}
 		if len(financeContext) >= 2 && financeContext[1] == "agent" {
 			var entries []any
 			switch call.Name {
@@ -1023,7 +1033,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				entries = []any{args}
 			}
 			if len(entries) > 0 {
-				catalog := categoryCatalog(d)
+				catalog := chatCatalog(d)
 				for _, entry := range entries {
 					row, _ := entry.(map[string]any)
 					kind, _ := row["type"].(string)

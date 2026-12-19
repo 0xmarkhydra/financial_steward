@@ -76,6 +76,7 @@ func TestDefaultWallet(t *testing.T) {
 	if _, err := applyMCPWrite(&d, pref, rule.Args, "id", "2026-12-19"); err != nil {
 		t.Fatal(err)
 	}
+	d.Preferences.Categories = []finance.Category{{ID: "income-source", Kind: "income", Name: "Gong Cha"}}
 	purchase := `{"amount":45000,"type":"expense","category":"Gong Cha"}`
 	if run("agent", tx, purchase).Args["category"] != "Trà sữa > Gong Cha" || run("import", tx, purchase).Args["category"] != "Gong Cha" || run("agent", tx, strings.Replace(purchase, "expense", "income", 1)).Args["category"] != "Gong Cha" {
 		t.Fatal("wrong expense scope")
@@ -490,6 +491,32 @@ func TestCategoryReportKeepsTripsSeparate(t *testing.T) {
 	}
 	if spendPath("Công việc > Taxi tiếp khách")[0] != "công việc" {
 		t.Fatal("overrode explicit parent")
+	}
+}
+
+func TestChatStoredCategoryIdentity(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Taxi"}}
+	d.Preferences.Categories = []finance.Category{
+		{ID: "a", Kind: "expense", Name: "Gia đình > Xe", Archived: true},
+		{ID: "b", Kind: "income", Name: "Dự án > Thù lao"},
+	}
+	for _, tc := range []struct{ kind, label, want string }{
+		{"expense", "Taxi", "Đi lại > Taxi/thuê xe"},
+		{"expense", "Cacao", "Ăn uống > Đồ uống"},
+		{"expense", "DI LAI> TAXI", "Đi lại > Taxi/thuê xe"},
+		{"expense", "Ăn uống > Taxi", ""},
+		{"expense", "Taxi tiếp khách 17h", ""},
+		{"expense", "Gia đình > Xe", ""},
+		{"income", "Taxi", ""},
+		{"expense", "Lương", ""},
+		{"income", "du an>thu lao", "Dự án > Thù lao"},
+	} {
+		args := map[string]any{"category": tc.label}
+		q := resolveChatCategory(chatCatalog(d), args, tc.kind)
+		if (q != "") != (tc.want == "") || q == "" && args["category"] != tc.want {
+			t.Fatal(tc, q, args)
+		}
 	}
 }
 

@@ -93,23 +93,45 @@ func chatCategories(rows []categoryEntry, text string) []categoryEntry {
 // Resolve a bare leaf only within its own income/expense tree.
 func resolveChatCategory(rows []categoryEntry, args map[string]any, kind string) string {
 	label, _ := args["category"].(string)
-	if label == "" || strings.Contains(label, ">") {
+	if label == "" {
 		return ""
 	}
-	key := searchText(label)
+	parts := strings.Split(label, ">")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	key := searchText(strings.Join(parts, " > "))
 	var options []string
 	for _, c := range rows {
-		if c.Kind != kind || c.Archived || secretChat.MatchString(c.Name) {
+		if c.Kind != kind || secretChat.MatchString(c.Name) {
 			continue
 		}
-		if searchText(c.Path[len(c.Path)-1]) == key {
+		if searchText(c.Name) == key && (len(parts) > 1 || c.Archived) {
+			if c.Archived {
+				return "Hạng mục này đã lưu trữ. Bạn muốn dùng hạng mục nào khác?"
+			}
+			args["category"] = c.Name
+			return ""
+		}
+		if !c.Archived && searchText(c.Path[len(c.Path)-1]) == key && !slices.Contains(options, c.Name) {
 			options = append(options, c.Name)
 		}
 	}
-	if len(options) == 0 && kind == "expense" {
-		if standard := standardExpense(label); standard != "" {
+	if len(options) == 0 {
+		if standard := standardNames[kind+":"+key]; standard != "" {
 			args["category"] = standard
+			return ""
 		}
+		// Older clients sent a concrete item, not its standard parent.
+		if kind == "expense" && len(parts) == 1 {
+			for parent := spendParents[categoryKey(label)]; parent != ""; parent = spendParents[parent] {
+				if standard := standardNames["expense:"+searchText(parent)]; standard != "" {
+					args["category"] = standard
+					return ""
+				}
+			}
+		}
+		return "Mình chưa tìm thấy hạng mục phù hợp trong sổ. Bạn muốn xếp khoản này vào mục nào?"
 	}
 	if len(options) == 1 {
 		args["category"] = options[0]

@@ -40,18 +40,32 @@ func personalCategories(d finance.Data) []categoryEntry {
 	return categoryCatalog(d)
 }
 
-func standardExpense(label string) string {
-	key := searchText(label)
+// Index canonical names once, not once for each transaction or imported row.
+var standardNames = func() map[string]string {
+	names := map[string]string{}
 	for _, g := range defaultGroups {
-		if g.Kind != "expense" {
+		if g.Kind == "debt" {
 			continue
 		}
+		prefix := g.Kind + ":"
+		names[prefix+searchText(g.Name)] = g.Name
 		for _, item := range g.Items {
 			full := g.Name + " > " + item
-			if key == searchText(full) || key == searchText(item) || key == searchText(strings.Split(item, "/")[0]) {
-				return full
+			names[prefix+searchText(full)] = full
+			for _, label := range append(strings.Split(item, "/"), item) {
+				names[prefix+searchText(label)] = full
+				names[prefix+searchText(g.Name+" > "+label)] = full
 			}
 		}
 	}
-	return ""
+	return names
+}()
+
+func chatCatalog(d finance.Data) []categoryEntry {
+	rows := personalCategories(d)
+	for _, rule := range d.Preferences.ExpenseAliases {
+		name := rule.Group + " > " + rule.Name
+		rows = append(rows, categoryEntry{Name: name, Kind: "expense", Path: strings.Split(name, " > ")})
+	}
+	return rows
 }

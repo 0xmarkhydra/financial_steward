@@ -788,7 +788,7 @@ func TestChatMCPConfirm(t *testing.T) {
 			if n := len(body.Input); n < 2 || body.Input[n-2].Role != "assistant" || !strings.Contains(body.Input[n-2].Content, "ảnh giao dịch") {
 				t.Fatal("missing local prompt before reply")
 			}
-			tool, args = "photo_record_transaction", `{"type":"expense","category":"Sửa xe"}`
+			tool, args = "photo_record_transaction", `{"type":"expense","category":"Đi lại > Sửa chữa và bảo dưỡng"}`
 		case "vé đó hết 25k", "vé đó hết 50k":
 			tool, args = "complete_expenses", `{"amount":25000}`
 		case "chuẩn luôn":
@@ -827,7 +827,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	if raw := pending("tiền sửa xe cho mẹ", photo, nil, rev); !strings.Contains(raw, `"resolvedPending":"photo"`) || !strings.Contains(raw, `"amount":87500`) || !strings.Contains(raw, day) {
 		t.Fatal(raw)
 	}
-	batch := pendingBatch{Known: []draftExpense{{Category: "Cơm", Amount: 35000, Date: day}}, Missing: draftExpense{Category: "Vé", Date: day}}
+	batch := pendingBatch{Known: []draftExpense{{Category: "Ăn uống > Ăn trưa", Amount: 35000, Date: day}}, Missing: draftExpense{Category: "Hưởng thụ > Phim ảnh ca nhạc", Date: day}}
 	if raw := pending("vé đó hết 25k", nil, batch, rev); !strings.Contains(raw, `"resolvedPending":"batch"`) || !strings.Contains(raw, `"amount":25000`) || !strings.Contains(raw, `"amount":35000`) {
 		t.Fatal(raw)
 	}
@@ -1066,5 +1066,32 @@ func TestMonthlyCardReminderContext(t *testing.T) {
 	turns[4].Content = "Chi cà phê 25k"
 	if active, _ := reminderThread(turns); active {
 		t.Fatal("unrelated expense became a reminder")
+	}
+}
+
+func TestQuickExpenseRechecksWrongAmount(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: testRoundTrip(func(req *http.Request) (*http.Response, error) {
+		calls++
+		var body struct {
+			Tools []any `json:"tools"`
+		}
+		if json.NewDecoder(req.Body).Decode(&body) != nil {
+			t.Fatal("invalid payload")
+		}
+		if calls == 1 {
+			if len(body.Tools) != 2 {
+				t.Fatal("expected narrow tool set")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"record_transaction","arguments":"{\"type\":\"expense\",\"amount\":450000,\"category\":\"Đồ uống\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n"))}, nil
+		}
+		if len(body.Tools) < 3 {
+			t.Fatal("missing full tool set")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`data: {"choices":[{"delta":{"content":"Hỏi lại"},"finish_reason":"stop"}]}` + "\n"))}, nil
+	})}
+	p, err := aiConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "cx/gpt-test", []aiMessage{{"user", "Chi 45k trà sữa"}}, func(string) error { return nil }, "", nil, "", "agent")
+	if err != nil || p.call != nil || calls != 2 || p.Message != "Hỏi lại" {
+		t.Fatal(p, err, calls)
 	}
 }

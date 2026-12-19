@@ -59,8 +59,7 @@ int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
 int spending(J t) => t['refundOf'] != null ? -numOf(t['amount']) :
     t['type'] == 'expense' ? numOf(t['amount']) : 0;
 // Mirror the server's explicit category hierarchy for offline budgets.
-bool inCategory(String? category, String group) {
-  if (category == null) return false;
+List<String> spendingPath(String category) {
   const aliases = {
     'ăn tại nhà': 'ăn nhà', 'cafe': 'cà phê', 'cafe sữa': 'cà phê sữa',
     'ca cao': 'cacao', 'xăng xe': 'xăng', 'học tập': 'giáo dục',
@@ -84,24 +83,36 @@ bool inCategory(String? category, String group) {
     final name = s.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
     return aliases[name] ?? name;
   }
-  List<String> path(String label) {
-    final nodes = <String>[];
-    for (final part in label.split('>')) {
-      final node = key(part);
-      if (node.isEmpty) continue;
-      final branch = [node];
-      while (parents.containsKey(branch.last)) {
-        branch.add(parents[branch.last]!);
-      }
-      for (final name in nodes.isEmpty || nodes.first == branch.last ? branch.reversed : [node]) {
-        if (!nodes.contains(name)) nodes.add(name);
+  final nodes = <String>[];
+  for (final part in category.split('>')) {
+    final node = key(part);
+    if (node.isEmpty) continue;
+    final branch = [node];
+    if (!category.contains('>') && !parents.containsKey(node)) {
+      var prefix = node;
+      while (prefix.contains(' ')) {
+        prefix = prefix.substring(0, prefix.lastIndexOf(' '));
+        if (parents.containsKey(key(prefix))) {
+          branch.add(key(prefix));
+          break;
+        }
       }
     }
-    return nodes;
+    while (parents.containsKey(branch.last)) {
+      branch.add(parents[branch.last]!);
+    }
+    for (final name in nodes.isEmpty || nodes.first == branch.last ? branch.reversed : [node]) {
+      if (!nodes.contains(name)) nodes.add(name);
+    }
   }
-  final actual = path(category);
-  if (!group.contains('>')) return actual.contains(key(group));
-  final wanted = path(group);
+  return nodes.isEmpty ? ['khác'] : nodes;
+}
+
+bool inCategory(String? category, String group) {
+  if (category == null) return false;
+  final actual = spendingPath(category);
+  final wanted = spendingPath(group);
+  if (!group.contains('>')) return actual.contains(wanted.last);
   if (wanted.length < 2 || actual.length < wanted.length) return false;
   for (var i = 0; i < wanted.length; i++) {
     if (actual[i] != wanted[i]) return false;

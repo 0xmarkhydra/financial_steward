@@ -2716,10 +2716,16 @@ extension Panels on Home {
         return;
       }
       sheet(name, [
+        if(kind=='expense' && !hide)
+          action('Xem chi tiêu theo ngày',Icons.calendar_month,
+            ()=>categoryDays(name,events.where((e)=>e.spent!=0 && inCategory(e.spendingCategory,name))),
+            'Tất cả thời gian · gồm cả mục con'),
         action('Ghi với Cú', Icons.chat_bubble_outline, () => chatBalance('Ghi ${getKind()} vào danh mục $name, số tiền ')),
         action('Thêm nhóm con', Icons.add_rounded,
             () => chatBalance('Tạo $group > ')),
         if(row['standard']!=true) ...[
+        if(catalog.any((r)=>r['kind']==kind && (r['name'] as String).startsWith('$name > ')))
+          action('Đổi cả nhánh',Icons.edit_outlined,()=>chatBalance('Đổi tên cả nhánh $group gồm tất cả nhóm con thành ')),
         action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
         action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
         action('Lưu trữ', Icons.folder_outlined, () => chatBalance('Lưu trữ $group'),

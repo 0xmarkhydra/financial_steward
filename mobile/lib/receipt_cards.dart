@@ -31,6 +31,8 @@ extension ReceiptConversation on Home {
     final showBars =
         report['type'] == 'spending' && amount != null && amount > 0 && !hide;
     final more = numOf(report['more']);
+    final drill = !hide && report['from'] is String &&
+        (report['type']=='spending' || report['type']=='spending_limit');
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -67,7 +69,11 @@ extension ReceiptConversation on Home {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            for (final row in rows) ...[
+            if(drill && report['type']=='spending')
+              for(final (i,item) in rows.indexed)
+                categoryBar(item['label'],numOf(item['amount']),numOf(amount),i,
+                    ()=>openSpending(report,item['label']))
+            else for (final row in rows) ...[
               const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
@@ -124,7 +130,9 @@ extension ReceiptConversation on Home {
               }, child: const Text('Xem mọi ngân sách')),
             if (report['type'] == 'savings' && !hide)
               TextButton(onPressed: busy || aiBusy ? null : savingsGoals, child: const Text('Xem mục tiêu')),
-            if (more > 0)
+            if(drill)
+              TextButton(onPressed:()=>openSpending(report),child:const Text('Xem toàn bộ theo ngày')),
+            if (more > 0 && !drill)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text('Còn $more mục', style: TextStyle(color: muted)),

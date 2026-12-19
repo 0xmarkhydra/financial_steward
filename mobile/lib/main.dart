@@ -41,6 +41,7 @@ part 'effects.dart';
 part 'voice.dart';
 part 'receipts.dart';
 part 'receipt_cards.dart';
+part 'category_spending.dart';
 
 void main() => runApp(const Steward());
 
@@ -1980,6 +1981,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ),
         gap(10),
         ledgerOverview(income, expense),
+        if (!hide && paid.any((e) => e.spent != 0)) ...[
+          gap(),
+          categoryOverview(paid),
+        ],
         if (!b.demo)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -2741,6 +2746,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'settle_cash_plan': 'Hoàn tất kế hoạch',
     'cancel_cash_plan': 'Hủy kế hoạch',
     'set_loan_due_date': 'Hạn thu hồi nợ',
+    'create_category': 'Tạo hạng mục',
     'manage_category': 'Quản lý danh mục',
     'update_financial_preferences': 'Thiết lập tài chính',
     'correct_transaction': 'Sửa giao dịch',
@@ -4218,7 +4224,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (details.isNotEmpty) {
         final limit = query.contains('liệt kê') || query.contains('chi tiết') ? details.length : 4;
         reportCards[chat.length + 1] = {
-          'type':'spending','title':'Chi theo danh mục','date':to,'status':when,
+          'type':'spending','title':'Chi theo danh mục','from':from,'date':to,'status':when,
           'amount':total(sums.values),
           'rows':[for (final row in details.take(limit)) {'label':row.key,'amount':row.value}],
           'more':math.max(0,details.length-limit),

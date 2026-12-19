@@ -55,6 +55,32 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Bấm nhóm chi chỉ xem đúng kỳ, gồm nhánh con và tiền hoàn', (t) async {
+    final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update((){h.active=true;book.token='test';book.userId='user';});
+    await t.pumpAndSettle();
+    Event entry(String date,String label,int amount) => Event(date,label,-amount,true,'transactions',
+      {'category':label,'type':amount<0?'income':'expense','amount':amount.abs(),if(amount<0)'refundOf':'a'});
+    h.events=[
+      entry('2026-01-03','Taxi tiếp khách',250000),
+      entry('2026-01-04','Đi lại > Taxi/thuê xe > Công tác',130000),
+      entry('2026-01-04','Taxi',-10000),
+      entry('2026-01-04','Trà sữa',60000),
+      entry('2025-12-31','Taxi cũ',50000),
+    ];
+    h.openSpending({'from':'2026-01-01','date':'2026-01-04'},'Đi lại');
+    await t.pumpAndSettle();
+    expect(find.text('3 khoản · 2 ngày'),findsOneWidget);
+    expect(find.text('370.000 ₫'),findsOneWidget);
+    expect(find.text('120.000 ₫'),findsOneWidget);
+    expect(find.text('Taxi cũ'),findsNothing);
+    expect(find.text('Trà sữa'),findsNothing);
+    expect(t.getTopLeft(find.text('4/1/2026')).dy,lessThan(t.getTopLeft(find.text('3/1/2026')).dy));
+  });
+
   testWidgets('Hạng mục chuẩn: mở mục con rồi tạo nhánh với Cú', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(350, 730);

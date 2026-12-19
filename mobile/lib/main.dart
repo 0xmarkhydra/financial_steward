@@ -292,7 +292,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           await scanPhotos();
           await offerCheckIn();
         }));
-        unawaited(refreshNotifications());
+        unawaited(refreshNotifications(verifyDevice: true));
       }
     } catch (e) {
       if (attempt != _restoreAttempt) return;
@@ -337,6 +337,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     lifecycle = state;
+    if (state != AppLifecycleState.resumed) _foregroundEpoch++;
     if (state != AppLifecycleState.resumed) hush();
     if ((state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused ||
@@ -366,13 +367,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
       }
       resumeFile();
-      unawaited(refreshNotifications());
+      unawaited(refreshNotifications(verifyDevice: true));
       unawaited(scanPhotos());
       unawaited(offerCheckIn());
     }
   }
 
-  Future<void> refreshNotifications() async {
+  bool _renewingPush = false;
+  int _foregroundEpoch = 0;
+  bool Function() pushGuard() {
+    final epoch = _foregroundEpoch;
+    return () => _canVerifyPush && epoch == _foregroundEpoch;
+  }
+  bool get _canVerifyPush => mounted && active && !deviceLocked && !obscured &&
+      lifecycle == AppLifecycleState.resumed;
+
+  Future<void> refreshNotifications({bool verifyDevice = false}) async {
     if (!active || !b.supportsNotifications || b.demo || b.userId.isEmpty)
       return;
     final owner = b.userId, generation = b.sessionGeneration;
@@ -383,6 +393,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final remote = status['remoteOnly'] == true;
       if ((remote || status['enabled'] == true) && status['permission'] == 'authorized') {
         await b.syncNotifications(checkInsOnly: remote);
+        if (remote && verifyDevice && !_renewingPush && _canVerifyPush &&
+            b.isReminderSession(generation, owner)) {
+          _renewingPush = true;
+          try {
+            await b.changeRemoteSource(true, renew: true, inForeground: pushGuard());
+          } catch (e) {
+            if (e is SessionApiError && e.status == 401) rethrow;
+            if (_canVerifyPush && b.isReminderSession(generation, owner)) {
+              update(() => error = 'Chưa xác minh được lịch từ máy chủ. Mở Thông báo iPhone để kiểm tra nguồn nhắc.');
+            }
+          } finally {
+            _renewingPush = false;
+          }
+        }
       }
     } on SessionApiError catch (e) {
       if (b.isReminderSession(generation, owner)) {
@@ -440,7 +464,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     });
     resumeFile();
     if (!deviceLocked) { trackActivity(); unawaited(offerCheckIn()); }
-    if (!deviceLocked && !obscured) unawaited(scanPhotos());
+    if (!deviceLocked && !obscured) {
+      unawaited(refreshNotifications(verifyDevice: true));
+      unawaited(scanPhotos());
+    }
   }
 
   Widget privacyScreen() => ColoredBox(

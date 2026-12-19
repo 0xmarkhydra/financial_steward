@@ -1187,7 +1187,7 @@ extension Panels on Home {
       if (!b.isReminderSession(generation, owner)) return;
       var changed = false;
       await run(() async {
-        await b.changeRemoteSource(useServer);
+        await b.changeRemoteSource(useServer, inForeground: pushGuard());
         changed = true;
       });
       if (changed && mounted && b.isReminderSession(generation, owner)) notificationSettings(sync: useServer);

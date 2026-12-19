@@ -297,7 +297,7 @@ class Book {
     return Map<String, dynamic>.from(result);
   }
 
-  Future<void> changeRemoteSource(bool remote) async {
+  Future<void> changeRemoteSource(bool remote, {bool renew = false, bool Function()? inForeground}) async {
     final owner = userId, generation = sessionGeneration;
     final args = {'owner': owner, 'session': notificationLease};
     void check() {
@@ -317,7 +317,8 @@ class Book {
       }
     }
     if (!remote) return restoreLocal();
-    if (status['enabled'] != true || status['permission'] != 'authorized') {
+    if (renew && (status['remoteOnly'] != true || status['permission'] != 'authorized')) return;
+    if (!renew && (status['enabled'] != true || status['permission'] != 'authorized')) {
       throw 'Bật thông báo iPhone trước khi chuyển nguồn.';
     }
     final device = await _notifications.invokeMapMethod<String, dynamic>('remoteToken', args);
@@ -326,19 +327,35 @@ class Book {
         !const ['sandbox', 'production'].contains(device['environment'])) {
       throw 'Chưa đăng ký được với Apple. Lịch trên iPhone vẫn được giữ.';
     }
+    if (inForeground?.call() == false) throw 'Giữ Cú mở để xác minh thông báo.';
+    if (renew) device['renew'] = true;
     final start = await api('push/remote', method: 'POST', body: device);
     check();
+    if (renew && start['enabled'] == true) return;
     if (start['pending'] != true) throw 'Chưa bắt đầu xác minh thông báo.';
     final proof = await _notifications.invokeMethod<String>('remoteProof', args);
     check();
     if (proof == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(proof)) {
       throw 'Chưa nhận được xác minh. Lịch trên iPhone vẫn được giữ.';
     }
+    if (inForeground?.call() == false) throw 'Giữ Cú mở để xác minh thông báo.';
+    if (renew) {
+      final current = await notificationStatus();
+      check();
+      if (current['remoteOnly'] != true || current['permission'] != 'authorized' ||
+          inForeground?.call() == false) return;
+      final result = await api('push/remote', method: 'POST',
+          body: {...device, 'proof': proof, 'localDisabled': true});
+      check();
+      if (result['enabled'] != true) throw 'Chưa xác minh lại được iPhone.';
+      return;
+    }
     _notificationSequence++;
     try {
       final cleared = await _notifications.invokeMethod<bool>('suspendLocal', args);
       check();
       if (cleared != true) throw 'Chưa tắt được lịch trên iPhone.';
+      if (inForeground?.call() == false) throw 'Đã rời màn hình xác minh.';
       final result = await api('push/remote', method: 'POST',
           body: {...device, 'proof': proof, 'localDisabled': true});
       check();

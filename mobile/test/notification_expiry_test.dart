@@ -102,12 +102,21 @@ void main() {
           } else if (request.method == 'POST') {
             final data = jsonDecode(request.body);
             if (!data.containsKey('proof')) {
-              expect(local, isTrue);
+              if (data['renew'] == true) {
+                expect(local, false);
+                if (mode == 'current') return http.Response('{"enabled":true}', 200);
+              } else {
+                expect(local, isTrue);
+              }
               return http.Response('{"pending":true}', 202);
             }
             expect(data['localDisabled'], true);
             expect(local, false);
             confirmations++;
+            if (data['renew'] == true) {
+              server = true;
+              return http.Response('{"enabled":true}', 200);
+            }
             server = mode != 'rejected';
             throw http.ClientException('lost response');
           }
@@ -143,6 +152,20 @@ void main() {
       expect(local, true);
       mode = 'lost';
       await book.changeRemoteSource(true);
+      expect(server, true);
+      expect(local, false);
+      final before = confirmations;
+      mode = 'current';
+      await book.changeRemoteSource(true, renew: true);
+      expect(confirmations, before);
+      mode = 'rotated';
+      server = false;
+      var checks = 0;
+      await expectLater(book.changeRemoteSource(true, renew: true,
+          inForeground: () => ++checks == 1), throwsA(contains('Giữ Cú mở')));
+      expect(confirmations, before);
+      await book.changeRemoteSource(true, renew: true);
+      expect(confirmations, before + 1);
       expect(server, true);
       expect(local, false);
       mode = 'offline';

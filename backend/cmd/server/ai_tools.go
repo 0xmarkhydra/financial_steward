@@ -230,6 +230,10 @@ func chatVND(s string, allowBare bool) (float64, bool) {
 	return float64(n), ok
 }
 
+var debtSettlement = regexp.MustCompile(`(?:^| )(?:trả (?:tiền )?(?:nợ|gốc|lãi|góp)|thanh toán (?:khoản vay|khoản nợ|nợ vay))(?: |$|[:,])`)
+
+var unclearSplit = regexp.MustCompile(`(?:chưa|không|ko) (?:biết|rõ|nhớ|tách|phân biệt)(?: [^ ,.!?]+){0,5} (?:gốc|lãi|phí)(?: |$|[,.:])`)
+
 var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:tôi|mình|tớ|em) [0-9]`)
 
 // Resolve only explicit incoming repayments. The model still parses the split
@@ -861,6 +865,12 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		args = withExpenseDefaults(prefs, call.Name, args, today)
+		if call.Name == "record_debt_payment" && len(messages) > 0 {
+			last := normalizedQuestion(messages[len(messages)-1].Content)
+			if unclearSplit.MatchString(last) {
+				return aiProposal{Message: "Bạn gửi chi tiết kỳ trả từ ngân hàng nhé. Cú cần tách gốc, lãi và phí trước khi ghi để không trừ sai dư nợ."}, nil
+			}
+		}
 		if question := paymentQuestion(d, call.Name, args, today); question != "" {
 			return aiProposal{Message: question}, nil
 		}
@@ -869,7 +879,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			d.Transactions = slices.Clone(d.Transactions)
 			d.Receivables = slices.Clone(d.Receivables)
 		}
-		if call.Name == "set_debt_installments" || call.Name == "correct_transaction" {
+		if call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
 			d.Debts = slices.Clone(d.Debts)
 		}
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
@@ -893,6 +903,19 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if payment, ok := record.(finance.Payment); ok && call.Name == "record_debt_payment" {
+			args["principal"], args["interest"], args["fee"] = payment.Principal, payment.Interest, payment.Fee
+			args["date"] = payment.Date
+			for _, debt := range d.Debts {
+				if debt.ID == payment.DebtID {
+					action.Preview = []string{"Dư gốc sau khi trả: " + vnd(debt.Balance)}
+					if rate := debtRate(debt); rate != "" {
+						action.Preview = append(action.Preview, rate)
+					}
+					break
+				}
+			}
+		}
 		if bill, ok := record.(sharedBill); ok {
 			if call.Name == "void_financial_record" {
 				action.Preview = []string{bill.deletionSummary()}
@@ -1146,6 +1169,9 @@ func agentTargets(args map[string]any, seen map[string]string) ([]string, bool) 
 }
 
 func missingQuestion(tool string, args map[string]any, err error) string {
+	if q, ok := strings.CutPrefix(err.Error(), "payment: "); ok {
+		return q
+	}
 	if q, ok := strings.CutPrefix(err.Error(), "budget: "); ok {
 		return q
 	}

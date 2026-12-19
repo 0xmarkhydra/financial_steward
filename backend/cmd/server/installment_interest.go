@@ -263,6 +263,59 @@ func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]a
 	return ""
 }
 
+// Use only actual payment components, never the estimated rate or monthly minimum.
+func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) string {
+	total, reported := args["totalPaid"].(float64)
+	knownPrincipal := args["principal"] != nil
+	knownInterest := args["interest"] != nil || debt.InterestFree
+	knownFee := args["fee"] != nil
+	if debt.InterestFree && p.Interest > 0 {
+		return "Khoản " + debt.Name + " đang được ghi là không lãi. Bạn kiểm tra lại phần lãi và phí nhé."
+	}
+	if reported {
+		if total <= 0 || p.Principal+p.Interest+p.Fee > total {
+			return "Tổng tiền trả không khớp. Bạn kiểm tra lại số tiền thực trả cho " + debt.Name + " nhé."
+		}
+		if !knownPrincipal && !knownInterest {
+			ask := "bao nhiêu là tiền lãi"
+			if !knownFee {
+				ask += " và có phí không"
+			}
+			return "Trong " + vnd(total) + " trả " + debt.Name + ", " + ask + "? Cú sẽ tính phần gốc còn lại."
+		}
+		if !knownFee && !(debt.InterestFree && debt.Kind == "personal" && debt.RepaymentType == "flexible" && !knownPrincipal) {
+			return "Trong " + vnd(total) + " trả " + debt.Name + ", có bao nhiêu tiền phí? Nếu không có, bạn nói “không phí” nhé."
+		}
+		if !knownPrincipal {
+			p.Principal = total - p.Interest - p.Fee
+		} else if !knownInterest {
+			p.Interest = total - p.Principal - p.Fee
+		}
+		if p.Principal+p.Interest+p.Fee != total {
+			return "Gốc, lãi và phí chưa khớp tổng " + vnd(total) + ". Bạn kiểm tra lại giúp Cú nhé."
+		}
+	} else if !knownPrincipal || !knownInterest || !knownFee {
+		var missing []string
+		if !knownPrincipal {
+			missing = append(missing, "gốc")
+		}
+		if !knownInterest {
+			missing = append(missing, "lãi")
+		}
+		if !knownFee {
+			missing = append(missing, "phí")
+		}
+		return "Bạn cho Cú biết số tiền " + strings.Join(missing, ", ") + " trong lần trả " + debt.Name + " nhé?"
+	}
+	if p.Principal > debt.Balance {
+		return debt.Name + " chỉ còn " + vnd(debt.Balance) + " tiền gốc. Bạn kiểm tra lại phần gốc nhé."
+	}
+	if p.Principal+p.Interest+p.Fee <= 0 {
+		return "Bạn đã trả " + debt.Name + " bao nhiêu tiền?"
+	}
+	return ""
+}
+
 func debtRate(v finance.Debt) string {
 	if v.APR > 0 {
 		return strings.Replace(fmt.Sprintf("Lãi suất: %g%%/năm", v.APR), ".", ",", 1)

@@ -262,6 +262,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		response(w, 200, result)
 	}
+	if input.EntryTool == "record_debt_payment" {
+		if !loadBook() {
+			return
+		}
+		for _, debt := range d.Debts {
+			if debt.ID == input.Target {
+				financeContext[0] = "Khoản đã chọn còn dư gốc " + vnd(debt.Balance) + ". Không suy ra phần gốc từ tổng tiền trả."
+				if debt.InterestFree {
+					financeContext[0] = "Khoản đã chọn không tính lãi. Trừ phí được nêu rõ, còn lại là gốc."
+				}
+				break
+			}
+		}
+	}
 	if input.EntryTool == "record_refund" {
 		if !loadBook() {
 			return
@@ -697,7 +711,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.call.target = input.Target
-		if input.EntryTool == "record_refund" || input.EntryTool == "record_card_purchase" || input.EntryTool == "record_shared_expense" {
+		if input.EntryTool == "record_debt_payment" || input.EntryTool == "record_refund" || input.EntryTool == "record_card_purchase" || input.EntryTool == "record_shared_expense" {
 			proposal.call.revision = &revision
 		}
 		if input.EntryTool == "correct_transaction" || input.EntryTool == "set_wallet_balance" {
@@ -712,6 +726,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = aiProposal{Message: issue}
 				break
 			}
+		}
+		if !document && (tool == "record_transaction" || tool == "record_transactions") && debtSettlement.MatchString(question) {
+			proposal = aiProposal{Message: "Đây là khoản trả nợ nào? Bạn cho Cú biết tiền gốc, lãi và phí để trừ đúng dư nợ nhé. Chưa ghi vào chi tiêu."}
+			break
 		}
 		if !document && sharedIntent.MatchString(question) && (tool == "record_transaction" || tool == "record_transactions" || tool == "record_card_purchase") {
 			proposal = aiProposal{Message: "Bạn đã trả cả hóa đơn hay chỉ phần mình? Nếu trả cả, ai cần gửi lại tiền và mỗi người bao nhiêu?"}
@@ -1031,6 +1049,7 @@ const stewardTools = `
 - Xác định chiều tiền theo vai trò: “tôi cho An vay” tạo khoản phải thu; “An trả tôi” tra khoản cho vay, ghi một lần bằng record_loan_repayment: amount chỉ là gốc, interest là lãi thực nhận (chỉ lãi thì amount=0). Lãi tự tính vào thu nhập, không tạo giao dịch thu riêng. Nếu tổng gồm cả lãi mà chưa tách được thì hỏi phần lãi, không tự coi phần vượt gốc là lãi; “tôi vay An” tạo nợ, nếu chỉ khai dư nợ đang có thì ghi nợ hiện tại, không cộng tiền giải ngân; nếu nói vừa nhận khoản vay thì hỏi ngày và tiền thực nhận còn thiếu, không mặc định tiền thực nhận bằng dư nợ; “tôi trả An” tra khoản nợ, tách gốc, lãi và phí. Không tự coi toàn bộ tiền trả góp là gốc. Không suy ngày hẹn từ ngày cho vay.
 - Khi đang nói về nợ, “tôi còn …” có thể là dư nợ, không được tự đổi số dư ví. Hỏi lại nếu chưa rõ. Đã có kế hoạch thì tra và dùng settle_cash_plan khi thực trả hoặc thực nhận, không tạo thêm giao dịch rời. Chỉ sửa/hủy đúng bản ghi đã tra. Lời nhắc không phải thanh toán.
 
+- “Đã trả Shinhan 2 triệu” là tổng thực trả totalPaid của record_debt_payment, không phải toàn bộ tiền gốc. Chỉ truyền phần gốc, lãi, phí đã rõ; thiếu thì bỏ trường, không điền 0 thay cho chưa biết. Ví dụ “trả 2 triệu, lãi 550 nghìn, phí 50 nghìn” truyền totalPaid=2000000, interest=550000, fee=50000, công cụ tính gốc. Không dùng lãi suất ước tính để chia tiền thực trả. Kỳ trả (period) có thể khác tháng thực trả. Ghi một lần, không thêm khoản chi riêng.
 - Không lãi không đồng nghĩa trả linh hoạt. Trả góp 0% vẫn cần số tiền gốc mỗi kỳ và ngày trả; không hỏi ngày trả lãi. Với khoản đã xác nhận miễn lãi, tiền trả trừ vào gốc trừ phí được nói rõ. Không coi lời hứa hoặc dự định trả là đã thanh toán. Nếu người dùng chỉ sửa ngày hoặc mức lãi, giữ nguyên phần đã biết của đúng khoản đó. Khi có nhiều khoản trùng tên, hỏi để phân biệt trước khi sửa. “Không phải 3 triệu” không có nghĩa là miễn lãi.
 - Với bảng trả từng kỳ, scheduleSummary là tổng lãi và phí cả lịch, không phải số còn lại. Lãi suất bình quân tính trên dư gốc đầu kỳ, không gồm phí, giả định kỳ đầu một tháng. Không tự quy đổi lịch bất thường. Chỉ dùng set_debt_installments khi có ngày, gốc, lãi và phí từng kỳ.
 - Với nợ đã lưu, ưu tiên plannedInterestRemaining và lãi suất hợp đồng apr > 0; nếu không có apr, estimatedAnnualRate là %/năm ước tính trên dư nợ giảm dần, không phải lãi suất hợp đồng. interestPaid và feesPaid là lãi và phí đã ghi trả. plannedTotalRemaining đã gồm dư gốc, plannedInterestRemaining và plannedFeesRemaining, không phải số tiền tất toán sớm. Nếu requiresReconciliation hoặc lịch có dư gốc nhưng thiếu tổng còn lại thì hỏi đối chiếu, không tự tính. Không lấy số kỳ ban đầu làm số kỳ hiện tại. Chỉ tính %/năm từ các kỳ theo tháng, giả định kỳ đầu sau một tháng, phí phân bổ theo số tiền mỗi kỳ. Luôn hiển thị cả tiền lãi và %/năm khi đủ dữ liệu. Không gán lãi ước tính vào apr. Khi bổ sung lịch trả góp cho khoản đã lưu chưa ghi kỳ thanh toán và chưa có lịch cố định, tra ID rồi dùng update_debt với fixedPayment, remainingPayments, includedFees như record_debt, không truyền lại dueDay. Nếu đã có thanh toán, chỉ tính thử bằng estimate_installment_interest trên dư gốc còn lại. Khi người dùng bổ sung lãi suất hợp đồng (%/năm) cho khoản nợ đã có, tra đúng ID rồi dùng update_debt với apr, không tạo thêm khoản nợ. Nếu không rõ đơn vị tháng hay năm, hỏi trước.

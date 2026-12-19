@@ -62,6 +62,9 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 ### Kiểm tra lần trả nợ
 
+- Chat và MCP `record_debt_payment`: truyền `totalPaid` khi biết tổng. “Đã trả 2 triệu, lãi 550 nghìn, phí 50 nghìn” giảm gốc 1,4 triệu. Với dư gốc 50 triệu, lãi hợp đồng 12,5%/năm, bản xem trước phải hiện 48,6 triệu và 12,5%/năm. Không dùng lãi ước tính để phân bổ số đã trả, không thêm giao dịch chi.
+- Tổng chưa tách thì hỏi phần lãi và phí; không biết không có nghĩa là 0. Khoản cá nhân linh hoạt đã xác nhận không tính lãi thì trừ gốc sau phí được nêu. Nếu nhập đủ ba phần, tổng phải khớp. Xác nhận lại cùng đề xuất không ghi thêm lần hai.
+
 - Ngày thực trả từ ngày bắt đầu khoản vay đến hôm nay (giờ Việt Nam). Kỳ trả có thể khác tháng giao dịch. Khoản miễn lãi vẫn cho phép trả gốc và phí riêng.
 - Đồng bộ thay đổi trái quy tắc phải trả HTTP 400, không đổi revision, dư gốc hay lịch sử. Giữ được giao dịch cũ khi sửa ghi chú hoặc đổi điều khoản hiện tại.
 

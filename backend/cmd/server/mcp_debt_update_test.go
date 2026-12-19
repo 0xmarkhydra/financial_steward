@@ -380,6 +380,46 @@ func TestCompleteSavedInstallment(t *testing.T) {
 	}
 }
 
+func TestActualPaymentSplit(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", CreatedAt: "2025-01-01", DueDay: 25, Original: 50e6, Balance: 50e6, APR: 12.5, Minimum: 2e6, RepaymentType: "installment"}}
+	revision := int64(4)
+	ambiguous, err := (&server{}).runAITool(nil, session{}, d, []aiMessage{{Role: "user", Content: "Đã trả nợ 2 triệu, chưa biết bao nhiêu gốc, bao nhiêu lãi"}}, nil, aiCall{Name: "record_debt_payment", Arguments: `{"debtId":"loan","principal":2000000,"fee":0,"interest":0}`, revision: &revision}, nil, "")
+	if err != nil || ambiguous.Action != nil || !strings.Contains(ambiguous.Message, "tách gốc") {
+		t.Fatal(err, ambiguous)
+	}
+	call := func(fields string) aiProposal {
+		t.Helper()
+		reply, err := (&server{aiKey: "test"}).runAITool(nil, session{}, d, nil, nil, aiCall{Name: "record_debt_payment", Arguments: `{"debtId":"loan","totalPaid":2000000` + fields + `}`, revision: &revision}, nil, "")
+		if err != nil || d.Debts[0].Balance != 50e6 || len(d.Payments) != 0 {
+			t.Fatal(err, d)
+		}
+		return reply
+	}
+	for _, tc := range []struct{ fields, want string }{
+		{"", "bao nhiêu là tiền lãi và có phí không"},
+		{`,"fee":0`, "bao nhiêu là tiền lãi?"},
+		{`,"interest":550000`, "bao nhiêu tiền phí"},
+		{`,"interest":2100000,"fee":0`, "không khớp"},
+		{`,"principal":1000000,"interest":500000,"fee":0`, "chưa khớp"},
+	} {
+		r := call(tc.fields)
+		if r.Action != nil || !strings.Contains(r.Message, tc.want) {
+			t.Fatal(tc, r)
+		}
+	}
+	for _, fields := range []string{`,"interest":550000,"fee":50000`, `,"principal":1400000,"fee":50000`} {
+		r := call(fields)
+		if r.Action == nil || r.Action.Args["principal"] != 1.4e6 || r.Action.Args["interest"] != 550000.0 || !strings.Contains(strings.Join(r.Action.Preview, " "), "48.600.000 ₫ Lãi suất: 12,5%/năm") {
+			t.Fatal(r.Message, r.Action)
+		}
+	}
+	args := map[string]any{"requestKey": "pay-total", "debtId": "loan", "totalPaid": 2e6, "interest": 550000.0, "fee": 50000.0, "period": "2026-02"}
+	if _, err := applyMCPWrite(&d, "record_debt_payment", args, "id", "2026-03-01"); err != nil || len(d.Payments) != 1 || d.Payments[0].Period != "2026-02" || d.Payments[0].Date != "2026-03-01" || d.Debts[0].Balance != 48.6e6 {
+		t.Fatal(err, d)
+	}
+}
+
 func TestActualPaymentBoundary(t *testing.T) {
 	const today = "2026-01-15"
 	d := finance.Empty()

@@ -7,6 +7,11 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → xác nhận rồi đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
 - Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
 
+## Lãi suất khoản vay
+- 50 triệu, tối thiểu 2 triệu/tháng, ngày 25: hỏi mức trả cố định, số kỳ và phí; không suy ra 25 kỳ hoặc 0%.
+- Nếu trả đều 30 kỳ × 2 triệu, kỳ đầu sau một tháng, không phí: tổng trả 60 triệu, lãi 10 triệu, lãi suất danh nghĩa ≈ 14,63%/năm theo dư nợ giảm dần. Lãi suất hợp đồng đã cập nhật ưu tiên hơn số ước tính.
+- Hỏi lại theo tên trùng: hiển thị danh sách, chọn theo số thứ tự, không ghi sổ. Đã kiểm tra API với 12,5% và 21%/năm trên hai khoản cùng tên.
+
 ## Mất phản hồi ghi sổ
 - Từ bản vá 34 #102, khi mất kết nối, hết thời gian chờ, lỗi định dạng phản hồi hoặc HTTP 502/503/504, app gửi lại đúng một lần yêu cầu xác nhận hoặc thao tác trên biên nhận. Không gửi lại câu hỏi cho AI. Không gửi lại khi đã đổi phiên, khóa app hoặc sổ xung đột (409).
 - Mô phỏng mất phản hồi sau commit cho thêm, sửa, xóa đã xác nhận và hoàn tác trong `mobile/test/receipt_cards_test.dart`. Đối chiếu PostgreSQL: `TestChatMCPConfirm` và `TestMCPPostgresIntegration/chat_receipt_lifecycle` kiểm tra một thay đổi sổ và một biên nhận khi gửi lại. Nếu cả hai lần đều không rõ kết quả, kiểm tra sổ trước khi nhập lại.

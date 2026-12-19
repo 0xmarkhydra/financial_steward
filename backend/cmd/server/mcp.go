@@ -71,6 +71,8 @@ var mcpTitles = map[string]string{
 	"record_debt_payment":           "Trả nợ",
 	"create_cash_plan":              "Lập kế hoạch",
 	"manage_savings_goal":           "Mục tiêu tiết kiệm",
+	"edit_category":                 "Sửa hạng mục",
+	"create_category":               "Tạo hạng mục",
 	"manage_category":               "Quản lý danh mục",
 	"set_budget":                    "Đặt ngân sách tháng",
 	"record_phuong_entry":           "Ghi kỳ phường",

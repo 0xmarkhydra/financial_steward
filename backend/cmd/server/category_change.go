@@ -171,7 +171,7 @@ func checkCategoryRules(ctx context.Context, q categoryQuery, owner string, args
 		if err := rows.Scan(&label); err != nil {
 			return err
 		}
-		if budgetKey(label) == source {
+		if budgetKey(label) == source || args["operation"] == "rename_branch" && strings.HasPrefix(budgetKey(label), source+" > ") {
 			return fmt.Errorf("Hãy tắt nhắc chi tiêu riêng cho %s trước khi đổi danh mục.", label)
 		}
 	}
@@ -189,6 +189,38 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 	move := op == "rename" || op == "merge"
 	src, ok := spendFilterKey(from)
 	dst, valid := spendFilterKey(to)
+	if op == "rename_branch" {
+		if !ok || !valid || src == dst || strings.HasPrefix(dst, src+" > ") || strings.HasPrefix(src, dst+" > ") {
+			return "", fmt.Errorf("Chọn hai đường dẫn riêng biệt.")
+		}
+		// Only explicit path components are descendants. Never move inferred reporting parents.
+		next := *d
+		n := 0
+		depth := strings.Count(from, ">") + 1
+		for _, row := range categoryCatalog(*d) {
+			if row.Kind != kind {
+				continue
+			}
+			parts := strings.Split(row.Name, ">")
+			if len(parts) < depth || budgetKey(strings.Join(parts[:depth], ">")) != src {
+				continue
+			}
+			target := to
+			for _, part := range parts[depth:] {
+				target += " > " + strings.TrimSpace(part)
+			}
+			_, err := changeCategory(&next, map[string]any{"operation": "rename", "kind": kind, "fromCategory": row.Name, "toCategory": target}, fmt.Sprintf("%s-%d", id, n))
+			if err != nil {
+				return "", err
+			}
+			n++
+		}
+		if n == 0 {
+			return "", fmt.Errorf("Không tìm thấy nhánh đã lưu.")
+		}
+		*d = next
+		return fmt.Sprintf("Đổi cả nhánh “%s” thành “%s” · %d hạng mục. Cập nhật cả giao dịch, hoàn tiền, ngân sách và quy tắc liên quan. Giữ nguyên tiền và ngày.", from, to, n), nil
+	}
 	if !ok || len(from) > 100 || move != (to != "") || move && (!valid || len(to) > 100 || src == dst) {
 		return "", fmt.Errorf("Cần tên danh mục chính xác. Khi đổi hoặc gộp, hãy nêu hai tên khác nhau.")
 	}

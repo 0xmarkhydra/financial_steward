@@ -148,7 +148,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				AuthorizedConnections, WriteConnections int
 				Catalog                                 map[string][]string
 			}
-			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 37 || len(status.Catalog[oauthReminderScope]) != 4 {
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 39 || len(status.Catalog[oauthReminderScope]) != 4 {
 				t.Fatal(rec.Body.String())
 			}
 		}
@@ -769,6 +769,33 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		var logs int
 		if e := db.QueryRow("SELECT count(*) FROM financial_journal WHERE user_id=$1 AND event_type='category_change'", owner).Scan(&logs); e != nil || logs != 1 {
 			t.Fatal(logs, e)
+		}
+	})
+	t.Run("create_category nested", func(t *testing.T) {
+		_, token := seed("child-test@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		c := map[string]any{"kind": "expense", "name": "Đi lại > Taxi/thuê xe > Đi công tác", "requestKey": "create-trip", "confirmed": false}
+		preview, err := call(token, "create_category", c)
+		if err != nil || preview["saved"] != false {
+			t.Fatal(err, preview)
+		}
+		c["confirmed"], c["previewRevision"], c["previewToken"] = true, preview["previewRevision"], preview["previewToken"]
+		for range 2 {
+			if _, err = call(token, "create_category", c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		edit := map[string]any{"kind": "expense", "name": "Đi lại > Taxi/thuê xe", "newName": "Đi lại > Xe dịch vụ", "includeChildren": true, "requestKey": "rename-trip", "confirmed": false}
+		pr, e := call(token, "edit_category", edit)
+		if e != nil {
+			t.Fatal(e)
+		}
+		edit["confirmed"], edit["previewRevision"], edit["previewToken"] = true, pr["previewRevision"], pr["previewToken"]
+		if _, e = call(token, "edit_category", edit); e != nil {
+			t.Fatal(e)
+		}
+		out, err := call(token, "list_financial_records", map[string]any{"kind": "category"})
+		if err != nil || len(out["personal"].([]any)) != 1 || out["personal"].([]any)[0].(map[string]any)["name"] != "Đi lại > Xe dịch vụ > Đi công tác" {
+			t.Fatal(err, out)
 		}
 	})
 	t.Run("create empty category", func(t *testing.T) {

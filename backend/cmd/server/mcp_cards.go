@@ -15,6 +15,8 @@ const cardMIME = "text/html;profile=mcp-app"
 var cardHTML string
 
 type financeCard struct {
+	From     string    `json:"from,omitempty"`
+	Category string    `json:"category,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Version  int       `json:"version"`
 	Type     string    `json:"type"`

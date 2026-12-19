@@ -377,6 +377,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	}
 	amount := float64(sum)
 	card := &financeCard{Version: 1, Type: "spending_limit", Currency: "VND", Date: end, Amount: &amount, Title: label, Status: status}
+	if c.op == "query" {
+		card.From, card.Category = start, c.key
+	}
 	message := fmt.Sprintf("%s · %s · %s", status, label, vnd(amount))
 	if limit > 0 {
 		left, title := limit-sum, "Còn lại"

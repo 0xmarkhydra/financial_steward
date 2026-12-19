@@ -152,7 +152,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if card.Title != "Cà phê" || *card.Amount != 100000 {
 		t.Fatal(card)
 	}
-	if _, err := a.saveChat(ctx, owner, thread, "Tài sản ròng?", aiProposal{Message: askWorthCash}, time.Now()); err != nil {
+	if _, err := a.saveChat(ctx, owner, thread, "", "Tài sản ròng?", aiProposal{Message: askWorthCash}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := json.Marshal(map[string]any{"mode": "chat", "consent": true, "owner": owner, "conversationId": thread, "messages": []aiMessage{{"user", "Ghi tiền ăn"}, {"assistant", "Bạn chi bao nhiêu?"}, {"user", "50k"}}})

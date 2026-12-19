@@ -58,28 +58,33 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 }
 
 // Search only this account's saved turns. Deleting a chat also removes its memory.
-func (a *server) chatMemory(ctx context.Context, owner, thread string, messages []aiMessage) (string, []aiMessage, error) {
+func (a *server) chatMemory(ctx context.Context, owner, thread, reference string, messages []aiMessage) (string, []aiMessage, error) {
 	question := messages[len(messages)-1]
 	rows, err := a.db.QueryContext(ctx, `
-    WITH older AS (
-      SELECT id,updated_at,messages FROM ai_chats
-      WHERE user_id=$1 AND id::text<>$2 ORDER BY updated_at DESC,id LIMIT 10
+    WITH source AS (
+      SELECT COALESCE(NULLIF($6::text,''), (SELECT messages->0->>'continuedFrom'
+        FROM ai_chats WHERE user_id=$1 AND id=NULLIF($2::text,'')::uuid))::uuid AS parent
+    ), older AS (
+      SELECT id,updated_at,messages,id IS NOT DISTINCT FROM parent AS selected
+      FROM ai_chats CROSS JOIN source
+      WHERE user_id=$1 AND id::text<>$2 ORDER BY selected DESC,updated_at DESC,id LIMIT 10
     ), turns AS (
-      SELECT id,updated_at,n,m->>'content' AS q,CASE WHEN messages->(n::int) ? 'pendingKey' THEN $5::text ELSE messages->(n::int)->>'content' END AS a
+      SELECT id,updated_at,selected,n,jsonb_array_length(messages) AS size,m->>'content' AS q,CASE WHEN messages->(n::int) ? 'pendingKey' THEN $5::text ELSE messages->(n::int)->>'content' END AS a
       FROM older CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
       WHERE m->>'role'='user'
     ), ranked AS (
       SELECT *,row_number() OVER (PARTITION BY id ORDER BY
+        (selected AND n > size-4) DESC,
         (q ~* '(ghi nhớ|nhớ giúp|tên tôi|mục tiêu|ưu tiên|thói quen|hàng tháng|hằng tháng|mỗi tháng|đính chính)') DESC,
         (to_tsvector('simple',q) @@ plainto_tsquery('simple',$3)) DESC,n DESC) AS priority
       FROM turns WHERE q !~* $4
     ), briefs AS (
-      SELECT updated_at,id,jsonb_build_object('date',to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
+      SELECT updated_at,id,jsonb_build_object('continued',selected,'date',to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
         'highlights',jsonb_agg(jsonb_build_object('user',left(q,220),'assistant',
           CASE WHEN a !~* $4 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
-      FROM ranked WHERE priority<=4 GROUP BY updated_at,id
+      FROM ranked WHERE priority<=4 GROUP BY updated_at,id,selected
     )
-    SELECT entry FROM briefs ORDER BY updated_at,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat)
+    SELECT entry FROM briefs ORDER BY updated_at,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat, reference)
 	if err != nil {
 		return "", nil, err
 	}
@@ -139,7 +144,7 @@ func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance
 }
 
 // Append only the new turn. Never persist client-supplied history or executable actions.
-func (a *server) saveChat(ctx context.Context, owner, thread, question string, proposal aiProposal, sentAt time.Time) (string, error) {
+func (a *server) saveChat(ctx context.Context, owner, thread, reference, question string, proposal aiProposal, sentAt time.Time) (string, error) {
 	answer := proposal.Message
 	if proposal.Title != "" {
 		answer += "\n\nĐề xuất lời nhắc: " + proposal.Title + " · " + proposal.DueAt
@@ -153,7 +158,11 @@ func (a *server) saveChat(ctx context.Context, owner, thread, question string, p
 			reply["pendingKey"] = key
 		}
 	}
-	turn, err := json.Marshal([]map[string]any{{"role": "user", "content": question}, reply})
+	request := map[string]any{"role": "user", "content": question}
+	if thread == "" && reference != "" {
+		request["continuedFrom"] = reference
+	}
+	turn, err := json.Marshal([]map[string]any{request, reply})
 	if err != nil {
 		return "", err
 	}

@@ -206,18 +206,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? aiGeneration;
   final aiMessages = <J>[];
 
-  void resetAiConversation() {
-    followChat.value = true;
-    stopVoice();
-    aiEpoch++;
-    if (decision?.isCompleted == false) decision!.complete(false);
-    decision = null;
+  void clearChatCards() {
     financeCards.clear();
     transactionCards.clear();
     importSummaries.clear();
     receiptCards.clear();
     spendWarnings.clear();
     reportCards.clear();
+  }
+
+  void resetAiConversation() {
+    followChat.value = true;
+    stopVoice();
+    aiEpoch++;
+    if (decision?.isCompleted == false) decision!.complete(false);
+    decision = null;
+    clearChatCards();
     pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
@@ -4321,6 +4325,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
           } else if (result['conversationId'] is String) {
+            if (conversationId.isNotEmpty && conversationId != result['conversationId']) {
+              // Yesterday's conversation stays in history. Only today's turn belongs to this thread.
+              chat
+                ..clear()
+                ..add('Bạn · ${file == null ? raw.trim() : input}');
+              clearChatCards();
+              markdownReplies.clear();
+              usedTools.clear();
+              expandedReply = null;
+              aiMessages.clear();
+              viewingHistory = false;
+            }
             conversationId = result['conversationId'] as String;
           }
           if (result['balanceSaved'] == true) {

@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -27,14 +30,14 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	a := server{db: db}
 	ctx := context.Background()
 	act := aiAction{Signature: "secret", Args: map[string]any{"requestKey": "key1"}}
-	thread, err := a.saveChat(ctx, owner, "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &act}, time.Now())
+	thread, err := a.saveChat(ctx, owner, "", "", "Chào", aiProposal{Message: "**Chào bạn**", Action: &act}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = a.saveChat(ctx, other, thread, "x", aiProposal{}, time.Now()); !errors.Is(err, sql.ErrNoRows) {
+	if _, err = a.saveChat(ctx, other, thread, "", "x", aiProposal{}, time.Now()); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
-	if _, err = a.saveChat(ctx, owner, thread, "5-1", aiProposal{Message: "4"}, time.Now()); err != nil {
+	if _, err = a.saveChat(ctx, owner, thread, "", "5-1", aiProposal{Message: "4"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	call := func(uid, method, key string, status int) string {
@@ -85,7 +88,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 			}
 			client = turns
 		}
-		return a.chatMemory(ctx, uid, thread, client)
+		return a.chatMemory(ctx, uid, thread, "", client)
 	}
 	recall := func(uid, current string) string {
 		got, _, err := memory(uid, current, []aiMessage{{Role: "user", Content: "Chào"}})
@@ -108,7 +111,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		if i == 0 {
 			label = "excluded-oldest"
 		}
-		if _, err := a.saveChat(ctx, owner, "", label, aiProposal{Message: "trả lời"}, now.Add(time.Duration(i)*time.Second)); err != nil {
+		if _, err := a.saveChat(ctx, owner, "", "", label, aiProposal{Message: "trả lời"}, now.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,7 +124,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		if i == 1 {
 			q = "OTP 123456"
 		}
-		current, err = a.saveChat(ctx, owner, current, q, aiProposal{Message: "đã hiểu"}, now.Add(time.Minute))
+		current, err = a.saveChat(ctx, owner, current, "", q, aiProposal{Message: "đã hiểu"}, now.Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +136,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 
 	long := strings.Repeat("đ", 2100) + " còn 30 kỳ"
 	for _, pair := range [][2]string{{"Tính Shinhan", long}, {"OTP 888999", "888999"}, {"Điều chỉnh", "Mỗi kỳ trả 2 triệu, có phí không?"}} {
-		if _, err := a.saveChat(ctx, owner, current, pair[0], aiProposal{Message: pair[1]}, now); err != nil {
+		if _, err := a.saveChat(ctx, owner, current, "", pair[0], aiProposal{Message: pair[1]}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +148,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		strings.Contains(prefix, "Điều chỉnh") || !validAIConversation(tail) {
 		t.Fatal(err, tail)
 	}
-	if _, err := a.saveChat(ctx, owner, current, "Đề xuất mới", aiProposal{Message: "Đã lưu nhầm", Action: &act}, now); err != nil {
+	if _, err := a.saveChat(ctx, owner, current, "", "Đề xuất mới", aiProposal{Message: "Đã lưu nhầm", Action: &act}, now); err != nil {
 		t.Fatal(err)
 	}
 	_, tail, err = memory(owner, current, stale)
@@ -154,5 +157,44 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	}
 	if prior := recall(owner, ""); strings.Contains(prior, "Đã lưu nhầm") || !strings.Contains(prior, unconfirmedChat) {
 		t.Fatal("pending preview became a receipt in older history")
+	}
+
+	// Explicitly continuing a chat outside the ten most recent threads must
+	// keep it available without copying or executing its old instructions.
+	old, err := a.saveChat(ctx, owner, "", "", "Vay SaoMai", aiProposal{Message: "Còn mấy kỳ?"}, now.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(recall(owner, ""), "SaoMai") {
+		t.Fatal("unselected old chat included")
+	}
+	a.aiKey, a.aiEndpoint, a.aiModel = "test", "https://example.invalid/responses", "test"
+	calls := 0
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "SaoMai") != (calls <= 2) || strings.Contains(string(body), old) {
+			t.Fatal("wrong selected history or internal ID in model request", calls)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Cần thêm thông tin.\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`))}, nil
+	})}
+	ask := func(id string) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","consent":true,"owner":"`+owner+`","conversationId":"`+id+`","messages":[{"role":"user","content":"Còn 30 kỳ"}]}`))
+		out := httptest.NewRecorder()
+		a.aiReminderProposal(out, req, session{user: user{ID: owner}})
+		var response struct{ ConversationID string }
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &response) != nil || response.ConversationID == "" {
+			t.Fatal(out.Code, out.Body.String())
+		}
+		return response.ConversationID
+	}
+	next := ask(old)
+	if next == old || ask(next) != next || strings.Contains(call(owner, "GET", next, 200), "SaoMai") {
+		t.Fatal("did not create separate daily chat")
+	}
+	call(owner, "DELETE", old, 200)
+	if ask(next) != next || calls != 3 {
+		t.Fatal("deleted chat still referenced")
 	}
 }

@@ -661,6 +661,40 @@ void main() {
     expect(home.message.text, 'Tin nhắn đang viết');
   });
 
+  testWidgets('nói tiếp cuộc hôm qua chỉ giữ lượt mới trong chat hôm nay', (t) async {
+    String? sentThread;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((req) async {
+        if (req.method == 'GET') {
+          return http.Response.bytes(utf8.encode(jsonEncode({
+            'conversationId':'old', 'messages':[
+              {'role':'user','content':'Vay SaoMai'},
+              {'role':'assistant','content':'Còn mấy kỳ?'},
+            ],
+          })),200);
+        }
+        sentThread = jsonDecode(utf8.decode(req.bodyBytes))['conversationId'];
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'conversationId':'today',
+          'proposal':{'message':'Có phí không?', 'title':'','dueAt':'','timeZone':''},
+        })),200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('old');
+    await t.pumpAndSettle();
+    expect(home.viewingHistory, true);
+    home.ask('Còn 30 kỳ');
+    await t.pumpAndSettle();
+    expect(sentThread, 'old');
+    expect(home.conversationId, 'today');
+    expect(home.viewingHistory, false);
+    expect(home.chat, ['Bạn · Còn 30 kỳ', 'Có phí không?']);
+    expect(home.aiMessages, hasLength(2));
+  });
+
   testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {
     var calls = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {

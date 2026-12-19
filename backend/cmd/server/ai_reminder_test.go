@@ -467,7 +467,7 @@ func TestChatMCPConfirm(t *testing.T) {
 			t.Fatalf("transactions %v %d", err, n)
 		}
 	}
-	thread, err := a.saveChat(context.Background(), owner.ID, "", "Ăn trưa 85k", got.Proposal, time.Now())
+	thread, err := a.saveChat(context.Background(), owner.ID, "", "", "Ăn trưa 85k", got.Proposal, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

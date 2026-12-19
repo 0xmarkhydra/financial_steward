@@ -75,7 +75,7 @@ func TestCardProtocol(t *testing.T) {
 func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 	ctx := context.Background()
 	act := aiAction{Name: "record_transaction", Args: map[string]any{"type": "expense", "category": "Trà sữa", "amount": float64(60000), "wallet": "VCB", "requestKey": "tea-0001"}}
-	thread, err := a.saveChat(ctx, owner, "", "60k trà sữa", aiProposal{Action: &act}, time.Now())
+	thread, err := a.saveChat(ctx, owner, "", "", "60k trà sữa", aiProposal{Action: &act}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func testReceiptLifecycle(t *testing.T, a *server, owner, other string) {
 	}
 	// A confirmed AI proposal has a random request key, unlike a receipt shortcut.
 	deletion := aiAction{Name: "void_financial_record", Args: map[string]any{"requestKey": "delete-tea-01", "kind": "transaction", "recordId": c.ID, "confirmed": true, "reason": "ghi nhầm"}}
-	if _, err := a.saveChat(ctx, owner, thread, "Xóa trà sữa", aiProposal{Action: &deletion}, time.Now()); err != nil {
+	if _, err := a.saveChat(ctx, owner, thread, "", "Xóa trà sữa", aiProposal{Action: &deletion}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.writeWithTurn(ctx, owner, deletion.Name, deletion.Args, &turn.Revision, nil, &deletion); err != nil {

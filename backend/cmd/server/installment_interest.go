@@ -112,22 +112,38 @@ func hasInstallmentQuote(args map[string]any) bool {
 // or additional instructions must not be interpreted as a full schedule.
 var fullTermQuote = regexp.MustCompile(`^(?:t[oô]i )?vay (?:ng[aâ]n h[aà]ng )?(.+?)[,;]? (?:tr[aả] g[oó]p |trong )?([1-9][0-9]{0,2}) th[aá]ng[,;]? m[oỗ]i th[aá]ng (?:tr[aả] )?(.+?)[,;]? (kh[oô]ng (?:c[oó] )?ph[ií][,;]? )?(?:t[ií]nh )?l[aã]i(?: su[aấ]t)?(?: n[aă]m|/n[aă]m)?(?: bao nhi[eê]u)?$`)
 
-func fullTermAnswer(q string) string {
+func fullTermAnswer(turns []aiMessage) string {
+	// A standalone quote can ask about the last payment, fees and inclusion.
+	for i := len(turns) - 1; i >= max(0, len(turns)-7); i -= 2 {
+		if turns[i].Role != "user" {
+			return ""
+		}
+		if args := fullTermArgs(normalizedQuestion(turns[i].Content)); args != nil {
+			return continueQuote(turns[i+1:], args, "", installmentAnswer(args))
+		}
+		if i == 0 || !(strings.HasSuffix(turns[i-1].Content, feePrompt) || strings.HasSuffix(turns[i-1].Content, feeInclusionPrompt)) {
+			return ""
+		}
+	}
+	return ""
+}
+
+func fullTermArgs(q string) map[string]any {
 	m := fullTermQuote.FindStringSubmatch(strings.ReplaceAll(q, "trieu", "triệu"))
 	if m == nil {
-		return ""
+		return nil
 	}
 	principal, ok := chatVND(m[1], true)
 	payment, valid := chatVND(m[3], true)
 	if !ok || !valid || principal <= 0 || payment <= 0 {
-		return ""
+		return nil
 	}
 	count, _ := strconv.ParseFloat(m[2], 64)
 	args := map[string]any{"amount": principal, "fixedPayment": payment, "remainingPayments": count}
 	if m[4] != "" {
 		args["includedFees"] = float64(0)
 	}
-	return installmentAnswer(args)
+	return args
 }
 
 func installmentAnswer(args map[string]any) string {
@@ -541,7 +557,7 @@ func quoteField(part string, askingFees bool) (string, float64, bool) {
 	switch part {
 	case "không", "ko", "không có", "không có gì":
 		return "includedFees", 0, askingFees
-	case "không phí", "ko phí", "không có phí", "miễn phí", "không phí và không bảo hiểm":
+	case "khong phi", "ko phi", "không phí", "ko phí", "không có phí", "miễn phí", "không phí và không bảo hiểm":
 		return "includedFees", 0, true
 	}
 	key := "fixedPayment"
@@ -583,17 +599,21 @@ func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 	v := rows[0]
 	reply := interestReply(d, v.Name, true)
 	args := map[string]any{"amount": v.Balance}
-	for ; i < len(turns); i += 2 {
+	prefix := v.Name + " · Dư gốc **" + vnd(v.Balance) + "**\n"
+	return continueQuote(turns[i:], args, prefix, reply)
+}
+
+func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string) string {
+	for i := 0; i < len(turns); i += 2 {
 		if turns[i].Role != "assistant" || turns[i].Content != reply || turns[i+1].Role != "user" || strings.ContainsAny(turns[i+1].Content, "?？") {
 			return ""
 		}
 		answer := strings.ReplaceAll(normalizedQuestion(turns[i+1].Content), "không phí, không bảo hiểm", "không phí")
-		prefix := v.Name + " · Dư gốc **" + vnd(v.Balance) + "**\n"
 		if strings.HasSuffix(reply, feeInclusionPrompt) {
 			switch answer {
-			case "đã gồm", "đã bao gồm", "đã tính", "đã gồm phí", "đã bao gồm phí", "trong đó":
+			case "da gom", "đã gồm", "đã bao gồm", "đã tính", "đã gồm phí", "đã bao gồm phí", "trong đó":
 				args["feeIncluded"] = true
-			case "trả thêm", "ngoài", "chưa gồm", "chưa bao gồm", "phí riêng", "trả riêng":
+			case "tra them", "trả thêm", "ngoài", "chưa gồm", "chưa bao gồm", "phí riêng", "trả riêng":
 				args["feeIncluded"] = false
 			default:
 				return ""

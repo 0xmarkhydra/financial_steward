@@ -961,7 +961,7 @@ func TestFullTermRate(t *testing.T) {
 		"Vay 50tr 30 tháng mỗi tháng tối thiểu 2tr lãi bao nhiêu?":                                  "",
 		"Vay 50tr 30 tháng mỗi tháng 2tr đã trả 5 kỳ lãi bao nhiêu?":                                "",
 	} {
-		got := fullTermAnswer(normalizedQuestion(q))
+		got := fullTermAnswer([]aiMessage{{"user", q}})
 		if want == "" && got != "" || !strings.Contains(got, want) {
 			t.Errorf("%s: %s", q, got)
 		}

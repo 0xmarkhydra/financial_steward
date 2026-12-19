@@ -513,3 +513,23 @@ func TestScheduleAnnualRate(t *testing.T) {
 		t.Fatal("assumed monthly schedule")
 	}
 }
+
+func TestStandaloneQuoteFees(t *testing.T) {
+	turns := []aiMessage{{"user", "Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"}}
+	ask := func(answer string) string {
+		return fullTermAnswer(append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer}))
+	}
+	if !strings.Contains(ask("khong phi"), "14,63%/năm") || ask("ghi chi 50k") != "" {
+		t.Fatal("unexpected response to fee question")
+	}
+	for _, answer := range []string{"kỳ cuối trả 1 triệu", "phí 50k/tháng"} {
+		turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer})
+	}
+	if !strings.Contains(ask("đã gồm"), "11,30%/năm") || !strings.Contains(ask("tra them"), "13,45%/năm") {
+		t.Fatal(fullTermAnswer(turns), ask("đã gồm"), ask("tra them"))
+	}
+	turns[0].Content = "Vay 48tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"
+	if ask("đã gồm") != "" {
+		t.Fatal("replayed fees against another principal")
+	}
+}

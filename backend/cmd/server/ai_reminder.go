@@ -653,7 +653,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.Message = reconcileReply(d, sentAt.In(spendZone), input.Messages[n-2].Content, question)
-	} else if answer := fullTermAnswer(question); extended && answer != "" {
+	} else if answer := fullTermAnswer(input.Messages); extended && answer != "" {
 		proposal.Message = answer
 		lookupTool = "estimate_installment_interest"
 	} else if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {

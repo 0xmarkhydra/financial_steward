@@ -120,9 +120,19 @@ func valueQuestion(text string, now time.Time) string {
 	}
 	price, ok := chatVND(m[3], false)
 	code, units := strings.ToUpper(m[2]), strings.Replace(m[1], ",", ".", 1)
-	n, valid := finance.ValueVND(code, units, fmt.Sprintf("%.0f", price))
-	if !ok || !valid {
-		return "Cần mã tiền, số lượng và giá VND cho một đơn vị. Ví dụ: “Tính thử 25 USD tỷ giá 26.000 ₫”. Chưa ghi sổ."
+	if !ok {
+		return "Bạn cho Cú giá mỗi đơn vị bằng VND nhé."
 	}
-	return fmt.Sprintf("%s %s ≈ **%s**\n\nTheo giá bạn nhập: %s/%s · Tính lúc %s (giờ Việt Nam). Không ghi vào sổ.", m[1], code, vnd(float64(n)), vnd(price), code, now.In(spendZone).Format("15:04 02/01/2006"))
+	return valuationReply(map[string]any{"code": code, "quantity": units, "vndPerUnit": fmt.Sprintf("%.0f", price)}, now)
+}
+
+func valuationReply(args map[string]any, now time.Time) string {
+	quote, ok := valuation(args, now)
+	if !ok {
+		return "Bạn cho Cú số lượng, mã tiền và giá mỗi đơn vị bằng VND nhé."
+	}
+	units := strings.Replace(args["quantity"].(string), ".", ",", 1)
+	price := strings.Replace(args["vndPerUnit"].(string), ".", ",", 1)
+	return fmt.Sprintf("%s %s ≈ **%s**\n\nTỷ giá dùng để tính: %s ₫/%s · %s (giờ Việt Nam). Không ghi vào sổ.",
+		units, args["code"], vnd(float64(quote["estimatedVND"].(int64))), price, args["code"], now.In(spendZone).Format("15:04 02/01/2006"))
 }

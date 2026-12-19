@@ -791,7 +791,9 @@ func TestChatMCPConfirm(t *testing.T) {
 			}
 		case "còn mấy đồng trong túi vậy Cú":
 			tool = "query_balance"
-		case "Nhắc tôi khi chi ăn uống quá 150k mỗi ngày", "Nhắc tôi khi chi ăn uống quá 300k mỗi ngày":
+		case "Cú đổi hộ chỗ đô đó với giá 26 nghìn một đô":
+			tool, args = "value_asset", `{"code":"USD","quantity":"25","vndPerUnit":"26000"}`
+		case "Ngày nào ăn uống lố 150k thì hú mình nha", "Nhắc tôi khi chi ăn uống quá 150k mỗi ngày", "Nhắc tôi khi chi ăn uống quá 300k mỗi ngày":
 			tool, args = "spending_alert", `{"operation":"set","period":"day","category":"Ăn uống","amount":150000}`
 		case "hôm nay chi bao nhiêu":
 			tool, args = "query_spending", `{"period":"day"}`
@@ -834,8 +836,9 @@ func TestChatMCPConfirm(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{"tổng số dư 1tr": "Chưa thay đổi sổ", "còn mấy đồng trong túi vậy Cú": "1.050.000", "hôm nay chi bao nhiêu": "Tổng chi",
-		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày": "Đã bật nhắc",
-		"Nhắc tôi khi chi ăn uống quá 300k mỗi ngày": "Chưa thay đổi nhắc"} {
+		"Cú đổi hộ chỗ đô đó với giá 26 nghìn một đô": "650.000",
+		"Ngày nào ăn uống lố 150k thì hú mình nha":    "Đã bật nhắc",
+		"Nhắc tôi khi chi ăn uống quá 300k mỗi ngày":  "Chưa thay đổi nhắc"} {
 		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": rev + 2, "consent": true, "messages": []aiMessage{{"user", text}}})
 		before := calls
 		raw := post("chat", string(msg), 200)

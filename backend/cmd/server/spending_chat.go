@@ -77,6 +77,44 @@ func spendCategory(text string) (string, bool) {
 	return key, spendName.MatchString(s) && (spendParents[key] != "" || key != s)
 }
 
+// The model chooses the intent. Verify the threshold independently of word order.
+var alertAmount = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)*(?: *(?:nghìn|ngàn|triệu|tr|tỷ|tỉ|k|đồng|đ|₫|vnd)[0-9]*)?`)
+
+func alertCommand(args map[string]any, text string) (spendCommand, bool) {
+	op, _ := args["operation"].(string)
+	if op == "list" {
+		return spendCommand{op: op}, len(args) == 1
+	}
+	p, _ := args["period"].(string)
+	if p != "day" && p != "week" && p != "month" {
+		return spendCommand{}, false
+	}
+	cmd := spendCommand{op: op, period: p}
+	fields := 2
+	if raw, exists := args["category"]; exists {
+		name, ok := raw.(string)
+		key, valid := spendFilterKey(name)
+		if !ok || !valid || key == "" {
+			return spendCommand{}, false
+		}
+		cmd.key = key
+		fields++
+	}
+	if op == "stop" {
+		// Deleting a rule still needs explicit cancellation.
+		stop, ok := parseSpend(text)
+		return cmd, ok && stop == cmd && len(args) == fields
+	}
+	values := alertAmount.FindAllString(spendKey(text), 2)
+	if op != "set" || len(values) != 1 || len(args) != fields+1 ||
+		foreignAmount.MatchString(text) || strings.ContainsAny(text, "-−") {
+		return spendCommand{}, false
+	}
+	n, ok := chatVND(values[0], true)
+	cmd.amount = int64(n)
+	return cmd, ok && n > 0 && args["amount"] == n
+}
+
 func parseSpend(text string) (spendCommand, bool) {
 	q := normalizedQuestion(spendKey(text))
 	if cmd, ok := budgetQuestion(q); ok {

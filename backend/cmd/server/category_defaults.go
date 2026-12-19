@@ -1,0 +1,57 @@
+package main
+
+import (
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"strings"
+)
+
+// Shared by the picker, chat and MCP. Debt entries are operations, not cash categories.
+type categoryGroup struct {
+	Kind  string   `json:"kind"`
+	Name  string   `json:"name"`
+	Items []string `json:"items"`
+}
+
+var defaultGroups = []categoryGroup{
+	{"expense", "Ăn uống", []string{"Cafe", "Ăn tiệm", "Đi chợ/siêu thị", "Ăn sáng", "Ăn trưa", "Ăn tối", "Đồ uống"}},
+	{"expense", "Dịch vụ sinh hoạt", []string{"Internet", "Nước", "Điện", "Điện thoại di động", "Gas", "Thuê người giúp việc", "Truyền hình", "Điện thoại cố định"}},
+	{"expense", "Đi lại", []string{"Xăng xe", "Bảo hiểm xe", "Gửi xe", "Rửa xe", "Sửa chữa và bảo dưỡng", "Taxi/thuê xe"}},
+	{"expense", "Trang phục", []string{"Quần áo", "Giày dép", "Phụ kiện khác"}},
+	{"expense", "Hưởng thụ", []string{"Vui chơi giải trí", "Du lịch", "Làm đẹp", "Mỹ phẩm", "Phim ảnh ca nhạc"}},
+	{"expense", "Con cái", []string{"Học phí", "Sách vở", "Sữa", "Tiền tiêu vặt", "Đồ chơi"}},
+	{"expense", "Hiếu hỉ", []string{"Biếu tặng", "Cưới xin", "Ma chay", "Thăm hỏi"}},
+	{"expense", "Ngân hàng", []string{"Phí chuyển khoản", "Thanh toán trả góp"}},
+	{"expense", "Nhà cửa", []string{"Mua sắm đồ đạc", "Sửa chữa nhà cửa", "Thuê nhà"}},
+	{"expense", "Phát triển bản thân", []string{"Giao lưu và quan hệ", "Học hành"}},
+	{"expense", "Sức khỏe", []string{"Khám chữa bệnh", "Thuốc men", "Thể thao"}},
+	{"expense", "Tiền ra", nil},
+	{"income", "Lương", nil}, {"income", "Lãi tiết kiệm", nil}, {"income", "Thưởng", nil}, {"income", "Tiền lãi", nil}, {"income", "Tiền vào", nil}, {"income", "Được cho/tặng", nil}, {"income", "Khác", nil},
+	{"debt", "Cho vay", nil}, {"debt", "Đi vay", nil}, {"debt", "Thu nợ", nil}, {"debt", "Trả nợ", nil},
+}
+
+var defaultGroupJSON = func() string {
+	raw, _ := json.Marshal(defaultGroups)
+	return string(raw)
+}()
+
+func personalCategories(d finance.Data) []categoryEntry {
+	d.Transactions = nil
+	return categoryCatalog(d)
+}
+
+func standardExpense(label string) string {
+	key := searchText(label)
+	for _, g := range defaultGroups {
+		if g.Kind != "expense" {
+			continue
+		}
+		for _, item := range g.Items {
+			full := g.Name + " > " + item
+			if key == searchText(full) || key == searchText(item) || key == searchText(strings.Split(item, "/")[0]) {
+				return full
+			}
+		}
+	}
+	return ""
+}

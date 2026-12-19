@@ -106,6 +106,11 @@ func resolveChatCategory(rows []categoryEntry, args map[string]any, kind string)
 			options = append(options, c.Name)
 		}
 	}
+	if len(options) == 0 && kind == "expense" {
+		if standard := standardExpense(label); standard != "" {
+			args["category"] = standard
+		}
+	}
 	if len(options) == 1 {
 		args["category"] = options[0]
 	}

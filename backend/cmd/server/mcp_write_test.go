@@ -494,6 +494,14 @@ func TestCategoryReportKeepsTripsSeparate(t *testing.T) {
 }
 
 func TestChatCategoryResolution(t *testing.T) {
+	empty, err := readMCPRecords(finance.Empty(), "list_financial_records", map[string]any{"kind": "category"})
+	if err != nil || len(empty.(map[string]any)["defaults"].([]categoryGroup)) != 23 {
+		t.Fatal(empty, err)
+	}
+	taxi := map[string]any{"category": "Taxi"}
+	if resolveChatCategory(nil, taxi, "expense") != "" || taxi["category"] != "Đi lại > Taxi/thuê xe" {
+		t.Fatal(taxi)
+	}
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{
 		{Type: "income", Category: "Thu nhập > Taxi"},
@@ -522,6 +530,18 @@ func TestChatCategoryResolution(t *testing.T) {
 }
 
 func TestCategoryCreation(t *testing.T) {
+	t.Run("nested default", func(t *testing.T) {
+		d := finance.Empty()
+		const path = "Đi lại > Taxi/thuê xe > Đi công tác"
+		if _, err := changeCategory(&d, map[string]any{"operation": "create", "kind": "expense", "fromCategory": path}, "child"); err != nil {
+			t.Fatal(err)
+		}
+		rows := personalCategories(d)
+		args := map[string]any{"category": "Đi công tác"}
+		if len(rows) != 1 || len(rows[0].Path) != 3 || resolveChatCategory(rows, args, "expense") != "" || args["category"] != path || len(d.Transactions) != 0 {
+			t.Fatal(rows, args)
+		}
+	})
 	d := finance.Empty()
 	args := map[string]any{"operation": "create", "kind": "expense", "fromCategory": "Gia đình > Học đàn"}
 	if _, err := changeCategory(&d, args, "a"); err != nil {

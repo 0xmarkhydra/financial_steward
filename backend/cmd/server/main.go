@@ -717,7 +717,7 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if view == "categories" {
-			response(w, 200, map[string]any{"revision": rev, "categories": categoryCatalog(d)})
+			response(w, 200, map[string]any{"revision": rev, "categories": categoryCatalog(d), "personal": personalCategories(d), "defaults": defaultGroups})
 			return
 		}
 		response(w, 200, map[string]any{"revision": rev, "notice": savingsNotice(d, time.Now())})

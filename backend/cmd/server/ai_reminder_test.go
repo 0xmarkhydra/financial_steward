@@ -439,6 +439,12 @@ func TestChatMCPConfirm(t *testing.T) {
 		if bytes.Contains(body, []byte(token)) || bytes.Contains(body, []byte(owner.ID)) || bytes.Contains(body, []byte("void_financial_record")) {
 			t.Fatal("unexpected access")
 		}
+		if bytes.Contains(body, []byte("Taxi mẫu")) {
+			if bytes.Contains(body, []byte("PRIVATE")) || !bytes.Contains(body, []byte("1,2026-01-01,Chi,86000,Taxi mẫu")) {
+				t.Fatal("unfiltered statement in provider request")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"clarify_import","arguments":"{\"question\":\"Chọn ví nào?\"}"}]}`))}, nil
+		}
 		if bytes.Contains(body, []byte("5-1")) {
 			if bytes.Contains(body, []byte("recordedExpenseToday")) || bytes.Contains(body, []byte("85000")) {
 				t.Fatal("general chat leaked financial context")
@@ -473,6 +479,10 @@ func TestChatMCPConfirm(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
 		}
 		return out.Body.Bytes()
+	}
+	statement := `{"mode":"chat","agent":true,"consent":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"[Tài liệu] Ghi sổ"}],"document":"Ngày,Ghi nợ,Nội dung,STK,Số dư\n01/01/2026,86.000,Taxi mẫu,PRIVATE_ACCOUNT,PRIVATE_BALANCE"}`
+	if !bytes.Contains(post("chat", statement, 200), []byte("Chọn ví nào?")) {
+		t.Fatal("missing statement review")
 	}
 	input := `{"mode":"mcp","consent":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"Ăn trưa 85k"}]}`
 	var got struct{ Proposal aiProposal }

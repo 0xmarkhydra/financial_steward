@@ -525,7 +525,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(aiProposal{Message: problem}, false)
 			return
 		}
-		if onlyNew || len(table.refs) > 0 {
+		if len(table.rows) > 0 {
 			input.Document = table.document()
 		}
 	}

@@ -36,6 +36,26 @@ func TestCompareStatement(t *testing.T) {
 	}
 }
 
+func TestStatementDirectionAndPrivacy(t *testing.T) {
+	doc := "Ngày;Ghi nợ;Ghi có;Loại;Nội dung;Số tài khoản;Số dư;Trạng thái\n" +
+		"19/12/2026;50000;;Thu;Xe;999999999;5000000;Thành công\n" +
+		"19/12/2026;;60000;Chi;Ăn;999999999;5000000;Thành công\n" +
+		"19/12/2026;90000;;Chi;Taxi;999999999;5000000;Bị từ chối\n" +
+		"19/12/2026;85.000,00;;Chi;Trà sữa;999999999;5000000;Thành công"
+	s, ok := parseStatement(doc)
+	if !ok || len(s.invalid) != 2 || s.preflight(doc, finance.Empty()) == "" {
+		t.Fatal("conflicting direction accepted")
+	}
+	selected, _ := s.newRows(finance.Empty(), "2026-12-19")
+	if len(selected.rows) != 1 || selected.rows[0].delta != -85000 {
+		t.Fatal(selected.rows)
+	}
+	got := selected.document()
+	if !strings.Contains(got, "Trà sữa") || !strings.Contains(got, "85000") || strings.Contains(got, "999999999") || strings.Contains(got, "5000000") {
+		t.Fatal(got)
+	}
+}
+
 func TestImportStatement(t *testing.T) {
 	d := finance.Empty()
 	doc := "sheet1\nA1: Ngày | B1: Ghi nợ | C1: Ghi có\nA2: 2026-12-12 | B2: 50000\nA3: 2026-12-13 | C3: 75000"

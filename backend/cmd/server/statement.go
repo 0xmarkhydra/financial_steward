@@ -69,7 +69,8 @@ func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
 		return movement{}, false
 	}
 	var delta int64
-	if debit != "" || credit != "" {
+	split := debit != "" || credit != ""
+	if split {
 		out, ok := statementAmount(debit)
 		in, valid := statementAmount(credit)
 		if (!ok && debit != "" && debit != "-") || (!valid && credit != "" && credit != "-") || out < 0 || in < 0 || (out > 0) == (in > 0) {
@@ -77,30 +78,33 @@ func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
 		}
 		delta = in - out
 	} else {
-		n, ok := statementAmount(amount)
-		if !ok || n == 0 {
+		var ok bool
+		delta, ok = statementAmount(amount)
+		if !ok || delta == 0 {
 			return movement{}, false
 		}
-		switch spendKey(kind) {
-		case "chi", "tiền ra", "ghi nợ", "nợ", "debit", "expense", "out":
-			if strings.HasPrefix(amount, "+") {
-				return movement{}, false
-			}
-			if n > 0 {
-				n = -n
-			}
-		case "thu", "tiền vào", "ghi có", "có", "credit", "income", "in":
-			if n < 0 {
-				return movement{}, false
-			}
-		case "":
-			if n > 0 && !strings.HasPrefix(amount, "+") {
-				return movement{}, false
-			}
-		default:
+	}
+	switch spendKey(kind) {
+	case "chi", "tiền ra", "ghi nợ", "nợ", "debit", "expense", "out":
+		if split && delta > 0 || strings.HasPrefix(amount, "+") {
 			return movement{}, false
 		}
-		delta = n
+		if delta > 0 {
+			delta = -delta
+		}
+	case "thu", "tiền vào", "ghi có", "có", "credit", "income", "in":
+		if delta < 0 {
+			return movement{}, false
+		}
+	case "":
+		if !split && delta > 0 && !strings.HasPrefix(amount, "+") {
+			return movement{}, false
+		}
+	default:
+		// Banks also use Type for the operation (e.g. POS), not its direction.
+		if !split {
+			return movement{}, false
+		}
 	}
 	return movement{date.Format(time.DateOnly), delta}, true
 }
@@ -115,7 +119,7 @@ var statementExceptions = []struct {
 	pattern *regexp.Regexp
 	reason  string
 }{
-	{regexp.MustCompile(`\b(?:pending|processing|failed|declined|cancelled|canceled|cho xu ly|dang xu ly|chua thanh cong|khong thanh cong|that bai|tam giu|da huy|du kien)\b`), "chưa xác nhận thành công"},
+	{regexp.MustCompile(`\b(?:pending|processing|failed|declined|rejected|reversed|unsuccessful|cancelled|canceled|cho xu ly|dang xu ly|chua thanh cong|khong thanh cong|that bai|tu choi|tam giu|da huy|bi huy|du kien)\b`), "chưa xác nhận thành công"},
 	{regexp.MustCompile(`^(?:tong cong|tong thu|tong chi|tong phat sinh|so du dau ky|so du cuoi ky|opening balance|closing balance|total|subtotal)$`), "tổng hoặc số dư"},
 	{regexp.MustCompile(`\b(?:hoan tien|hoan tra giao dich|dao giao dich|refund|reversal|chargeback)\b`), "hoàn tiền, cần khoản gốc"},
 	{regexp.MustCompile(`\b(?:tra sao ke|tra no the|tra the tin dung|thanh toan sao ke|thanh toan (?:du no |sao ke )?the tin dung|thanh toan du no the|credit card payment)\b`), "trả thẻ, cần tên thẻ"},
@@ -272,9 +276,28 @@ func parseStatement(doc string) (statement, bool) {
 func (s statement) document() string {
 	var buf strings.Builder
 	w := csv.NewWriter(&buf)
-	w.Write(append([]string{"Dòng nguồn"}, s.fields[0]...))
+	// Only send classification fields. Keep account numbers, balances and
+	// bank-specific metadata out of the model even when there is no ref column.
+	var details []int
+	for i, header := range s.fields[0] {
+		switch searchText(header) {
+		case "noi dung", "noi dung giao dich", "dien giai", "mo ta", "ghi chu", "danh muc", "don vi chap nhan the", "description", "details", "memo", "note", "category", "merchant", "transaction description":
+			details = append(details, i)
+		}
+	}
+	w.Write([]string{"Dòng nguồn", "Ngày", "Loại", "Số tiền VND", "Nội dung"})
 	for i, line := range s.lines {
-		w.Write(append([]string{strconv.Itoa(i + 1)}, s.fields[line]...))
+		kind, amount := "Thu", s.rows[i].delta
+		if amount < 0 {
+			kind, amount = "Chi", -amount
+		}
+		var parts []string
+		for _, col := range details {
+			if value := s.fields[line][col]; value != "" {
+				parts = append(parts, value)
+			}
+		}
+		w.Write([]string{strconv.Itoa(i + 1), s.rows[i].day, kind, strconv.FormatInt(amount, 10), strings.Join(parts, " · ")})
 	}
 	w.Flush()
 	return buf.String()

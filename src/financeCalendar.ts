@@ -1,5 +1,5 @@
 import type {FinanceData} from './types';
-import {money,debtPeriod,localISO,monthKey,total} from './finance';
+import {annualLabel,money,loansThrough,debtPeriod,localISO,monthKey,total} from './finance';
 import {phuongDate,phuongProjectRound,phuongCycleLabel,phuongThrough} from './phuong';
 import {installmentRemaining} from './debtCommand';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -33,16 +33,17 @@ const monthDue=(month:string,day:number)=>{
  * Rollover amount is NOT assumed to be outgoing cash.
  */
 export function financeCalendarEvents(data:FinanceData,month:string,asOf=localISO()):CalendarEvent[]{
- data=phuongThrough(data,asOf);
+ data=loansThrough(phuongThrough(data,asOf),asOf);
  const events:CalendarEvent[]=[];
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return events;
  const push=(e:CalendarEvent)=>events.push(e);
  for(const debt of data.debts){
+  const rate=annualLabel(debt)+' · ';
   if(debt.cardStatements?.length){
    const s=debt.cardStatements.find(row=>row.period===month);
    if(s){
     const left=cardMinimumRemaining(data,debt,s);
-    if(left>0)push({id:'card-minimum:'+debt.id+':'+month,date:s.dueDate,title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+debt.name,amount:left,kind:'planned-out',source:'debt',target:'debts',addToExpected:s.method==='minimum',detail:'Còn thiếu theo sao kê; xác nhận ngân hàng đã ghi nhận. Không cộng trùng với phí đáo.'});
+    if(left>0)push({id:'card-minimum:'+debt.id+':'+month,date:s.dueDate,title:(s.method==='rollover'?'Đối soát tối thiểu: ':'Nạp tối thiểu: ')+debt.name,amount:left,kind:'planned-out',source:'debt',target:'debts',addToExpected:s.method==='minimum',detail:rate+'Còn thiếu theo sao kê; xác nhận ngân hàng đã ghi nhận. Không cộng trùng với phí đáo.'});
     if(s.method==='rollover'){
      const fee=cardRolloverFeeRemaining(data,debt,s);
      if(fee>0)push({id:'card-fee:'+debt.id+':'+month,date:s.dueDate,title:'Phí đáo: '+debt.name,amount:fee,kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Phí dịch vụ dự kiến; không phải tiền nạp vào ngân hàng.'});
@@ -55,20 +56,20 @@ export function financeCalendarEvents(data:FinanceData,month:string,asOf=localIS
    for(const row of debt.installments){
     if(monthKey(row.date)!==month)continue;
     const remaining=installmentRemaining(data,debt,row);
-    if(remaining>0)push({id:'installment:'+debt.id+':'+row.date,date:row.date,title:'Trả góp: '+debt.name,amount:remaining,kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Theo lịch hợp đồng; thanh toán cùng tháng được phân bổ kỳ sớm trước.'});
+    if(remaining>0)push({id:'installment:'+debt.id+':'+row.date,date:row.date,title:'Trả góp: '+debt.name,amount:remaining,kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:rate+'Theo lịch hợp đồng; thanh toán cùng tháng được phân bổ kỳ sớm trước.'});
    }
    continue;
   }
   const {due:min,paid:minPaid,interest:interestPaid}=debtPeriod(data,debt,month);
   const due=monthDue(month,debt.dueDay);
   if(min>minPaid&&due>=debt.createdAt)push({id:'debt:'+debt.id+':'+month,date:due,title:'Trả nợ: '+debt.name,amount:min-minPaid,
-   kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:'Còn thiếu so với mức tối thiểu kỳ '+month+'. Cần đối chiếu sao kê.'});
+   kind:'planned-out',source:'debt',target:'debts',addToExpected:true,detail:rate+'Còn thiếu so với mức tối thiểu kỳ '+month+'. Cần đối chiếu sao kê.'});
   if(debt.interestDueDay&&debt.interestExpected && debt.interestExpected>interestPaid){
    const date=monthDue(month,debt.interestDueDay);
    if(date>=debt.createdAt)push({id:'interest:'+debt.id+':'+month,date,title:'Đóng lãi: '+debt.name,
     amount:debt.interestExpected-interestPaid,kind:'planned-out',source:'interest',target:'debts',
     addToExpected:min===0||minPaid>=min,
-    detail:min>0?'Lãi có thể đã nằm trong mức trả tối thiểu. Chỉ cộng vào tổng dự kiến nếu mức tối thiểu kỳ này đã được ghi đủ; kiểm tra sao kê để tránh cộng trùng.':'Lãi dự kiến khai báo; cần đối chiếu bên cho vay.'});
+    detail:rate+(min>0?'Lãi có thể đã nằm trong mức trả tối thiểu. Chỉ cộng vào tổng dự kiến nếu mức tối thiểu kỳ này đã được ghi đủ; kiểm tra sao kê để tránh cộng trùng.':'Lãi dự kiến khai báo; cần đối chiếu bên cho vay.')});
   }
  }
  for(const rollover of data.rollovers||[]){
@@ -124,7 +125,7 @@ export function financeCalendarEvents(data:FinanceData,month:string,asOf=localIS
   const debt=data.debts.find(d=>d.id===p.debtId);
   push({id:'actual:payment:'+p.id,date:p.date,title:'Đã trả nợ: '+(debt?.name||'Khoản nợ'),
    amount:p.principal+p.interest+p.fee,kind:'actual-out',source:'payment',target:'debts',addToExpected:false,
-   detail:'Gốc '+p.principal.toLocaleString('vi-VN')+' · Lãi '+p.interest.toLocaleString('vi-VN')+
+   detail:(debt?'Lãi suất hiện tại: '+annualLabel(debt)+' · ':'')+'Gốc '+p.principal.toLocaleString('vi-VN')+' · Lãi '+p.interest.toLocaleString('vi-VN')+
           ' · Phí '+p.fee.toLocaleString('vi-VN')+'. Kỳ '+(p.period||monthKey(p.date))});
  }
  for(const e of data.phuongEntries||[]){
@@ -165,5 +166,5 @@ export function calendarDays(month:string){
  return [...Array<null>(before).fill(null),...Array.from({length},(_,i)=>month+'-'+String(i+1).padStart(2,'0'))] as (string|null)[];
 }
 export function calendarTodaysEvents(data:FinanceData,asOf=localISO()){
- return financeCalendarEvents(data,monthKey(asOf)).filter(e=>e.date===asOf);
+ return financeCalendarEvents(data,monthKey(asOf),asOf).filter(e=>e.date===asOf);
 }

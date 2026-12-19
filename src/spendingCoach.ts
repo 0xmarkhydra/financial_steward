@@ -1,4 +1,4 @@
-import { cashTransactions, spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
+import { loansThrough, cashTransactions, spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
 import type { FinanceData, Transaction } from './types';
 import { phuongMonthlyCommitment } from './phuong';
 
@@ -36,6 +36,7 @@ export interface SpendingAdvice {
 const sum=(xs:Transaction[])=>total(xs.map(spending));
 const rounded=(n:number)=>n<=0?0:Math.floor(n/10000)*10000;
 export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvice {
+  data=loansThrough(data,asOf);
   const month=monthKey(asOf);
   const day=Number(asOf.slice(8));
   const [year,m]=month.split('-').map(Number);

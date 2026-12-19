@@ -3,9 +3,10 @@ import { Bot, ShieldCheck, AlertTriangle, TrendingDown } from 'lucide-react';
 import type { FinanceData } from './types';
 import { financeReminders } from './debtCommand';
 import { analyzeSpending } from './spendingCoach';
-import { annualLabel, debtPeriod, daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
+import { loansThrough, annualLabel, debtPeriod, daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
 type Finding={level:'high'|'medium'|'info';title:string;detail:string};
 export function analyzeFinance(data:FinanceData):Finding[]{
+ data=loansThrough(data);
  const today=localISO(), month=thisMonth(), stats=monthStats(data,month);
  const active=data.debts.filter(d=>d.balance>0);
  const minimum=active.reduce((s,d)=>s+debtPeriod(data,d,month).due,0);

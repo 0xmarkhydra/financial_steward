@@ -94,5 +94,5 @@ it('accepts two contractual installments in a month and allocates one payment on
  expect(parseData(d).debts[0].installments).toHaveLength(2);
  const r=financeReminders(d,'2027-11-04').filter(x=>x.id.startsWith('installment:'));
  expect(r.map(x=>[x.date,x.amount])).toEqual([['2027-11-27',1550]]);
- expect(financeCalendarEvents(d,'2027-11').filter(x=>x.kind==='planned-out').map(x=>[x.date,x.amount])).toEqual([['2027-11-27',1550]]);
+ expect(financeCalendarEvents(d,'2027-11','2027-11-04').filter(x=>x.kind==='planned-out').map(x=>[x.date,x.amount])).toEqual([['2027-11-27',1550]]);
 });

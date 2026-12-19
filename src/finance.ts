@@ -14,6 +14,17 @@ export const localISO = (d: Date = new Date()) => [d.getFullYear(),String(d.getM
 export const thisMonth = () => localISO().slice(0,7);
 export const addMonths = (month: string, offset: number) => { const [year,m]=month.split('-').map(Number); const d=new Date(year,m-1+offset,1);return monthKey(localISO(d)); };
 export const total = (xs: number[]) => xs.reduce((a,b)=>a+b,0);
+// Read-only projection: imported balances already deducted every payment.
+export function loansThrough(data:FinanceData,asOf=localISO()):FinanceData {
+  const future=new Map<string,number>();
+  for(const p of data.payments)if(p.date>asOf)future.set(p.debtId,(future.get(p.debtId)??0)+p.principal);
+  if(!future.size&&!data.receivables?.some(l=>l.date>asOf||l.receipts.some(p=>p.date>asOf)))return data;
+  return {...data,
+    payments:data.payments.filter(p=>p.date<=asOf),
+    debts:data.debts.map(d=>future.has(d.id)?{...d,balance:d.balance+future.get(d.id)!}:d),
+    receivables:data.receivables?.filter(l=>l.date<=asOf).map(l=>({...l,receipts:l.receipts.filter(p=>p.date<=asOf)}))
+  };
+}
 export function debtPeriod(data:FinanceData,d:Debt,month:string){
   const payments=data.payments.filter(p=>p.debtId===d.id&&(p.period||monthKey(p.date))===month);
   const interest=total(payments.map(p=>p.interest));
@@ -48,7 +59,8 @@ export function currentCash(data:FinanceData,today=localISO()):number|null{
   if(!opening||opening.date>today)return null;
   return opening.amount+cashMovement(data,opening.date,today).net;
 }
-export function monthStats(data: FinanceData, month: string) {
+export function monthStats(data: FinanceData, month: string, asOf=localISO()) {
+  data=loansThrough(data,asOf);
   const trans = cashTransactions(data).filter(t=>monthKey(t.date)===month);
   const pay = data.payments.filter(p=>monthKey(p.date)===month);
   const loans=data.receivables||[];
@@ -56,7 +68,7 @@ export function monthStats(data: FinanceData, month: string) {
   const income=total(trans.filter(t=>t.type==='income'&&!t.refundOf).map(t=>t.amount))+total(receipts.map(p=>p.interest??0));
   const expense=total(trans.map(spending));
   const debtPaid=total(pay.map(p=>p.principal+p.interest+p.fee));
-  const phuong=(data.phuongEntries||[]).filter(e=>monthKey(e.date)===month);
+  const phuong=(data.phuongEntries||[]).filter(e=>e.date<=asOf&&monthKey(e.date)===month);
   const phuongReceived=total(phuong.filter(e=>e.kind==='payout').map(e=>e.amount));
   const phuongPaid=total(phuong.filter(e=>e.kind==='contribution'||e.kind==='fee').map(e=>e.amount));
   const loanDisbursed=total(loans.filter(l=>!l.cardId&&monthKey(l.date)===month).map(l=>l.amount));
@@ -65,7 +77,7 @@ export function monthStats(data: FinanceData, month: string) {
   const borrowed=total(data.debts.filter(d=>d.origin==='new_cash'&&monthKey(d.createdAt)===month).map(d=>d.cashReceived||0));
   return {income,expense,debtPaid,phuongReceived,phuongPaid,loanDisbursed,loanRepaid,receivableBalance,borrowed,
     remaining:income+phuongReceived-expense+total(trans.filter(t=>t.cardId).map(spending))-debtPaid-phuongPaid-loanDisbursed+loanRepaid+borrowed,
-    principalPaid:total(pay.map(p=>p.principal)),interestPaid:total(pay.map(p=>p.interest+p.fee))};
+    principalPaid:total(pay.map(p=>p.principal)),interestPaid:total(pay.map(p=>p.interest)),feesPaid:total(pay.map(p=>p.fee))};
 }
 export function dueDate(debt:Debt,today=localISO()) {
   const [y,m,d]=today.split('-').map(Number);

@@ -4,6 +4,10 @@
 
 Tab **Lịch tài chính** trong sidebar, thanh điều hướng điện thoại và liên kết nhanh từ màn Tổng quan. Lịch tháng hiển thị theo **ngày lịch tại thiết bị**, bắt đầu từ thứ Hai; khi bấm một ngày, bảng bên phải (hoặc phía dưới trên mobile) hiển thị nghĩa vụ, dự kiến thu và các giao dịch thực tế.
 
+### Lịch và lịch sử trả nợ trên web nâng cao
+
+Lịch, nhắc nợ và dư nợ hôm nay chỉ tính các lần thu, trả đã đến ngày thực hiện. Trả sớm giảm nghĩa vụ của kỳ đã chọn; gốc, lãi và phí tính riêng vào ngày thực trả. Lịch sử vẫn giữ bản ghi tương lai để đối chiếu. Lãi suất hiển thị là mức hiện tại của khoản vay; ≈ là ước tính, không suy ra từ số tiền tối thiểu.
+
 ### Lần trả nợ và thẻ trên Flutter
 
 - Lịch hiển thị tên nợ, phân biệt trả nợ, trả thẻ và phí đáo thẻ. Mở từng lần từ lịch hoặc mục Nợ. Hiện lãi suất năm của khoản nợ, ngày thực trả, kỳ đã chọn, phần gốc, lãi và phí.

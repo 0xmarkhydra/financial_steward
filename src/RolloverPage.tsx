@@ -2,11 +2,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { CalendarClock, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 import type { FinanceData, Rollover } from './types';
-import { money, localISO } from './finance';
+import { loansThrough, money, localISO } from './finance';
 export default function RolloverPage({data,onChange}:{data:FinanceData;onChange:(next:FinanceData)=>void}){
  const [open,setOpen]=useState(false);
  const records=[...(data.rollovers||[])].sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
- const active=data.debts.filter(d=>d.balance>0);
+ const active=loansThrough(data).debts.filter(d=>d.balance>0);
  const today=localISO();
  const pending=records.filter(r=>r.status==='planned');
  const totalFee=records.filter(r=>r.status==='completed').reduce((a,r)=>a+r.fee,0);

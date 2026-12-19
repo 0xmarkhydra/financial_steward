@@ -1,5 +1,5 @@
 import type { FinanceData, Debt, Installment } from './types';
-import { cashTransactions, spending, debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
+import { loansThrough, cashTransactions, spending, debtPeriod, addMonths, daysUntil, localISO, monthKey, monthStats, money, total } from './finance';
 import { analyzeSpending } from './spendingCoach';
 import {phuongDues} from './phuong';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
@@ -82,6 +82,7 @@ function repaymentReminder(data:FinanceData,d:Debt,asOf:string,kind:'debt'|'inte
 }
 
 export function financeReminders(data:FinanceData,asOf=localISO()):FinanceReminder[]{
+  data=loansThrough(data,asOf);
   const out:FinanceReminder[]=[];
   for(const d of data.debts){
     if(d.cardStatements?.length){
@@ -226,6 +227,7 @@ export function financialLedger(data:FinanceData):LedgerEvent[]{
 }
 
 export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):FinancialJudgement[]{
+  data=loansThrough(data,asOf);
   const month=monthKey(asOf);
   const expenses=cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
   const income=data.transactions.filter(t=>t.type==='income'&&!t.refundOf&&monthKey(t.date)===month&&t.date<=asOf);
@@ -233,7 +235,7 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
   const monthlyIncome=total(income.map(t=>t.amount))+total((data.receivables??[]).flatMap(l=>l.receipts)
     .filter(p=>monthKey(p.date)===month&&p.date<=asOf).map(p=>p.interest??0));
   const monthExpenses=total(expenses.map(spending));
-  const paid=monthStats(data,month).debtPaid;
+  const {debtPaid:paid,principalPaid,interestPaid,feesPaid}=monthStats(data,month,asOf);
   const active=data.debts.filter(d=>d.balance>0);
   const minimum=total(active.map(d=>debtPeriod(data,d,month).due));
   const plannedIncome=data.preferences.monthlyIncome;
@@ -263,10 +265,9 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
     evidence:'Đã đánh dấu '+completedRollovers.length+' lịch đáo hạn xử lý trong hệ thống.',
     action:'Tính tổng phí thực trả và đặt mục tiêu giảm nợ gốc; chỉ lựa chọn giải pháp hợp pháp, minh bạch.'
   });
-  const debtPayment=thisMonthDebtEvidence(data,month);
-  if(active.length && paid>0 && debtPayment.principal===0 && debtPayment.interest>0)out.push({
-    level:'caution',headline:'Đang trả lãi nhưng chưa giảm gốc trong tháng',
-    evidence:'Đã ghi '+money(debtPayment.interest)+' lãi/phí và chưa có khoản trả gốc.',
+  if(active.length && paid>0 && principalPaid===0)out.push({
+    level:'caution',headline:interestPaid>0?'Đang trả lãi nhưng chưa giảm gốc trong tháng':'Đã trả phí nhưng chưa giảm gốc trong tháng',
+    evidence:'Đã ghi '+money(interestPaid)+' tiền lãi và '+money(feesPaid)+' tiền phí và chưa có khoản trả gốc.',
     action:'Đối chiếu điều khoản và lập kế hoạch giảm gốc khi có khả năng, tránh chỉ kéo dài thời hạn nợ.'
   });
   const coach=analyzeSpending(data,asOf);
@@ -280,8 +281,4 @@ export function judgeFinancePatterns(data:FinanceData,asOf=localISO()):Financial
     out.push({level:'good',headline:'Chưa phát hiện mẫu chi tiêu rủi ro rõ rệt',evidence:'Từ '+expenses.length+' khoản chi của tháng, '+labelled+' khoản có nhãn hành vi. Dữ liệu nhập tay có thể chưa đầy đủ.',action:'Tiếp tục đối soát nợ, lãi, chi tiêu và bổ sung nhãn để đánh giá chính xác hơn.'});
   }
   return out;
-}
-function thisMonthDebtEvidence(data:FinanceData,month:string){
-  const list=data.payments.filter(p=>monthKey(p.date)===month);
-  return {principal:total(list.map(p=>p.principal)),interest:total(list.map(p=>p.interest+p.fee))};
 }

@@ -31,7 +31,7 @@ export default function FinanceCalendarPage({data,asOf,onAddPlan,onSettlePlan,on
  const [formOpen,setFormOpen]=useState(false);
  const [planDirection,setPlanDirection]=useState<'in'|'out'>('out');
  const [formDate,setFormDate]=useState(asOf);
- const entries=useMemo(()=>financeCalendarEvents(data,month),[data,month]);
+ const entries=useMemo(()=>financeCalendarEvents(data,month,asOf),[data,month,asOf]);
  const summary=useMemo(()=>calendarTotals(entries),[entries]);
  const selected=useMemo(()=>entries.filter(e=>e.date===selectedDate),[entries,selectedDate]);
  const daily=useMemo(()=>calendarTotals(selected),[selected]);

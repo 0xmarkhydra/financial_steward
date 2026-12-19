@@ -1,3 +1,5 @@
+import {loansThrough,monthStats} from './finance';
+import {financeReminders,judgeFinancePatterns} from './debtCommand';
 import {describe,expect,it} from 'vitest';
 import {calendarDays,calendarTodaysEvents,calendarTotals,financeCalendarEvents} from './financeCalendar';
 import {EMPTY_DATA} from './types';
@@ -21,17 +23,44 @@ describe('finance calendar — cash obligations & daily spending',()=>{
   d.payments=[{id:'jan',debtId:'loan',date:'2027-01-31',principal:1800000,interest:200000,fee:0,note:''},
     {id:'feb',debtId:'loan',date:'2027-02-20',principal:400000,interest:100000,fee:0,note:''}];
   const restored=parseData(JSON.parse(JSON.stringify(d)),base());
-  const due=(month:string)=>financeCalendarEvents(restored,month).filter(e=>e.source==='debt');
+  const due=(month:string)=>financeCalendarEvents(restored,month,'2027-02-20').filter(e=>e.source==='debt');
   expect(due('2027-02')).toMatchObject([{date:'2027-02-28',amount:1000000}]);
   expect(due('2027-03')).toEqual([]);
   d.debts[0].fixedPlan!.firstDueDate='2027-01-30';
   expect(()=>parseData(d)).toThrow();
  });
+ it('keeps future settlements out of debt, receivables and reminders until cash moves',()=>{
+  const d=base();
+  d.debts=[{...loan,original:1000000,balance:0,minimum:1000000,interestDueDay:undefined,interestExpected:undefined}];
+  d.payments=[
+    {id:'early',debtId:'loan',date:'2026-12-30',period:'2027-01',principal:100000,interest:0,fee:0,note:''},
+    {id:'later',debtId:'loan',date:'2027-01-15',principal:900000,interest:30000,fee:5000,note:''}
+  ];
+  d.receivables=[{id:'x',borrower:'Lan',amount:250000,date:'2026-12-01',dueDate:'2027-01-17',note:'',
+    receipts:[{id:'r',date:'2027-01-16',amount:250000,interest:15000}]}];
+  const before='2027-01-14',after='2027-01-16';
+  expect(financeCalendarEvents(d,'2027-01',before).find(e=>e.source==='debt')?.detail).toContain('12%/năm');
+  expect(financeCalendarEvents(d,'2027-01',after).find(e=>e.source==='payment')?.detail).toContain('12%/năm');
+  expect(loansThrough(d,before).debts[0].balance).toBe(900000);
+  expect(financeReminders(d,before).find(e=>e.date==='2027-01-15')?.amount).toBe(900000);
+  expect(calendarTotals(financeCalendarEvents(d,'2027-01',before))).toMatchObject({plannedOut:900000,plannedIn:250000,actualOut:0,actualIn:0});
+  expect(calendarTotals(financeCalendarEvents(d,'2027-01',after))).toMatchObject({plannedOut:0,plannedIn:0,actualOut:935000,actualIn:265000});
+  expect(monthStats(d,'2027-01',before)).toMatchObject({receivableBalance:250000,debtPaid:0,income:0});
+  expect(monthStats(d,'2027-01',after)).toMatchObject({receivableBalance:0,principalPaid:900000,interestPaid:30000,feesPaid:5000,income:15000});
+  expect(d.debts[0].balance).toBe(0);
+  expect(d.payments).toHaveLength(2);
+ });
+ it('does not call rollover fees interest',()=>{
+  const d=base();
+  d.debts=[{...loan,kind:'card'}];
+  d.payments=[{id:'fee',date:'2026-10-10',debtId:'loan',cardMethod:'rollover',principal:0,interest:0,fee:60000,note:''}];
+  expect(judgeFinancePatterns(d,'2026-10-11').map(x=>x.headline)).toContain('Đã trả phí nhưng chưa giảm gốc trong tháng');
+ });
  it('does not subtract partial principal twice',()=>{
   const d=base();
   d.debts=[{...loan,balance:400000,original:1000000,interestExpected:undefined,interestDueDay:undefined}];
   d.payments=[{id:'p',debtId:'loan',date:'2027-02-10',principal:600000,interest:0,fee:0,note:''}];
-  expect(financeCalendarEvents(d,'2027-02').find(e=>e.source==='debt')?.amount).toBe(400000);
+  expect(financeCalendarEvents(d,'2027-02','2027-02-10').find(e=>e.source==='debt')?.amount).toBe(400000);
  });
  it('lays out days Monday-first and handles February in leap years',()=>{
   const feb=calendarDays('2028-02');

@@ -558,7 +558,7 @@ func debtTerms(d finance.Data, messages []aiMessage, args map[string]any) string
 	if free && args["repaymentType"] == "interest_only" {
 		return "Khoản không lãi này bạn trả gốc theo kỳ hay khi nào có thì trả?"
 	}
-	if free && (old.Kind == "installment" || old.RepaymentType == "installment" || len(old.Installments) > 0) {
+	if free && args["replaceExpiredPlan"] != true && (old.Kind == "installment" || old.RepaymentType == "installment" || len(old.Installments) > 0) {
 		for _, row := range old.Installments {
 			if row.Interest > 0 {
 				return "Lịch trả góp đang có tiền lãi. Bạn gửi lịch mới gồm ngày và tiền gốc từng kỳ để mình đối chiếu nhé?"
@@ -1018,7 +1018,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 						action.Preview = append(action.Preview, debt.Name+" · Ngày bắt đầu "+debt.CreatedAt+" · Gốc ban đầu "+vnd(debt.Original))
 					}
 					action.Preview = append(action.Preview, "Dư gốc sau khi trả: "+vnd(debt.Balance))
-					if rate := debtRate(debt); rate != "" {
+					if rate := debtRate(debt); rate != "" && (debt.Balance > 0 || debt.APR > 0) {
 						action.Preview = append(action.Preview, rate)
 					}
 					break
@@ -1083,6 +1083,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			quote := installmentAnswer(planArgs(debt, args))
 			if call.Name == "update_debt" {
 				quote = strings.TrimSpace(debtReceiptTerms(debt, quote))
+			}
+			if args["replaceExpiredPlan"] == true {
+				quote = "Thay lịch đã hết kỳ · " + debt.Name + "\n" + quote
 			}
 			action.Preview = []string{quote, "Kỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate}
 		} else if ok && call.Name == "set_debt_installments" {

@@ -380,6 +380,35 @@ func TestCompleteSavedInstallment(t *testing.T) {
 	}
 }
 
+func TestReplaceExpiredPlan(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 2e6, Balance: 2e6, Minimum: 2e6, CreatedAt: "2020-10-01", DueDay: 25, Installments: []finance.Installment{{Date: "2020-11-25", Principal: 2e6}}}}
+	args := map[string]any{"requestKey": "renew-123", "confirmed": true, "debtId": "loan", "reason": "lịch mới", "fixedPayment": 1.1e6, "remainingPayments": 2.0, "firstDueDate": "2020-12-28", "includedFees": 0.0}
+	apply := func(day string) error { _, err := applyMCPWrite(&d, "update_debt", args, "unused", day); return err }
+	if apply("2020-12-15") == nil {
+		t.Fatal("implicit replacement")
+	}
+	args["replaceExpiredPlan"] = true
+	if apply("2020-11-15") == nil || apply("2021-01-01") == nil {
+		t.Fatal("active or backdated replacement")
+	}
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2020-11-25", Interest: 5e4}}
+	if apply("2020-12-15") == nil || len(d.Debts[0].Installments) != 1 || len(d.Payments) != 1 {
+		t.Fatal("payment history lost")
+	}
+	d.Payments = nil
+	if err := apply("2020-12-15"); err != nil {
+		t.Fatal(err)
+	}
+	v := d.Debts[0]
+	if len(d.Debts) != 1 || v.Balance != 2e6 || v.Original != 2e6 || v.ID != "loan" || v.DueDay != 28 || len(v.Installments) > 0 || v.FixedPlan == nil || v.FixedPlan.Total(v.Minimum) != 2.2e6 || v.FixedPlan.EstimatedAnnualRate <= 0 {
+		t.Fatal(v)
+	}
+	if apply("2020-12-15") == nil {
+		t.Fatal("replaced active fixed plan")
+	}
+}
+
 func TestActualPaymentSplit(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", CreatedAt: "2025-01-01", DueDay: 25, Original: 50e6, Balance: 50e6, APR: 12.5, Minimum: 2e6, RepaymentType: "installment"}}

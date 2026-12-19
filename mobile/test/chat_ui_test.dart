@@ -55,6 +55,52 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Link agent chỉ chứa bản đã xem lại đến lượt được chọn', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(350, 730);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final calls = <http.Request>[];
+    final key = 'x' * 43;
+    final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
+      client:MockClient((req) async {
+        calls.add(req);
+        return http.Response(jsonEncode({'token':key}),201);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active=true;book.token='test';book.userId='user';
+      h.chat.addAll(['Bạn · abc@example.org','Đã ghi','Bạn · tin sau']);
+      h.usedTools[1]='Ghi thu chi';
+    });
+    await t.pumpAndSettle();
+    h.shareConversation(1);
+    await t.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    final preview = t.widget<EditableText>(find.descendant(of:fields.last, matching:find.byType(EditableText))).controller.text;
+    expect(preview,contains('Ghi thu chi'));
+    expect(preview, isNot(contains('example.org')));
+    expect(preview, isNot(contains('tin sau')));
+    await t.enterText(fields.first,'Ghi sai');
+    await t.enterText(fields.at(1),'Chỉ hỏi');
+    await t.enterText(fields.last,'Bản đã sửa');
+    expect(calls,isEmpty);
+    await t.ensureVisible(find.text('Tạo liên kết'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tạo liên kết'));
+    await t.pumpAndSettle();
+    expect(calls.single.url.path,'/api/v1/ai/shares');
+    final body = jsonDecode(utf8.decode(calls.single.bodyBytes));
+    expect(body['feedback'],'Ghi sai');
+    expect(body['sendFeedback'],isTrue);
+    expect(body['expected'],'Chỉ hỏi');
+    expect(body['transcript'],'Bản đã sửa');
+    expect(h.chat.first,contains('abc@example.org'));
+    expect(find.text('https://api.example.test/api/v1/shared/$key'),findsOneWidget);
+  });
+
   testWidgets('Kết nối ChatGPT: kiểm tra địa chỉ, đổi tài khoản, hủy và thu hồi quyền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     const api = 'https://api.example.test';

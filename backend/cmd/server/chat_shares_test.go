@@ -45,6 +45,46 @@ func TestChatShareLifecycle(t *testing.T) {
 	call("POST", route, two, body, 409)
 	call("POST", "ai/shares?owner="+other, two, body, 409)
 	call("POST", route, one, `{"feedback":"OTP: 123456"}`, 400)
+	const reader = "isolated-test-only-feedback-read-key"
+	call("GET", "feedback", "", "", 401)
+	call("GET", "feedback", one, "", 401)
+	call("GET", "feedback?cursor=bad", reader, "", 400)
+	for i := 0; i < 21; i++ {
+		userID, bearer := uid, one
+		if i >= 19 {
+			userID, bearer = other, two
+		}
+		call("POST", "ai/shares?owner="+userID, bearer, `{"feedback":"Sai","sendFeedback":true}`, 201)
+	}
+	call("POST", route, one, `{"transcript":"private"}`, 201)
+	page := call("GET", "feedback", reader, "", 200)
+	var cursor string
+	if json.Unmarshal(page["nextCursor"], &cursor) != nil || cursor == "" {
+		t.Fatal("missing cursor")
+	}
+	second := call("GET", "feedback?cursor="+cursor, reader, "", 200)
+	seen := map[string]bool{}
+	for _, part := range []map[string]json.RawMessage{page, second} {
+		var items []struct {
+			ID     string
+			Report shareReport
+		}
+		if json.Unmarshal(part["items"], &items) != nil {
+			t.Fatal("invalid items")
+		}
+		for _, item := range items {
+			if seen[item.ID] || item.Report.Feedback != "Sai" {
+				t.Fatal("duplicate or private report")
+			}
+			seen[item.ID] = true
+		}
+	}
+	if len(seen) != 21 || string(second["nextCursor"]) != `""` {
+		t.Fatal("incomplete feed")
+	}
+	if _, err = db.Exec("DELETE FROM chat_shares"); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []string{"revoke", "expire", "cascade"} {
 		link := call("POST", route, one, body, 201)
 		path := "shared/" + strings.Trim(string(link["token"]), `"`)

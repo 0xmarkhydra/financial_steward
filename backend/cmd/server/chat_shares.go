@@ -1,10 +1,12 @@
 package main
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -12,10 +14,11 @@ import (
 )
 
 type shareReport struct {
-	Feedback   string `json:"feedback"`
-	Expected   string `json:"expected"`
-	Transcript string `json:"transcript"`
-	Platform   string `json:"platform"`
+	SendFeedback bool   `json:"sendFeedback,omitempty"`
+	Feedback     string `json:"feedback"`
+	Expected     string `json:"expected"`
+	Transcript   string `json:"transcript"`
+	Platform     string `json:"platform"`
 }
 
 var sharePrivate = regexp.MustCompile(`(?i)bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]+|[a-z0-9_-]{40,}|[0-9]{9,}|data:[^,]+;base64`)
@@ -76,7 +79,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, "Cuộc trò chuyện không hợp lệ.")
 		return
 	}
-	if strings.TrimSpace(in.Transcript) == "" && strings.TrimSpace(in.Feedback) == "" {
+	if strings.TrimSpace(in.Transcript) == "" && strings.TrimSpace(in.Feedback) == "" && strings.TrimSpace(in.Expected) == "" {
 		fail(w, 400, "Hãy nhập phản hồi hoặc chọn đoạn chat.")
 		return
 	}
@@ -159,4 +162,56 @@ func (a *server) sharedChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response(w, 200, result)
+}
+
+// Only explicitly submitted reports. A private share never enters this feed.
+func (a *server) agentFeedback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex, noarchive")
+	key := os.Getenv("FEEDBACK_READ_KEY")
+	if len(key) < 32 || subtle.ConstantTimeCompare([]byte("Bearer "+key), []byte(r.Header.Get("Authorization"))) != 1 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="feedback"`)
+		fail(w, 401, "Cần khóa chỉ đọc FEEDBACK_READ_KEY.")
+		return
+	}
+	after := time.Unix(0, 0)
+	last := "00000000-0000-0000-0000-000000000000"
+	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+		stamp, id, ok := strings.Cut(cursor, ",")
+		t, err := time.Parse(time.RFC3339Nano, stamp)
+		if !ok || err != nil || !validReminderUUID(id) {
+			fail(w, 400, "Cursor không hợp lệ.")
+			return
+		}
+		after, last = t, id
+	}
+	unavailable := func() { fail(w, 503, "Chưa thể đọc phản hồi.") }
+	rows, err := a.db.QueryContext(r.Context(), `SELECT id,created_at,expires_at,report FROM chat_shares
+ WHERE expires_at>now() AND report->>'sendFeedback'='true'
+ AND (created_at,id)>($1,$2) ORDER BY created_at,id LIMIT 21`, after, last)
+	if err != nil {
+		unavailable()
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	next := ""
+	for rows.Next() {
+		if len(items) == 20 {
+			next = after.UTC().Format(time.RFC3339Nano) + "," + last
+			break
+		}
+		var expires time.Time
+		var raw []byte
+		var report shareReport
+		if rows.Scan(&last, &after, &expires, &raw) != nil || json.Unmarshal(raw, &report) != nil {
+			unavailable()
+			return
+		}
+		items = append(items, map[string]any{"id": last, "createdAt": after.UTC(), "expiresAt": expires.UTC(), "report": report})
+	}
+	if rows.Err() != nil {
+		unavailable()
+		return
+	}
+	response(w, 200, map[string]any{"note": reviewNote, "items": items, "nextCursor": next})
 }

@@ -155,6 +155,7 @@ func run() error {
 	mux.HandleFunc("DELETE /api/v1/push/devices", a.withAuth(a.registerPushDevice))
 	mux.HandleFunc("DELETE /api/v1/account", a.withAuth(a.deleteAccount))
 	mux.HandleFunc("GET /api/v1/state", a.withAuth(a.getState))
+	mux.HandleFunc("GET /api/v1/feedback", a.agentFeedback)
 	mux.HandleFunc("GET /api/v1/shared/{token}", a.sharedChat)
 	mux.HandleFunc("GET /api/v1/ai/shares", a.withAuth(a.chatShares))
 	mux.HandleFunc("POST /api/v1/ai/shares", a.withAuth(a.chatShares))

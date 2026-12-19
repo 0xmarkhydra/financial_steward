@@ -72,6 +72,7 @@ func reminderTestServer(t *testing.T) (string, string) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestReminderServerProcess$")
 	cmd.Env = []string{"REMINDER_SERVER_TEST_HELPER=1", "DATABASE_URL=" + dbURL.String(), fmt.Sprintf("PORT=%d", port), "APP_ENV=development", "TZ=UTC"}
 	var logs bytes.Buffer
+	cmd.Env = append(cmd.Env, "FEEDBACK_READ_KEY=isolated-test-only-feedback-read-key")
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)

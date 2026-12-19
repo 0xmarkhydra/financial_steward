@@ -34,6 +34,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
+part 'chat_sharing.dart';
 part 'attachments.dart';
 part 'bank_email.dart';
 part 'effects.dart';
@@ -2731,6 +2732,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 );
                             },
                           ),
+                          if (!b.demo && !hide)
+                            TextButton.icon(
+                              onPressed: () => shareConversation(index),
+                              icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                              label: const Text('Chia sẻ & phản hồi'),
+                            ),
                         ],
                       ),
                   ],

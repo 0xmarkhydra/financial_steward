@@ -159,6 +159,14 @@ extension Receipts on Home {
       if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
         cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
       }
+      // Build 34 reports only a count. Replay at most the last day on reopen;
+      // newer PhotoKit bridges retry the exact asset IDs instead.
+      final previousRetry = state['retryFrom'] as num?;
+      num? retryFrom = todayOnly || retry ? previousRetry : null;
+      if (!todayOnly && !retry && previousRetry != null && cursor != null) {
+        cursor = math.max(state['enabledAt'] as num? ?? cursor,
+            math.min(cursor, math.max(previousRetry, oldCursor! - 86400)));
+      }
       final recordedAssets = savedPhotos.map((e) => e['asset']).whereType<String>().toSet();
       while (current() && cursor != null) {
         final batch = await _photos.invokeMapMethod<String, dynamic>(
@@ -177,6 +185,9 @@ extension Receipts on Home {
             seen = List<String>.from(state['seen'] ?? []);
         final texts = batch['texts'] as List;
         final count = batch['scanned'] as int? ?? texts.length;
+        if (!todayOnly && batch['unavailable'] == null && count > texts.length) {
+          retryFrom ??= cursor;
+        }
         scanned += count;
         unreadable += count - texts.length;
         for (final image in texts) {
@@ -246,7 +257,9 @@ extension Receipts on Home {
         state = {
           ...state,
           'pending': queue,
-          'cursor': todayOnly ? oldCursor : cursor,
+          'cursor': todayOnly ? oldCursor : math.max(oldCursor!, cursor),
+          if (!todayOnly) 'retryFrom': batch['more'] == true
+              ? retryFrom ?? previousRetry : retryFrom,
           'enabledAt': state['enabledAt'] ?? oldCursor,
           'limited': batch['limited'] == true,
           if (todayOnly || scanned > 0 && (!retry || scanned > duplicate))
@@ -553,6 +566,7 @@ extension Receipts on Home {
           ...receipts,
           'cursor': enable ? now : null,
           'enabledAt': enable ? now : null,
+          'retryFrom': null,
         });
         if (enable && mounted && b.isReminderSession(generation, owner)) {
           await scanPhotos(todayOnly: true);

@@ -74,6 +74,9 @@
 
 ## Code Push cho Cú (từ 1.0.0+33)
 
+- 19/12/2026: iOS stable 120 cho `1.0.0+34` (`dda5422`), main `9f7bfa9`. Hỏi đúng ảnh trong lô, chọn theo số, loại trạng thái chưa hoàn tất và tiền VND dạng tiền tố có phần lẻ khác 0. Android giữ 119 vì không có hàng đợi PhotoKit. 187 kiểm thử Flutter bản 34 đạt; cần kiểm tra tải bản vá, ảnh thật và đăng nhập trên iPhone. Shorebird báo khác biệt nhị phân CwlCatchException và GTMAppAuth, mã native và tài nguyên không đổi so với nền.
+- 19/12/2026: iOS và Android stable 119 cho `1.0.0+34` (`5c20e59`), API và web `f3ba44f`. Lưu phí cố định mỗi kỳ, tính và hiển thị %/năm nhất quán cả khi kỳ cuối khác. Kiểm tra sau lưu trên API: 50 triệu, 29 kỳ 2 triệu, kỳ cuối 1 triệu, mỗi kỳ đã gồm 50.000 phí, lãi 7,5 triệu, ≈ 11,30%/năm.
+
 - 19/12/2026: stable 118 cho iOS `1.0.0+34` (`c06dc0b`). Dấu hiệu tiền vào, trả nợ, chuyển nội bộ và định dạng tiền có phần lẻ 00 chỉ tạo nháp. Dọn ảnh loại khỏi danh sách các ảnh mới hơn mốc quét hoặc mốc chờ đọc lại, kiểm tra lại hàng đợi sau xác nhận. 187 kiểm thử bản 34 đạt; cần thử PhotoKit trên máy thật. Android giữ 117 vì không dùng PhotoKit.
 - 19/12/2026: stable 117 cho iOS và Android `1.0.0+34` (`4ab4906`), web `91c5a8b`, API `b59c4a2`. Đối chiếu lãi thẻ và khoản vay theo [kịch bản chat](CHAT_MCP_ACCEPTANCE.md). iOS tái sử dụng 58,4% mã Dart; Shorebird báo khác biệt nhị phân CwlCatchException và GTMAppAuth, không có thay đổi mã native so với bản nền. Cần đo hiệu năng và kiểm tra đăng nhập trên thiết bị thật.
 

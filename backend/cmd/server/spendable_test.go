@@ -8,6 +8,32 @@ import (
 	"time"
 )
 
+func TestDueCheckIn(t *testing.T) {
+	now := time.Date(2026, 12, 31, 8, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	debt := finance.Debt{ID: "bank", Name: "Shinhan", Original: 50e6, Balance: 49.5e6, Minimum: 2e6, DueDay: 1, CreatedAt: "2026-12-12", RepaymentType: "installment"}
+	d.Debts = []finance.Debt{debt}
+	d.Payments = []finance.Payment{{DebtID: debt.ID, Date: "2026-12-30", Period: "2027-01", Principal: 5e5, Interest: 2e5}}
+	const prompt = "Theo lịch, Shinhan đến hạn ngày mai · 1.300.000 ₫. Bạn đã thanh toán khoản này chưa?"
+	for answer, want := range map[string]string{"rồi": "bao nhiêu", "mình không": installmentReminder, "ko nhớ": "sao kê", "2tr": "hay dự kiến"} {
+		amount, _ := chatVND(answer, true)
+		got := dueReply(d, now, prompt, answer, amount)
+		if !strings.Contains(got, "01/01/2027") || !strings.Contains(got, want) {
+			t.Fatal(answer, got)
+		}
+	}
+	debt.ID, debt.Minimum = "second", 1.3e6
+	d.Debts = append(d.Debts, debt)
+	if got := dueReply(d, now, prompt, "rồi", 0); !strings.Contains(got, "trùng tên") {
+		t.Fatal(got)
+	}
+	d.Debts = d.Debts[:1]
+	d.Payments[0].Principal = 1.8e6
+	if got := dueReply(d, now, prompt, "chưa", 0); !strings.Contains(got, "kiểm tra lại lịch") {
+		t.Fatal(got)
+	}
+}
+
 func TestNetWorth(t *testing.T) {
 	now := time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC)
 	const day = "2026-12-19"

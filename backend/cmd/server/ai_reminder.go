@@ -303,6 +303,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	last := input.Messages[len(input.Messages)-1].Content
+	// A local check-in supersedes the last server question for short replies.
+	// Keep the full conversation for the model, not for automatic writes.
+	var history []aiMessage
+	if input.CheckIn != "" && input.Mode == "chat" && input.EntryTool == "" && !document {
+		history = input.Messages
+		input.Messages = input.Messages[len(input.Messages)-1:]
+	}
 	finish := func(reply aiProposal, saved bool) {
 		result := map[string]any{"proposal": reply, "balanceSaved": saved}
 		if reply.report != nil {
@@ -427,6 +434,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		financeContext[0] = "Mua ngày " + original.Date + " với giá " + vnd(original.Amount) + ". Còn có thể hoàn " + vnd(left) + ". Chỉ khi người dùng nói đã nhận hoàn hết mới dùng số còn lại, nếu chưa rõ số tiền thực nhận thì hỏi."
 	}
 	cash, save, clarify := contextualCash(input.Messages)
+	duePrompt := strings.HasPrefix(input.CheckIn, "Theo lịch, ") && strings.HasSuffix(input.CheckIn, dueCheckIn)
+	if duePrompt && save && implicitCash.MatchString(normalizedQuestion(last)) {
+		finish(aiProposal{Message: vnd(cash) + askDebtOrCash}, false)
+		return
+	}
 	if (input.CheckIn == proactiveCash || input.CheckIn == localCash) && !save && !clarify {
 		cash, save = declaredCash("số dư " + last)
 	}
@@ -641,7 +653,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	lookupTool := "list_financial_records"
 	request, selection := debtRequest(input.Messages)
 	interestText := normalizedQuestion(request)
-	if n := len(input.Messages); extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
+	amount, bare := chatVND(question, true)
+	if n := len(input.Messages); extended && duePrompt && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question)) {
+		if !loadBook() {
+			return
+		}
+		lookupTool = "list_upcoming_payments"
+		proposal.Message = dueReply(d, sentAt.In(spendZone), input.CheckIn, question, amount)
+	} else if extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
 		input.Messages[n-2].Role == "assistant" && strings.HasSuffix(input.Messages[n-2].Content, installmentPrompt) && installmentAnswerText.MatchString(question) {
 		if !loadBook() {
 			return
@@ -736,6 +755,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
+		if history != nil {
+			input.Messages = history
+		}
 		if document {
 			financeContext = []string{"", "document", input.Document}
 			if importFile {

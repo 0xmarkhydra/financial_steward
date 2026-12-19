@@ -75,6 +75,57 @@ func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (
 
 const installmentReminder = "Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?"
 const installmentPrompt = "Bạn đã trả khoản này chưa?"
+const dueCheckIn = ". Bạn đã thanh toán khoản này chưa?"
+
+func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float64) string {
+	var match mcpDeadline
+	today, tomorrow := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
+	for _, row := range paymentSchedule(d, now, false) {
+		when := "hôm nay"
+		if row.Date == tomorrow {
+			when = "ngày mai"
+		} else if row.Date != today {
+			continue
+		}
+		name := row.Name
+		switch row.Kind {
+		case "card_minimum":
+			name = "Nạp tối thiểu: " + name
+		case "scheduled_payable", "recurring_estimate", "contractual_installment", "card_rollover_fee":
+		default:
+			continue
+		}
+		if prompt != "Theo lịch, "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
+			continue
+		}
+		if match.Kind != "" {
+			return "Có nhiều khoản trùng tên, ngày và số tiền. Bạn chọn đúng khoản trong Lịch nhé. Cú chưa ghi tiền."
+		}
+		match = row
+		match.Name = name
+	}
+	if match.Kind == "" {
+		return "Cú chưa đối chiếu được khoản này. Bạn kiểm tra lại lịch thanh toán nhé. Cú chưa ghi tiền."
+	}
+	label := match.Name + " ngày " + match.Date[8:] + "/" + match.Date[5:7] + "/" + match.Date[:4]
+	if amount > 0 {
+		return "Khoản " + label + ": " + vnd(amount) + " là số đã thanh toán hay dự kiến? Cú chưa ghi tiền."
+	}
+	if reply := pendingPaymentReply(label, match.Amount, answer); reply != "" {
+		return reply
+	}
+	return "Khoản " + label + ": bạn đã thanh toán bao nhiêu, vào ngày nào? Cú chưa ghi tiền."
+}
+
+func pendingPaymentReply(label string, left float64, answer string) string {
+	if strings.Contains(answer, "nhớ") || strings.Contains(answer, "rõ") {
+		return "Bạn kiểm tra lịch sử chuyển khoản hoặc sao kê " + label + " nhé. Cú chưa ghi thêm tiền."
+	}
+	if strings.Contains(answer, "chưa") || strings.HasSuffix(answer, "không") || strings.HasSuffix(answer, "ko") || answer == "0" {
+		return label + " còn " + vnd(left) + " theo lịch. Cú chưa ghi thanh toán. " + installmentReminder
+	}
+	return ""
+}
 
 func installmentQuestion(name, period string, left float64) string {
 	return "Kỳ " + period + " của " + name + " còn " + vnd(left) + " chưa ghi nhận theo lịch. " + installmentPrompt
@@ -98,11 +149,8 @@ func installmentFollowUp(d finance.Data, now time.Time, previous, answer string)
 			return "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."
 		}
 		label := v.Name + " kỳ " + period
-		switch {
-		case strings.Contains(answer, "nhớ") || strings.Contains(answer, "rõ"):
-			return "Bạn kiểm tra lịch sử chuyển khoản hoặc sao kê " + label + " nhé. Cú chưa ghi thêm tiền."
-		case strings.Contains(answer, "chưa") || answer == "không" || answer == "ko":
-			return label + " còn " + vnd(left) + " theo lịch. Cú chưa ghi thanh toán. " + installmentReminder
+		if reply := pendingPaymentReply(label, left, answer); reply != "" {
+			return reply
 		}
 		parts := "lãi và phí"
 		if v.InterestFree {

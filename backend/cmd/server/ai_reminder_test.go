@@ -758,6 +758,17 @@ func TestChatMCPConfirm(t *testing.T) {
 	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
 		t.Fatal(err)
 	}
+	// The app displayed a local reminder after an older balance question.
+	// A short payment reply must never replace the account balance.
+	for _, answer := range []string{"2tr", "rồi", "chưa"} {
+		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "agent": true, "revision": rev,
+			"checkIn":  "Theo lịch, Khoản đã xóa đến hạn hôm nay · 2.000.000 ₫. Bạn đã thanh toán khoản này chưa?",
+			"messages": []aiMessage{{"user", "Lưu số dư"}, {"assistant", askCash}, {"user", answer}}})
+		raw := post("chat", string(msg), 200)
+		if !bytes.Contains(raw, []byte("kiểm tra lại lịch")) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
+			t.Fatal(string(raw))
+		}
+	}
 	for i, prompt := range []string{proactiveCash, localCash} {
 		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "agent": true, "revision": rev + int64(i), "checkIn": prompt, "messages": []aiMessage{{"user", []string{"500k", "1tr05"}[i]}}})
 		if !bytes.Contains(post("chat", string(msg), 200), []byte(`"balanceSaved":true`)) {

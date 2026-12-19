@@ -560,7 +560,7 @@ class Book {
     void Function(String)? onTool,
   }) async {
     final generation = _sessionGeneration;
-    final auth = path == 'auth/register' || path == 'auth/login' || path == 'auth/social';
+    final auth = const {'auth/register', 'auth/login', 'auth/social', 'auth/reset-password', 'auth/email-status'}.contains(path);
     final renewable = !auth && nativeSession && _refreshToken != null;
     if (renewable && (_renewal != null || !_renewAt!.isAfter(DateTime.now()))) {
       await _renew(generation, token);
@@ -674,6 +674,13 @@ class Book {
           : 'Bạn có thể hỏi lại lúc ${retry.hour}:${retry.minute.toString().padLeft(2, '0')} ngày ${dm(retry)} (giờ Việt Nam).');
     }
     if (response.statusCode >= 300) {
+      if (const {'password', 'verify-email', 'reset-password'}.contains(req.url.pathSegments.last) &&
+          const {400, 403, 429, 503}.contains(response.statusCode)) {
+        final problem = jsonDecode(utf8.decode(response.bodyBytes));
+        if (problem is J && problem['error'] is String) {
+          throw SessionApiError(response.statusCode, problem['error']);
+        }
+      }
       throw SessionApiError(
         response.statusCode,
         response.statusCode == 401

@@ -58,6 +58,50 @@ class TestHome extends Home {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Quên mật khẩu: nhập mã, sửa lỗi, trở về đăng nhập', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 620);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final bodies = <Map>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test',
+      deviceSession: FailingDevice(), client: MockClient((request) async {
+        if (request.url.path.endsWith('/auth/email-status')) {
+          return http.Response('{"emailEnabled":true}', 200);
+        }
+        expect(request.url.path, '/api/v1/auth/reset-password');
+        expect(request.headers.containsKey('Authorization'), isFalse);
+        bodies.add(jsonDecode(request.body));
+        if (bodies.length == 1) return http.Response('{"accepted":true}', 202);
+        if (bodies.length == 2) return http.Response.bytes(utf8.encode('{"error":"Mã đã hết hạn."}'), 400);
+        return http.Response('{"ok":true}', 200);
+      }));
+    await tester.pumpWidget(TestSteward(book));
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    await tap('Quên mật khẩu?');
+    final fields = find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextFormField));
+    await tester.enterText(fields.first, 'test@example.invalid');
+    await tap('Gửi mã');
+    await tester.enterText(fields.at(0), 'expired');
+    await tester.enterText(fields.at(1), 'new-password-123');
+    await tester.enterText(fields.at(2), 'new-password-123');
+    await tap('Đặt lại mật khẩu');
+    expect(find.text('Mã đã hết hạn.'), findsOneWidget);
+    await tester.enterText(fields.at(0), ' valid ');
+    await tap('Đặt lại mật khẩu');
+    await tap('Xong');
+    expect(bodies.first, {'email':'test@example.invalid'});
+    expect(bodies.last, {'email':'test@example.invalid','code':'valid','newPassword':'new-password-123'});
+    expect(find.text('Đăng nhập'), findsOneWidget);
+    expect(book.token, isEmpty);
+  });
+
   Future<(TestHome, FailingDevice, List<String>)> signedIn(
     WidgetTester tester, {
     required int status,
@@ -75,6 +119,15 @@ void main() {
       deviceSession: device,
       client: MockClient((request) async {
         requests.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('/me')) {
+          return http.Response('{"emailEnabled":true}', status);
+        }
+        if (request.url.path.endsWith('/auth/verify-email')) {
+          expect(request.headers['Authorization'], 'Bearer test-session');
+          if (request.body == '{}') return http.Response('{"accepted":true}', 202);
+          expect(jsonDecode(request.body), {'code':'sample'});
+          return http.Response('{"ok":true}', 200);
+        }
         if (request.url.path.endsWith('/auth/password')) {
           expect(jsonDecode(request.body), {'password': ' old password ', 'newPassword': ' new password '});
           return http.Response('{"changed":true}', status);
@@ -118,6 +171,24 @@ void main() {
     await tester.tap(find.byTooltip('Cài đặt'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Xác minh email theo phiên hiện tại', (tester) async {
+    final (home, _, requests) = await signedIn(tester, status: 200);
+    await settings(tester);
+    final entry = find.text('Xác minh email');
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gửi mã'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('emailCode')), 'sample');
+    await tester.tap(find.text('Xác minh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã xác minh test@example.invalid.'), findsOneWidget);
+    expect(requests.where((r) => r == 'POST /api/v1/auth/verify-email'), hasLength(2));
+    expect(home.active, isTrue);
+  });
 
   for (final status in [200, 403]) {
     testWidgets('Đổi mật khẩu giữ khoảng trắng, chỉ thoát khi thành công $status', (tester) async {

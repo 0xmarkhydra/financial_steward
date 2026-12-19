@@ -73,6 +73,46 @@ func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (
 	return "", 0
 }
 
+const installmentReminder = "Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?"
+const installmentPrompt = "Bạn đã trả khoản này chưa?"
+
+func installmentQuestion(name, period string, left float64) string {
+	return "Kỳ " + period + " của " + name + " còn " + vnd(left) + " chưa ghi nhận theo lịch. " + installmentPrompt
+}
+
+var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:(?:vẫn )?chưa(?: trả| thanh toán)?|không|ko|rồi|có|(?:đã |vừa |mới )?(?:trả|thanh toán)(?: được)?(?: hết| đủ| một phần| 1 phần)?(?: rồi)?|một phần|1 phần|không nhớ|ko nhớ|không rõ)$`)
+
+// An acknowledgement is not a transaction. Match the exact question against
+// today's ledger before referring to any period, amount or debt.
+func installmentFollowUp(d finance.Data, now time.Time, previous, answer string) string {
+	snapshot := currentDebts(d, now.Format(time.DateOnly))
+	for _, v := range snapshot.Debts {
+		if v.Balance <= 0 || (v.FixedPlan == nil && len(v.Installments) == 0) || expiredPlan(v, now) {
+			continue
+		}
+		period, left := priorShortfall(v, snapshot.Payments, now)
+		if left <= 0 || !strings.HasSuffix(previous, installmentQuestion(v.Name, period, left)) {
+			continue
+		}
+		if len(namedDebts(snapshot, spendKey(v.Name), true)) > 1 {
+			return "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."
+		}
+		label := v.Name + " kỳ " + period
+		switch {
+		case strings.Contains(answer, "nhớ") || strings.Contains(answer, "rõ"):
+			return "Bạn kiểm tra lịch sử chuyển khoản hoặc sao kê " + label + " nhé. Cú chưa ghi thêm tiền."
+		case strings.Contains(answer, "chưa") || answer == "không" || answer == "ko":
+			return label + " còn " + vnd(left) + " theo lịch. Cú chưa ghi thanh toán. " + installmentReminder
+		}
+		parts := "lãi và phí"
+		if v.InterestFree {
+			parts = "phí"
+		}
+		return "Với " + label + ", bạn chuyển ngày nào, thực trả bao nhiêu và trong đó có bao nhiêu " + parts + "? Nếu không có, bạn nói rõ nhé."
+	}
+	return "Lịch trả đã thay đổi. Bạn kiểm tra lại kỳ cần đối soát trong mục Nợ nhé."
+}
+
 func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)

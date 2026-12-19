@@ -149,6 +149,23 @@ func TestPriorInstallmentNeedsReconciliation(t *testing.T) {
 		if r.Spendable != nil || r.Forecast != nil || r.Due != 1.5e6 || !strings.Contains(r.question, "01/2027") || !strings.Contains(r.question, "700.000 ₫") {
 			t.Fatal(r)
 		}
+		prompt := monthlyReply(d, now, nil)
+		for answer, want := range map[string]string{"đã trả rồi": "thực trả", "mới trả một phần": "lãi và phí", "chưa": "700.000 ₫", "ko nhớ": "sao kê"} {
+			got := installmentFollowUp(d, now, prompt, answer)
+			if !installmentAnswerText.MatchString(answer) || !strings.Contains(got, want) || !strings.Contains(got, "01/2027") {
+				t.Fatal(answer, got)
+			}
+		}
+		pending := installmentFollowUp(d, now, prompt, "chưa")
+		for answer, want := range map[string]bool{"mai lúc 8h": true, "8:30 sáng mai": true, "8h ăn sáng 50k": false, "trả 700k": false} {
+			active, _ := reminderThread([]aiMessage{{"user", "chưa"}, {"assistant", pending}, {"user", answer}})
+			if active != want {
+				t.Fatal(answer, active)
+			}
+		}
+		if got := installmentFollowUp(d, now.AddDate(0, 0, 1), prompt, "rồi"); !strings.Contains(got, "thay đổi") {
+			t.Fatal(got)
+		}
 		if r = calculateRoom(d, now.AddDate(0, 0, 1)); r.Incomplete || *r.Spendable != 6.5e6 {
 			t.Fatal(r)
 		}

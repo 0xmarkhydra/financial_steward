@@ -1478,7 +1478,7 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 			question = expiredQuestion(v)
 		} else if v.FixedPlan != nil || len(v.Installments) > 0 {
 			if period, left := priorShortfall(v, snapshot.Payments, now); left > 0 {
-				question = fmt.Sprintf("Kỳ %s của %s còn %s chưa ghi nhận theo lịch. Bạn đã trả khoản này chưa?", period, v.Name, vnd(left))
+				question = installmentQuestion(v.Name, period, left)
 			}
 		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))

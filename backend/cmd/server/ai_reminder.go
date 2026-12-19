@@ -140,6 +140,7 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time
 
 var reminderRequestText = regexp.MustCompile(`(?i)(?:^|[ ,])(?:nhắc (?:tớ|tui|tao|tôi|mình|em|anh|chị|giúp|đóng|trả|thanh toán|vào|lúc|ngày|hàng|hằng|mỗi)|(?:đặt|tạo|lên lịch) (?:lời )?nhắc|tạo lời nhắc:)`)
 var monthlyText = regexp.MustCompile(`(?i)(hàng|hằng|mỗi) tháng|tháng nào cũng|định kỳ tháng`)
+var installmentReminderTime = regexp.MustCompile(`(?i)^(?:vào |lúc )?(?:(?:sáng |trưa |chiều |tối )?(?:nay|mai|hôm nay|ngày mai|ngày kia|ngày mốt|thứ [2-7]|chủ nhật|(?:ngày )?\d{1,2}/\d{1,2}(?:/\d{4})?)(?: lúc)? ?)?\d{1,2}(?::\d{2}|h(?:\d{1,2})?| giờ)(?: sáng| trưa| chiều| tối)?(?: nay| mai)?[.!]?$`)
 var reminderReply = regexp.MustCompile(`(?i)^(?:lúc |vào |ngày |sáng |chiều |tối |nhắc |cứ |(?:đồng ý|ok|ừ|vâng|được|có|đúng|chuẩn)(?: |$|[.!])|chính chủ|hàng tháng|hằng tháng|mỗi tháng|chỉ một lần|một lần|\d{1,2}(:|h| giờ|$))`)
 
 func reminderThread(messages []aiMessage) (active, monthly bool) {
@@ -148,6 +149,10 @@ func reminderThread(messages []aiMessage) (active, monthly bool) {
 			continue
 		}
 		text := strings.TrimSpace(m.Content)
+		if i > 0 && messages[i-1].Role == "assistant" && strings.HasSuffix(messages[i-1].Content, installmentReminder) && installmentReminderTime.MatchString(text) {
+			active, monthly = true, false
+			continue
+		}
 		follow := active && i > 0 && strings.Contains(messages[i-1].Content, "?") && reminderReply.MatchString(text)
 		if !follow {
 			active = reminderRequestText.MatchString(text)
@@ -622,6 +627,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	request, selection := debtRequest(input.Messages)
 	interestText := normalizedQuestion(request)
 	if n := len(input.Messages); extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
+		input.Messages[n-2].Role == "assistant" && strings.HasSuffix(input.Messages[n-2].Content, installmentPrompt) && installmentAnswerText.MatchString(question) {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = installmentFollowUp(d, sentAt.In(spendZone), input.Messages[n-2].Content, question)
+	} else if extended && n >= 3 && !strings.ContainsAny(last, "?？") && input.Messages[n-2].Role == "assistant" &&
 		strings.HasSuffix(input.Messages[n-2].Content, reconcilePrompt) && (settledAnswer.MatchString(question) || renewedAnswer.MatchString(question)) {
 		if !loadBook() {
 			return

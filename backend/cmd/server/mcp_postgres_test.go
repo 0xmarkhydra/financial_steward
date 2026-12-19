@@ -217,7 +217,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		id := send("record_transaction", map[string]any{"requestKey": "tea-original", "type": "expense", "category": "Trà sữa", "amount": 60000})["record"].(map[string]any)["id"]
 		del := map[string]any{"kind": "transaction", "recordId": id, "requestKey": "tea-removed", "reason": "ghi nhầm", "confirmed": true}
-		send("void_financial_record", previewVoid(t, call, token, del))
+		send("void_financial_record", previewChange(t, call, token, "void_financial_record", del))
 		undo := map[string]any{"transactionId": id, "deletionKey": "tea-removed", "requestKey": "tea-restore", "confirmed": true}
 		reject := func(tok string, params map[string]any) {
 			t.Helper()
@@ -243,7 +243,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(report, err)
 		}
 		del["requestKey"] = "tea-removed-again"
-		send("void_financial_record", previewVoid(t, call, token, del))
+		send("void_financial_record", previewChange(t, call, token, "void_financial_record", del))
 		undo["requestKey"] = "tea-new-restore"
 		reject(token, undo)
 		undo["deletionKey"] = del["requestKey"]
@@ -275,13 +275,33 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			}
 		}
 		check(120000, 120000, 0)
-		send("correct_transaction", map[string]any{"requestKey": "card-edit", "transactionId": purchase, "amount": 150000, "confirmed": true, "reason": "sai số"})
+		send("correct_transaction", previewChange(t, call, token, "correct_transaction", map[string]any{"requestKey": "card-edit", "transactionId": purchase, "amount": 150000, "confirmed": true, "reason": "sai số"}))
 		check(150000, 150000, 0)
 		refund := send("record_refund", map[string]any{"requestKey": "card-refund", "transactionId": purchase, "amount": 50000})["record"].(map[string]any)["id"]
 		check(100000, 100000, 0)
+		edit := map[string]any{"requestKey": "edit-refunded", "transactionId": purchase, "category": "Giáo dục", "confirmed": true, "reason": "đổi nhóm"}
+		if _, err := call(token, "correct_transaction", edit); err == nil {
+			t.Fatal("missing preview accepted")
+		}
+		edit["confirmed"] = false
+		preview := send("correct_transaction", edit)
+		for _, word := range []string{"Trước: Sách", "Sau: Giáo dục", "Đã hoàn 50.000 ₫", "Chi ròng sau sửa 100.000 ₫", "Dư nợ thẻ VCB sau sửa 100.000 ₫"} {
+			if !strings.Contains(fmt.Sprint(preview["preview"]), word) {
+				t.Fatal(word, preview)
+			}
+		}
+		edit["confirmed"], edit["previewToken"], edit["previewRevision"] = true, preview["previewToken"], preview["previewRevision"]
+		send("correct_transaction", edit)
+		send("correct_transaction", edit)
+		for _, raw := range send("list_financial_records", map[string]any{"kind": "transaction"})["records"].([]any) {
+			if raw.(map[string]any)["category"] != "Giáo dục" {
+				t.Fatal(raw)
+			}
+		}
+		check(100000, 100000, 0)
 		send("record_debt_payment", map[string]any{"requestKey": "card-paid", "debtId": debt, "principal": 100000, "interest": 0, "fee": 0, "wallet": "Tiền mặt"})
 		check(0, 100000, -100000)
-		send("void_financial_record", previewVoid(t, call, token, map[string]any{"requestKey": "card-void", "kind": "transaction", "recordId": refund, "reason": "nhầm", "confirmed": true}))
+		send("void_financial_record", previewChange(t, call, token, "void_financial_record", map[string]any{"requestKey": "card-void", "kind": "transaction", "recordId": refund, "reason": "nhầm", "confirmed": true}))
 		check(50000, 150000, -100000)
 		if _, err := call(token, "void_financial_record", map[string]any{"requestKey": "card-void-buy", "kind": "transaction", "recordId": purchase, "reason": "nhầm", "confirmed": false}); err == nil {
 			t.Fatal("negative card debt")
@@ -428,7 +448,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		args["requestKey"], args["amount"], args["debtId"] = "second-bill", 900000, card
 		split := send(tool, args)["record"].(map[string]any)
 		target := split["personal"].(map[string]any)["id"]
-		send("correct_transaction", map[string]any{"requestKey": "change-own", "transactionId": target, "confirmed": true, "reason": "phần tôi", "amount": 200000, "category": "Taxi"})
+		send("correct_transaction", previewChange(t, call, token, "correct_transaction", map[string]any{"requestKey": "change-own", "transactionId": target, "confirmed": true, "reason": "phần tôi", "amount": 200000, "category": "Taxi"}))
 		if got := send("get_financial_summary", map[string]any{}); got["debtBalance"] != 8e5 || got["monthExpenseRecorded"] != 4e5 {
 			t.Fatal(got)
 		}
@@ -448,7 +468,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal("partial bill deletion")
 		}
 		del["kind"], del["confirmed"] = "shared_bill", false
-		del = previewVoid(t, call, token, del)
+		del = previewChange(t, call, token, "void_financial_record", del)
 		send("void_financial_record", del)
 		send("void_financial_record", del)
 		check(-55e4, 6)
@@ -491,7 +511,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if _, err := call(token, "void_financial_record", del); err == nil {
 			t.Fatal("no preview")
 		}
-		signed := previewVoid(t, call, token, del)
+		signed := previewChange(t, call, token, "void_financial_record", del)
 		check(3000)
 		tampered := maps.Clone(signed)
 		tampered["reason"] = "changed"
@@ -503,7 +523,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal("stale preview accepted")
 		}
 		check(3000)
-		send("void_financial_record", previewVoid(t, call, token, del))
+		send("void_financial_record", previewChange(t, call, token, "void_financial_record", del))
 		check(0)
 	})
 	t.Run("recurring plan replay and cancellation scope", func(t *testing.T) {
@@ -575,11 +595,11 @@ type testMCPError struct{ message string }
 
 func (e *testMCPError) Error() string { return e.message }
 
-func previewVoid(t *testing.T, call func(string, string, map[string]any) (map[string]any, error), token string, args map[string]any) map[string]any {
+func previewChange(t *testing.T, call func(string, string, map[string]any) (map[string]any, error), token, tool string, args map[string]any) map[string]any {
 	t.Helper()
 	fields := maps.Clone(args)
 	fields["confirmed"] = false
-	out, err := call(token, "void_financial_record", fields)
+	out, err := call(token, tool, fields)
 	if err != nil || out["saved"] != false || out["previewToken"] == nil || !strings.Contains(fmt.Sprint(out["preview"]), "₫") {
 		t.Fatal(out, err)
 	}

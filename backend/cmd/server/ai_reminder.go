@@ -930,7 +930,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if extended && proposal.Action != nil {
 				act := proposal.Action
 				targets, _ := agentTargets(act.Args, seen)
-				act.Preview = append(targets, act.Preview...)
+				if act.Name != "correct_transaction" {
+					act.Preview = append(targets, act.Preview...)
+				}
 				if act.Name == "record_debt" && act.Args["minimumDue"] != nil {
 					act.Preview = []string{"Thêm thẻ mới và sao kê. Dùng dư nợ sao kê làm dư nợ ban đầu. Chưa ghi thanh toán."}
 				}

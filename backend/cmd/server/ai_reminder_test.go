@@ -473,6 +473,9 @@ func TestChatMCPConfirm(t *testing.T) {
 	if json.Unmarshal(post("chat", edit, 200), &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Args["transactionId"] != txid || got.Proposal.Action.Revision == nil {
 		t.Fatal("missing selected target")
 	}
+	if text := strings.Join(got.Proposal.Action.Preview, " "); !strings.Contains(text, "85.000 ₫") || !strings.Contains(text, "65.000 ₫") {
+		t.Fatal(text)
+	}
 	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
 	post("confirm", strings.Replace(string(payload), txid, "other", 1), 400)
 	if !bytes.Contains(post("confirm", string(payload), 200), []byte(`"transactionIds":["`+txid+`"]`)) {

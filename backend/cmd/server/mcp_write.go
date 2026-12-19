@@ -26,9 +26,9 @@ func mcpExtraTools() []any {
 	enum := func(values ...string) any { return map[string]any{"type": "string", "enum": values} }
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
-		if name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" {
+		if name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" {
 			props["previewRevision"], props["previewToken"] = integer, str
-			description += " For deletion only: first call with confirmed=false, show preview and wait for user confirmation. Repeat with confirmed=true, same requestKey and arguments, adding returned previewRevision and previewToken. If the book changes, preview again."
+			description += " For corrections or deletions: first call with confirmed=false, show preview and wait for user confirmation. Repeat with confirmed=true, same requestKey and arguments, adding returned previewRevision and previewToken. If the book changes, preview again."
 		}
 		switch name {
 		case "record_shared_expense", "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
@@ -95,7 +95,7 @@ func mcpExtraTools() []any {
 	add("cancel_cash_plan", "Cancel one open plan after confirmation. With following=true cancel this and later open plans of the same series only. No money movement.", map[string]any{"planId": str, "following": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}}, []string{"planId", "confirmed"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
 	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
-	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
+	add("correct_transaction", "Correct an existing income/expense by ID. For shared bills, amount is only the personal part. Category changes also update linked refunds. Preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
 	add("restore_transaction", "Undo only the most recent standalone transaction deletion while the book is unchanged. Use the exact requestKey of the previous void_financial_record as deletionKey, its recordId as transactionId and a NEW requestKey. Only after the user explicitly requests undo. Never recreate by recording a new expense.", map[string]any{"transactionId": str, "deletionKey": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "deletionKey", "confirmed"}, true)
 	add("void_financial_record", "Keep the requestKey for restore_transaction if the user asks to undo a transaction deletion. For a split expense use kind=shared_bill and recordId of the personal transaction, only after explicit confirmation to remove the entire bill and every linked receivable. Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "shared_bill", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
@@ -1052,7 +1052,15 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				changed = true
 			}
 			if _, ok := args["category"]; ok {
+				if v.RefundOf != "" && v.Category != s("category") {
+					return nil, fmt.Errorf("bill: Hãy đổi danh mục trên khoản chi gốc để cập nhật cả tiền hoàn.")
+				}
 				v.Category = s("category")
+				for j := range d.Transactions {
+					if d.Transactions[j].RefundOf == v.ID {
+						d.Transactions[j].Category = v.Category
+					}
+				}
 				changed = true
 			}
 			if _, ok := args["date"]; ok {
@@ -1207,6 +1215,51 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	return output, nil
 }
 
+func correctionPreview(before, after finance.Data, v finance.Transaction) string {
+	var old finance.Transaction
+	var refunded, shares float64
+	for _, row := range before.Transactions {
+		if row.ID == v.ID {
+			old = row
+		}
+		if row.RefundOf == v.ID {
+			refunded += row.Amount
+		}
+	}
+	describe := func(t finance.Transaction) string {
+		c := transactionReceipt(t, "correct_transaction", 0)
+		text := fmt.Sprintf("%s · %s · %s", c.Title, t.Date, vnd(*c.Amount))
+		if t.Wallet != "" {
+			text += " · " + t.Wallet
+		}
+		return text
+	}
+	lines := []string{"Trước: " + describe(old), "Sau: " + describe(v)}
+	if old.Note != v.Note {
+		lines = append(lines, "Thay đổi ghi chú.")
+	}
+	for _, l := range after.Receivables {
+		if l.BillID == v.ID {
+			shares += l.Amount
+		}
+	}
+	if shares > 0 {
+		lines = append(lines, "Phần của bạn: "+vnd(v.Amount)+" · Tổng hóa đơn: "+vnd(v.Amount+shares)+" · Giữ nguyên phần người khác.")
+	}
+	if refunded > 0 {
+		lines = append(lines, "Đã hoàn "+vnd(refunded)+" · Chi ròng sau sửa "+vnd(v.Amount-refunded))
+	}
+	if v.CardID != "" {
+		for _, card := range after.Debts {
+			if card.ID == v.CardID {
+				lines = append(lines, "Dư nợ thẻ "+card.Name+" sau sửa "+vnd(card.Balance)+" · Tiền mặt không đổi")
+				break
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Simulate on the freshly decoded book only; never return free-form notes.
 func deletionPreview(d finance.Data, name string, args map[string]any) (string, error) {
 	fields := maps.Clone(args)
@@ -1289,7 +1342,7 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		return readMCPRecords(d, name, args)
 	}
-	if name == "manage_category" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" && args["operation"] == "delete" {
+	if name == "manage_category" || name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" && args["operation"] == "delete" {
 		if a.aiKey == "" || args["confirmed"] == nil {
 			return nil, fmt.Errorf("explicit preview and confirmation required")
 		}
@@ -1316,6 +1369,19 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 					return nil, err
 				}
 				preview, err = changeCategory(&d, args, "preview")
+			} else if name == "correct_transaction" {
+				before := d
+				d.Transactions = slices.Clone(d.Transactions)
+				fields := maps.Clone(args)
+				fields["confirmed"] = true
+				record, e := applyMCPWrite(&d, name, fields, "preview", time.Now().In(spendZone).Format(time.DateOnly))
+				if e != nil {
+					return nil, e
+				}
+				if e = checkArchived(before, d); e != nil {
+					return nil, e
+				}
+				preview = correctionPreview(before, d, record.(finance.Transaction))
 			} else {
 				preview, err = deletionPreview(d, name, args)
 			}

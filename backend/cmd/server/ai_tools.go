@@ -904,16 +904,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		if call.Name == "correct_transaction" {
-			v := record.(finance.Transaction)
-			var due float64
-			for _, l := range d.Receivables {
-				if l.BillID == v.ID {
-					due += l.Amount
-				}
-			}
-			if due > 0 {
-				action.Preview = []string{"Phần của bạn: " + vnd(v.Amount) + " · Tổng hóa đơn: " + vnd(v.Amount+due) + " · Giữ nguyên phần người khác."}
-			}
+			action.Preview = []string{correctionPreview(before, d, record.(finance.Transaction))}
 		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
@@ -935,7 +926,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		if t, ok := record.(finance.Transaction); ok && t.OriginalAmount != "" {
-			action.Preview = []string{t.OriginalLabel()}
+			action.Preview = append(action.Preview, t.OriginalLabel())
 		}
 		if call.Name == "manage_category" {
 			action.Preview = []string{record.(string)}

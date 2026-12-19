@@ -170,7 +170,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 		t.Fatal(over)
 	}
 	id := over["record"].(map[string]any)["id"]
-	send(token, "correct_transaction", map[string]any{"requestKey": "change-category", "transactionId": id, "category": "Taxi", "confirmed": true, "reason": "sửa nhóm"})
+	send(token, "correct_transaction", previewChange(t, call, token, "correct_transaction", map[string]any{"requestKey": "change-category", "transactionId": id, "category": "Taxi", "confirmed": true, "reason": "sửa nhóm"}))
 	ask(token, 150000)
 	if expense("cross-again", 20000)["spendingAlerts"] != nil {
 		t.Fatal("duplicate alert")
@@ -212,7 +212,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	}
 	remove["recordId"] = refund["record"].(map[string]any)["id"]
 	remove["requestKey"] = "void-coffee-refund"
-	send(token, "void_financial_record", previewVoid(t, call, token, remove))
+	send(token, "void_financial_record", previewChange(t, call, token, "void_financial_record", remove))
 	ask(token, 170000)
 	rule.op = "stop"
 	if _, _, err := a.spendReply(ctx, owner, rule, now); err != nil {

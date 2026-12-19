@@ -263,6 +263,21 @@ void main() {
     await t.pump(const Duration(seconds:3));
     await t.pumpAndSettle();
     expect(home.pendingPhotos.single['amount'], 80000);
+    // The next foreground scan sees the previous receipt before PhotoKit indexes a new one.
+    home.receipts = {};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'scan') return null;
+      scans++;
+      return {'more':false,'cursor':120.0,'texts':[
+        {'asset':'late','created':105.0,'text':'Đã thanh toán 80.000 đồng'},
+        if (scans == 4) {'asset':'later','created':110.0,'text':'Đã thanh toán 90.000 đồng'},
+      ]};
+    });
+    await home.scanPhotos();
+    expect(home.pendingPhotos,hasLength(1));
+    await t.pump(const Duration(seconds:3));
+    await t.pumpAndSettle();
+    expect(home.pendingPhotos.map((e)=>e['amount']),[80000,90000]);
   });
   testWidgets('10 ảnh cùng số tiền vẫn chọn đúng ảnh, quét lại không nhân đôi', (t) async {
     final book = PhotoBook();
@@ -338,6 +353,11 @@ void main() {
     expect(transferDraft('$receipt\nPhí 1.000 VND',day)!['outgoing'], isNull);
     expect(transferDraft(receipt.replaceFirst('Chuyển khoản', 'Nhận tiền'),day)!['outgoing'],isNull);
     expect(item['date'], '2026-12-16');
+    for (final printed in ['2026-12-16','16.12.2026','2026/12/16']) {
+      expect(transferDraft(receipt.replaceFirst('16/12/2026',printed), day)?['date'], '2026-12-16');
+    }
+    expect(transferDraft('$receipt 2026-12-17', day),isNull);
+    expect(transferDraft(receipt.replaceFirst('16/12/2026','2026-02-30'),day),isNull);
     expect(item.toString(), isNot(contains('0987654321')));
     expect(transferDraft('Giao dịch không thành công 100.000 đ',day),isNull);
     expect(transferDraft('Số dư 200.000 VND',day),isNull);
@@ -363,9 +383,9 @@ void main() {
         expect(item.keys, unorderedEquals(['id','amount','date','category']));
         expect(body.keys, unorderedEquals(['owner','revision','photoExpenses']));
         expect(req.body,isNot(contains('private-asset')));
-        if(attempts == 1) sent.complete();
+        if(attempts == 2) sent.complete();
         return ++attempts == 1 ? http.Response('{}',503) : http.Response.bytes(utf8.encode(jsonEncode({
-          'revision':body['revision']+1, 'transactions':[{...item,'type':'expense'}],
+          'revision':body['revision']+1, 'transactions':[{...item,'type':'expense',if(attempts==2)'amount':1}],
           'conversationId':'today',
           'messages':[
             {'role':'user','deviceEvent':true,'content':'Tự nhận diện'},
@@ -413,6 +433,10 @@ void main() {
     await home.recordPhotos();
     expect(deleted,isEmpty);
     expect(home.pendingPhotos,hasLength(2));
+    await home.recordPhotos();
+    expect(deleted,isEmpty);
+    expect(book.items('transactions'),isEmpty);
+    expect(home.pendingPhotos,hasLength(2));
     final saving = home.recordPhotos();
     await sent.future;
     await t.pumpAndSettle();
@@ -434,7 +458,7 @@ void main() {
     expect(home.chat.last,contains('Còn 1 ảnh chờ xử lý'));
     home.pendingPhotos.add({...row,'id':'c','asset':'duplicate'});
     await home.recordPhotos();
-    expect(attempts,2);
+    expect(attempts,3);
     expect(deleted,['private-asset']);
     expect(book.items('transactions'),hasLength(1));
     final linked = {...row,'id':'linked','asset':'matched'};
@@ -454,6 +478,16 @@ void main() {
     expect(deleted,['private-asset','matched']);
     expect(home.pendingPhotos,hasLength(2));
     expect(home.chat,contains('Cú giữ lại 1 ảnh không còn khớp với sổ.'));
+    await home.dismissPhoto({...row,'asset':'keep'}, result:{'record':{'id':'a','type':'expense'}});
+    final keep = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Giữ ảnh'));
+    await t.pumpAndSettle();
+    await keep;
+    expect(home.savedPhotos.single['asset'],'keep');
+    await home.cleanSavedPhotos(refresh:false,automatic:true);
+    expect(deleted,['private-asset','matched']);
+    expect(find.text('Xóa ảnh'),findsNothing);
   });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();

@@ -72,12 +72,17 @@ J? transferDraft(
   final amount = int.tryParse(m[1]!.replaceAll(RegExp(r'\D'), ''));
   if (amount == null || amount < 1 || amount > 999999999999) return null;
   var date = today;
-  final d = RegExp(r'(\d{1,2})[/-](\d{1,2})[/-](20\d\d)').firstMatch(s);
-  if (d != null) {
-    date = DateTime(int.parse(d[3]!), int.parse(d[2]!), int.parse(d[1]!));
-    if (date.isAfter(today) || date.month != int.parse(d[2]!) || date.day != int.parse(d[1]!)) {
+  final dates = RegExp(r'(?<!\d)(?:(\d{1,2})[./-](\d{1,2})[./-](20\d\d)|(20\d\d)[./-](\d{1,2})[./-](\d{1,2}))(?!\d)').allMatches(s);
+  DateTime? printed;
+  for (final d in dates) {
+    final day = int.parse(d[1] ?? d[6]!);
+    final month = int.parse(d[2] ?? d[5]!);
+    date = DateTime(int.parse(d[3] ?? d[4]!), month, day);
+    if (date.isAfter(today) || date.month != month || date.day != day ||
+        printed != null && printed != date) {
       return null;
     }
+    printed = date;
   }
   final ref =
       RegExp(
@@ -86,9 +91,9 @@ J? transferDraft(
   return {
     'key': [iso(date), amount, ref ?? asset ?? s.hashCode].join(':'),
     'amount': amount,
-    if (d != null || useFallbackDate) 'date': iso(date),
+    if (printed != null || useFallbackDate) 'date': iso(date),
     if (standard && normalized == s && ref != null &&
-        d != null &&
+        printed != null &&
         amounts.length == 1 &&
         RegExp(
           r'(chuyen (tien|khoan)|thanh toan|transfer) (thanh cong|successful)',
@@ -154,6 +159,7 @@ extension Receipts on Home {
       if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
         cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
       }
+      final recordedAssets = savedPhotos.map((e) => e['asset']).whereType<String>().toSet();
       while (current() && cursor != null) {
         final batch = await _photos.invokeMapMethod<String, dynamic>(
           'scan',
@@ -188,7 +194,7 @@ extension Receipts on Home {
             unmatched++;
             continue;
           }
-          if (seen.contains(draft['key']) ||
+          if (recordedAssets.contains(image['asset']) || seen.contains(draft['key']) ||
               queue.any(
                 (e) =>
                     e['key'] == draft['key'] ||
@@ -243,7 +249,7 @@ extension Receipts on Home {
           'cursor': todayOnly ? oldCursor : cursor,
           'enabledAt': state['enabledAt'] ?? oldCursor,
           'limited': batch['limited'] == true,
-          if (scanned > 0 || todayOnly)
+          if (todayOnly || scanned > 0 && (!retry || scanned > duplicate))
             'report': [
               'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
               '${scanned - unmatched - unreadable - duplicate} giao dịch mới',
@@ -259,7 +265,7 @@ extension Receipts on Home {
       }
       if (current() && state['cursor'] != null) {
         if (!todayOnly) await recordPhotos();
-        if (!retry && !todayOnly && current() && scanned == 0) {
+        if (!retry && !todayOnly && current() && (scanned == 0 || state['enabledAt'] is num)) {
           photoRetry = Timer(const Duration(seconds: 3), () {
             if (current()) unawaited(scanPhotos(retry: true));
           });
@@ -351,6 +357,15 @@ extension Receipts on Home {
             turns.length != fresh.length * 2 || result['conversationId'] is! String) {
           throw const FormatException();
         }
+        for (final (i, draft) in fresh.indexed) {
+          final row = rows[i], reply = turns[2*i+1];
+          if (row['type'] != 'expense' || row['cardId'] != null ||
+              const ['id','date','amount','category'].any((key) => row[key] != draft[key]) ||
+              reply['role'] != 'assistant' || reply['transactionIds'] is! List ||
+              (reply['transactionIds'] as List).length != 1 || reply['transactionIds'][0] != draft['id']) {
+            throw const FormatException();
+          }
+        }
         (b.data['transactions'] ??= []).addAll(rows);
         b.revision = result['revision'];
         if (!current()) return;
@@ -382,10 +397,15 @@ extension Receipts on Home {
     await saveQueue({
       ...receipts,
       'pending': pendingPhotos.where((e) => !done.contains(e)).toList(),
+      'savedAssets': [...savedPhotos, for (final e in done)
+        if (e['asset'] != null) {
+          'asset':e['asset'], 'id':e['id'], 'date':e['date'],
+          'amount':e['amount'], 'type':'expense',
+        }],
     });
     if (!current() || b.revision != savedRevision) return;
     if (fresh.isNotEmpty) celebrate();
-    await deleteRecorded(done);
+    await cleanSavedPhotos(refresh: false, automatic: true);
   }
 
   Future<bool> confirmPhotoDeletion(
@@ -440,6 +460,13 @@ extension Receipts on Home {
         // Photos can reject deletion independently of ledger sync.
       }
     }
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final reviewed = ids.toSet();
+    await saveQueue({...receipts, 'savedAssets':[
+      for (final e in savedPhotos)
+        if (!reviewed.contains(e['asset'])) e
+        else if (!deleted) {...e, 'kept':true},
+    ]});
     if (!mounted || !b.isReminderSession(generation, owner)) return;
     final notice = [
       'Đã ghi sổ ${items.length} giao dịch.',
@@ -549,6 +576,9 @@ extension Receipts on Home {
         reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
+    if (savedPhotos.isNotEmpty)
+      action('Dọn ${savedPhotos.length} ảnh đã ghi', Icons.delete_outline,
+          () => run(() => cleanSavedPhotos()), 'Đối chiếu lại với sổ trước khi hỏi xóa.'),
     if (photoStatus == null && receipts['report'] is String) txt(receipts['report'], 13, muted),
     action(
       'Dọn ảnh chụp màn hình',
@@ -565,7 +595,10 @@ extension Receipts on Home {
       return;
     }
     if (items == null) throw 'Hãy cho phép dùng Ảnh trong Cài đặt iPhone.';
-    final protected = pendingPhotos.map((e) => e['asset']).toSet();
+    final protected = {
+      for (final e in pendingPhotos) e['asset'],
+      for (final e in savedPhotos) e['asset'],
+    };
     final rows = items.where((e) => !protected.contains(e['id'])).toList();
     final selected = rows.map((e) => e['id'] as String).toSet();
     await sheet('Dọn ảnh', [
@@ -573,6 +606,11 @@ extension Receipts on Home {
         rows.isEmpty
             ? 'Không có ảnh màn hình cần dọn.'
             : 'Đã chọn cả ảnh mới và ảnh yêu thích. Bỏ chọn ảnh cần giữ. Xóa sẽ đồng bộ nếu dùng Ảnh iCloud.',
+        14,
+        muted,
+      ),
+      if (items.length > rows.length) txt(
+        'Đã loại ${items.length - rows.length} ảnh thanh toán đang chờ hoặc đã giữ khỏi danh sách dọn.',
         14,
         muted,
       ),
@@ -685,12 +723,12 @@ extension Receipts on Home {
     }
     await saveQueue({...receipts, 'pending':pending, 'savedAssets':saved});
     if (mounted && b.isReminderSession(generation, owner) &&
-        pending.isEmpty && saved.isNotEmpty) {
-      await cleanSavedPhotos(refresh: result == null);
+        pending.isEmpty && saved.any((e) => e['kept'] != true)) {
+      await cleanSavedPhotos(refresh: result == null, automatic: true);
     }
   }
 
-  Future<void> cleanSavedPhotos({bool refresh = true}) async {
+  Future<void> cleanSavedPhotos({bool refresh = true, bool automatic = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() => mounted && active && !deviceLocked && !obscured &&
         b.isReminderSession(generation, owner);
@@ -714,12 +752,15 @@ extension Receipts on Home {
     final verified = saved.where((e) =>
         matches.contains((e['id'],e['date'],e['type'],e['amount']))).toList();
     final revision = b.revision;
-    await saveQueue({...receipts, 'savedAssets':[]});
+    if (verified.length != saved.length) {
+      await saveQueue({...receipts, 'savedAssets':verified});
+    }
     if (!current() || b.revision != revision) return;
     if (verified.length != saved.length) {
       update(() => chat.add('Cú giữ lại ${saved.length - verified.length} ảnh không còn khớp với sổ.'));
     }
-    if (verified.isNotEmpty) await deleteRecorded(verified);
+    final review = automatic ? verified.where((e) => e['kept'] != true).toList() : verified;
+    if (review.isNotEmpty) await deleteRecorded(review);
   }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(

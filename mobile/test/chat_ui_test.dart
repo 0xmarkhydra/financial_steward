@@ -184,7 +184,7 @@ void main() {
       ];
     });
     for(final answer in ['Hủy','Xóa']){
-      h.ask('Xóa hóa đơn 600k');
+      h.chooseDeletion('xóa hóa đơn 600k');
       await t.pumpAndSettle();
       expect(find.textContaining('Xóa cả hóa đơn 600.000'),findsOneWidget);
       expect(find.textContaining('Bỏ khoản phải thu từ Lan'),findsOneWidget);
@@ -217,14 +217,14 @@ void main() {
         for(final id in ['a','b']) {'id':id,'type':'expense','category':id=='a'?'Bim bim':'Trà','amount':20000,'date':iso(b.today)}
       ];
     });
-    h.ask('Xoá khoản 20k');
+    h.chooseDeletion('xoá khoản 20k');
     await t.pumpAndSettle();
     expect(find.text('Chọn giao dịch cần xóa'),findsOneWidget);
     h.close();
     await t.pumpAndSettle();
     b.data['transactions'][1]['amount']=30000;
     h.chat.add('Mình chưa thể xoá trực tiếp khoản **20.000 ₫**.');
-    h.ask('Tôi cho phép xóa');
+    h.chooseDeletion('tôi cho phép xóa');
     await t.pumpAndSettle();
     expect(find.text('Xác nhận xóa'),findsOneWidget);
     expect(writes,0);
@@ -256,7 +256,7 @@ void main() {
     expect(h.message.text,isEmpty);
     expect(h.chat,isEmpty);
     expect(find.textContaining('giờ Việt Nam'), findsOneWidget);
-    h.ask('Tôi đồng ý xóa');
+    h.chooseDeletion('tôi đồng ý xóa');
     await t.pumpAndSettle();
     await t.tap(find.text('Bim bim').last);
     await t.pumpAndSettle();

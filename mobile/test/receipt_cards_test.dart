@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:app/book.dart';
 import 'package:flutter/material.dart';
@@ -99,6 +100,40 @@ void main() {
     expect(t.takeException(),isNull);
   });
 
+  test('không ghi lại sau khi khóa máy, đổi tài khoản hoặc có xung đột sổ', () async {
+    var calls = 0;
+    late Book book;
+    book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((req) async {
+        calls++;
+        if (calls == 1) return http.Response('{}',409);
+        if (calls == 3) book.userId = 'other';
+        return http.Response('{}',503);
+      }));
+    book.userId = 'owner';
+    book.token = 'session';
+    for (final unlocked in [true, false, true]) {
+      await expectLater(book.chatWrite('ai/confirm', {'confirmed':true}, () => unlocked), throwsA(anything));
+    }
+    expect(calls, 3);
+    book.dispose();
+  });
+
+  test('phản hồi tải sổ đến muộn không ghi đè phiên bản mới hơn', () async {
+    final first = Completer<http.Response>();
+    var calls = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((_) async => ++calls == 1 ? first.future :
+          http.Response('{"data":{"transactions":[{"id":"new"}]},"revision":2}', 200)));
+    final slow = book.reload();
+    await book.reload();
+    first.complete(http.Response('{"data":{},"revision":1}', 200));
+    await slow;
+    expect(book.revision,2);
+    expect(book.items('transactions').single['id'],'new');
+    book.dispose();
+  });
+
   testWidgets('Chat changes only the last receipt and restores its ID', (
     t,
   ) async {
@@ -109,6 +144,8 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     var revision = 0;
     final words = <String>[];
+    final receipts = <String,http.Response>{};
+    final attempts = <String>[];
     final rows = ['Đã ghi', 'Đã sửa', 'Đã xóa', 'Đã khôi phục'];
     const row = {
       'id': 'tea',
@@ -153,6 +190,7 @@ void main() {
                 'arguments': {
                   'type': 'expense',
                   'category': 'Trà sữa',
+                  'requestKey': 'tea-0001',
                   'date': '2026-12-18',
                   'amount': 60000,
                 },
@@ -161,6 +199,9 @@ void main() {
             },
           });
         }
+        final key = '${req.url.path}:${utf8.decode(req.bodyBytes)}';
+        attempts.add(key);
+        if (receipts[key] case final receipt?) return receipt;
         if (req.url.path.endsWith('/receipt-turn')) {
           expect(body['conversationId'], 'thread');
           expect(body['transactionId'], 'tea');
@@ -171,7 +212,7 @@ void main() {
           expect(revision, 0);
         }
         revision++;
-        return response({
+        receipts[key] = response({
           'revision': revision,
           'saved': true,
           if (revision != 3) 'transactionIds': ['tea'],
@@ -191,6 +232,7 @@ void main() {
             'amount': revision == 1 ? -60000 : -50000,
           },
         });
+        throw http.ClientException('response lost after commit');
       }),
     );
     await t.pumpWidget(AIChatApp(book));
@@ -229,6 +271,10 @@ void main() {
         await t.tap(find.text('Xác nhận xóa'));
         await t.pumpAndSettle();
       }
+      await t.pump(const Duration(milliseconds:400));
+      await t.pumpAndSettle();
+      expect(attempts, hasLength((i+1)*2));
+      expect(attempts.last, attempts[attempts.length-2]);
       expect(revision, i + 1, reason: h.chat.last);
       expect(h.receiptCards[h.chat.length - 1]?['status'], rows[i]);
       expect(find.textContaining('${rows[i]} ·'), findsOneWidget);

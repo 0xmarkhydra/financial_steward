@@ -584,6 +584,24 @@ class Book {
     }
   }
 
+  // Only these writes have durable server receipts. Never replay the AI prompt.
+  Future<J> chatWrite(String path, J body, bool Function() current) async {
+    if (path != 'ai/confirm' && path != 'ai/receipt-turn') {
+      throw ArgumentError.value(path);
+    }
+    final owner = userId, generation = _sessionGeneration;
+    Future<J> send() => api(path, method: 'POST', body: body);
+    try {
+      return await send();
+    } catch (e) {
+      if (e is! http.ClientException && e is! TimeoutException && e is! FormatException &&
+          !(e is SessionApiError && const [502, 503, 504].contains(e.status))) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!isReminderSession(generation, owner) || !current()) rethrow;
+      return send();
+    }
+  }
+
   Future<J> _send(
     String path, {
     required String method,
@@ -1102,9 +1120,11 @@ class Book {
   }
 
   Future<void> reload() async {
-    final generation = _sessionGeneration;
+    final generation = _sessionGeneration, before = revision;
     final r = await api('state');
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    if (r['data'] is! J || r['revision'] is! int) throw const FormatException();
+    if (revision != before && (r['revision'] as int) < revision) return;
     data = r['data'];
     revision = r['revision'];
   }

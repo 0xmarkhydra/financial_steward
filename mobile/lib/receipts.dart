@@ -487,6 +487,7 @@ extension Receipts on Home {
     final enabled = receipts['cursor'] != null;
     final label = scanning ? 'Đang đọc ảnh trên iPhone…'
         : !enabled ? 'Nhận diện ảnh thanh toán đang tắt'
+        : pendingPhotos.isNotEmpty && hide ? '${pendingPhotos.length} ảnh chờ · Bật hiện số tiền để phân loại'
         : pendingPhotos.isNotEmpty ? '${pendingPhotos.length} ảnh chờ phân loại'
         : photoStatus ?? 'Ảnh thanh toán · Tự quét khi mở app';
     return Material(

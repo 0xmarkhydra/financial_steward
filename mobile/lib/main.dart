@@ -202,18 +202,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? aiGeneration;
   final aiMessages = <J>[];
 
-  void resetAiConversation() {
-    followChat.value = true;
-    stopVoice();
-    aiEpoch++;
-    if (decision?.isCompleted == false) decision!.complete(false);
-    decision = null;
+  void clearChatCards() {
     financeCards.clear();
     transactionCards.clear();
     importSummaries.clear();
     receiptCards.clear();
     spendWarnings.clear();
     reportCards.clear();
+  }
+
+  void resetAiConversation() {
+    followChat.value = true;
+    stopVoice();
+    aiEpoch++;
+    if (decision?.isCompleted == false) decision!.complete(false);
+    decision = null;
+    clearChatCards();
     pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
@@ -3056,18 +3060,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  bool get showPendingPhotos => pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
+      decision == null && streaming == null && pendingExpenses == null &&
+      !scanning && entryDay == null && entryScope == null && chatFiles.isEmpty && !aiBusy;
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
       final compact = constraints.maxHeight < 420 || keyboard;
       final hasReply = streaming != null || decision != null;
-      final showPhoto =
-          pendingPhotos.isNotEmpty &&
-          !scanning &&
-          entryDay == null &&
-          entryScope == null &&
-          chatFiles.isEmpty &&
-          !aiBusy;
+      final showPhoto = showPendingPhotos;
       return Column(
         children: [
           Padding(
@@ -3140,6 +3142,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
           if (!b.demo && b.supportsNotifications && !compact && !dictating &&
+              !viewingHistory && !hasReply && pendingExpenses == null &&
               entryScope == null && entryDay == null && chatFiles.isEmpty && !aiBusy)
             photoBar(),
           if (scanning)
@@ -3151,7 +3154,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child:
                 chat.isEmpty && chatFiles.isNotEmpty
                     ? documentWelcome()
-                    : chat.isEmpty && pendingPhotos.isEmpty
+                    : chat.isEmpty && !showPhoto && !hasReply
                     ? assistantWelcome()
                     : chatFeed(showPhoto: showPhoto, hasReply: hasReply),
           ),
@@ -3205,7 +3208,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           else if (entryPhoto != null)
             InputChip(
               label: Text(
-                '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} ${entryPhoto!['time'] ?? ''} · Đã chọn',
+                '${cash(entryPhoto!['amount'])} · ${dm(entryDay!)} ${entryPhoto!['time'] ?? ''} · Đã chọn',
                 overflow: TextOverflow.ellipsis,
               ),
               onDeleted: () => update(clearEntry),
@@ -3896,10 +3899,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     var saved = false;
     try {
-      final result = await b.api(
+      final result = await b.chatWrite(
         'ai/confirm',
-        method: 'POST',
-        body: {'confirmed': true, 'action': action},
+        {'confirmed': true, 'action': action},
+        () => current() && !deviceLocked && !obscured,
       );
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
@@ -3958,9 +3961,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final scope = entryScope;
     final typed = voice || raw == message.text;
     voice = voice || (typed && raw == dictatedText);
-    final replyToPhoto = pendingExpenses == null && typed && file == null && scope == null &&
-        entryDay == null && pendingPhotos.isNotEmpty && !scanning && !busy &&
-        isReceiptAnswer(raw);
+    final replyToPhoto = showPendingPhotos && typed && file == null && !busy && isReceiptAnswer(raw);
     final J? photo =
         replyToPhoto
             ? pendingPhotos.first
@@ -4292,6 +4293,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
           } else if (result['conversationId'] is String) {
+            if (conversationId.isNotEmpty && conversationId != result['conversationId']) {
+              // Yesterday's conversation stays in history. Only today's turn belongs to this thread.
+              chat
+                ..clear()
+                ..add('Bạn · ${file == null ? raw.trim() : input}');
+              clearChatCards();
+              markdownReplies.clear();
+              usedTools.clear();
+              expandedReply = null;
+              aiMessages.clear();
+              viewingHistory = false;
+            }
             conversationId = result['conversationId'] as String;
           }
           if (result['balanceSaved'] == true) {

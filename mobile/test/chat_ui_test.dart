@@ -380,6 +380,15 @@ void main() {
     expect(home.receipts['report'],contains('1 không đọc được'));
     expect(home.receipts['report'],contains('1 chưa nhận ra'));
     expect(find.text('Phân loại'), findsWidgets);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.text('Phân loại'), findsNothing);
+    expect(find.textContaining('20.000'), findsNothing);
+    home.update(() { home.hide = false; home.viewingHistory = true; });
+    await t.pumpAndSettle();
+    expect(find.text('Phân loại'), findsNothing);
+    home.update(() => home.viewingHistory = false);
+    await t.pumpAndSettle();
     final row = find.byKey(ValueKey("classify-${home.pendingPhotos[8]['id']}"));
     await t.ensureVisible(row);
     await t.pumpAndSettle();
@@ -610,6 +619,40 @@ void main() {
     expect(home.message.text, 'Tin nhắn đang viết');
   });
 
+  testWidgets('nói tiếp cuộc hôm qua chỉ giữ lượt mới trong chat hôm nay', (t) async {
+    String? sentThread;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((req) async {
+        if (req.method == 'GET') {
+          return http.Response.bytes(utf8.encode(jsonEncode({
+            'conversationId':'old', 'messages':[
+              {'role':'user','content':'Vay SaoMai'},
+              {'role':'assistant','content':'Còn mấy kỳ?'},
+            ],
+          })),200);
+        }
+        sentThread = jsonDecode(utf8.decode(req.bodyBytes))['conversationId'];
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'conversationId':'today',
+          'proposal':{'message':'Có phí không?', 'title':'','dueAt':'','timeZone':''},
+        })),200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('old');
+    await t.pumpAndSettle();
+    expect(home.viewingHistory, true);
+    home.ask('Còn 30 kỳ');
+    await t.pumpAndSettle();
+    expect(sentThread, 'old');
+    expect(home.conversationId, 'today');
+    expect(home.viewingHistory, false);
+    expect(home.chat, ['Bạn · Còn 30 kỳ', 'Có phí không?']);
+    expect(home.aiMessages, hasLength(2));
+  });
+
   testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {
     var calls = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
@@ -829,6 +872,11 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
+      home.update(() => home.receipts = {'pending': [
+        {'id':'waiting','amount':123456,'date':'2026-12-18'}
+      ]});
+      await t.pumpAndSettle();
+      expect(find.text('Đang hỏi'), findsNothing);
       expect(find.text('Thêm khoản nợ · Shinhan'), findsOneWidget);
       expect(find.textContaining('Shinhan'), findsOneWidget);
       expect(find.text('50.000.000 ₫'), hidden ? findsNothing : findsOneWidget);

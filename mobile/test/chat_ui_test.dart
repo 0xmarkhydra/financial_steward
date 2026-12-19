@@ -520,6 +520,16 @@ void main() {
     }
     expect(transferDraft('Payment unsuccessful VND 250,000', day), isNull);
     expect(item['outgoing'], true);
+    for (final note in ['Ghi có', 'Chuyển giữa các tài khoản', 'Trả góp', 'Thanh toán thẻ tín dụng', 'Refund']) {
+      expect(transferDraft('$receipt\n$note', day)!['outgoing'], isNull, reason: note);
+    }
+    expect(transferDraft(receipt.replaceFirst('250', '+250'), day)!['outgoing'], isNull);
+    expect(transferDraft('$receipt\nGiao dịch bị hủy', day), isNull);
+    for (final amount in ['250.000,00', '250,000.00']) {
+      final draft = transferDraft(receipt.replaceFirst('250.000', amount), day)!;
+      expect(draft['amount'], 250000);
+      expect(draft['outgoing'], isNull);
+    }
     for (final label in ['Số dư khả dụng', 'Phí giao dịch', 'Hạn mức', 'Balance']) {
       final head = 'Chuyển khoản thành công\n$label: 1.234.000 VND';
       expect(transferDraft(head, day), isNull);
@@ -540,6 +550,40 @@ void main() {
     expect(item.toString(), isNot(contains('0987654321')));
     expect(transferDraft('Giao dịch không thành công 100.000 đ',day),isNull);
     expect(transferDraft('Số dư 200.000 VND',day),isNull);
+  });
+  testWidgets('Dọn ảnh bỏ qua ảnh mới, ảnh chờ quét lại và kiểm tra khi xác nhận', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      book.token = 'test';
+      book.userId = 'user';
+      home.receipts = {'cursor': 200.0, 'retryFrom': 120.0};
+    });
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final deleted = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'cleanup') {
+        return [for (final n in [100, 150, 220]) {'id':'id$n', 'name':'photo$n', 'date':n.toDouble()}];
+      }
+      if (call.method == 'delete') deleted.addAll(List<String>.from(call.arguments));
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final review = home.cleanScreens();
+    await t.pumpAndSettle();
+    expect(find.text('photo100'), findsOneWidget);
+    expect(find.text('Tất cả 1 ảnh'), findsOneWidget);
+    await t.tap(find.text('Xóa 1 ảnh đã chọn'));
+    await t.pumpAndSettle();
+    await review;
+    home.receipts['savedAssets'] = <J>[{'asset':'id100','kept':true}];
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    expect(deleted, isEmpty);
   });
   testWidgets('chỉ xóa ảnh sau khi ghi sổ thành công, giữ ảnh mơ hồ và trùng', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

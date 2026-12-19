@@ -39,13 +39,13 @@ J? transferDraft(
   if ((!standard && !(receipt && RegExp(
         r'thanh cong|da thanh toan|hoan tat|successful|completed|success\b',
       ).hasMatch(s))) ||
-      RegExp(r'khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|da huy|pending|failed|unsuccessful|cancelled|not successful').hasMatch(s)) {
+      RegExp(r'khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|da huy|bi huy|tu choi|pending|failed|unsuccessful|cancel|not successful|declined|reversed').hasMatch(s)) {
     return null;
   }
   // A VND balance next to a foreign payment is not a settlement amount.
   if (_foreignNotice.hasMatch(s)) return null;
   // Nonstandard currency layouts are drafts only.
-  final normalized = s.replaceAllMapped(
+  final normalized = s.replaceAll(RegExp(r'(?<=\d)[.,]00(?=\s*(?:vnd|₫|d\b|dong\b))'), '').replaceAllMapped(
     RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?!\d)'),
     (m) => '${m[2]} vnd',
   ).replaceAll(RegExp(r'\bdong\b'), 'vnd');
@@ -98,8 +98,9 @@ J? transferDraft(
         RegExp(
           r'(chuyen (tien|khoan)|thanh toan|transfer) (thanh cong|successful)',
         ).hasMatch(s) &&
+        !_unsafeNotice.hasMatch(s) &&
         !RegExp(
-          r'nhan tien|hoan tien|so du|tien vao|bao co|chuyen noi bo|tien vay|tra no',
+          r'[+＋]\s*\d|nhan tien|so tien nhan|so du|tien vao|bao co|ghi co|tien vay|dao han|tat toan|hoan tra|refund|credited|incoming|received|repayment|internal transfer',
         ).hasMatch(s))
       'outgoing': true,
   };
@@ -463,12 +464,13 @@ extension Receipts on Home {
     bool recorded = false,
   }) async {
     final owner = b.userId, generation = b.sessionGeneration;
-    final ids = assets.toSet(), revision = b.revision;
+    final ids = assets.toSet(), revision = b.revision, reviewed = receipts;
     bool safe() =>
         mounted && active && (!recorded || revision == b.revision) &&
         !deviceLocked &&
         !obscured &&
         b.isReminderSession(generation, owner) &&
+        (recorded || !scanning && receipts == reviewed && !savedPhotos.any((e) => ids.contains(e['asset']))) &&
         !(receipts['unavailable'] as List? ?? []).any(ids.contains) &&
         !pendingPhotos.any((e) => ids.contains(e['asset']));
     if (ids.isEmpty || !safe()) return false;
@@ -658,6 +660,7 @@ extension Receipts on Home {
   ]);
 
   Future<void> cleanScreens() async {
+    if (scanning) throw 'Cú đang đọc ảnh. Hãy đợi quét xong rồi dọn.';
     final owner = b.userId, generation = b.sessionGeneration;
     final items = await _photos.invokeListMethod('cleanup');
     if (!mounted || !b.isReminderSession(generation, owner) || deviceLocked) {
@@ -669,7 +672,9 @@ extension Receipts on Home {
       for (final e in pendingPhotos) e['asset'],
       for (final e in savedPhotos) e['asset'],
     };
-    final rows = items.where((e) => !protected.contains(e['id'])).toList();
+    final cutoff = receipts['cursor'] == null ? null : receipts['retryFrom'] ?? receipts['cursor'];
+    final rows = items.where((e) => !protected.contains(e['id']) &&
+        (cutoff == null || e['date'] is num && e['date'] > 0 && e['date'] <= cutoff)).toList();
     final selected = rows.map((e) => e['id'] as String).toSet();
     await sheet('Dọn ảnh', [
       txt(
@@ -680,7 +685,7 @@ extension Receipts on Home {
         muted,
       ),
       if (items.length > rows.length) txt(
-        'Đã loại ${items.length - rows.length} ảnh thanh toán đang chờ hoặc đã giữ khỏi danh sách dọn.',
+        'Đã giữ lại ${items.length - rows.length} ảnh chưa quét xong, đang chờ hoặc đã lưu riêng.',
         14,
         muted,
       ),

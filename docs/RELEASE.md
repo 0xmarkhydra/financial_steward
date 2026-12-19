@@ -71,6 +71,8 @@
 
 ## Code Push cho Cú (từ 1.0.0+33)
 
+- 19/12/2026: stable 117 cho iOS và Android `1.0.0+34` (`4ab4906`), web `91c5a8b`, API `b59c4a2`. Đối chiếu lãi thẻ và khoản vay theo [kịch bản chat](CHAT_MCP_ACCEPTANCE.md). iOS tái sử dụng 58,4% mã Dart; Shorebird báo khác biệt nhị phân CwlCatchException và GTMAppAuth, không có thay đổi mã native so với bản nền. Cần đo hiệu năng và kiểm tra đăng nhập trên thiết bị thật.
+
 Từ `mobile/`, dùng Shorebird để tạo bản nền cho từng nền tảng. Chỉ phân phối đúng gói do Shorebird tạo. Bản 32 trở về trước không nhận được bản vá. Giữ nguyên Flutter trong `shorebird.yaml`, lockfile và API của bản nền khi vá.
 
 ```sh

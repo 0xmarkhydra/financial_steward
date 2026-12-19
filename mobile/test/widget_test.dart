@@ -666,6 +666,52 @@ void main() {
     expect(t.takeException(),isNull);
   });
 
+  testWidgets('Phường nhiều suất: trả trước, ngày tương lai, lịch sử và xác nhận xóa', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final b = h.b;
+    final g = <String,dynamic>{'id':'g','name':'Mai','status':'active','startDate':'2026-12-10',
+      'cycle':'daily','rounds':3,'contribution':100000,'shareCount':2,
+      'payoutPlans':[{'round':1,'shareIndex':1,'expectedNet':900000,'expectedIncrement':50000,'coversRound':true}]};
+    b.data = {'phuongGroups':[g], 'phuongEntries':[
+      {'id':'one','groupId':'g','kind':'payout','round':1,'shareIndex':1,'amount':900000,
+       'date':'2026-12-10','postPayoutIncrement':50000,'coversRound':true},
+      {'id':'two','groupId':'g','kind':'contribution','round':2,'amount':70000,'date':'2026-12-09'},
+      {'id':'three','groupId':'g','kind':'contribution','round':2,'amount':180000,'date':'2026-12-11'},
+    ]};
+    final early = b.events(b.today, asOf: DateTime(2026,12,9));
+    expect(early.where((e)=>!e.done).map((e)=>e.value), [900000,-180000,-250000]);
+    expect(early.where((e)=>e.done).single.value,-70000);
+    expect(b.events(b.today).where((e)=>!e.done).single.value,-250000);
+    h.phuongHistory(g);
+    await t.pumpAndSettle();
+    expect(find.text('200.000 ₫ / kỳ'),findsOneWidget);
+    await t.tap(find.text('Góp Mai · Kỳ 2').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa giao dịch'));
+    await t.pumpAndSettle();
+    expect(b.items('phuongEntries'),hasLength(3));
+    await t.tap(find.text('Xóa'));
+    await t.pumpAndSettle();
+    expect(b.items('phuongEntries'),hasLength(2));
+    expect(b.events(b.today).where((e)=>!e.done).map((e)=>e.value),[-180000,-250000]);
+    h.phuongEntry(g, 'payout');
+    await t.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    for (final (i, value) in ['3','700000','2','250000','0'].indexed) {
+      await t.enterText(fields.at(i), value);
+    }
+    await t.ensureVisible(find.text('Lưu'));
+    await t.tap(find.text('Lưu'));
+    await t.pumpAndSettle();
+    expect(b.items('phuongEntries').last['shareIndex'], 2);
+    expect(b.events(b.today).where((e)=>!e.done).single.value, -180000);
+    expect(t.takeException(),isNull);
+  });
+
   test('totals', () {
     final b = Book()..sample();
     final data = b.events(b.today);

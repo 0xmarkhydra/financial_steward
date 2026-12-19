@@ -2879,18 +2879,26 @@ extension Panels on Home {
     final balance = numOf(x['balance']), original = numOf(x['original']);
     final plan = x['fixedPlan'] as J?;
     int? interestLeft;
+    var feesLeft = 0;
     final rows = list(x, 'installments');
-    if ((plan != null || rows.isNotEmpty) && balance > 0) {
+    final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
+    if (hasPlan && !needsReconciliation(x)) {
       final payments = b.items('payments').where((p) => p['debtId'] == x['id']);
       final prior = plan?['priorPaid'] as J?;
       final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
       final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
           (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - (original - numOf(prior?['principal'])) - fees;
-      final left = interest - (total(payments.map((p) => numOf(p['interest']))) - numOf(prior?['interest']));
-      if (left >= 0 && total(payments.map((p) => numOf(p['fee']))) - numOf(prior?['fee']) <= fees) {
-        interestLeft = left;
+      int paid(String key) => total(payments.map((p) => numOf(p[key]))) - numOf(prior?[key]);
+      final paidInterest = paid('interest'), paidFees = paid('fee');
+      if (paidInterest >= 0 && paidInterest <= interest && paidFees >= 0 && paidFees <= fees) {
+        interestLeft = interest - paidInterest;
+        feesLeft = fees - paidFees;
       }
     }
+    final contract = x['apr'] as num? ?? 0;
+    final estimate = detail && contract > 0 && interestLeft != null
+        ? (plan?['estimatedAnnualRate'] as num?) ?? scheduleRate(x)
+        : null;
     final lender = (x['lender'] as String? ?? '').trim();
     final type =
         isCard
@@ -2946,11 +2954,27 @@ extension Panels on Home {
             gap(6),
             txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
           ],
-          if ((plan != null || rows.isNotEmpty) && balance > 0) ...[
+          if (hasPlan) ...[
             gap(6),
-            txt(needsReconciliation(x) || interestLeft == null ? 'Cần đối chiếu lại lãi và phí' :
-                'Lãi còn lại theo kế hoạch: ${cash(interestLeft)}', 13, ink),
-            if (detail && (x['apr'] as num? ?? 0) == 0 && x['interestFree'] != true)
+            if (interestLeft == null)
+              txt('Cần đối chiếu lại lãi và phí', 13, red)
+            else if (!detail)
+              txt('Lãi còn lại theo kế hoạch: ${cash(interestLeft)}', 13, ink)
+            else ...[
+              if (estimate != null && (contract * 100).round() != (estimate * 100).round()) ...[
+                txt('Theo lịch trả ≈ ${rateLabel(estimate)}%/năm',
+                    13, estimate >= highRate ? red : ink, FontWeight.w700),
+                txt('Khác lãi suất hợp đồng ở trên. Tiền lãi tính theo lịch đã lưu.', 12, muted),
+                gap(8),
+              ],
+              row(txt('Lãi còn lại', 13, muted), fit(cash(interestLeft), 14, ink)),
+              row(txt('Phí còn lại', 13, muted), fit(cash(feesLeft), 14, ink)),
+              Divider(color: line),
+              row(txt('Tổng còn trả theo lịch', 14, ink, FontWeight.w700),
+                  fit(cash(balance + interestLeft + feesLeft), 16, ink)),
+              gap(4),
+            ],
+            if (detail && interestLeft != null && contract == 0 && x['interestFree'] != true)
               txt(plan == null
                   ? scheduleRate(x) == null
                       ? 'Lịch không khớp kỳ tháng, chưa quy đổi %/năm.'

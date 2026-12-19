@@ -500,6 +500,18 @@ void main() {
     h.module('debts');
     await t.pumpAndSettle();
     expect(find.text('Lãi còn lại theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
+    debt['apr'] = 12.5;
+    debt['fixedPlan']['fees'] = 100000;
+    debt['fixedPlan']['estimatedAnnualRate'] = 5.91;
+    await t.ensureVisible(find.text('Shinhan'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Shinhan'));
+    await t.pumpAndSettle();
+    expect(find.text('12,5%/năm'), findsOneWidget);
+    expect(find.text('Theo lịch trả ≈ 5,91%/năm'), findsOneWidget);
+    expect(find.text('3.300.000 ₫'), findsOneWidget);
+    expect(find.text('100.000 ₫'), findsOneWidget);
+    expect(find.text('52.000.000 ₫'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

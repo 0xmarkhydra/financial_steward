@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,10 +42,6 @@ func (a *server) verifyIdentity(w http.ResponseWriter, r *http.Request, in socia
 	}
 	if v == nil || len(in.Token) > 16384 || strings.Count(in.Token, ".") != 2 {
 		fail(w, 400, "Thông tin đăng nhập không hợp lệ.")
-		return "", "", false
-	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if !a.throttle(w, r, "social:"+host) {
 		return "", "", false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -93,8 +88,13 @@ func (a *server) social(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Thiết bị không hợp lệ.")
 		return
 	}
+	// Limit verification work before trusting any claims. Only fresh, verified
+	// identities count against a provider account, including across devices.
+	if !a.checkAttempts(w, r, "", peerBucket(r)) {
+		return
+	}
 	sub, email, ok := a.verifyIdentity(w, r, in)
-	if !ok {
+	if !ok || !a.checkAttempts(w, r, oauthHash("social:"+in.Provider+":"+sub), "") {
 		return
 	}
 	ctx := r.Context()

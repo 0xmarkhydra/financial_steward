@@ -150,6 +150,16 @@ func checkSocialLogin(t *testing.T, provider, issuer, platform string) {
 	if err := db.QueryRow("SELECT count(*) FROM sessions WHERE user_id=$1", uid).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("remaining sessions: %d, err: %v", remaining, err)
 	}
+	// A shared proxy must not turn one user's login limit into an outage.
+	for _, nonce := range "abcdefghijkl" {
+		login("shared", audience, "shared@example.invalid", string(nonce), 200)
+	}
+	login("shared", audience, "shared@example.invalid", "m", 429)
+	login("other", audience, "other@example.invalid", "n", 200)
+	if _, err := db.Exec("UPDATE auth_limits SET attempts=1000 WHERE bucket=$1", oauthHash("ip:192.0.2.1")); err != nil {
+		t.Fatal(err)
+	}
+	login("fresh", "wrong", "fresh@example.invalid", "o", 429)
 }
 
 func TestAndroidAppleCallback(t *testing.T) {

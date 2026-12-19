@@ -336,14 +336,22 @@ func (a *server) middleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) bool {
+func peerBucket(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
+	return oauthHash("ip:" + host)
+}
+
+func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) bool {
+	return a.checkAttempts(w, r, oauthHash("account:"+normalizedEmail(email)), peerBucket(r))
+}
+
+func (a *server) checkAttempts(w http.ResponseWriter, r *http.Request, account, peer string) bool {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	wait, err := reserveAuthAttempt(ctx, a.db, normalizedEmail(email), host)
+	wait, err := reserveAuthAttempt(ctx, a.db, account, peer)
 	if err != nil {
 		fail(w, 503, "Chưa thể kiểm tra giới hạn đăng nhập. Hãy thử lại sau.")
 		return false
@@ -358,7 +366,7 @@ func (a *server) throttle(w http.ResponseWriter, r *http.Request, email string) 
 
 // Lock both counters in the same order across replicas. A rejected attempt
 // rolls back both increments and never extends the original window.
-func reserveAuthAttempt(ctx context.Context, db *sql.DB, account, host string) (int, error) {
+func reserveAuthAttempt(ctx context.Context, db *sql.DB, account, peer string) (int, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -368,7 +376,8 @@ func reserveAuthAttempt(ctx context.Context, db *sql.DB, account, host string) (
 	err = tx.QueryRowContext(ctx, `
 		WITH counted AS (
 			INSERT INTO auth_limits AS a (bucket, attempts, expires_at)
-			VALUES ($1, 1, now()+interval '15 minutes'), ($2, 1, now()+interval '15 minutes')
+			SELECT key, 1, now()+interval '15 minutes'
+			FROM (VALUES ($1::text), ($2::text)) AS keys(key) WHERE key <> ''
 			ON CONFLICT (bucket) DO UPDATE SET
 				attempts = CASE WHEN a.expires_at <= now() THEN 1 ELSE a.attempts+1 END,
 				expires_at = CASE WHEN a.expires_at <= now() THEN excluded.expires_at ELSE a.expires_at END
@@ -376,7 +385,7 @@ func reserveAuthAttempt(ctx context.Context, db *sql.DB, account, host string) (
 		)
 		SELECT coalesce(max(ceil(extract(epoch FROM expires_at-now()))),0)::int
 		FROM counted WHERE attempts > CASE WHEN bucket=$1 THEN 12 ELSE 1000 END`,
-		oauthHash("account:"+account), oauthHash("ip:"+host)).Scan(&wait)
+		account, peer).Scan(&wait)
 	if err != nil || wait > 0 {
 		return wait, err
 	}

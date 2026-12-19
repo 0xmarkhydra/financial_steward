@@ -474,24 +474,29 @@ func paymentSchedule(d finance.Data, now time.Time, calendar bool) []mcpDeadline
 	return scheduleAsOf(paymentsThrough(d, cutoff), now, calendar, cutoff)
 }
 
-// Imported books can include future payments already deducted from debt balances.
-// Keep early payments for a later period if the cash actually moved by cutoff.
+// Keep future start dates for projected schedules, not today's debt queries.
+func currentDebts(d finance.Data, cutoff string) finance.Data {
+	d = paymentsThrough(d, cutoff)
+	future := func(v finance.Debt) bool { return v.CreatedAt > cutoff }
+	if slices.ContainsFunc(d.Debts, future) {
+		d.Debts = slices.DeleteFunc(slices.Clone(d.Debts), future)
+	}
+	return d
+}
+
+// Reverse future cash and card activity once. A payment made early for a
+// later period still counts on the date the money moved.
 func paymentsThrough(d finance.Data, cutoff string) finance.Data {
-	future := func(p finance.Payment) bool { return p.Date > cutoff }
-	if !slices.ContainsFunc(d.Payments, future) {
+	adjust := futureAdjustments(d, cutoff)
+	if len(adjust) == 0 {
 		return d
 	}
-	unpaid := map[string]float64{}
-	d.Payments = slices.DeleteFunc(slices.Clone(d.Payments), func(p finance.Payment) bool {
-		if !future(p) {
-			return false
-		}
-		unpaid[p.DebtID] += p.Principal
-		return true
-	})
+	d.Payments = slices.DeleteFunc(slices.Clone(d.Payments), func(p finance.Payment) bool { return p.Date > cutoff })
+	d.Transactions = slices.DeleteFunc(slices.Clone(d.Transactions), func(t finance.Transaction) bool { return t.CardID != "" && t.Date > cutoff })
+	d.Receivables = slices.DeleteFunc(slices.Clone(d.Receivables), func(l finance.Receivable) bool { return l.CardID != "" && l.Date > cutoff })
 	d.Debts = slices.Clone(d.Debts)
 	for i, v := range d.Debts {
-		d.Debts[i].Balance += unpaid[v.ID]
+		d.Debts[i].Balance += adjust[v.ID]
 	}
 	return d
 }

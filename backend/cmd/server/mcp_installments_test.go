@@ -343,6 +343,46 @@ func TestContractRateChoice(t *testing.T) {
 	}
 }
 
+func TestDebtCutoffAcrossChatMCPAndPayoff(t *testing.T) {
+	now := time.Now().In(spendZone)
+	today, later := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "visa", Name: "Visa", Kind: "card", Balance: 140000},
+		{ID: "loan", Name: "Vay", Kind: "bank", Balance: 800000, PayoffTerms: &finance.PayoffTerms{Percent: 2}},
+		{ID: "future", CreatedAt: later, Balance: 500000},
+	}
+	d.Transactions = []finance.Transaction{
+		{CardID: "visa", Date: later, Type: "expense", Amount: 40000},
+		{CardID: "visa", Date: later, RefundOf: "t", Type: "income", Amount: 10000},
+	}
+	d.Receivables = []finance.Receivable{{CardID: "visa", Date: later, Amount: 10000}}
+	if got := currentDebts(d, today).Debts[0].Balance; got != 100000 {
+		t.Fatal("card-only adjustment", got)
+	}
+	d.Payments = []finance.Payment{
+		{DebtID: "loan", Date: today, Period: now.AddDate(0, 0, 35).Format("2006-01"), Principal: 100000},
+		{DebtID: "loan", Date: later, Principal: 200000, Interest: 12000},
+	}
+	view := currentDebts(currentDebts(d, today), today)
+	if len(view.Debts) != 2 || view.Debts[0].Balance != 100000 || view.Debts[1].Balance != 1000000 || len(view.Payments) != 1 {
+		t.Fatal(view)
+	}
+	result, err := readMCPRecords(d, "estimate_debt_payoff", map[string]any{"debtId": "loan", "accruedInterest": float64(3000), "otherFees": float64(0)})
+	if err != nil || result.(map[string]any)["estimatedTotal"] != float64(1023000) {
+		t.Fatal(result, err)
+	}
+	if _, err := readMCPRecords(d, "estimate_debt_payoff", map[string]any{"debtId": "future"}); err == nil {
+		t.Fatal("unopened loan")
+	}
+	if got := interestReply(d, "Vay", false); !strings.Contains(got, "1.000.000") || strings.Contains(got, "12.000") {
+		t.Fatal(got)
+	}
+	if got := currentDebts(d, later); len(got.Debts) != 3 || got.Debts[0].Balance != 140000 || got.Debts[1].Balance != 800000 || len(got.Payments) != 2 {
+		t.Fatal(got)
+	}
+}
+
 func TestScheduleAnnualRate(t *testing.T) {
 	d := finance.Debt{ID: "test", Kind: "bank", Original: 3000000, Balance: 1500000, DueDay: 31, CreatedAt: "2028-01-31", Installments: []finance.Installment{
 		{Date: "2028-02-29", Principal: 1500000, Interest: 30000, Fee: 80000},

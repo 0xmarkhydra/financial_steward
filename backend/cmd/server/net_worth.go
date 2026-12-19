@@ -11,16 +11,12 @@ var worthQuestion = regexp.MustCompile(`^(cú ơi,? )?(tính |xem |cho (tôi|mì
 
 const askWorthCash = "Để tính tài sản ròng, bạn muốn lưu tổng số dư hiện tại của tiền mặt và các tài khoản là bao nhiêu?"
 
-func balancesAt(d finance.Data, today string) (loans, cards, due float64, future map[string]float64) {
-	future = map[string]float64{}
+func futureAdjustments(d finance.Data, today string) map[string]float64 {
+	future := map[string]float64{}
 	for _, l := range d.Receivables {
-		if l.Date > today {
-			if l.CardID != "" {
-				future[l.CardID] -= l.Amount
-			}
-			continue
+		if l.Date > today && l.CardID != "" {
+			future[l.CardID] -= l.Amount
 		}
-		due += loanProgress(l, today).Remaining
 	}
 	// Stored balances already reflect principal paid and card transactions.
 	// Reverse only entries beyond today's cutoff from imported books.
@@ -33,6 +29,14 @@ func balancesAt(d finance.Data, today string) (loans, cards, due float64, future
 		if t.CardID != "" && t.Date > today {
 			future[t.CardID] -= t.Spending()
 		}
+	}
+	return future
+}
+
+func balancesAt(d finance.Data, today string) (loans, cards, due float64, future map[string]float64) {
+	future = futureAdjustments(d, today)
+	for _, l := range d.Receivables {
+		due += loanProgress(l, today).Remaining
 	}
 	for _, v := range d.Debts {
 		if v.CreatedAt > today {

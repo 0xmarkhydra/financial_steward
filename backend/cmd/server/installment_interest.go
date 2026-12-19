@@ -198,7 +198,7 @@ var settledAnswer = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:đ�
 var renewedAnswer = regexp.MustCompile(`^(?:có |đã có )?lịch (?:trả |trả nợ )?mới(?: rồi)?$`)
 
 func reconcileReply(d finance.Data, now time.Time, previous, answer string) string {
-	for _, v := range paymentsThrough(d, now.Format(time.DateOnly)).Debts {
+	for _, v := range currentDebts(d, now.Format(time.DateOnly)).Debts {
 		if !expiredPlan(v, now) || !strings.HasSuffix(previous, expiredQuestion(v)) {
 			continue
 		}
@@ -417,7 +417,7 @@ func choiceIndex(text string, count int) int {
 }
 
 func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessage) string {
-	d = paymentsThrough(d, time.Now().In(spendZone).Format(time.DateOnly))
+	d = currentDebts(d, time.Now().In(spendZone).Format(time.DateOnly))
 	rows := namedDebts(d, spendKey(name), false)
 	if len(rows) < 2 && len(turns) > 0 {
 		return "Danh sách khoản nợ đã thay đổi. Bạn hỏi lại theo tên khoản vay nhé."

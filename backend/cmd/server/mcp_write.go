@@ -1831,7 +1831,8 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		return nil, fmt.Errorf("phuong group not found")
 	}
 	if name == "estimate_debt_payoff" {
-		for _, debt := range d.Debts {
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		for _, debt := range currentDebts(d, today).Debts {
 			if debt.ID == args["debtId"] {
 				return finance.EstimatePayoff(debt, args), nil
 			}
@@ -1842,7 +1843,7 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	switch args["kind"] {
 	case "debt":
 		asOf := time.Now().In(spendZone)
-		d = paymentsThrough(d, asOf.Format(time.DateOnly))
+		d = currentDebts(d, asOf.Format(time.DateOnly))
 		type listedDebt struct {
 			Reconcile  bool `json:"requiresReconciliation,omitempty"`
 			CanReplace bool `json:"canReplaceExpiredPlan,omitempty"`

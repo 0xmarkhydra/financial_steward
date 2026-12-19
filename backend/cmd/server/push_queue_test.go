@@ -266,6 +266,62 @@ func TestProcessPushOnceSendsAndRecordsOutcome(t *testing.T) {
 	}
 }
 
+func TestAPNSGoneRetiresOnlyMatchingRegistration(t *testing.T) {
+	_, dbURL := reminderTestServer(t)
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	for _, statement := range []string{
+		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','expired@example.invalid','x')`,
+		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
+		`INSERT INTO push_devices(token,environment,user_id,session_hash)
+		 SELECT token,env,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session' FROM
+		 (VALUES ('aa','sandbox'),('aa','production'),('bb','sandbox')) devices(token,env)`,
+		`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','test',now(),'Asia/Ho_Chi_Minh')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := enqueueDuePushes(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		status := 403
+		if r.URL.Host == "api.sandbox.push.apple.com" && strings.HasSuffix(r.URL.Path, "/aa") {
+			// A refresh cannot replace the registration between send and removal.
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err = tx.Exec(`SET LOCAL lock_timeout = '100ms'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = tx.Exec(`UPDATE push_devices SET session_hash='session' WHERE token='aa' AND environment='sandbox'`); err == nil || !strings.Contains(err.Error(), "lock timeout") {
+				t.Fatalf("registration was not serialized: %v", err)
+			}
+			status = 410
+		}
+		return &http.Response{StatusCode: status, ProtoMajor: 2, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	for i := 0; i < 3; i++ {
+		if err := processPushOnce(ctx, db, client, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var active, expired, receipts int
+	err = db.QueryRow(`SELECT count(*),count(*) FILTER(WHERE token='aa' AND environment='sandbox'),
+		(SELECT count(*) FROM push_receipts WHERE outcome='rejected' AND response_status=410)
+		FROM push_devices`).Scan(&active, &expired, &receipts)
+	if err != nil || active != 2 || expired != 0 || receipts != 1 {
+		t.Fatal(active, expired, receipts, err)
+	}
+}
+
 func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 	_, dbURL := reminderTestServer(t)
 	db, err := sql.Open("pgx", dbURL)

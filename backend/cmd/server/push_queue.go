@@ -129,7 +129,7 @@ func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, provi
 		WHERE q.reminder_id=$1 AND q.revision=$2 AND q.token=$3 AND q.environment=$4 AND q.session_hash=$5
 		AND q.claim_generation=$6 AND q.started_at IS NOT NULL AND s.expires_at > clock_timestamp()
 		AND r.due_at <= clock_timestamp() AND r.due_at >= clock_timestamp()-interval '5 minutes'
-		FOR SHARE OF s,d,r`, claim.reminderID, claim.revision, claim.token, claim.environment, claim.sessionHash, claim.generation).Scan(&valid)
+		FOR SHARE OF s,r FOR UPDATE OF d`, claim.reminderID, claim.revision, claim.token, claim.environment, claim.sessionHash, claim.generation).Scan(&valid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -137,7 +137,20 @@ func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, provi
 		return err
 	}
 	status, sendErr := sendAPNS(ctx, client, claim.environment, claim.token, providerToken)
-	rollbackErr := tx.Rollback()
+	// APNs 410 retires this registration only. Keep the device locked until
+	// removal so a concurrent re-registration cannot be deleted by a late reply.
+	var releaseErr error
+	if status == http.StatusGone && sendErr == nil {
+		_, releaseErr = tx.ExecContext(ctx, `DELETE FROM push_devices
+			WHERE token=$1 AND environment=$2 AND session_hash=$3`, claim.token, claim.environment, claim.sessionHash)
+		if releaseErr == nil {
+			releaseErr = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+	} else {
+		releaseErr = tx.Rollback()
+	}
 	finishCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	recorded, err := finishPushAttempt(finishCtx, db, *claim, status, sendErr)
@@ -147,8 +160,8 @@ func processPushOnce(ctx context.Context, db *sql.DB, client *http.Client, provi
 	if !recorded {
 		return errors.New("push outcome not recorded")
 	}
-	if rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-		return rollbackErr
+	if releaseErr != nil && !errors.Is(releaseErr, sql.ErrTxDone) {
+		return releaseErr
 	}
 	return sendErr
 }

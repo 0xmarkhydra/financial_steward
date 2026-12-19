@@ -160,7 +160,14 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 	}
 	var left planBalance
 	if p != nil {
-		left.Interest, left.Fees = p.Total(d.Minimum)-d.Original-p.Fees, p.Fees
+		left.Interest, left.Fees = p.Total(d.Minimum)-p.Principal(d.Original)-p.Fees, p.Fees
+		if prior := p.PriorPaid; prior != nil {
+			paid.Interest -= prior.Interest
+			paid.Fees -= prior.Fee
+			if paid.Interest < 0 || paid.Fees < 0 {
+				return nil
+			}
+		}
 	} else {
 		for _, r := range d.Installments {
 			left.Interest += r.Interest
@@ -423,7 +430,7 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 
 func planArgs(v finance.Debt, args map[string]any) map[string]any {
 	a := maps.Clone(args)
-	a["amount"], a["apr"] = v.Original, v.APR
+	a["amount"], a["apr"] = v.Balance, v.APR
 	if v.InterestFree {
 		a["interestExpected"] = float64(0)
 	}
@@ -431,18 +438,29 @@ func planArgs(v finance.Debt, args map[string]any) map[string]any {
 }
 
 func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]any, today string) string {
-	if v.Kind == "card" || v.RepaymentType != "installment" || v.DueDay < 1 || v.FixedPlan != nil || len(v.Installments) > 0 || v.Balance != v.Original || v.InterestExpected > 0 {
+	if v.Kind == "card" || v.RepaymentType != "installment" || v.DueDay < 1 || v.FixedPlan != nil || len(v.Installments) > 0 || v.Balance <= 0 || v.InterestExpected > 0 {
 		return "Chưa thể bổ sung lịch này. Bạn muốn tính thử lãi suất trên dư gốc hiện tại không?"
 	}
+	var prior finance.PriorPaid
+	first, _ := args["firstDueDate"].(string)
 	for _, p := range payments {
-		if p.DebtID == v.ID {
+		if p.DebtID != v.ID {
+			continue
+		}
+		if args["replaceExpiredPlan"] != true {
 			return "Khoản đã có thanh toán. Bạn muốn tính thử lãi suất cho các kỳ còn lại không?"
 		}
+		if p.Date > today || !p.BeforePeriod(first) {
+			return "Lịch mới trùng kỳ đã ghi thanh toán. Bạn kiểm tra lại kỳ trả cũ và ngày bắt đầu lịch mới nhé."
+		}
+		prior.Add(p)
+	}
+	if v.Original-prior.Principal != v.Balance {
+		return "Dư gốc chưa khớp với các lần thanh toán. Bạn kiểm tra lại sổ nhé."
 	}
 	if summary, question := installmentQuote(planArgs(*v, args)); question != "" {
 		return strings.TrimSpace(summary + "\n" + question)
 	}
-	first, _ := args["firstDueDate"].(string)
 	if first == "" {
 		first = finance.FirstDueDate(today, v.DueDay)
 	}
@@ -454,13 +472,19 @@ func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]a
 	if !ok {
 		last = v.Minimum
 	}
-	v.FixedPlan = fixedPlan(v.Original, v.Minimum, args["remainingPayments"].(float64), last, args["includedFees"].(float64))
+	v.FixedPlan = fixedPlan(v.Balance, v.Minimum, args["remainingPayments"].(float64), last, args["includedFees"].(float64))
 	v.FixedPlan.FirstDueDate = first
+	if prior != (finance.PriorPaid{}) {
+		v.FixedPlan.PriorPaid = &prior
+	}
 	return ""
 }
 
 // Use only actual payment components, never the estimated rate or monthly minimum.
 func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) string {
+	if plan := debt.FixedPlan; plan != nil && plan.PriorPaid != nil && p.BeforePeriod(plan.FirstDueDate) {
+		return "Lịch mới của " + debt.Name + " bắt đầu ngày " + plan.FirstDueDate + ". Bạn trả trước cho kỳ tháng nào?"
+	}
 	total, reported := args["totalPaid"].(float64)
 	knownPrincipal := args["principal"] != nil
 	knownInterest := args["interest"] != nil || debt.InterestFree

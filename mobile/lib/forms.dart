@@ -2653,8 +2653,14 @@ extension Panels on Home {
       ? numOf(x['interestExpected'])
       : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
 
-  bool needsReconciliation(J x) => numOf(x['balance']) > 0 && x['fixedPlan'] != null &&
-      b.fixedMonth(x, b.today) >= numOf(x['fixedPlan']['months']);
+  bool needsReconciliation(J x) {
+    if (numOf(x['balance']) <= 0) return false;
+    if (x['fixedPlan'] case final J plan) {
+      return b.fixedMonth(x, b.today) >= numOf(plan['months']);
+    }
+    final last = list(x, 'installments').lastOrNull;
+    return last != null && last['date'].toString().compareTo(iso(DateTime(b.today.year, b.today.month))) < 0;
+  }
 
   bool missingSchedule(J x) => needsReconciliation(x) || x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
@@ -2842,11 +2848,12 @@ extension Panels on Home {
     final rows = list(x, 'installments');
     if ((plan != null || rows.isNotEmpty) && balance > 0) {
       final payments = b.items('payments').where((p) => p['debtId'] == x['id']);
+      final prior = plan?['priorPaid'] as J?;
       final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
       final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
-          (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - original - fees;
-      final left = interest - total(payments.map((p) => numOf(p['interest'])));
-      if (left >= 0 && total(payments.map((p) => numOf(p['fee']))) <= fees) {
+          (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - (original - numOf(prior?['principal'])) - fees;
+      final left = interest - (total(payments.map((p) => numOf(p['interest']))) - numOf(prior?['interest']));
+      if (left >= 0 && total(payments.map((p) => numOf(p['fee']))) - numOf(prior?['fee']) <= fees) {
         interestLeft = left;
       }
     }
@@ -2907,7 +2914,7 @@ extension Panels on Home {
           ],
           if ((plan != null || rows.isNotEmpty) && balance > 0) ...[
             gap(6),
-            txt(interestLeft == null ? 'Cần đối chiếu lại lãi và phí' :
+            txt(needsReconciliation(x) || interestLeft == null ? 'Cần đối chiếu lại lãi và phí' :
                 'Lãi còn lại theo kế hoạch: ${cash(interestLeft)}', 13, ink),
             if (detail && (x['apr'] as num? ?? 0) == 0 && x['interestFree'] != true)
               txt(plan == null

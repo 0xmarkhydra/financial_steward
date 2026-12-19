@@ -7,13 +7,42 @@ import (
 	"time"
 )
 
+// PriorPaid separates settled periods from the replacement schedule.
+type PriorPaid struct {
+	Principal float64 `json:"principal"`
+	Interest  float64 `json:"interest"`
+	Fee       float64 `json:"fee"`
+}
+
+func (v Payment) BeforePeriod(first string) bool {
+	period := v.Period
+	if period == "" {
+		period = v.Date
+	}
+	return len(period) >= 7 && len(first) >= 7 && period[:7] < first[:7]
+}
+
+func (p *PriorPaid) Add(v Payment) {
+	p.Principal += v.Principal
+	p.Interest += v.Interest
+	p.Fee += v.Fee
+}
+
 // FixedPlan is the agreed monthly cash flow at entry, not a principal allocation.
 type FixedPlan struct {
-	FirstDueDate        string  `json:"firstDueDate,omitempty"`
-	Months              int     `json:"months"`
-	LastPayment         float64 `json:"lastPayment"`
-	Fees                float64 `json:"fees"`
-	EstimatedAnnualRate float64 `json:"estimatedAnnualRate"`
+	PriorPaid           *PriorPaid `json:"priorPaid,omitempty"`
+	FirstDueDate        string     `json:"firstDueDate,omitempty"`
+	Months              int        `json:"months"`
+	LastPayment         float64    `json:"lastPayment"`
+	Fees                float64    `json:"fees"`
+	EstimatedAnnualRate float64    `json:"estimatedAnnualRate"`
+}
+
+func (p FixedPlan) Principal(original float64) float64 {
+	if p.PriorPaid != nil {
+		return original - p.PriorPaid.Principal
+	}
+	return original
 }
 
 func (p FixedPlan) Total(payment float64) float64 {
@@ -108,11 +137,15 @@ func ValidateInstallmentTerms(d Debt) error {
 		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDay) != first) {
 			return fmt.Errorf("invalid first installment date")
 		}
+		principal := p.Principal(d.Original)
+		if prior := p.PriorPaid; prior != nil && (p.FirstDueDate == "" || !amount(prior.Principal) || !amount(prior.Interest) || !amount(prior.Fee) || principal <= 0 || principal < d.Balance) {
+			return fmt.Errorf("invalid prior installment payments")
+		}
 		total := p.Total(d.Minimum)
 		if p.Months < 1 || p.Months > 600 || d.Kind == "card" || d.RepaymentType != "installment" ||
 			d.Original <= 0 || d.Minimum <= 0 || !amount(p.LastPayment) || p.LastPayment <= 0 ||
-			!amount(p.Fees) || !amount(total) || total-p.Fees < d.Original ||
-			(d.InterestFree && total-p.Fees != d.Original) || len(d.Installments) > 0 {
+			!amount(p.Fees) || !amount(total) || total-p.Fees < principal ||
+			(d.InterestFree && total-p.Fees != principal) || len(d.Installments) > 0 {
 			return fmt.Errorf("invalid fixed installment plan")
 		}
 	}

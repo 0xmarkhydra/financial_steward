@@ -12,6 +12,12 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Nếu trả đều 30 kỳ × 2 triệu, kỳ đầu sau một tháng, không phí: tổng trả 60 triệu, lãi 10 triệu, lãi suất danh nghĩa ≈ 14,63%/năm theo dư nợ giảm dần. Lãi suất hợp đồng đã cập nhật ưu tiên hơn số ước tính.
 - Hỏi lại theo tên trùng: hiển thị danh sách, chọn theo số thứ tự, không ghi sổ. Đã kiểm tra API với 12,5% và 21%/năm trên hai khoản cùng tên.
 
+## Đổi lịch trả góp đã hết kỳ
+- Khi còn dư gốc nhưng lịch cũ đã hết tháng cuối, hỏi đã trả hết hay có lịch mới. Không dùng lịch hết kỳ để chốt số tiền có thể chi hay lãi còn lại.
+- Chỉ đổi khi người dùng yêu cầu và xác nhận. Giữ ID, gốc ban đầu và lịch sử thanh toán. Kỳ đầu mới phải sau các kỳ đã ghi; đối chiếu theo kỳ trả, chỉ dùng tháng giao dịch nếu không có kỳ riêng. Không tự phân bổ tiền trả trước vào lịch cũ.
+- Ví dụ gốc 3 triệu; trả kỳ tháng 11 vào 02/12: gốc 1 triệu, lãi 150 nghìn, phí 50 nghìn. Lịch mới 2 kỳ × 1,1 triệu từ 25/12 không phí: tính trên gốc 2 triệu, lãi còn 200 nghìn, không trừ lại 150 nghìn. Số dư đầu tháng 10 triệu, còn 8,8 triệu tiền mặt và có thể chi 7,7 triệu nếu không có nghĩa vụ khác.
+- Sau khi ghi thêm 1 triệu gốc và 100 nghìn lãi cho kỳ đầu mới, còn 1,1 triệu theo kế hoạch. Không sửa các kỳ trước mốc đổi lịch nếu làm sai tổng đã đối chiếu.
+
 ## Mất phản hồi ghi sổ
 - Từ bản vá 34 #102, khi mất kết nối, hết thời gian chờ, lỗi định dạng phản hồi hoặc HTTP 502/503/504, app gửi lại đúng một lần yêu cầu xác nhận hoặc thao tác trên biên nhận. Không gửi lại câu hỏi cho AI. Không gửi lại khi đã đổi phiên, khóa app hoặc sổ xung đột (409).
 - Mô phỏng mất phản hồi sau commit cho thêm, sửa, xóa đã xác nhận và hoàn tác trong `mobile/test/receipt_cards_test.dart`. Đối chiếu PostgreSQL: `TestChatMCPConfirm` và `TestMCPPostgresIntegration/chat_receipt_lifecycle` kiểm tra một thay đổi sổ và một biên nhận khi gửi lại. Nếu cả hai lần đều không rõ kết quả, kiểm tra sổ trước khi nhập lại.

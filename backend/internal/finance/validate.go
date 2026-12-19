@@ -290,7 +290,7 @@ func Decode(raw []byte) (Data, error) {
 	}
 	for _, debt := range d.Debts {
 		if p := debt.FixedPlan; p != nil {
-			p.EstimatedAnnualRate = p.AnnualRate(debt.Original, debt.Minimum)
+			p.EstimatedAnnualRate = p.AnnualRate(p.Principal(debt.Original), debt.Minimum)
 		}
 	}
 	return d, nil
@@ -370,7 +370,12 @@ func (d Data) Validate() error {
 	}
 	ids := make(map[string]bool, len(d.Debts))
 	totals := map[string]float64{}
+	renewed := map[string]*FixedPlan{}
+	prior := map[string]PriorPaid{}
 	for _, v := range d.Debts {
+		if v.FixedPlan != nil && v.FixedPlan.PriorPaid != nil {
+			renewed[v.ID] = v.FixedPlan
+		}
 		if !unique(ids, v.ID) || strings.TrimSpace(v.Name) == "" || len(v.Name) > 140 || len(v.Lender) > 140 || len(v.Note) > 2000 || !validDate(v.CreatedAt) ||
 			!amount(v.Original) || !amount(v.Balance) || (v.Kind != "card" && v.Balance > v.Original) || !amount(v.Minimum) || v.APR < 0 || v.APR > 1000 || math.IsNaN(v.APR) || math.IsInf(v.APR, 0) || v.DueDay < 0 || v.DueDay > 31 ||
 			(v.DueDay == 0 && (v.RepaymentType != "flexible" || v.Minimum != 0 || v.Kind == "card" || v.Kind == "installment" || len(v.Installments) > 0)) ||
@@ -492,6 +497,11 @@ func (d Data) Validate() error {
 			}
 		}
 		totals[v.DebtID] += v.Principal
+		if plan := renewed[v.DebtID]; plan != nil && v.BeforePeriod(plan.FirstDueDate) {
+			paid := prior[v.DebtID]
+			paid.Add(v)
+			prior[v.DebtID] = paid
+		}
 	}
 	for _, l := range d.Receivables {
 		if l.CardID != "" {
@@ -502,6 +512,9 @@ func (d Data) Validate() error {
 		}
 	}
 	for _, v := range d.Debts {
+		if plan := renewed[v.ID]; plan != nil && prior[v.ID] != *plan.PriorPaid {
+			return errors.New("prior payments do not match replacement schedule")
+		}
 		if delta := math.Abs((v.Balance + totals[v.ID]) - v.Original); delta > 1 || (v.Kind == "card" && delta != 0) {
 			return errors.New("debt principal does not reconcile with payment history")
 		}

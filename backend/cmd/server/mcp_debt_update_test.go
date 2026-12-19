@@ -392,7 +392,7 @@ func TestReplaceExpiredPlan(t *testing.T) {
 	if apply("2020-11-15") == nil || apply("2021-01-01") == nil {
 		t.Fatal("active or backdated replacement")
 	}
-	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2020-11-25", Interest: 5e4}}
+	d.Payments = []finance.Payment{{ID: "early", DebtID: "loan", Date: "2020-11-25", Period: "2020-12", Interest: 5e4}}
 	if apply("2020-12-15") == nil || len(d.Debts[0].Installments) != 1 || len(d.Payments) != 1 {
 		t.Fatal("payment history lost")
 	}
@@ -406,6 +406,39 @@ func TestReplaceExpiredPlan(t *testing.T) {
 	}
 	if apply("2020-12-15") == nil {
 		t.Fatal("replaced active fixed plan")
+	}
+}
+
+func TestRenewAfterPartialPayment(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 3e6, Balance: 2e6, Minimum: 3.2e6, CreatedAt: "2020-10-01", DueDay: 25, FixedPlan: fixedPlan(3e6, 3.2e6, 1, 3.2e6, 5e4)}}
+	old := finance.Payment{ID: "past", DebtID: "loan", Date: "2020-12-01", Period: "2020-11", Principal: 1e6, Interest: 15e4, Fee: 5e4}
+	d.Payments = []finance.Payment{old}
+	args := map[string]any{"requestKey": "renew-123", "confirmed": true, "debtId": "loan", "reason": "lịch mới", "replaceExpiredPlan": true, "fixedPayment": 1.1e6, "remainingPayments": 2.0, "firstDueDate": "2020-12-25", "includedFees": 0.0}
+	if _, err := applyMCPWrite(&d, "update_debt", args, "unused", "2020-12-15"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(d)
+	saved, err := finance.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := saved.Debts[0]
+	if saved.Payments[0] != old || v.Original != 3e6 || v.Balance != 2e6 || v.FixedPlan.EstimatedAnnualRate != 79.16 {
+		t.Fatal(v, saved.Payments)
+	}
+	if got := resolvePayment(v, nil, &finance.Payment{Date: "2020-11-30"}); !strings.Contains(got, "kỳ tháng nào") {
+		t.Fatal(got)
+	}
+	if _, err := applyMCPWrite(&saved, "record_debt_payment", map[string]any{"requestKey": "pay-next", "debtId": "loan", "principal": 1e6, "interest": 1e5, "fee": 0.0}, "next", "2020-12-25"); err != nil {
+		t.Fatal(err)
+	}
+	if left := remainingPlan(saved.Debts[0], paymentsByDebt(saved.Payments)["loan"]); left == nil || left.Interest != 1e5 || left.Fees != 0 || left.Total != 1.1e6 {
+		t.Fatal(left)
+	}
+	saved.Payments[0].Fee++
+	if saved.Validate() == nil {
+		t.Fatal("unreconciled baseline accepted")
 	}
 }
 

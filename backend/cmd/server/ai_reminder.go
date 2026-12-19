@@ -235,6 +235,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, 409, "Tài khoản đã thay đổi.")
 		return
 	}
+	if disclosedSecret.MatchString(input.Messages[len(input.Messages)-1].Content) ||
+		disclosedSecret.MatchString(input.Document) || disclosedSecret.MatchString(input.CheckIn) {
+		response(w, 200, map[string]any{"proposal": aiProposal{Message: "Cú chưa gửi nội dung cho AI hay ghi sổ. Bạn hãy che mã xác thực, mật khẩu hoặc số thẻ trong tin nhắn và tệp rồi gửi lại nhé."}})
+		return
+	}
+	// Client history can also be moved into the JSON memory prefix.
+	for i := 0; i+2 < len(input.Messages); i += 2 {
+		if secretChat.MatchString(input.Messages[i].Content) || secretChat.MatchString(input.Messages[i+1].Content) {
+			input.Messages[i].Content, input.Messages[i+1].Content = "[ẩn thông tin bảo mật]", "[ẩn thông tin bảo mật]"
+		}
+	}
 	bookLoaded := false
 	loadBook := func() bool {
 		if bookLoaded {

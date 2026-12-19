@@ -13,6 +13,31 @@ import (
 	"time"
 )
 
+func TestChatSensitiveInput(t *testing.T) {
+	a := server{aiClient: http.DefaultClient, aiEndpoint: "https://example.invalid", aiModel: "test", aiKey: "test"}
+	for _, field := range []string{"messages", "document", "checkIn"} {
+		for _, value := range []string{"Mã OTP của bạn là 123456", "Mã PIN: 9876", "CVV 123", "mật khẩu: demo-value", "api_key=demo-value", "Số thẻ: 0000000000000000", "0000 1111 2222 3333"} {
+			in := map[string]any{"consent": true, "owner": "test", "mode": "chat", "conversationId": "", "messages": []aiMessage{{"user", "Xem giúp"}}}
+			if field == "messages" {
+				in[field] = []aiMessage{{"user", value}}
+			} else {
+				in[field] = value
+			}
+			body, _ := json.Marshal(in)
+			w := httptest.NewRecorder()
+			a.aiReminderProposal(w, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body))), session{user: user{ID: "test"}})
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "chưa gửi") || strings.Contains(w.Body.String(), value) {
+				t.Fatal(field, w.Code)
+			}
+		}
+	}
+	for _, q := range []string{"OTP là gì?", "Quên mật khẩu", "số thẻ **** 1234", "thay pin 500k", "Hotpot 220k"} {
+		if disclosedSecret.MatchString(q) {
+			t.Fatal(q)
+		}
+	}
+}
+
 func TestChatOwnerAndDeletion(t *testing.T) {
 	_, url := reminderTestServer(t)
 	db, err := sql.Open("pgx", url)
@@ -51,6 +76,11 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		return w.Body.String()
 	}
 	call(other, "GET", thread, 404)
+	hidden, err := a.saveChat(ctx, other, "", "", "Mã xác thực 123456", aiProposal{Message: "123456"}, time.Now())
+	if err != nil || strings.Contains(call(other, "GET", "", 200), "123456") {
+		t.Fatal("sensitive title", err)
+	}
+	call(other, "DELETE", hidden, 200)
 	call(other, "DELETE", thread, 404)
 	raw := call(owner, "GET", "latest", 200)
 	if !strings.Contains(raw, "**Chào bạn**") || strings.Contains(raw, "secret") || strings.Count(raw, "role") != 4 {

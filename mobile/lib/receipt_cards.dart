@@ -318,8 +318,8 @@ extension ReceiptConversation on Home {
         final rate = apr(debt);
         final free = debt['interestFree'] == true;
         final known = rate > 0 || free || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0;
-        if (known || ask) {
-          final old = _annualLine.firstMatch(terms);
+        final old = _annualLine.firstMatch(terms);
+        if (known || ask || old != null || terms.contains('Không tính lãi')) {
           final estimate = (debt['apr'] as num? ?? 0) == 0 && !free;
           final unchanged = old != null && double.tryParse(old[1]!.replaceAll(',', '.')) == rate &&
               old[0]!.contains('≈') == estimate && old[0]!.startsWith('Không tính lãi') == free;
@@ -328,7 +328,9 @@ extension ReceiptConversation on Home {
               !line.startsWith('Chưa rõ lãi suất') &&
               !line.startsWith('Để tính lãi suất') &&
               (known && unchanged || !_annualLine.hasMatch(line) && !line.startsWith('Không tính lãi'))).join('\n');
-          if (known && !unchanged) {
+          if (!known && !ask) {
+            terms += '\nChưa rõ lãi suất (%/năm)';
+          } else if (known && !unchanged) {
             terms += free ? '\nKhông tính lãi · 0%/năm' :
                 '\nLãi suất hiện tại ${estimate ? "≈ " : ""}${rateLabel(rate)}%/năm';
           }
@@ -337,7 +339,7 @@ extension ReceiptConversation on Home {
       return compactReceipt(
         card['title'], numOf(card['amount']), card['date'], card['status'],
         debt == null || aiBusy || busy ? null : () => manage('debts', debt),
-        debtTerms: terms,
+        debtTerms: terms.trim(),
         onRate: ask && !aiBusy && !busy ? () => askRate(debt) : null,
       );
     }

@@ -104,9 +104,10 @@ export function daysUntil(iso:string,today=localISO()) { const d=(s:string)=>{co
 export function annualRate(d:Debt):number|undefined {
   if(d.apr>0)return d.apr;
   if(d.interestFree)return 0;
+  if(d.kind==='card')return;
   if(d.fixedPlan)return d.fixedPlan.estimatedAnnualRate;
   if(d.installments?.length){
-    if(d.kind==='card'||!d.dueDay)return;
+    if(!d.dueDay)return;
     let balance=d.original, exposure=0, interest=0;
     for(const [i,row] of d.installments.entries()){
       if(balance<=0||row.date!==dueDate(d,addMonths(monthKey(d.createdAt),i+1)+'-01'))return;

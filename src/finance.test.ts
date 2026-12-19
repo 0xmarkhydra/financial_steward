@@ -14,6 +14,10 @@ describe('financial accounting',()=>{
   const fixedPlan={months:30,lastPayment:2000000,fees:0,estimatedAnnualRate:14.63};
   expect(annualLabel({...loan,fixedPlan})).toBe('≈ 14,63%/năm');
   expect(annualLabel({...loan,fixedPlan,apr:12.5})).toBe('12,5%/năm');
+  const card:Debt={...loan,kind:'card',original:1000000,interestExpected:50000};
+  expect(annualLabel(card)).toBe('Chưa rõ lãi suất (%/năm)');
+  expect(forecast([card],3000000,0,0,'avalanche').months).toBeNull();
+  expect(annualLabel({...card,apr:24})).toBe('24%/năm');
  });
  it('counts a card purchase on purchase date and cash only on repayment',()=>{
   const date='2026-12-01';

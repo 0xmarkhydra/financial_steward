@@ -17,6 +17,11 @@ import (
 )
 
 func TestSocialLogin(t *testing.T) {
+	for provider, issuer := range map[string]string{"apple": "https://appleid.apple.com", "google": "https://accounts.google.com"} {
+		t.Run(provider, func(t *testing.T) { checkSocialLogin(t, provider, issuer) })
+	}
+}
+func checkSocialLogin(t *testing.T, provider, issuer string) {
 	_, url := reminderTestServer(t)
 	db, err := sql.Open("pgx", url)
 	if err != nil {
@@ -32,24 +37,28 @@ func TestSocialLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := socialVerifiers["apple"]
-	defer func() { socialVerifiers["apple"] = old }()
-	socialVerifiers["apple"] = oidc.NewVerifier("https://appleid.apple.com", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "test"})
-	oldBrowser := browserVerifiers["apple"]
-	defer func() { browserVerifiers["apple"] = oldBrowser }()
-	browserVerifiers["apple"] = oidc.NewVerifier("https://appleid.apple.com", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "browser"})
+	old := socialVerifiers[provider]
+	defer func() { socialVerifiers[provider] = old }()
+	socialVerifiers[provider] = oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "test"})
+	oldBrowser := browserVerifiers[provider]
+	defer func() { browserVerifiers[provider] = oldBrowser }()
+	browserVerifiers[provider] = oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "browser"})
 	const origin = "https://quan-gia.codelocal.cloud"
 	a.origins = map[string]bool{origin: true}
 	device := "iOS"
 	now := time.Now().Unix()
-	login := func(sub, aud, email, nonce string, status int) string {
-		claims, _ := json.Marshal(map[string]any{"iss": "https://appleid.apple.com", "sub": sub, "aud": aud, "email": email, "email_verified": "true", "iat": now, "exp": now + 600, "nonce": nonce})
+	proof := func(sub, aud, email, nonce string) string {
+		claims, _ := json.Marshal(map[string]any{"iss": issuer, "sub": sub, "aud": aud, "email": email, "email_verified": "true", "iat": now, "exp": now + 600, "nonce": nonce})
 		signed, e := signer.Sign(claims)
 		if e != nil {
 			t.Fatal(e)
 		}
 		raw, _ := signed.CompactSerialize()
-		req := httptest.NewRequest("POST", "/api/v1/auth/social", strings.NewReader(`{"provider":"apple","device":"`+device+`","idToken":"`+raw+`"}`))
+		return `{"provider":"` + provider + `","device":"` + device + `","idToken":"` + raw + `"}`
+	}
+	var cookie *http.Cookie
+	login := func(sub, aud, email, nonce string, status int) string {
+		req := httptest.NewRequest("POST", "/api/v1/auth/social", strings.NewReader(proof(sub, aud, email, nonce)))
 		if device == "" {
 			req.Header.Set("Origin", origin)
 			req.Header.Set(webAuthHeader, "1")
@@ -71,6 +80,7 @@ func TestSocialLogin(t *testing.T) {
 			if auth.Token != "" || auth.Refresh != "" || len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure {
 				t.Fatal("web session must use only a secure HttpOnly cookie")
 			}
+			cookie = cookies[0]
 		}
 		return auth.User.ID
 	}
@@ -80,7 +90,7 @@ func TestSocialLogin(t *testing.T) {
 	login("one", "test", mail, "b", 403)
 	login("two", "test", mail, "c", 409)
 	if login("one", "test", "", "d", 200) != uid {
-		t.Fatal("Apple login without repeated email lost account")
+		t.Fatal("login without repeated email lost account")
 	}
 	device = "Android"
 	login("one", "test", "", "e", 403)
@@ -90,6 +100,33 @@ func TestSocialLogin(t *testing.T) {
 	device = ""
 	if login("one", "browser", "", "g", 200) != uid {
 		t.Fatal("browser lost identity")
+	}
+	remove := func(body string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("DELETE", "/api/v1/account", strings.NewReader(body))
+		req.Header.Set("Origin", origin)
+		req.Header.Set(webAuthHeader, "1")
+		req.Header.Set("X-Steward-Owner", uid)
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		a.withAuth(a.deleteAccount)(w, req)
+		if w.Code != want {
+			t.Fatalf("delete: got %d want %d", w.Code, want)
+		}
+		if want == 200 {
+			cookies := w.Result().Cookies()
+			if len(cookies) != 1 || cookies[0].Name != webCookieName || cookies[0].MaxAge >= 0 {
+				t.Fatal("deleted account retained web cookie")
+			}
+		}
+	}
+	remove(proof("two", "browser", mail, "h"), 403)
+	remove(proof("one", "browser", "", "g"), 403)
+	remove(proof("one", "browser", "", "i"), 200)
+	remove("{}", 401)
+	var remaining int
+	if err := db.QueryRow("SELECT count(*) FROM sessions WHERE user_id=$1", uid).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("remaining sessions: %d, err: %v", remaining, err)
 	}
 }
 

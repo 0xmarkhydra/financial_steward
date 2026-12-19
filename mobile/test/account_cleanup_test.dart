@@ -58,6 +58,84 @@ class TestHome extends Home {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Apple: chỉ dùng phản hồi đúng lần đăng nhập trên iPhone', (t) async {
+    await t.pumpWidget(const MaterialApp(home: SizedBox()));
+    final context = t.element(find.byType(SizedBox).last);
+    const channel = MethodChannel('com.aboutyou.dart_packages.sign_in_with_apple');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    for (final wrong in ['state', 'nonce', 'format', '']) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final request = (call.arguments as List).single as Map;
+        expect(request['state'], isNot(request['nonce']));
+        final data = base64UrlEncode(utf8.encode(jsonEncode({'nonce': wrong == 'nonce' ? 'old' : request['nonce']})));
+        return {'type': 'appleid', 'authorizationCode': 'test',
+          'identityToken': wrong == 'format' ? 'a.!.b' : 'a.$data.b',
+          'state': wrong == 'state' ? 'old' : request['state']};
+      });
+      final proof = socialProof(context, 'apple');
+      if (wrong.isEmpty) {
+        expect((await proof)?['provider'], 'apple');
+      } else {
+        await expectLater(proof, throwsA('Phiên xác thực Apple không khớp.'));
+      }
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Phiên web: hủy giữ đăng nhập, xác nhận chỉ thu hồi phiên khác', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 650);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    var revoked = false;
+    final book = Book(web: false, apiUrl: 'https://api.example.test',
+      deviceSession: FailingDevice(), client: MockClient((r) async {
+        if (r.method == 'DELETE') {
+          expect(r.url.path, '/api/v1/auth/devices/browser');
+          revoked = true;
+          return http.Response('{"ok":true}', 200);
+        }
+        if (!r.url.path.endsWith('/auth/devices')) return http.Response('{}', 401);
+        expect(r.url.queryParameters['all'], '1');
+        const date = '2026-12-19T04:10:00Z';
+        return http.Response(jsonEncode({'devices': [
+          {'current': true,'device':'Android','createdAt':date,'id':'here'},
+          if (!revoked) {'current':false,'device':'Web','createdAt':date,'expiresAt':'2027-01-18T04:10:00Z','id':'browser'},
+        ]}), 200);
+      }));
+    await t.pumpWidget(TestSteward(book));
+    await t.pumpAndSettle();
+    final home = t.state<TestHome>(find.byType(TestSteward));
+    home.update(() {
+      book.token = 'test';
+      book.userId = 'account';
+      home.day = book.today;
+      home.active = true;
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Cài đặt'));
+    await t.pumpAndSettle();
+    final sessions = find.text('Thiết bị đăng nhập');
+    await t.ensureVisible(sessions);
+    await t.tap(sessions);
+    await t.pumpAndSettle();
+    expect(home.error, isEmpty);
+    expect(find.text('Android · Phiên này'), findsOneWidget);
+    expect(find.textContaining('Hết hạn:'), findsOneWidget);
+    for (final answer in ['Hủy', 'Đăng xuất']) {
+      expect(revoked, isFalse);
+      await t.tap(find.byTooltip('Đăng xuất thiết bị'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(answer).last);
+      await t.pumpAndSettle();
+    }
+    expect(revoked, isTrue);
+    expect(find.text('Web'), findsNothing);
+    expect(find.text('Android · Phiên này'), findsOneWidget);
+  });
+
   testWidgets('Quên mật khẩu: nhập mã, sửa lỗi, trở về đăng nhập', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 620);

@@ -74,6 +74,12 @@
    Chỉ UUID trong danh sách xóa đã xác minh bị loại. Nếu thiếu/thừa người dùng hoặc lệch mật khẩu, email, trạng thái xác minh hay định danh Apple/Google, giao dịch bị hủy. Khi khớp, script thu hồi phiên, quyền OAuth, mã email, bộ đếm và đăng ký push. Đóng phiên psql, hủy hai tệp tạm sau đối chiếu. Không gửi lại thông báo đã phát.
 4. Đối chiếu revision, số dư, gốc/lãi/phí, nhật ký, chat, lịch nhắc và biên nhận chống ghi trùng với nguồn. Chỉ chuyển kết nối khi khớp, đã xử lý giao dịch sau mốc và kiểm tra đăng nhập lại. Ghi thời gian phục hồi, dữ liệu thiếu nếu có và hạn xóa bản tạm; không chép dữ liệu cá nhân vào biên bản.
 
+### Thu hồi phiên từ xa
+
+- Migration 030 cấp UUID cho phiên cũ còn hạn, không đổi token. `GET /api/v1/auth/devices?all=1` liệt kê từng phiên thuộc tài khoản, ngày tạo và hạn hiện tại. Không có tham số này chỉ liệt kê phiên di động có gia hạn. Web trước nâng cấp hiện “Phiên cũ” cho đến lần sử dụng kế tiếp. Phiên OAuth được quản lý riêng trong Kết nối ChatGPT.
+- Từ Cài đặt → Thiết bị đăng nhập, hủy xác nhận phải giữ phiên. Khi xác nhận thu hồi phiên web, kiểm tra yêu cầu tiếp theo của đúng trình duyệt trả 401; phiên hiện tại vẫn hoạt động.
+- Apple: kiểm tra state và nonce độc lập cho mỗi lần đăng nhập hoặc xác nhận xóa trên cả iOS, Android và web. API vẫn xác thực chữ ký và chặn dùng lại token. Kiểm thử mô phỏng không thay thế kiểm thử Apple ID thật.
+
 ### Mất kết nối khi gia hạn phiên di động
 
 - Đã phát hành Shorebird stable 116 cho iOS và Android `1.0.0+34` từ `15ec314`. Mở app có mạng để tải, đóng hẳn rồi mở lại để áp dụng.

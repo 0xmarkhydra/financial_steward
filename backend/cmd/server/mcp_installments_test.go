@@ -25,6 +25,10 @@ func TestQuoteFollowUp(t *testing.T) {
 		}
 		turns = append(turns, aiMessage{"assistant", got})
 	}
+	turns[6].Content = "Không có"
+	if got := quoteFollowUp(d, turns[:7]); !strings.Contains(got, "14,63%/năm") || !strings.Contains(got, "Phí: 0 ₫") {
+		t.Fatal(got)
+	}
 	turns = append(turns[:6], aiMessage{"user", "Kỳ cuối trả 1 triệu"})
 	preview := quoteFollowUp(d, turns)
 	if !strings.Contains(preview, "Tổng trả 59.000.000 ₫") || !strings.HasSuffix(preview, feePrompt) {
@@ -36,6 +40,21 @@ func TestQuoteFollowUp(t *testing.T) {
 		t.Fatal(got)
 	}
 	turns[len(turns)-1].Content = "50k/tháng"
+	question := quoteFollowUp(d, turns)
+	if !strings.Contains(question, "50.000 ₫ mỗi kỳ") || strings.Contains(question, "%/năm") {
+		t.Fatal(question)
+	}
+	turns = append(turns, aiMessage{"assistant", question}, aiMessage{"user", "đã gồm"})
+	got = quoteFollowUp(d, turns)
+	if !strings.Contains(got, "Tổng trả 59.000.000 ₫") || !strings.Contains(got, "Lãi còn lại: 7.500.000 ₫ · Phí: 1.500.000 ₫") || !strings.Contains(got, "11,30%/năm") {
+		t.Fatal(got)
+	}
+	turns[len(turns)-1].Content = "trả thêm"
+	got = quoteFollowUp(d, turns)
+	if !strings.Contains(got, "Tổng trả 60.500.000 ₫") || !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") || !strings.Contains(got, "13,45%/năm") {
+		t.Fatal(got)
+	}
+	turns[len(turns)-1].Content = "không biết"
 	if got := quoteFollowUp(d, turns); got != "" {
 		t.Fatal(got)
 	}
@@ -43,7 +62,10 @@ func TestQuoteFollowUp(t *testing.T) {
 	if got := ask("Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, tổng phí 1 triệu"); !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") {
 		t.Fatal(got)
 	}
-	for _, text := range []string{"tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu, kỳ cuối 3 triệu", "30 kỳ, 2 triệu, tổng phí 50k/tháng"} {
+	if got := ask("30 kỳ, 2 triệu, phí 50k/tháng"); !strings.Contains(got, "hay phải trả thêm") {
+		t.Fatal(got)
+	}
+	for _, text := range []string{"30 kỳ, 2 triệu, phí 50k/tháng, tổng phí 50k", "tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu, kỳ cuối 3 triệu", "30 kỳ, 2 triệu, tổng phí 50k/tháng"} {
 		if got := ask(text); got != "" {
 			t.Fatal(text, got)
 		}

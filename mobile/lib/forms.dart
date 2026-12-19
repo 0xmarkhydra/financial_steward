@@ -2437,19 +2437,20 @@ extension Panels on Home {
         txt('Đã dành vượt số dư ' + cash(saved - balance), 13, red),
       for (final g in goals) ...[
         gap(12),
-        InkWell(
-          onTap: () {close(); manageGoal(g);},
-          child: box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        tap(
+          box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: txt(g['name'], 16, ink, FontWeight.w700)),
               const Icon(Icons.chevron_right),
             ]),
             if (!hide) ...[
               gap(8),
-              LinearProgressIndicator(
-                value: (g['saved'] / g['target']).clamp(0.0, 1.0).toDouble(),
-                minHeight: 8, color: incomeColor, backgroundColor: line,
-                borderRadius: BorderRadius.circular(8),
+              ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: (g['saved'] / g['target']).clamp(0.0, 1.0).toDouble(),
+                  minHeight: 8, color: incomeColor, backgroundColor: line,
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               gap(8),
               txt(cash(numOf(g['saved'])) + ' / ' + cash(numOf(g['target'])), 14, ink),
@@ -2462,6 +2463,7 @@ extension Panels on Home {
               txt('Hạn ' + localDate(g['dueDate']), 13,
                   !hide && g['saved'] < g['target'] && g['dueDate'].compareTo(iso(b.today)) < 0 ? red : muted),
           ])),
+          () {close(); manageGoal(g);},
         ),
       ],
       gap(),
@@ -2990,12 +2992,14 @@ extension Panels on Home {
           ],
           if (!isCard && original > 0 && !hide) ...[
             gap(10),
-            LinearProgressIndicator(
-              value: (1 - balance / original).clamp(0, 1),
-              backgroundColor: line,
-              color: incomeColor,
-              borderRadius: BorderRadius.circular(5),
-              minHeight: 5,
+            ExcludeSemantics(
+              child: LinearProgressIndicator(
+                value: (1 - balance / original).clamp(0, 1),
+                backgroundColor: line,
+                color: incomeColor,
+                borderRadius: BorderRadius.circular(5),
+                minHeight: 5,
+              ),
             ),
             gap(5),
             txt(
@@ -3189,12 +3193,14 @@ extension Panels on Home {
             ),
             gap(10),
             if (!hide && limit > 0) ...[
-              LinearProgressIndicator(
-                minHeight: 9,
-                borderRadius: BorderRadius.circular(6),
-                value: (spent / limit).clamp(0, 1).toDouble(),
-                color: color,
-                backgroundColor: color.withAlpha(28),
+              ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  minHeight: 9,
+                  borderRadius: BorderRadius.circular(6),
+                  value: (spent / limit).clamp(0, 1).toDouble(),
+                  color: color,
+                  backgroundColor: color.withAlpha(28),
+                ),
               ),
               gap(8),
             ],

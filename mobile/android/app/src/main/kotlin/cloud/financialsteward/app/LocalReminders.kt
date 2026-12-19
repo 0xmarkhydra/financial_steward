@@ -95,7 +95,7 @@ class LocalReminders(private val context: Context) {
                     require(ms > 0)
                     if (id.toString().startsWith("c0ffee00-0000-4000-8000-")) -ms else ms
                 }
-                save(times)
+                deliver(times)
             }
             else -> error("Unknown method")
         }
@@ -110,12 +110,14 @@ class LocalReminders(private val context: Context) {
         check(prefs.edit().putString("times", times.joinToString(",")).commit())
     }
 
-    fun deliver() {
+    fun deliver(replacement: List<Long>? = null) {
         if (!prefs.getBoolean("enabled", false)) return
         val now = System.currentTimeMillis()
         val (due, later) = prefs.getString("times", "").orEmpty().split(',')
             .mapNotNull { it.toLongOrNull() }.partition { kotlin.math.abs(it) <= now }
-        save(later)
+        // A refresh excludes past deadlines even while Android is delaying the alarm.
+        // Drain the old due batch once; replace only future alarms.
+        save(replacement?.filter { kotlin.math.abs(it) > now } ?: later)
         if (due.isEmpty() || permission() != "authorized") return
         val count = due.count { it > 0 }
         val body = when (count) {

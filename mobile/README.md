@@ -21,6 +21,28 @@ Truyền --dart-define=API_URL=https://your-staging-host khi chạy hoặc build
 
 - Kiểm tra tự động trên dữ liệu mẫu. Cần chạy kiểm thử API Go và PostgreSQL với tài khoản thử trước khi mở cho khách.
 - Lịch hiển thị tổng có dấu. Số dự kiến phụ thuộc vào bản ghi đã nhập, lịch nợ và phường tháng đang xem. Cần kiểm thử đối soát nhiều kỳ, trả góp và các trường hợp phường nhiều suất.
-- Trợ lý dùng quy tắc cục bộ, chưa kết nối mô hình AI. Nhắc hạn hiển thị trong ứng dụng. Chưa có push nền hoặc đồng bộ ngoại tuyến.
-- Chưa thay thế hết tính năng cũ như kế hoạch trả nợ nâng cao, MCP, huấn luyện chi tiêu, nhập xuất, hoàn tác và quản trị phường nâng cao. Giữ nguyên ứng dụng cũ khi thử.
+- Trợ lý gọi API `ai/chat` và hiển thị phản hồi theo luồng. Lời nhắc được đồng bộ khi mở ứng dụng. iPhone và mã Android sau bản 34 hỗ trợ lịch cục bộ khi người dùng bật. Chưa có dịch vụ gửi APNs từ máy chủ.
+- Đối chiếu công cụ chat và các tình huống sửa, xóa, hoàn tác trong [tiêu chí nghiệm thu](../docs/CHAT_MCP_ACCEPTANCE.md). Kiểm tra quyền kết nối ChatGPT theo [hướng dẫn OAuth](../docs/CHATGPT_MCP_OAUTH.md).
 - Cần rà soát phân quyền, bảo mật phiên, ký Android và iOS, thử thiết bị thật, xác minh quyền riêng tư và luồng xóa tài khoản trước khi phát hành. Không có khóa ký trong mã nguồn.
+
+## Kiểm tra lịch Android khi vừa đến hạn
+
+Chỉ dùng máy ảo Android 15 trống dành cho kiểm thử: bản thử thay thế ứng dụng debug và lịch cục bộ. Chạy từ thư mục `mobile`, đặt `ANDROID_SERIAL` đúng máy ảo. Không dùng tài khoản thật.
+
+```sh
+flutter build apk --debug -t test/android_alarm_probe.dart --dart-define=CU_ALARM_PROBE=true
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+adb shell pm grant cloud.financialsteward.app android.permission.POST_NOTIFICATIONS
+adb shell am start -n cloud.financialsteward.app/.MainActivity
+adb logcat -s flutter
+```
+
+Khi thấy `CU_ALARM next=...`, dừng logcat. Chạy trong vòng ba phút:
+
+```sh
+adb shell dumpsys notification --noredact | grep -F 'Bạn có 2 lời nhắc đến hạn'
+adb shell dumpsys alarm | grep 'origWhen .*cloud.financialsteward.app'
+adb reboot
+```
+
+Sau khi máy khởi động xong, không mở app. Kiểm tra lại `dumpsys alarm`: đúng một lịch có `origWhen` bằng `next` trước và sau khi khởi động lại. Hai lời nhắc cũ không được phát lại.

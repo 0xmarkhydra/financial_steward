@@ -110,6 +110,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 ### Đối chiếu bảng giao dịch VND
 
 - Chọn một CSV, TSV hoặc XLSX một trang, tiêu đề trên dòng đầu. Bấm **Đối chiếu** hoặc hỏi “Đối chiếu sao kê với sổ”. Máy chủ so trực tiếp phần chữ đã chọn, không gọi mô hình, không ghi giao dịch. Lịch sử chỉ lưu câu hỏi và kết quả, không chép mô tả từng dòng.
+- Excel nhiều trang tính hoặc bảng dài: chọn một phần, kiểm tra tên trang, dòng đầu và tiêu đề. Không tách ô CSV nhiều dòng. Khi chọn phần 2, hai nút “Đối chiếu” và “Ghi mới” vẫn hoạt động; chỉ gửi tiêu đề và dữ liệu phần được chọn. Thử file sai dấu ngoặc kép, dòng vượt giới hạn, tên tệp riêng tư.
 - Dùng Ngày + Ghi nợ/Ghi có hoặc Ngày + Loại (thu/chi) + Số tiền. Ngày ISO hoặc ngày/tháng/năm. Excel đọc ô ngày theo hệ 1900 hoặc 1904. Không coi số dương không dấu, không có chiều là tiền vào.
 - Nếu Loại là thu/chi nhưng ngược với Ghi nợ/Ghi có, yêu cầu kiểm tra dòng. Khi nhập bảng nhận dạng được, dữ liệu bảng chuyển cho mô hình chỉ gồm số dòng, ngày ISO, thu/chi, số nguyên VND và nội dung từ các cột mô tả, danh mục hoặc đơn vị bán hàng đã nhận biết. Bỏ cột tài khoản, số dư và mã tham chiếu ngay cả khi không có mã giao dịch. Thông tin gõ trong mô tả vẫn có thể được gửi. Không áp dụng cho yêu cầu phân tích tài liệu tự do.
 - Khớp sơ bộ theo ngày, chiều, số tiền trên tất cả ví. Nhiều dòng cùng khóa ở một bên thì cần phân biệt. Không kết luận khớp ngân hàng, không trừ tiền hai lần cho gốc/lãi/phí của cùng lần trả. Không dùng sao kê thẻ tín dụng như sao kê tiền mặt.

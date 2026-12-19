@@ -7,6 +7,10 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Ví dụ: '60k trà sữa' → card Trà sữa / −60.000 ₫ / Ăn uống · Đồ uống / Hôm nay · Đã ghi. 'đổi thành 50k' → sửa đúng ID, card −50.000 ₫. 'xóa khoản vừa rồi' → xác nhận rồi đảo giao dịch, card Đã xóa. Không tự suy đoán ăn ngoài/nhà.
 - Mobile: không tràn ngang ở 320px, hỗ trợ text scaling, contrast, dark mode, loading/error; không dùng màu làm tín hiệu duy nhất.
 
+## Mất phản hồi ghi sổ
+- Từ bản vá 34 #102, khi mất kết nối, hết thời gian chờ, lỗi định dạng phản hồi hoặc HTTP 502/503/504, app gửi lại đúng một lần yêu cầu xác nhận hoặc thao tác trên biên nhận. Không gửi lại câu hỏi cho AI. Không gửi lại khi đã đổi phiên, khóa app hoặc sổ xung đột (409).
+- Mô phỏng mất phản hồi sau commit cho thêm, sửa, xóa đã xác nhận và hoàn tác trong `mobile/test/receipt_cards_test.dart`. Đối chiếu PostgreSQL: `TestChatMCPConfirm` và `TestMCPPostgresIntegration/chat_receipt_lifecycle` kiểm tra một thay đổi sổ và một biên nhận khi gửi lại. Nếu cả hai lần đều không rõ kết quả, kiểm tra sổ trước khi nhập lại.
+
 ## Nói tiếp cuộc trò chuyện cũ
 - Theo giờ Việt Nam, khi gửi tiếp trong cuộc từ ngày trước, máy chủ tạo cuộc mới. Câu hỏi và trả lời mới chỉ thuộc cuộc hôm nay. Với chat thường, cuộc cũ được chọn chiếm một trong 10 bản tóm tắt, ưu tiên hai lượt gần nhất không chứa thông tin bảo mật. Không dùng lệnh cũ để xác nhận hay tự ghi. Phân tích tệp dùng ngữ cảnh tệp riêng.
 - Kiểm thử `TestChatOwnerAndDeletion` dùng PostgreSQL tạm và máy chủ mô hình giả: nguồn ngoài 10 cuộc gần nhất, hỏi tiếp, tách ngày, không chuyển ID nguồn tới mô hình, xóa nguồn rồi hỏi lại. Việc xóa nguồn không xóa câu trả lời đã lưu ở cuộc khác.

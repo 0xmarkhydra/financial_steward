@@ -318,7 +318,7 @@ func clearDebtInterest(v *finance.Debt) error {
 		v.Minimum, v.DueDay, v.RepaymentType = 0, 0, "flexible"
 	}
 	if p := v.FixedPlan; p != nil && p.Total(v.Minimum)-p.Fees != v.Original {
-		v.FixedPlan = nil
+		return fmt.Errorf("installment: Lịch trả góp vẫn có tiền lãi sau khi trừ phí. Bạn kiểm tra lại số kỳ, kỳ cuối và phí trước khi đổi về 0%%/năm nhé.")
 	}
 	v.InterestFree = true
 	v.APR, v.InterestExpected, v.InterestDueDay = 0, 0, 0

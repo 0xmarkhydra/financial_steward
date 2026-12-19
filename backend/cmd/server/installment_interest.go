@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"maps"
@@ -188,10 +189,65 @@ func planSummary(d finance.Debt, paid paymentTotals) string {
 
 var interestQuestion = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
 
-const debtChoiceIntro = "Có nhiều khoản cùng tên"
+const (
+	debtChoiceIntro = "Có nhiều khoản cùng tên"
+	viewDebt        = "Bạn muốn xem khoản nào?"
+	payDebt         = "Bạn đã trả khoản nào?"
+	changeRate      = "Bạn muốn sửa lãi suất khoản nào?"
+)
+
+// A retry must immediately follow the same kind of list. Never reuse a read choice for a write.
+func debtRequest(messages []aiMessage) (string, []aiMessage) {
+	i := len(messages) - 1
+	var selection []aiMessage
+	for i >= 2 && messages[i].Role == "user" && debtChoiceNumber.MatchString(normalizedQuestion(messages[i].Content)) && messages[i-1].Role == "assistant" && strings.HasPrefix(messages[i-1].Content, debtChoiceIntro+" ") {
+		if selection == nil {
+			selection = messages[i-1:]
+		} else if selection[0].Content != messages[i-1].Content {
+			break
+		}
+		i -= 2
+	}
+	return messages[i].Content, selection
+}
+
+var contractRate = regexp.MustCompile(`^(?:(?:sửa|đổi|cập nhật) )?lãi suất (?:của )?(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:theo hợp đồng )?(?:là |thành )?([0-9]{1,4}(?:[.,][0-9]{1,4})?) ?% ?(?:/ ?năm|một năm|mỗi năm)$`)
+
+func contractProposal(d finance.Data, match []string, selection []aiMessage, seen map[string]string) aiProposal {
+	rows := namedDebts(d, spendKey(match[1]), false)
+	if len(rows) == 0 || len(selection) > 0 && len(rows) < 2 {
+		return aiProposal{Message: "Chưa xác định được khoản cần sửa. Bạn kiểm tra lại tên trong mục Nợ nhé."}
+	}
+	debt := &rows[0]
+	if len(rows) > 1 {
+		debt = selectedDebt(rows, selection, changeRate)
+		if debt == nil {
+			return aiProposal{Message: debtChoices(rows, changeRate)}
+		}
+	}
+	rate, _ := strconv.ParseFloat(strings.Replace(match[2], ",", ".", 1), 64)
+	if rate > 1000 {
+		return aiProposal{Message: "Lãi suất vượt mức hỗ trợ. Bạn kiểm tra lại %/năm trên hợp đồng nhé."}
+	}
+	if rate == debt.APR && (rate > 0 || debt.InterestFree) {
+		return aiProposal{Message: debt.Name + " đã có mức này trong sổ. " + debtRate(*debt)}
+	}
+	args := map[string]any{"debtId": debt.ID, "reason": "Cập nhật lãi suất năm theo hợp đồng"}
+	if rate == 0 {
+		if debt.Kind == "card" {
+			return aiProposal{Message: "Đây là miễn lãi trong kỳ sao kê hay lãi suất hợp đồng của thẻ?"}
+		}
+		args["interestExpected"] = float64(0)
+	} else {
+		args["apr"] = rate
+	}
+	seen[debt.ID] = debt.Name + " · Ngày bắt đầu " + debt.CreatedAt + " · Dư gốc " + vnd(debt.Balance)
+	raw, _ := json.Marshal(args)
+	return aiProposal{call: &aiCall{Name: "update_debt", Arguments: string(raw), selectedRateID: debt.ID}}
+}
 
 var namedDebtPayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?(?:(?:tôi|mình|em|anh) )?(?:đã |vừa |mới )?trả (?:nợ |góp )?(.{1,100}?) (?:tổng (?:cộng )?)?[0-9]`)
-var debtChoiceNumber = regexp.MustCompile(`^(?:chọn )?(?:khoản )?(?:số |thứ )?([1-9][0-9]?)$`)
+var debtChoiceNumber = regexp.MustCompile(`^(?:chọn )?(?:khoản )?(?:số |thứ )?([0-9]{1,3})$`)
 
 func namedDebts(d finance.Data, name string, activeOnly bool) []finance.Debt {
 	var rows []finance.Debt
@@ -203,13 +259,9 @@ func namedDebts(d finance.Data, name string, activeOnly bool) []finance.Debt {
 	return rows
 }
 
-func debtChoices(rows []finance.Debt, payment bool) string {
+func debtChoices(rows []finance.Debt, question string) string {
 	if len(rows) > 8 {
 		return "Có nhiều khoản cùng tên. Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu và dư gốc nhé."
-	}
-	question := "Bạn muốn xem khoản nào?"
-	if payment {
-		question = "Bạn đã trả khoản nào?"
 	}
 	lines := []string{debtChoiceIntro + " " + rows[0].Name + ". " + question}
 	shown := make(map[string]bool)
@@ -223,8 +275,8 @@ func debtChoices(rows []finance.Debt, payment bool) string {
 			date = t.Format("02/01/2006")
 		}
 		line := fmt.Sprintf("%s · Gốc ban đầu %s · Còn %s · %s", date, vnd(v.Original), vnd(v.Balance), rate)
-		if payment && shown[line] {
-			return "Các khoản cùng tên có thông tin giống nhau. Bạn mở mục Nợ, kiểm tra lịch sử rồi chọn Trả nợ trên đúng khoản nhé."
+		if question != viewDebt && shown[line] {
+			return "Các khoản cùng tên có thông tin giống nhau. Bạn mở mục Nợ, kiểm tra lịch sử rồi chọn đúng khoản nhé."
 		}
 		shown[line] = true
 		lines = append(lines, fmt.Sprintf("%d. %s", i+1, line))
@@ -233,9 +285,9 @@ func debtChoices(rows []finance.Debt, payment bool) string {
 }
 
 // A number only refers to the exact list shown on the immediately preceding turn.
-func selectedDebt(rows []finance.Debt, messages []aiMessage, payment bool) *finance.Debt {
+func selectedDebt(rows []finance.Debt, messages []aiMessage, question string) *finance.Debt {
 	n := len(messages)
-	if len(rows) < 2 || len(rows) > 8 || n < 2 || messages[n-2].Role != "assistant" || messages[n-2].Content != debtChoices(rows, payment) {
+	if len(rows) < 2 || len(rows) > 8 || n < 2 || messages[n-2].Role != "assistant" || messages[n-2].Content != debtChoices(rows, question) {
 		return nil
 	}
 	match := debtChoiceNumber.FindStringSubmatch(normalizedQuestion(messages[n-1].Content))
@@ -243,7 +295,7 @@ func selectedDebt(rows []finance.Debt, messages []aiMessage, payment bool) *fina
 		return nil
 	}
 	index, _ := strconv.Atoi(match[1])
-	if index > len(rows) {
+	if index < 1 || index > len(rows) {
 		return nil
 	}
 	return &rows[index-1]
@@ -259,9 +311,9 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	}
 	debt := &rows[0]
 	if len(rows) > 1 {
-		debt = selectedDebt(rows, turns, false)
+		debt = selectedDebt(rows, turns, viewDebt)
 		if debt == nil {
-			return debtChoices(rows, false)
+			return debtChoices(rows, viewDebt)
 		}
 	}
 	if debt.Kind == "card" && !rateOnly && len(turns) == 0 {

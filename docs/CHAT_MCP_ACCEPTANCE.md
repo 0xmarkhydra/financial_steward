@@ -70,7 +70,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 ### Lãi suất năm
 
-- Ưu tiên lãi suất hợp đồng do người dùng cung cấp. “Lãi suất khoản Shinhan theo hợp đồng là 12,5%/năm” cập nhật đúng ID sau xác nhận, không tạo nợ mới. Miễn lãi và chưa biết lãi suất là hai trạng thái khác nhau.
+- Ưu tiên lãi suất hợp đồng do người dùng cung cấp. “Lãi suất khoản Shinhan theo hợp đồng là 12,5%/năm” cập nhật đúng ID sau xác nhận, không tạo nợ mới. Trùng tên: chọn từ danh sách sửa lãi suất, xem mức cũ và mới trước khi xác nhận. Sau khi nhập sai số thứ tự có thể chọn lại. Lựa chọn xem, trả nợ và sửa lãi không thay thế nhau. Miễn lãi và chưa biết lãi suất là hai trạng thái khác nhau. Nếu lịch trả cố định còn lãi, đổi thành 0% bị chặn cả trên app và MCP, giữ nguyên lịch để đối chiếu.
 - Với trả góp cố định theo tháng, ước tính lãi suất danh nghĩa năm bằng 12 lần lãi suất tháng sao cho giá trị hiện tại của các kỳ trả bằng dư gốc lúc lập kế hoạch. Giả định kỳ đầu sau một tháng và phí phân bổ theo số tiền từng kỳ. Không phải lãi suất hiệu dụng năm. 50 triệu, 30 kỳ 2 triệu, không phí: ≈ 14,63%/năm. Nếu chưa rõ phí, chỉ hiển thị tỷ lệ chi phí gồm lãi và phí, hỏi tiếp trước khi ghi. Mức tối thiểu và ngày trả không đủ suy ra lãi suất.
 - Lưu số tháng, số tiền kỳ cuối và tổng phí trong fixedPlan. Tính lại tỷ lệ từ điều kiện gốc khi tải. Khoản đã lưu thiếu dữ kiện không suy lãi suất từ mức tối thiểu. Lãi theo kế hoạch còn lại trừ đúng lãi đã trả, không trừ gốc/phí; đối chiếu lại khi tổng lãi hoặc phí vượt kế hoạch.
 

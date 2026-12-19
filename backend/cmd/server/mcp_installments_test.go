@@ -169,7 +169,7 @@ func TestSameNameInterestAndPayment(t *testing.T) {
 	if got := interestReply(d, "shinhan", true, turns...); got != "SHINHAN · Lãi suất: 12,5%/năm" {
 		t.Fatal(got)
 	}
-	if selectedDebt(d.Debts, turns, true) != nil {
+	if selectedDebt(d.Debts, turns, payDebt) != nil {
 		t.Fatal("read choice used to pay")
 	}
 	rev := int64(1)
@@ -179,12 +179,66 @@ func TestSameNameInterestAndPayment(t *testing.T) {
 		t.Fatal(err, r)
 	}
 	turns[0].Content = r.Message
-	if v := selectedDebt(d.Debts, turns, true); v == nil || v.ID != "second" {
+	if v := selectedDebt(d.Debts, turns, payDebt); v == nil || v.ID != "second" {
 		t.Fatal(v)
 	}
 	d.Debts[0], d.Debts[1] = d.Debts[1], d.Debts[0]
-	if selectedDebt(d.Debts, turns, true) != nil {
+	if selectedDebt(d.Debts, turns, payDebt) != nil {
 		t.Fatal("stale selection")
+	}
+}
+
+func TestContractRateChoice(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "first", Name: "Shinhan", Kind: "bank", Original: 10e6, Balance: 10e6, APR: 21, DueDay: 15, CreatedAt: "2025-01-14"},
+		{ID: "second", Name: "Shinhan", Kind: "bank", Original: 50e6, Balance: 48.6e6, APR: 12.5, DueDay: 20, CreatedAt: "2025-02-10"},
+	}
+	seen := map[string]string{}
+	d.Payments = []finance.Payment{{ID: "paid", DebtID: "second", Date: "2025-03-20", Principal: 1.4e6, Interest: 550000, Fee: 50000}}
+	request := "Lãi suất khoản Shinhan theo hợp đồng là 11,25%/năm"
+	match := contractRate.FindStringSubmatch(normalizedQuestion(request))
+	if match == nil || match[1] != "shinhan" {
+		t.Fatal(match)
+	}
+	choices := contractProposal(d, match, nil, seen)
+	if choices.call != nil || !strings.Contains(choices.Message, changeRate) {
+		t.Fatal(choices)
+	}
+	turns := []aiMessage{{"user", request}, {"assistant", choices.Message}, {"user", "0"}}
+	if selectedDebt(d.Debts, turns, changeRate) != nil || selectedDebt(d.Debts, turns, payDebt) != nil {
+		t.Fatal("invalid selection")
+	}
+	turns = append(turns, aiMessage{"assistant", choices.Message}, aiMessage{"user", "khoản 2"})
+	original, selection := debtRequest(turns)
+	if original != request || selectedDebt(d.Debts, selection, viewDebt) != nil || selectedDebt(d.Debts, selection, payDebt) != nil {
+		t.Fatal(original, selection)
+	}
+	p := contractProposal(d, match, selection, seen)
+	if p.call == nil || seen["second"] == "" || seen["first"] != "" {
+		t.Fatal(p, seen)
+	}
+	rev := int64(2)
+	p.call.revision = &rev
+	a := server{aiKey: "test"}
+	reply, err := a.runAITool(nil, session{}, d, turns, nil, *p.call, nil, "")
+	if err != nil || reply.Action == nil || reply.Action.Args["debtId"] != "second" || reply.Action.Args["apr"] != 11.25 || d.Debts[1].APR != 12.5 {
+		t.Fatal(err, reply, d.Debts)
+	}
+	preview := strings.Join(reply.Action.Preview, " ")
+	if !strings.Contains(preview, "12,5%/năm") || !strings.Contains(preview, "11,25%/năm") {
+		t.Fatal(preview)
+	}
+	p.call.selectedRateID = ""
+	if reply, err = a.runAITool(nil, session{}, d, turns, nil, *p.call, nil, ""); err != nil || reply.Action != nil || !strings.Contains(reply.Message, "nhiều khoản") {
+		t.Fatal(err, reply)
+	}
+	d.Debts = d.Debts[1:]
+	d.Debts[0].FixedPlan = fixedPlan(50e6, 2e6, 30, 2e6, 0)
+	d.Debts[0].Minimum = 2e6
+	args := map[string]any{"requestKey": "rate-change", "debtId": "second", "interestExpected": float64(0), "confirmed": true, "reason": "Không lãi"}
+	if _, err := applyMCPWrite(&d, "update_debt", args, "unused", "2026-12-19"); err == nil || !strings.Contains(missingQuestion("update_debt", args, err), "0%/năm") || d.Debts[0].FixedPlan == nil {
+		t.Fatal(err, d.Debts)
 	}
 }
 

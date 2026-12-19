@@ -20,10 +20,11 @@ import (
 )
 
 type aiCall struct {
-	revision  *int64
-	target    string
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
+	selectedRateID string
+	revision       *int64
+	target         string
+	Name           string `json:"name"`
+	Arguments      string `json:"arguments"`
 }
 
 type aiAction struct {
@@ -810,6 +811,19 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				return aiProposal{Message: question}, nil
 			}
 		}
+		var oldRate string
+		if call.Name == "update_debt" && (args["apr"] != nil || args["interestExpected"] != nil || hasInstallmentQuote(args)) {
+			for _, debt := range d.Debts {
+				if debt.ID != args["debtId"] {
+					continue
+				}
+				if call.selectedRateID != debt.ID && len(namedDebts(d, spendKey(debt.Name), false)) > 1 {
+					return aiProposal{Message: "Có nhiều khoản cùng tên " + debt.Name + ". Bạn mở mục Nợ để chọn đúng khoản, hoặc nhắn “Lãi suất " + debt.Name + " là …%/năm” để Cú liệt kê cho bạn chọn."}, nil
+				}
+				oldRate = debtRate(debt)
+				break
+			}
+		}
 		if call.Name == "record_debt" {
 			if question := clarifyDebt(args, messages); question != "" {
 				return aiProposal{Message: question}, nil
@@ -870,7 +884,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				if debt.ID == args["debtId"] {
 					rows := namedDebts(d, spendKey(debt.Name), true)
 					if len(rows) > 1 {
-						return aiProposal{Message: debtChoices(rows, true)}, nil
+						return aiProposal{Message: debtChoices(rows, payDebt)}, nil
 					}
 					break
 				}
@@ -890,7 +904,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			d.Transactions = slices.Clone(d.Transactions)
 			d.Receivables = slices.Clone(d.Receivables)
 		}
-		if call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
+		if call.Name == "update_debt" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
 			d.Debts = slices.Clone(d.Debts)
 		}
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
@@ -995,6 +1009,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		} else if ok && call.Name == "update_debt" {
 			if rate := debtRate(debt); rate != "" {
 				action.Preview = []string{rate}
+				if oldRate != "" && oldRate != rate {
+					action.Preview = []string{"Hiện tại · " + oldRate, "Sau khi sửa · " + rate}
+				}
 			}
 		}
 		action.Signature = a.signAction(s, action)

@@ -1408,13 +1408,17 @@ class Book {
   String? checkIn(DateTime now) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
-    final tomorrow = iso(now.add(const Duration(days: 1)));
     final rows = events(now);
-    final due = rows.where((e) => !e.done && e.value < 0 &&
-        (e.day == date || e.day == tomorrow)).firstOrNull;
-    if (now.hour < 12 && due != null) {
-      final when = due.day == date ? 'hôm nay' : 'ngày mai';
-      return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';
+    if (now.hour < 12) {
+      final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
+      Event? dueOn(List<Event> entries, String day) => entries.where(
+          (e) => !e.done && e.value < 0 && e.day == day).firstOrNull;
+      final due = dueOn(rows, date) ??
+          dueOn(tomorrow.month == now.month ? rows : events(tomorrow), iso(tomorrow));
+      if (due != null) {
+        final when = due.day == date ? 'hôm nay' : 'ngày mai';
+        return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';
+      }
     }
     if (now.hour < 12 && data['cashOpening'] == null) {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';

@@ -8,6 +8,22 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Giao thừa: nhắc đúng phần còn thiếu của kỳ tháng 1, không nhắc khi đã đủ', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    b.data['debts'] = [{
+      'id':'bank','name':'Shinhan','balance':50000000,'minimum':2000000,
+      'createdAt':'2026-12-12','dueDay':1,'repaymentType':'installment',
+      'fixedPlan':{'firstDueDate':'2027-01-01','months':30,'lastPayment':2000000}
+    }];
+    final payment = <String,dynamic>{'debtId':'bank','period':'2027-01',
+      'date':'2026-12-30','principal':500000,'interest':200000};
+    b.data['payments'] = [payment];
+    final now = DateTime.utc(2026,12,31,8);
+    expect(b.checkIn(now), contains('Shinhan đến hạn ngày mai · ${money(1300000)}'));
+    payment['principal'] = 1800000;
+    expect(b.checkIn(now), isNot(contains('Shinhan')));
+  });
   testWidgets('Mục tiêu: không chen vào nháp, không lặp khi đổi khung giờ', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

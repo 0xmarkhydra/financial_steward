@@ -6,6 +6,13 @@ final _googleReady = GoogleSignIn.instance.initialize(
   serverClientId: !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? _webClient : null,
 );
 
+class _CategoryNode {
+  _CategoryNode(this.name);
+  final String name;
+  final children = <String, _CategoryNode>{};
+  final entries = <J>[];
+}
+
 class _WebGoogle extends StatefulWidget {
   const _WebGoogle(this.onToken);
   final ValueChanged<String> onToken;
@@ -816,7 +823,7 @@ extension Panels on Home {
         () => notificationSettings(),
       ),
     if (!b.demo) action('Danh mục thu chi', Icons.edit_outlined, categories,
-        'Đổi tên, gộp hoặc lưu trữ với Cú'),
+        'Tạo nhóm, đổi tên và gộp với Cú'),
     if (!b.demo) action('Quy tắc phân loại', Icons.edit_outlined, () {
       final rules = list(b.data['preferences'], 'expenseAliases');
       sheet('Quy tắc phân loại', [
@@ -2663,54 +2670,127 @@ extension Panels on Home {
     ]);
   }
 
-  void categories() {
-    final catalog = list(b.data['preferences'], 'categories');
-    String kind(J row) => row['kind'] == 'income' ? 'thu' : 'chi';
-    String label(J row) => 'danh mục ${kind(row)} ${row["name"]}';
-    final names = <String, J>{};
-    void add(J row) => names[label(row).toLowerCase()] = row;
-    for (final t in b.items('transactions')) {
-      if (t['refundOf'] == null) add({'kind':t['type'],'name':t['category']});
+  void categories() => run(() async {
+    final generation = b.sessionGeneration, owner = b.userId;
+    final data = await b.api('state?view=categories&owner=$owner');
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final catalog = list(data, 'categories');
+    var kind = 'expense', query = '';
+    var limit = 40;
+    final expanded = <String>{};
+    String getKind() => kind == 'expense' ? 'chi' : 'thu';
+    void createGroup([String parent = '']) {
+      close();
+      chatBalance('Tạo danh mục ${getKind()} ${parent.isEmpty ? '' : '$parent > '}');
     }
-    for (final v in b.items('budgets')) {
-      add({'kind':'expense','name':v['category']});
+    void manage(J row) {
+      close();
+      final name = row['name'] as String;
+      final group = 'danh mục ${getKind()} $name';
+      if (row['archived'] == true) {
+        chatBalance('Khôi phục $group');
+        return;
+      }
+      sheet(name, [
+        action('Thêm nhóm con', Icons.add_rounded,
+            () => chatBalance('Tạo $group > ')),
+        action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
+        action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
+        action('Lưu trữ', Icons.folder_outlined, () => chatBalance('Lưu trữ $group'),
+            'Ngừng ghi mới, giữ lịch sử'),
+      ]);
     }
-    for (final row in catalog) {
-      add(row);
-    }
-    final entries = names.values.where((r) => r['mergedInto'] == null).toList()
-      ..sort((a,z) => label(a).compareTo(label(z)));
-    var query = '';
+
     sheet('Danh mục thu chi', [
-      txt('Chọn một nhóm. Cú sẽ cho xem thay đổi trước khi lưu.', 14, muted),
-      gap(),
       StatefulBuilder(builder: (context, refresh) {
-        final matches = entries.where((r) => label(r).toLowerCase().contains(query)).toList();
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          TextField(
-            decoration: const InputDecoration(labelText: 'Tìm danh mục'),
-            onChanged: (s) => refresh(() => query = s.trim().toLowerCase()),
-          ),
-          if (matches.isEmpty) txt('Chưa có danh mục phù hợp.', 14, muted),
-          for (final r in matches.take(30))
-            action(r['name'], Icons.edit_outlined, () {
-              final group = label(r);
-              if (r['archived'] == true) {
-                chatBalance('Khôi phục $group');
-                return;
+        final roots = <String, _CategoryNode>{};
+        for (final row in catalog) {
+          if (row['kind'] != kind) continue;
+          final path = (row['path'] as List).cast<String>();
+          if (path.isEmpty || !_unaccented(path.join(' ')).contains(query)) continue;
+          var children = roots;
+          for (final (i, part) in path.indexed) {
+            final node = children.putIfAbsent(part.toLowerCase(), () => _CategoryNode(part));
+            children = node.children;
+            if (i == path.length - 1) node.entries.add(row);
+          }
+        }
+
+        Iterable<Widget> tree(Map<String, _CategoryNode> children, String parent, int depth) sync* {
+          for (final node in children.values) {
+            final name = node.name;
+            final path = parent.isEmpty ? name : '$parent > $name';
+            final branch = node.children.isNotEmpty;
+            final open = branch && (query.isNotEmpty || expanded.contains(path));
+            final row = node.entries.length == 1 ? node.entries.first : null;
+            final archived = row?['archived'] == true;
+            void toggle() => refresh(() {
+              if (!expanded.remove(path)) expanded.add(path);
+            });
+            yield Padding(
+              padding: EdgeInsets.only(left: math.min(depth, 4) * 14.0),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                minLeadingWidth: 24,
+                leading: Icon(branch ? (open ? Icons.expand_more_rounded : Icons.chevron_right)
+                    : Icons.folder_outlined, color: archived ? muted : green, size: 22),
+                title: txt(name, 15, archived ? muted : ink, branch ? FontWeight.w700 : FontWeight.w500),
+                subtitle: archived ? txt('Đã lưu trữ · Khôi phục với Cú', 12, muted) : null,
+                onTap: branch && query.isEmpty ? toggle : row == null ? null : () => manage(row),
+                trailing: branch
+                    ? IconButton(
+                        tooltip: row == null ? 'Thêm nhóm con vào $name' : 'Quản lý $name',
+                        icon: Icon(row == null ? Icons.add_rounded : Icons.edit_outlined, size: 19),
+                        onPressed: () => row == null ? createGroup(path) : manage(row))
+                    : const Icon(Icons.chevron_right, size: 18),
+              ),
+            );
+            if (node.entries.length > 1) {
+              for (final entry in node.entries) {
+                yield ListTile(title: Text(entry['name']), onTap: () => manage(entry));
               }
-              sheet(r['name'], [
-                action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
-                action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
-                action('Lưu trữ', Icons.chat_bubble_outline, () => chatBalance('Lưu trữ $group'),
-                    'Ngừng ghi mới, giữ lịch sử'),
-              ]);
-            }, '${kind(r) == "thu" ? "Thu" : "Chi"}${r["archived"] == true ? " · Đã lưu trữ · Chạm để khôi phục" : ""}'),
-          if (matches.length > 30) txt('Còn ${matches.length-30} nhóm. Gõ tên để tìm.', 13, muted),
+            }
+            if (open) yield* tree(node.children, path, depth + 1);
+          }
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            for (final k in ['expense', 'income'])
+              Expanded(child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: ChoiceChip(
+                  showCheckmark: false,
+                  labelStyle: TextStyle(fontFamily: 'Roboto', color: kind == k ? green : ink, fontWeight: FontWeight.w700),
+                  label: Center(child: Text('${k == 'expense' ? 'Chi' : 'Thu'} · ${catalog.where((r) => r['kind'] == k).length}')),
+                  selected: kind == k,
+                  onSelected: (_) => refresh(() => kind = k),
+                ),
+              )),
+          ]),
+          gap(8),
+          TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search_rounded), hintText: 'Tìm danh mục'),
+            onChanged: (s) => refresh(() => query = _unaccented(s.trim())),
+          ),
+          gap(),
+          FilledButton.icon(
+            onPressed: () => createGroup(),
+            icon: const Icon(Icons.add_rounded),
+            label: Text('Tạo danh mục ${getKind()} với Cú'),
+          ),
+          gap(8),
+          if (roots.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 20),
+              child: txt(query.isEmpty ? 'Chưa có danh mục ${getKind()}. Bạn có thể tạo trước khi ghi giao dịch.' : 'Không tìm thấy danh mục.', 14, muted)),
+          ...tree(roots, '', 0).take(limit),
+          if (tree(roots, '', 0).skip(limit).isNotEmpty)
+            TextButton(onPressed: () => refresh(() => limit += 40), child: const Text('Xem thêm')),
         ]);
       }),
     ]);
-  }
+  });
 
   void manageBudget(J budget) {
     final revision = b.revision, generation = b.sessionGeneration;

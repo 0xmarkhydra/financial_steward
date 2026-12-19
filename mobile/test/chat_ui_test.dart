@@ -120,6 +120,52 @@ void main() {
     expect(find.text('Ngắt tất cả kết nối'), findsNothing);
   });
 
+  testWidgets('Cây danh mục: lọc không dấu, thêm nhóm con qua chat, tách Thu và Chi', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(350, 730);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    late http.Request request;
+    final b = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+        client: MockClient((r) async {
+      request = r;
+      return http.Response(jsonEncode({'revision':0,'categories':[
+        {'name':'Trà sữa','kind':'expense','path':['Ăn uống','Đồ uống','Trà sữa']},
+        {'name':'Gia đình > Học đàn','kind':'expense','path':['Gia đình','Học đàn']},
+        {'name':'Lương','kind':'income','path':['Lương']},
+      ]}), 200, headers: {'content-type':'application/json; charset=utf-8'});
+    }));
+    await t.pumpWidget(AIChatApp(b));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {h.active=true;b.token='test';b.userId='user';});
+    await t.pumpAndSettle();
+    h.categories();
+    await t.pumpAndSettle();
+    expect(request.method, 'GET');
+    expect(request.url.queryParameters, {'view':'categories','owner':'user'});
+    expect(h.error, isEmpty);
+    expect(find.text('Danh mục thu chi'), findsOneWidget);
+    expect(find.text('Trà sữa'), findsNothing);
+    await t.tap(find.text('Ăn uống'));
+    await t.pumpAndSettle();
+    expect(find.text('Đồ uống'), findsOneWidget);
+    await t.tap(find.text('Thu · 1'));
+    await t.pumpAndSettle();
+    expect(find.text('Lương'), findsOneWidget);
+    expect(find.text('Ăn uống'), findsNothing);
+    await t.tap(find.text('Chi · 2'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'hoc dan');
+    await t.pumpAndSettle();
+    expect(find.text('Ăn uống'),findsNothing);
+    await t.tap(find.text('Học đàn'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thêm nhóm con'));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Tạo danh mục chi Gia đình > Học đàn > ');
+    expect(h.chat,isEmpty);
+  });
   testWidgets('Chạm số dư mở chat, không tự gửi hay ghi đè nháp', (t) async {
     final b = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
         client: MockClient((r) async => http.Response('{}', 200)));
@@ -976,25 +1022,28 @@ void main() {
   });
   testWidgets('Danh mục: chọn đúng loại, soạn gộp và khôi phục mà chưa gửi', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
-    final b = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice());
+    final b = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
+        client: MockClient((r) async => http.Response(jsonEncode({'categories':[
+          {'name':'Quà','kind':'income','path':['Quà']},
+          {'name':'Quà','kind':'expense','path':['Quà'],'archived':true},
+        ]}), 200, headers: {'content-type':'application/json; charset=utf-8'})));
     await t.pumpWidget(AIChatApp(b));
     await t.pumpAndSettle();
     final h = t.state<AIChatHome>(find.byType(AIChatApp));
     h.update(() {
       h.active=true; h.tab=2; b.token='test'; b.userId='test-user';
-      b.data['preferences']={'categories':[
-        {'name':'Quà','kind':'income','id':'a'},
-        {'name':'Quà','kind':'expense','id':'b','archived':true},
-        {'name':'Quà cũ','kind':'expense','id':'c','archived':true,'mergedInto':'b'},
-      ]};
     });
+    await t.pumpAndSettle();
     h.categories();
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, 'Quà');
     await t.pumpAndSettle();
-    expect(find.widgetWithText(ListTile,'Quà'),findsNWidgets(2));
-    expect(find.text('Quà cũ'),findsNothing);
-    await t.tap(find.text('Thu').last);
+    expect(find.widgetWithText(ListTile,'Quà'),findsOneWidget);
+    expect(find.textContaining('Đã lưu trữ'),findsOneWidget);
+    await t.tap(find.text('Thu · 1'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Đã lưu trữ'),findsNothing);
+    await t.tap(find.widgetWithText(ListTile,'Quà'));
     await t.pumpAndSettle();
     await t.tap(find.text('Gộp vào nhóm khác'));
     await t.pumpAndSettle();
@@ -1002,9 +1051,9 @@ void main() {
     h.message.clear();
     h.categories();
     await t.pumpAndSettle();
-    await t.ensureVisible(find.textContaining('Chạm để khôi phục'));
+    await t.ensureVisible(find.textContaining('Khôi phục với Cú'));
     await t.pumpAndSettle();
-    await t.tap(find.textContaining('Chạm để khôi phục'));
+    await t.tap(find.textContaining('Khôi phục với Cú'));
     await t.pumpAndSettle();
     expect(h.message.text,'Khôi phục danh mục chi Quà');
     expect(h.chat,isEmpty);

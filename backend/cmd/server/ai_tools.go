@@ -1035,10 +1035,17 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if payment, ok := record.(finance.Payment); ok && call.Name == "record_debt_payment" {
 			args["principal"], args["interest"], args["fee"] = payment.Principal, payment.Interest, payment.Fee
 			args["date"] = payment.Date
-			for _, debt := range d.Debts {
+			snapshot := currentDebts(d, today)
+			for _, debt := range snapshot.Debts {
 				if debt.ID == payment.DebtID {
 					if call.target != "" && len(namedDebts(before, spendKey(debt.Name), true)) > 1 {
 						action.Preview = append(action.Preview, debt.Name+" · Ngày bắt đầu "+debt.CreatedAt+" · Gốc ban đầu "+vnd(debt.Original))
+					}
+					if call.target == "" {
+						action.Preview = append(action.Preview, debt.Name)
+					}
+					if progress := paymentProgress(debt, payment, snapshot.Payments); progress != "" {
+						action.Preview = append(action.Preview, progress)
 					}
 					action.Preview = append(action.Preview, "Dư gốc sau khi trả: "+vnd(debt.Balance))
 					if rate := debtRate(debt); rate != "" && (debt.Balance > 0 || debt.APR > 0) {

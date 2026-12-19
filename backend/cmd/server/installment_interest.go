@@ -522,6 +522,51 @@ func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]a
 }
 
 // Use only actual payment components, never the estimated rate or monthly minimum.
+// Use the selected period for obligations and the actual payment date for cash.
+// Only a contractual schedule can tell us what remains due for the period.
+func paymentProgress(v finance.Debt, payment finance.Payment, paid []finance.Payment) string {
+	period := payment.Period
+	if period == "" {
+		if v.FixedPlan == nil && len(v.Installments) == 0 {
+			return ""
+		}
+		period = payment.Date[:7]
+	}
+	label := "Kỳ " + period[5:] + "/" + period[:4]
+	if v.FixedPlan == nil && len(v.Installments) == 0 {
+		return label
+	}
+	month, _ := time.Parse("2006-01", period)
+	due := v.MonthlyDue(month, 0)
+	var total, left float64
+	for _, p := range paid {
+		if p.DebtID == v.ID && (p.Period == period || p.Period == "" && strings.HasPrefix(p.Date, period)) {
+			total += p.Principal + p.Interest + p.Fee
+		}
+	}
+	if v.FixedPlan != nil {
+		left = due - total
+	} else {
+		for _, row := range v.Installments {
+			if strings.HasPrefix(row.Date, period) {
+				left += finance.InstallmentRemaining(v, row, paid)
+			}
+		}
+	}
+	switch {
+	case due == 0:
+		return label + " · Ngoài lịch trả đã lưu"
+	case total > due:
+		return label + " · Vượt lịch " + vnd(total-due) + ", cần đối soát"
+	case left > due-total:
+		return label + " · Gốc, lãi hoặc phí lệch lịch, cần đối soát"
+	case left > 0:
+		return label + " · Còn " + vnd(left) + " theo lịch"
+	default:
+		return label + " · Đủ theo lịch"
+	}
+}
+
 func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) string {
 	if plan := debt.FixedPlan; plan != nil && plan.PriorPaid != nil && p.BeforePeriod(plan.FirstDueDate) {
 		return "Lịch mới của " + debt.Name + " bắt đầu ngày " + plan.FirstDueDate + ". Bạn trả trước cho kỳ tháng nào?"

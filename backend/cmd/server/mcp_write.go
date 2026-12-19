@@ -1753,13 +1753,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		result["debtReceipt"] = text
 	case "record_debt_payment":
 		payment := record.(finance.Payment)
-		for _, v := range next.Debts {
+		snapshot := currentDebts(next, today)
+		for _, v := range snapshot.Debts {
 			if v.ID == payment.DebtID {
 				result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\nGốc %s · Lãi %s · Phí %s\nDư gốc còn %s", v.Name, payment.Date, vnd(payment.Principal), vnd(payment.Interest), vnd(payment.Fee), vnd(v.Balance))
+				if progress := paymentProgress(v, payment, snapshot.Payments); progress != "" {
+					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + progress
+				}
 				if rate := debtRate(v); rate != "" && (v.Balance > 0 || v.APR > 0) {
 					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + rate
 				}
-				if summary := planSummary(v, paymentsByDebt(next.Payments)[v.ID]); summary != "" {
+				if summary := planSummary(v, paymentsByDebt(snapshot.Payments)[v.ID]); summary != "" {
 					result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + summary
 				}
 				break

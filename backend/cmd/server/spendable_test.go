@@ -149,6 +149,19 @@ func TestPriorInstallmentNeedsReconciliation(t *testing.T) {
 		if r.Spendable != nil || r.Forecast != nil || r.Due != 1.5e6 || !strings.Contains(r.question, "01/2027") || !strings.Contains(r.question, "700.000 ₫") {
 			t.Fatal(r)
 		}
+		snapshot := currentDebts(d, "2027-02-15")
+		if got := paymentProgress(snapshot.Debts[0], snapshot.Payments[0], snapshot.Payments); got != "Kỳ 01/2027 · Còn 700.000 ₫ theo lịch" {
+			t.Fatal(got)
+		}
+		if got := paymentProgress(d.Debts[0], d.Payments[1], d.Payments); got != "Kỳ 01/2027 · Đủ theo lịch" {
+			t.Fatal(got)
+		}
+		if !fixed {
+			mismatch := finance.Payment{DebtID: "a", Period: "2027-01", Principal: 1.6e6, Interest: 4e5}
+			if got := paymentProgress(debt, mismatch, []finance.Payment{mismatch}); !strings.Contains(got, "lệch lịch") {
+				t.Fatal(got)
+			}
+		}
 		prompt := monthlyReply(d, now, nil)
 		for answer, want := range map[string]string{"đã trả rồi": "thực trả", "mới trả một phần": "lãi và phí", "chưa": "700.000 ₫", "ko nhớ": "sao kê"} {
 			got := installmentFollowUp(d, now, prompt, answer)

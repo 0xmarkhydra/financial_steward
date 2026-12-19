@@ -3119,7 +3119,7 @@ extension Panels on Home {
                       ? 'Lịch không khớp kỳ tháng, chưa quy đổi %/năm.'
                       : 'Bình quân theo dư gốc đầu kỳ, không gồm phí. Kỳ đầu tính một tháng.'
                   : 'Ước tính theo dư nợ giảm dần, kỳ đầu sau một tháng.'
-                  '${numOf(plan['fees']) > 0 ? ' Phí phân bổ theo số tiền mỗi kỳ.' : ''}', 12, muted),
+                  '${numOf(plan['periodicFee']) > 0 ? ' Đã trừ phí cố định ${cash(numOf(plan['periodicFee']))}/kỳ.' : numOf(plan['fees']) > 0 ? ' Phí phân bổ theo số tiền mỗi kỳ.' : ''}', 12, muted),
           ],
           if (!isCard && rows.isEmpty && balance > 0 && monthlyInterest(x) > 0) ...[
             gap(8),

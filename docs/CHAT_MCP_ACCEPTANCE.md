@@ -46,7 +46,8 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 - Khi trả một phần theo bảng, chỉ khấu trừ đúng thành phần gốc/lãi/phí, kỳ sớm trước trong cùng tháng. Ví dụ trả 600.000 đ gốc cho kỳ 500.000 gốc + 80.000 lãi + 20.000 phí vẫn còn 100.000 đ lãi và phí.
 - Trước khi lưu: tên bên cho vay không lặp lại tên nợ, tách dư nợ và lịch trả. Không suy ra miễn lãi khi chưa có thông tin. Trả linh hoạt không tự đặt hạn. Chỉ trả lãi không hiện thêm một khoản tối thiểu trùng số tiền.
 - Sau khi lưu: biên nhận loại debt giữ dư gốc và điều khoản tại thời điểm ghi. Chạm để xem khoản nợ hiện tại theo ID. Mở lại lịch sử không biến đề xuất chưa xác nhận thành biên nhận.
-- Kiểm thử Shinhan 50 triệu, tối thiểu 2 triệu ngày 25, hủy không ghi; mở lại lịch sử thấy đúng trạng thái. Xóa giao dịch: hủy, xác nhận, hoàn tác đúng ID.
+- Shinhan 50 triệu, tối thiểu 2 triệu ngày 25: không suy ra 25 kỳ hoặc 0%/năm. Hỏi mức cố định, số kỳ còn lại, phí hoặc lãi suất hợp đồng. Nếu người dùng nói “lưu trước”, cho phép lưu và tính bổ sung từ thẻ nợ. Khi có đủ dữ liệu, thẻ xem trước hiện %/năm kể cả khi ẩn tiền. Hủy không ghi; mở lại lịch sử thấy đúng trạng thái.
+- Xóa giao dịch: hủy, xác nhận, hoàn tác đúng ID.
 
 ## MCP
 Flutter, ChatGPT, Claude và client MCP tương thích dùng chung domain service. Remote MCP qua HTTPS, OAuth theo client, scope đọc/ghi tách biệt, tenant từ token, không nhận user ID tùy ý. Tool contracts có schema rõ, record ID, revision, request key, receipt, error code; search trước khi sửa/xóa nếu chưa có ID. Retry không ghi trùng. Card payload có version/type/data; client không hỗ trợ UI dùng text ngắn, không giả định mọi client render card giống nhau.

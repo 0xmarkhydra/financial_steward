@@ -1825,7 +1825,7 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"groupId": g.ID, "round": round, "date": day.Format("2006-01-02"), "status": g.Status, "projection": phuongProjectRound(g, d.PhuongEntries, round)}, nil
+				return map[string]any{"groupId": g.ID, "round": round, "date": day.Format("2006-01-02"), "status": g.Status, "projection": phuongProjectRound(g, phuongThrough(d.PhuongEntries, time.Now().In(spendZone).Format(time.DateOnly)), round)}, nil
 			}
 		}
 		return nil, fmt.Errorf("phuong group not found")

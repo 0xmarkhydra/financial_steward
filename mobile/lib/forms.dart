@@ -1807,7 +1807,7 @@ extension Panels on Home {
     bool secret(String key) => const {'password', 'newPassword', 'repeatPassword'}.contains(key);
     bool amountField(String key) =>
         numbers.contains(key) &&
-        !const {'round', 'rounds', 'dueDay', 'apr'}.contains(key);
+        !const {'round', 'rounds', 'dueDay', 'apr', 'shareIndex'}.contains(key);
     var chosen = start ?? day;
     final v = <String, dynamic>{
       for (final k in fields.keys) k: initial?[k]?.toString() ?? '',
@@ -1982,6 +1982,7 @@ extension Panels on Home {
                                 'saved',
                                 'minimum',
                                 'minimumDue',
+                                'postPayoutIncrement', 'withheldContribution',
                                 'statementBalance',
                                 'rolloverFee',
                               ].contains(k) ||
@@ -2028,6 +2029,7 @@ extension Panels on Home {
   }
 
   static const numbers = {
+    'shareIndex', 'postPayoutIncrement', 'withheldContribution',
     'saved', 'target',
     'amount',
     'limit',
@@ -2429,12 +2431,12 @@ extension Panels on Home {
 
   void showEvent(Event e) {
     if (Navigator.canPop(page)) close();
+    if (e.kind == 'phuongGroups') {
+      phuongHistory(e.raw);
+      return;
+    }
     if (e.marker) {
-      if (e.kind == 'phuongGroups') {
-        module(e.kind);
-      } else {
-        manage(e.kind, e.raw);
-      }
+      manage(e.kind, e.raw);
       return;
     }
     final editable =
@@ -2484,7 +2486,7 @@ extension Panels on Home {
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
               txt(
-                '${localDate(e.day)} · ${(e.debt != null || e.loan != null) && e.day.compareTo(iso(b.today)) > 0
+                '${localDate(e.day)} · ${(e.debt != null || e.loan != null || e.kind == 'phuongEntries') && e.day.compareTo(iso(b.today)) > 0
                     ? "Ngày tương lai · Chưa tính vào sổ hôm nay"
                     : e.done
                     ? "Đã ghi nhận"
@@ -2573,7 +2575,10 @@ extension Panels on Home {
             }
           }));
         }),
-      if (editable || e.transfer || e.loan != null || e.debt != null)
+      if (e.kind == 'phuongEntries')
+        for (final g in b.items('phuongGroups').where((g) => g['id'] == e.raw['groupId']))
+          action('Sửa kỳ phường', Icons.edit_outlined, () => phuongEntry(g, e.raw['kind'], e.raw)),
+      if (editable || e.transfer || e.loan != null || e.debt != null || e.kind == 'phuongEntries')
         action(
           e.debt != null ? 'Xóa lần trả' : e.loan != null ? 'Xóa lần thu' : shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
           Icons.delete_outline,
@@ -3385,14 +3390,17 @@ extension Panels on Home {
     }
     final value = switch (k) {
       'receivables' => left(x),
-      'phuongGroups' => numOf(x['contribution']),
+      'phuongGroups' => b.phuongBase(x),
       _ => numOf(x['amount']),
     };
     final sub = switch (k) {
       'receivables' when (x['note'] ?? '').toString().startsWith('Chia hóa đơn · ') =>
         '${x["note"]} · ${localDate(x["date"])}',
       'receivables' => 'Cho vay ${localDate(x["date"])}',
-      'phuongGroups' => '${x["organizer"]} · ${x["rounds"]} kỳ',
+      'phuongGroups' => [
+        if ((x['organizer'] ?? '') != '') x['organizer'],
+        '${x["shareCount"] ?? 1} suất', '${x["rounds"]} kỳ',
+      ].join(' · '),
       _ => x['status'] == 'planned' ? 'Chờ xử lý' : 'Đã xử lý',
     };
     return ListTile(
@@ -3419,11 +3427,8 @@ extension Panels on Home {
         close();
         if (k == 'receivables') {
           loanHistory(x);
-        } else if (!b.demo && k != 'rollovers' && x['kind'] != 'card') {
-          sheet(name, [
-            action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_phuong_entry', x)),
-            action('Nhập thủ công', Icons.edit_outlined, () => manage(k, x)),
-          ]);
+        } else if (k == 'phuongGroups') {
+          phuongHistory(x);
         } else {
           manage(k, x);
         }
@@ -3903,6 +3908,80 @@ extension Panels on Home {
     );
   }
 
+  void phuongEntry(J g, String kind, [J? old]) {
+    final payout = kind == 'payout';
+    final shares = numOf(g['shareCount'] ?? 1);
+    final generation = b.sessionGeneration, revision = b.revision;
+    form(g['name'], {
+      'round': 'Kỳ',
+      'amount': payout ? 'Thực lĩnh sau khấu trừ' : 'Số tiền',
+      if (payout && shares > 1) 'shareIndex': 'Suất lĩnh (1–$shares)',
+      if (payout) 'withheldContribution': 'Tiền góp đã trừ khi lĩnh',
+      if (payout) 'postPayoutIncrement': 'Tăng mỗi kỳ sau khi lĩnh',
+    }, (v, t, data) {
+      if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Hãy chọn lại kỳ.';
+      if (iso(t).compareTo(iso(b.today)) > 0) throw 'Chỉ ghi tiền đã góp hoặc đã lĩnh.';
+      final round = numOf(v['round']);
+      if (round > g['rounds']) throw 'Kỳ vượt giới hạn.';
+      final rows = data['phuongEntries'] ??= <J>[];
+      final others = list(data, 'phuongEntries').where((e) => e['groupId'] == g['id'] && e['id'] != old?['id']);
+      var left = b.phuongBase(g);
+      for (final e in others) {
+        if (e['kind'] == 'payout') {
+          if (payout && (e['shareIndex'] ?? 1) == (v['shareIndex'] ?? 1)) throw 'Suất này đã lĩnh.';
+          if (e['round'] < round) left += numOf(e['postPayoutIncrement']);
+          if (e['round'] == round) left -= e['coversRound'] == true ? left : numOf(e['withheldContribution']);
+        } else if (e['round'] == round && e['kind'] == 'contribution') {
+          left -= numOf(e['amount']);
+        }
+      }
+      if (payout && numOf(v['shareIndex']) > shares) throw 'Suất vượt số lượng đã đăng ký.';
+      if (kind == 'contribution' && v['amount'] > left || payout && numOf(v['withheldContribution']) > math.max(0, left)) {
+        throw 'Kỳ $round còn phải góp ${cash(math.max(0, left))}.';
+      }
+      if (payout && old?['coversRound'] == true && v['withheldContribution'] != 0 && v['withheldContribution'] != left) {
+        throw 'Khoản lĩnh này đã trừ đủ tiền góp của kỳ.';
+      }
+      final changes = {...v, 'date': iso(t)};
+      if (old == null) {
+        rows.add({...changes, 'id': id(), 'groupId': g['id'], 'kind': kind, 'note': ''});
+      } else {
+        list(data, 'phuongEntries').singleWhere((e) => e['id'] == old['id']).addAll(changes);
+      }
+    }, start: old == null ? b.today : DateTime.parse(old['date']), initial: {
+      if (kind == 'contribution') 'amount': b.phuongBase(g),
+      if (payout) 'withheldContribution': 0,
+      if (payout) 'postPayoutIncrement': 0,
+      ...?old,
+    });
+  }
+
+  void phuongHistory(J g) {
+    final entries = b.items('phuongEntries').where((e) => e['groupId'] == g['id'])
+        .map(b.phuongEvent).toList()..sort((a, b) => b.day.compareTo(a.day));
+    final today = iso(b.today);
+    final paid = entries.where((e) => e.day.compareTo(today) <= 0);
+    final shares = g['shareCount'] ?? 1;
+    final open = g['status'] == 'active' || g['status'] == 'paused';
+    sheet(g['name'], [
+      txt('Góp ban đầu · $shares suất × ${cash(numOf(g["contribution"]))}', 13, muted),
+      fit('${cash(b.phuongBase(g))} / kỳ', 23, ink),
+      gap(),
+      for (final item in const {'contribution':'Đã góp', 'payout':'Đã lĩnh', 'fee':'Phí'}.entries)
+        row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)
+            .map((e) => e.value.abs()))), 15, ink, FontWeight.w600)),
+      if (open && !b.demo)
+        action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_phuong_entry', g)),
+      if (open) action('Nhập thủ công', Icons.edit_outlined, () => manage('phuongGroups', g)),
+      if (!open) txt(g['status'] == 'draft' ? 'Dây chưa kích hoạt' : 'Dây đã kết thúc', 14, muted),
+      for (final e in entries)
+        ListTile(contentPadding: EdgeInsets.zero, title: txt(e.name, 14, ink),
+          subtitle: txt(localDate(e.day) + (e.day.compareTo(today) > 0 ? ' · Chưa tính' : ''), 12, muted),
+          trailing: txt(signed(e.value), 14, e.value > 0 ? incomeColor : red),
+          onTap: () => showEvent(e)),
+    ]);
+  }
+
   void manage(String k, J x) {
     J item(J d) => list(d, k).firstWhere((y) => y['id'] == x['id']);
     switch (k) {
@@ -3915,28 +3994,11 @@ extension Panels on Home {
       case 'receivables':
         loanReceipt(x);
       case 'phuongGroups':
-        form(
-          x['name'],
-          {'round': 'Kỳ', 'amount': 'Số tiền'},
-          (v, t, d) {
-            if (v['round'] > x['rounds']) throw 'Kỳ vượt giới hạn.';
-            final kind =
-                {'Góp': 'contribution', 'Lĩnh': 'payout', 'Phí': 'fee'}[v
-                    .remove('kind')];
-            (d['phuongEntries'] ??= []).add({
-              ...v,
-              'date': iso(t),
-              'id': id(),
-              'groupId': x['id'],
-              'kind': kind,
-              'note': '',
-            });
-          },
-          options: {
-            'kind': ['Góp', 'Lĩnh', 'Phí'],
-          },
-          initial: {'amount': x['contribution']},
-        );
+        sheet(x['name'], [
+          action('Góp phường', Icons.edit_outlined, () => phuongEntry(x, 'contribution')),
+          action('Lĩnh phường', Icons.edit_outlined, () => phuongEntry(x, 'payout')),
+          action('Phí phường', Icons.edit_outlined, () => phuongEntry(x, 'fee')),
+        ]);
       case 'rollovers':
         sheet('Đáo hạn', [
           box(

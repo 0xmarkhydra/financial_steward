@@ -6,6 +6,30 @@ import (
 	"time"
 )
 
+func TestPhuongCashDateAndPrepayment(t *testing.T) {
+	d := finance.Empty()
+	inc, net := 50000.0, 900000.0
+	d.PhuongGroups = []finance.PhuongGroup{{ID: "group", Name: "Mai", Role: "member", Status: "active", StartDate: "2026-12-10", Cycle: "daily", Rounds: 3, Contribution: 100000, ShareCount: 2, PayoutPlans: []finance.PhuongPayoutPlan{{ShareIndex: 1, Round: 1, ExpectedNet: &net, ExpectedIncrement: &inc, CoversRound: true}}}}
+	d.PhuongEntries = []finance.PhuongEntry{
+		{ID: "1", GroupID: "group", Kind: "payout", Round: 1, ShareIndex: 1, Date: "2026-12-10", Amount: net, PostPayoutIncrement: &inc, CoversRound: true},
+		{ID: "2", GroupID: "group", Kind: "contribution", Round: 2, Date: "2026-12-09", Amount: 70000},
+		{ID: "3", GroupID: "group", Kind: "contribution", Round: 2, Date: "2026-12-11", Amount: 180000},
+	}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, spendZone)
+	rows := paymentSchedule(d, now, true)
+	if len(rows) != 3 || rows[0].Amount != net || rows[1].Amount != 180000 || rows[2].Amount != 250000 || monthlyPhuongCommitment(d, now) != 600000 {
+		t.Fatal(rows)
+	}
+	now = now.AddDate(0, 0, 2)
+	rows = paymentSchedule(d, now, true)
+	if len(rows) != 1 || rows[0].Amount != 250000 || monthlyPhuongCommitment(d, now) != 700000 {
+		t.Fatal(rows)
+	}
+}
+
 func TestDailyPhuongCommitmentsAndMCPBudget(t *testing.T) {
 	d := finance.Empty()
 	d.Preferences.MonthlyIncome = 10000000

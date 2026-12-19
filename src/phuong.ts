@@ -37,7 +37,11 @@ export function phuongProjectRound(data:FinanceData,g:PhuongGroup,round:number){
  return {confirmedGross,scenarioGross,actualRemaining,expectedIn,expectedOut:covered?0:Math.max(0,actualRemaining+scenarioGross-confirmedGross-withheld),uncertain,payouts};
 }
 export interface PhuongDue {id:string;groupId:string;round:number;kind:'contribution'|'payout';date:string;amount:number;days:number;}
+export function phuongThrough(data:FinanceData,asOf=localISO()):FinanceData{
+ return {...data,phuongEntries:data.phuongEntries?.filter(e=>e.date<=asOf)};
+}
 export function phuongDues(data:FinanceData,asOf=localISO()):PhuongDue[]{
+ data=phuongThrough(data,asOf);
  const dues:PhuongDue[]=[];
  for(const g of data.phuongGroups||[]){
   if(g.status!=='active')continue;
@@ -52,7 +56,8 @@ export function phuongDues(data:FinanceData,asOf=localISO()):PhuongDue[]{
  }
  return dues.sort((a,b)=>a.date.localeCompare(b.date)||a.round-b.round);
 }
-export function phuongMonthlyCommitment(data:FinanceData,month:string){
+export function phuongMonthlyCommitment(data:FinanceData,month:string,asOf=localISO()){
+ data=phuongThrough(data,asOf);
  let amount=0;
  for(const g of data.phuongGroups||[]){
   if(g.status!=='active')continue;
@@ -74,6 +79,7 @@ export function phuongTotals(data:FinanceData,group:PhuongGroup){
  return {contributed,received,fees,remainingNominal,withdrawnShares,remainingShares:(group.shareCount||1)-withdrawnShares,endDate:group.rounds&&group.startDate?phuongDate(group,group.rounds):null,netCash:received-contributed-fees};
 }
 export function phuongAssessment(data:FinanceData,asOf=localISO()){
+ data=phuongThrough(data,asOf);
  const due=phuongDues(data,asOf).filter(d=>d.kind==='contribution'&&d.days>=0&&d.days<=7);
  const obligations=total(due.map(d=>d.amount));
  const groups=(data.phuongGroups||[]).filter(g=>g.status==='active');

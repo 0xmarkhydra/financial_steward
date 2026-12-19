@@ -543,6 +543,7 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			upcoming = append(upcoming, mcpDeadline{Name: "Đáo hạn: " + name, Date: v.DueDate, Amount: v.Amount, Kind: "rollover"})
 		}
 	}
+	entries := phuongThrough(d.PhuongEntries, cutoff)
 	for _, g := range d.PhuongGroups {
 		if g.Status != "active" {
 			continue
@@ -559,7 +560,7 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			if date < start {
 				continue
 			}
-			projection := phuongProjectRound(g, d.PhuongEntries, round)
+			projection := phuongProjectRound(g, entries, round)
 			if projection.ExpectedOut > 0 {
 				upcoming = append(upcoming, mcpDeadline{Name: g.Name, Date: date, Amount: projection.ExpectedOut, Kind: "phuong_contribution"})
 			}

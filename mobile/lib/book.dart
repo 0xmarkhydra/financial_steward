@@ -1253,7 +1253,7 @@ class Book {
       final r = await api(
         'state',
         method: 'PUT',
-        body: {'data': copy, 'revision': revision},
+        body: {'data': copy, 'revision': revision, 'owner': userId},
       );
       if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
       revision = r['revision'];
@@ -1289,6 +1289,15 @@ class Book {
       }
     }
     return (paid: paid, balances: balances);
+  }
+
+  int phuongBase(J g) => numOf(g['contribution']) * max(1, numOf(g['shareCount']));
+
+  Event phuongEvent(J x) {
+    final label = x['kind'] == 'payout' ? 'Lĩnh' : x['kind'] == 'fee' ? 'Phí' : 'Góp';
+    final group = items('phuongGroups').where((g) => g['id'] == x['groupId']).firstOrNull;
+    return Event(x['date'], '$label ${group?["name"] ?? "phường"} · Kỳ ${x["round"]}',
+        numOf(x['amount']) * (x['kind'] == 'payout' ? 1 : -1), true, 'phuongEntries', x);
   }
 
   List<Event> events(DateTime month, {DateTime? asOf}) {
@@ -1332,15 +1341,9 @@ class Book {
     for (final x in payments.paid) {
       out.add(debtPaymentEvent(debts[x['debtId']], x));
     }
-    for (final x in items('phuongEntries')) {
-      final payout = x['kind'] == 'payout';
-      add(
-        x,
-        'phuongEntries',
-        payout ? 'Lĩnh phường' : x['kind'] == 'fee' ? 'Phí phường' : 'Góp phường',
-        x['date'],
-        numOf(x['amount']) * (payout ? 1 : -1),
-      );
+    final entries = items('phuongEntries').where((e) => e['date'].compareTo(cutoff) <= 0).toList();
+    for (final x in entries) {
+      out.add(phuongEvent(x));
     }
     for (final x in items('receivables')) {
       add(
@@ -1374,7 +1377,7 @@ class Book {
       'phuongGroups',
     ).where((g) => g['status'] == 'active')) {
       final anchor = DateTime.parse(g['startDate']);
-      final logs = items('phuongEntries').where((e) => e['groupId'] == g['id']);
+      final logs = entries.where((e) => e['groupId'] == g['id']);
       final dates = (g['monthlyDays'] as List? ?? []).cast<int>();
       final plans = list(g, 'payoutPlans').toList();
       if (plans.isEmpty && g['payoutRound'] != null) {
@@ -1395,7 +1398,7 @@ class Book {
         final offset = i - numOf(g['anchorRound'] ?? 1);
         final step = numOf(
           g['intervalDays'] ??
-              (g['cycle'] == 'daily'
+              (numOf(g['intervalMonths']) > 0 ? 0 : g['cycle'] == 'daily'
                   ? 1
                   : g['cycle'] == 'weekly'
                   ? 7
@@ -1422,7 +1425,7 @@ class Book {
                   min(anchor.day, DateTime(anchor.year, m + 1, 0).day),
                 );
         if (!iso(t).startsWith(prefix)) continue;
-        int amount = numOf(g['contribution']) * numOf(g['shareCount'] ?? 1);
+        int amount = phuongBase(g);
         bool covered = false;
         for (final e in logs) {
           if (e['kind'] == 'payout' && e['round'] < i) {

@@ -26,7 +26,8 @@ describe('phường ngày and conversational entry',()=>{
   expect(t.received).toBe(5000000);
   expect(t.remainingNominal).toBe(5800000);
   expect(phuongDues(d,'2026-10-15').find(x=>x.round===1&&x.kind==='contribution')).toBeUndefined();
-  expect(phuongDues(d,'2026-10-15').find(x=>x.round===12&&x.kind==='payout')).toBeUndefined();
+  expect(phuongDues(d,'2026-10-15').find(x=>x.round===12&&x.kind==='payout')).toBeDefined();
+  expect(phuongDues(d,'2026-10-26').find(x=>x.round===12&&x.kind==='payout')).toBeUndefined();
  });
  it('collects a phường ngày in one natural sentence, requests explicit confirmation',()=>{
   const input='Tôi chơi phường ngày, góp 200.000đ/ngày, 30 kỳ, bắt đầu ngày 15/10/2026, lĩnh kỳ 12';

@@ -1,6 +1,6 @@
 import type {FinanceData} from './types';
 import {money,debtPeriod,localISO,monthKey,total} from './finance';
-import {phuongDate,phuongProjectRound,phuongCycleLabel} from './phuong';
+import {phuongDate,phuongProjectRound,phuongCycleLabel,phuongThrough} from './phuong';
 import {installmentRemaining} from './debtCommand';
 import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 
@@ -32,7 +32,8 @@ const monthDue=(month:string,day:number)=>{
  * separately but excluded from the summed forecast when a minimum exists.
  * Rollover amount is NOT assumed to be outgoing cash.
  */
-export function financeCalendarEvents(data:FinanceData,month:string):CalendarEvent[]{
+export function financeCalendarEvents(data:FinanceData,month:string,asOf=localISO()):CalendarEvent[]{
+ data=phuongThrough(data,asOf);
  const events:CalendarEvent[]=[];
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return events;
  const push=(e:CalendarEvent)=>events.push(e);

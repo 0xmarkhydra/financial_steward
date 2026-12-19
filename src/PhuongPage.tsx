@@ -1,9 +1,10 @@
 import {CalendarClock,CheckCircle2,Coins,MessageCircle,ShieldAlert,Wallet} from 'lucide-react';
 import type {FinanceData} from './types';
 import {money} from './finance';
-import {phuongAssessment,phuongDate,phuongDues,phuongTotals,phuongCycleLabel,phuongRoundAmount,phuongPendingPlans} from './phuong';
+import {phuongAssessment,phuongDate,phuongDues,phuongTotals,phuongCycleLabel,phuongRoundAmount,phuongPendingPlans,phuongThrough} from './phuong';
 
 export default function PhuongPage({data,onChat}:{data:FinanceData;onChat:()=>void}){
+ data=phuongThrough(data);
  const groups=data.phuongGroups||[],dues=phuongDues(data),totals=phuongAssessment(data);
  return <><div className="page-heading"><div><div className="eyebrow">HỌ · HỤI · BIÊU · PHƯỜNG</div><h1>Quản lý dây phường</h1><p>Theo dõi số đã góp, kỳ được lĩnh, nghĩa vụ còn lại và lịch đến hạn. Không tự coi tiền lĩnh phường là thu nhập thường xuyên.</p></div><button className="btn primary" onClick={onChat}><MessageCircle size={16}/> Kể với Quản gia</button></div>
  <div className="stats-grid triple"><div className="stat-card"><div className="stat-line"><span>Dây đang tham gia</span><Coins size={20}/></div><strong>{totals.activeGroups}</strong><small>Không bao gồm dây đã đóng/dừng</small></div><div className="stat-card"><div className="stat-line"><span>Nghĩa vụ góp còn lại (danh nghĩa)</span><Wallet size={20}/></div><strong>{money(totals.totalOutstanding)}</strong><small>Giả định mỗi kỳ góp đủ, chưa tính điều chỉnh thỏa thuận</small></div><div className="stat-card"><div className="stat-line"><span>Góp sắp đến hạn trong 7 ngày</span><CalendarClock size={20}/></div><strong>{money(totals.obligations)}</strong><small>Không bao gồm tiền lĩnh dự kiến</small></div></div>

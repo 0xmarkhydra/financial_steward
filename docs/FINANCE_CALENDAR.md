@@ -16,6 +16,12 @@ Tab **Lịch tài chính** trong sidebar, thanh điều hướng điện thoại
 - Sửa theo ID khoản cho vay và ID lần thu, giữ ví nhận, không cho vượt gốc sau khi trừ các lần thu khác. Ngày thực thu từ ngày cho vay đến hôm nay. Khoản chia hóa đơn không tính lãi.
 - Xóa cần xác nhận, hiển thị dư gốc sau xóa và phần giảm thu nhập do lãi. Hủy không ghi. Sổ thay đổi thì phải chọn lại.
 
+### Góp và lĩnh phường
+
+- Mức góp ban đầu bằng số suất nhân tiền mỗi suất. Ví dụ hai suất 100.000 đồng, sau khi lĩnh tăng 50.000 đồng mỗi kỳ thì kỳ sau cần 250.000 đồng. Góp trước 70.000 đồng còn 180.000 đồng.
+- Mỗi lần lĩnh gắn với một suất. Tiền thực lĩnh đã trừ khoản giữ lại, không trừ thêm lần nữa khỏi ví. Tiền giữ lại giảm nghĩa vụ góp đúng kỳ. Ngày chuyển tiền quyết định khoản đã ghi có được tính đến hôm nay không.
+- Chạm dây phường hoặc một kỳ trên lịch để xem lịch sử, sửa hoặc xóa có xác nhận. Bản ghi cũ ngày tương lai có nhãn “Chưa tính”.
+
 ### Dữ liệu xuất hiện trong lịch
 
 - **Cần chi**: trả nợ tối thiểu theo kỳ (trừ các thanh toán đã ghi đúng kỳ), lãi dự kiến có ngày riêng, góp phường ngày/tuần/tháng chưa ghi đủ và lịch phải chi do người dùng đặt.

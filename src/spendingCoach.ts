@@ -47,7 +47,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const flexible=current.filter(t=>t.need!=='essential');
   const minimumDebt=total(data.debts.filter(d=>d.balance>0).map(d=>debtPeriod(data,d,month).due));
   const {monthlyIncome,essentials,reserve}=data.preferences;
-  const phuongCommitment=phuongMonthlyCommitment(data,month);
+  const phuongCommitment=phuongMonthlyCommitment(data,month,asOf);
   const configured=monthlyIncome>0;
   const monthlyLivingCap=Math.max(0,monthlyIncome-reserve-minimumDebt-phuongCommitment);
   const flexibleCap=Math.max(0,monthlyLivingCap-essentials);

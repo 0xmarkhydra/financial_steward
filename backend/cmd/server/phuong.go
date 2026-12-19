@@ -3,8 +3,17 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"slices"
 	"time"
 )
+
+func phuongThrough(entries []finance.PhuongEntry, cutoff string) []finance.PhuongEntry {
+	future := func(e finance.PhuongEntry) bool { return e.Date > cutoff }
+	if !slices.ContainsFunc(entries, future) {
+		return entries
+	}
+	return slices.DeleteFunc(slices.Clone(entries), future)
+}
 
 func phuongDate(g finance.PhuongGroup, round int, loc *time.Location) (time.Time, error) {
 	start, err := time.ParseInLocation("2006-01-02", g.StartDate, loc)
@@ -164,6 +173,7 @@ func phuongProjectRound(g finance.PhuongGroup, entries []finance.PhuongEntry, ro
 // Gross nominal commitment, including contributions covered at payout.
 func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
 	month := now.Format("2006-01")
+	entries := phuongThrough(d.PhuongEntries, now.Format(time.DateOnly))
 	amount := 0.0
 	for _, g := range d.PhuongGroups {
 		if g.Status != "active" {
@@ -179,7 +189,7 @@ func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
 				break
 			}
 			if dateMonth == month {
-				amount += phuongRoundAmount(g, d.PhuongEntries, round)
+				amount += phuongRoundAmount(g, entries, round)
 			}
 		}
 	}

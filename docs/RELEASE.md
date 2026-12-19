@@ -16,7 +16,8 @@
 - [ ] Migrate/backup PostgreSQL; giám sát, logs không chứa email/password/token/tài chính.
 - [ ] API HTTPS, cấu hình đúng `APP_ENV=production`, `DATABASE_URL`, `CORS_ORIGINS`.
 - [ ] Rate limit đủ mạnh và phân tán khi chạy nhiều instance (Redis hoặc API gateway).
-- [ ] Xác thực email, quên mật khẩu, reset password an toàn, session revocation, kiểm thử chống brute force.
+- [x] Đổi mật khẩu khi đã đăng nhập: giới hạn chung với xác nhận xóa, thu hồi phiên web, di động và quyền OAuth. Kiểm tra bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMobileRotation` trong `backend/`.
+- [ ] Xác thực email, quên mật khẩu, đặt lại bằng mã một lần, kiểm thử giới hạn gửi và nhập mã.
 - [ ] Thử riêng tư giữa 2 tài khoản: API không trả dữ liệu tài khoản khác.
 - [ ] Kiểm tra nhập dữ liệu, đối chiếu gốc-lãi-phí, xung đột đồng bộ và khôi phục backup.
 - [ ] Thiết kế quy trình xóa tài khoản và xóa dữ liệu lưu trong backup theo chính sách lưu trữ.

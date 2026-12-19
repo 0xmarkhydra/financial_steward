@@ -84,7 +84,12 @@ func TestMobileRotation(t *testing.T) {
 	refresh(401, last)
 	call(401, "GET", "me", field(legacy, "token"), "")
 	call(401, "POST", "auth/login", "", creds)
-	call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-002"}`)
+	fresh := call(200, "POST", "auth/login", "", `{"email":"session@example.invalid","password":"Test-Only-Password-002"}`)
+	for i := 0; i < 9; i++ {
+		call(403, "DELETE", "account", field(fresh, "token"), `{"password":"Test-Only-Password-001"}`)
+	}
+	call(429, "POST", "auth/password", field(fresh, "token"), `{"password":"wrong","newPassword":"Test-Only-Password-003"}`)
+	call(200, "GET", "me", field(fresh, "token"), "")
 	if err = db.QueryRow("SELECT EXISTS(SELECT FROM mcp_oauth_codes) OR EXISTS(SELECT FROM mcp_oauth_tokens)").Scan(&exists); err != nil || exists {
 		t.Fatal("old grants survived password change", err)
 	}

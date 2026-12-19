@@ -614,7 +614,7 @@ func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session
 		socialInput
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &in) {
+	if !decode(w, r, &in) || !a.throttle(w, r, "password:"+s.user.ID) {
 		return
 	}
 	var hash, provider, subject string
@@ -636,11 +636,17 @@ func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session
 			fail(w, 403, "Tài khoản xác nhận không khớp.")
 			return
 		}
-	} else if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	} else if len(in.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		fail(w, 403, "Mật khẩu xác nhận không chính xác.")
 		return
 	}
-	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM users WHERE id=$1", s.user.ID); err != nil {
+	// A concurrent password rotation invalidates the previous confirmation.
+	err = a.db.QueryRowContext(r.Context(), "DELETE FROM users WHERE id=$1 AND password_hash=$2 RETURNING id", s.user.ID, hash).Scan(&s.user.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 409, "Tài khoản đã thay đổi. Hãy đăng nhập lại để xác nhận.")
+		return
+	}
+	if err != nil {
 		fail(w, 500, "Không thể xóa tài khoản.")
 		return
 	}

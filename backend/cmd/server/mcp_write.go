@@ -110,7 +110,11 @@ func isMCPExtra(name string) bool {
 	return false
 }
 func validateExtra(name string, args map[string]any) error {
-	for _, t := range mcpExtraTools() {
+	tools := mcpExtraTools()
+	if isReminderTool(name) {
+		tools = reminderTools()
+	}
+	for _, t := range tools {
 		tool := t.(map[string]any)
 		if tool["name"] != name {
 			continue

@@ -609,9 +609,11 @@ extension Panels on Home {
         if (count > 0) ...[
           gap(4),
           txt(writers is int && writers >= 0 && writers <= count
-              ? '${count - writers} chỉ đọc · $writers được đọc và ghi'
+              ? 'Sổ thu chi: ${count - writers} chỉ đọc · $writers được đọc và ghi'
               : 'Chưa xác định được quyền ghi', 14, ink),
           gap(4),
+          if (status['reminderConnections'] case final int n)
+            txt('$n phiên được quản lý lời nhắc', 14, ink),
           txt('Gồm ChatGPT và các ứng dụng khác đã được cấp quyền.', 13, muted),
         ],
       ])),
@@ -629,7 +631,7 @@ extension Panels on Home {
           }
           if (current()) ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Đã sao chép địa chỉ kết nối.')));
         }), endpoint),
-        txt('Quyền ghi cho phép thay đổi sổ thu chi. Ứng dụng không thể chuyển tiền ngân hàng.', 13, muted),
+        txt('Quyền ghi cho phép thay đổi sổ thu chi, không chuyển tiền ngân hàng. Muốn đặt lịch từ ChatGPT, hãy cấp riêng quyền quản lý lời nhắc.', 13, muted),
       ] else
         txt('Địa chỉ kết nối chưa sẵn sàng. Thử lại sau nhé.', 14, muted),
       action('Cập nhật trạng thái', Icons.refresh_rounded, chatConnections),

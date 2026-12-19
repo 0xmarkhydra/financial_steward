@@ -96,10 +96,13 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		tools := append(mcpReadTools(), mcpExtraTools()...)
 		tools = append(tools, valuationTool())
 		tools = append(tools, spendTool())
+		tools = append(tools, reminderTools()...)
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
 			scopes := []string{oauthReadScope}
-			if isMCPExtra(tool["name"].(string)) && tool["name"] != "estimate_installment_interest" {
+			if isReminderTool(tool["name"].(string)) {
+				scopes = append(scopes, oauthReminderScope)
+			} else if isMCPExtra(tool["name"].(string)) && tool["name"] != "estimate_installment_interest" {
 				scopes = append(scopes, oauthWriteScope)
 			}
 			schemes := []any{map[string]any{"type": "oauth2", "scopes": scopes}}
@@ -124,6 +127,14 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Invalid params"}})
 			return
+		}
+		if isReminderTool(p.Name) {
+			if !oauthHasScope(s.scope, oauthReminderScope) {
+				result = mcpScopeChallenge(w, s.scope, oauthReminderScope)
+			} else {
+				result = a.mcpReminder(r.Context(), s, p.Name, p.Arguments)
+			}
+			break
 		}
 		if p.Name == "estimate_installment_interest" {
 			if err := validateExtra(p.Name, p.Arguments); err != nil {
@@ -157,7 +168,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		if isMCPExtra(p.Name) {
 			if !oauthHasScope(s.scope, oauthWriteScope) {
-				result = mcpScopeChallenge(w, s.scope)
+				result = mcpScopeChallenge(w, s.scope, oauthWriteScope)
 			} else {
 				output, err := a.mcpExtra(r.Context(), s.user.ID, p.Name, p.Arguments)
 				if err != nil {
@@ -206,15 +217,13 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 // ChatGPT's tool-level OAuth challenge is intentionally a JSON-RPC tool result.
 // A plain isError does not trigger linking. Also advertise the same challenge
 // in the HTTP header for clients that inspect it. Never change a token's scope here.
-func mcpScopeChallenge(w http.ResponseWriter, current string) any {
-	scopes := oauthReadScope + " " + oauthWriteScope
-	if oauthHasScope(current, oauthOfflineScope) {
-		scopes += " " + oauthOfflineScope
-	}
-	challenge := fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="%s", error_description="finance:write permission required; authorize read and write access"`, oauthOrigin(), scopes)
+func mcpScopeChallenge(w http.ResponseWriter, current, required string) any {
+	scopes := current + " " + required
+	message := required + " permission required"
+	challenge := fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="%s", error_description="%s"`, oauthOrigin(), scopes, message)
 	w.Header().Set("WWW-Authenticate", challenge)
 	w.Header().Set("Cache-Control", "no-store")
-	return map[string]any{"content": []any{map[string]any{"type": "text", "text": "finance:write permission required; authorize read and write access."}}, "isError": true, "_meta": map[string]any{"mcp/www_authenticate": []string{challenge}}}
+	return map[string]any{"content": []any{map[string]any{"type": "text", "text": message}}, "isError": true, "_meta": map[string]any{"mcp/www_authenticate": []string{challenge}}}
 }
 
 // mcpFinanceOutput uses Vietnam local calendar dates, not the server's UTC date.

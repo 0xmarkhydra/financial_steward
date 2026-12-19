@@ -187,15 +187,90 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if e := json.Unmarshal(rec.Body.Bytes(), &reply); e != nil || len(reply.Result.Content) != 1 {
 			return nil, &testMCPError{rec.Body.String()}
 		}
+		if reply.Result.IsError {
+			return nil, &testMCPError{reply.Result.Content[0].Text}
+		}
 		var out map[string]any
 		if e := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); e != nil {
 			return nil, e
 		}
-		if reply.Result.IsError {
-			return nil, &testMCPError{reply.Result.Content[0].Text}
-		}
 		return out, nil
 	}
+	t.Run("personal reminders share app records and require separate consent", func(t *testing.T) {
+		const list, create, update, remove = "list_personal_reminders", "create_personal_reminder", "update_personal_reminder", "delete_personal_reminder"
+		owner, tok := seed("calendar@example.invalid", oauthReadScope+" "+oauthReminderScope)
+		_, otherTok := seed("calendar2@example.invalid", oauthReadScope+" "+oauthReminderScope)
+		for _, token := range []string{read, write} {
+			if _, e := call(token, list, nil); e == nil || !strings.Contains(e.Error(), oauthReminderScope) {
+				t.Fatal("financial token read personal reminders", e)
+			}
+		}
+		run := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			out, e := call(tok, name, args)
+			if e != nil {
+				t.Fatal(e)
+			}
+			return out
+		}
+		confirm := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			args["confirmed"] = false
+			p := run(name, args)
+			if p["saved"] != false || p["previewToken"] == nil || name == remove && p["appliesTo"] == nil {
+				t.Fatal(p)
+			}
+			args["confirmed"] = true
+			args["previewToken"] = p["previewToken"]
+			args["previewExpires"] = p["previewExpires"]
+			return args
+		}
+		key, _ := id()
+		in := map[string]any{"title": "Trả thẻ", "dueAt": "2099-01-31T09:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh", "requestKey": key, "monthly": true, "confirmed": true}
+		if _, e := call(tok, create, in); e == nil {
+			t.Fatal("no preview")
+		}
+		confirm(create, in)
+		if len(run(list, nil)["reminders"].([]any)) != 0 {
+			t.Fatal("preview saved")
+		}
+		bad := maps.Clone(in)
+		bad["title"] = "Khác"
+		if _, e := call(tok, create, bad); e == nil {
+			t.Fatal("changed after preview")
+		}
+		first := run(create, in)["reminder"].(map[string]any)
+		if first["monthly"] != true || run(create, in)["reminder"].(map[string]any)["id"] != first["id"] {
+			t.Fatal("duplicate or recurrence lost")
+		}
+		id := first["id"].(string)
+		rec := httptest.NewRecorder()
+		a.listReminders(rec, httptest.NewRequest("GET", "/api/v1/reminders", nil), session{user: user{ID: owner}})
+		if strings.Count(rec.Body.String(), id) != 1 {
+			t.Fatal(rec.Body.String())
+		}
+		if _, e := call(otherTok, remove, map[string]any{"id": id, "confirmed": false}); e == nil {
+			t.Fatal("cross-account preview")
+		}
+		del := confirm(remove, map[string]any{"id": id})
+		change := confirm(update, map[string]any{"id": id, "title": "Trả thẻ mới", "dueAt": "2099-01-31T10:30:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"})
+		after := run(update, change)["reminder"].(map[string]any)
+		if after["monthly"] != true || after["revision"] != 2.0 {
+			t.Fatal(after)
+		}
+		if _, e := call(tok, remove, del); e == nil {
+			t.Fatal("stale delete")
+		}
+		if run(remove, confirm(remove, map[string]any{"id": id}))["deleted"] != true {
+			t.Fatal("not deleted")
+		}
+		if _, e := call(tok, create, in); e == nil {
+			t.Fatal("recreated deleted reminder")
+		}
+		if len(run(list, nil)["reminders"].([]any)) != 0 {
+			t.Fatal("unexpected reminder")
+		}
+	})
 	args := map[string]any{"borrower": "Test borrower", "amount": 3000000, "requestKey": "same-key"}
 	if _, e := call(read, "record_loan_given", args); e == nil {
 		t.Fatal("read-only token write allowed")

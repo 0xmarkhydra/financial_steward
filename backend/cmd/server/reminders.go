@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -65,16 +66,28 @@ func validateReminder(title *string, dueAt, timeZone string) (time.Time, bool) {
 	return when, actual == expected
 }
 
+func reminderFailure(status int, message string) (int, map[string]any) {
+	return status, map[string]any{"error": message}
+}
+
 func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s session) {
 	var in reminderInput
 	if !decode(w, r, &in) {
 		return
 	}
-	when, ok := validateReminder(&in.Title, in.DueAt, in.TimeZone)
+	status, out := a.saveReminder(r.Context(), s.user.ID, in)
+	response(w, status, out)
+}
+
+func validReminderKey(key string) bool {
+	return validReminderUUID(key) && key[14] == '4' && strings.ContainsRune("89ab", rune(key[19]))
+}
+
+func (a *server) saveReminder(ctx context.Context, owner string, in reminderInput) (int, map[string]any) {
 	in.RequestKey = strings.ToLower(in.RequestKey)
-	if !ok || (in.Monthly && in.TimeZone != "Asia/Ho_Chi_Minh") || !validReminderUUID(in.RequestKey) || in.RequestKey[14] != '4' || !strings.ContainsRune("89ab", rune(in.RequestKey[19])) {
-		fail(w, 400, "Lời nhắc không hợp lệ.")
-		return
+	when, ok := validateReminder(&in.Title, in.DueAt, in.TimeZone)
+	if !ok || in.Monthly && in.TimeZone != "Asia/Ho_Chi_Minh" || !validReminderKey(in.RequestKey) {
+		return reminderFailure(400, "Lời nhắc không hợp lệ.")
 	}
 	payload, err := json.Marshal(struct {
 		Title    string    `json:"title"`
@@ -83,88 +96,73 @@ func (a *server) createReminder(w http.ResponseWriter, r *http.Request, s sessio
 		Monthly  bool      `json:"monthly,omitempty"`
 	}{in.Title, when.UTC(), in.TimeZone, in.Monthly})
 	if err != nil {
-		fail(w, 500, "Không thể tạo lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể tạo lời nhắc.")
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(payload))
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		fail(w, 500, "Không thể tạo lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể tạo lời nhắc.")
 	}
 	defer tx.Rollback()
 	var userID string
-	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM users WHERE id=$1 FOR UPDATE", s.user.ID).Scan(&userID); err != nil {
-		fail(w, 500, "Không thể tạo lời nhắc.")
-		return
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", owner).Scan(&userID); err != nil {
+		return reminderFailure(500, "Không thể tạo lời nhắc.")
 	}
 	var storedFingerprint sql.NullString
 	var reminderID string
-	err = tx.QueryRowContext(r.Context(), `SELECT fingerprint,reminder_id FROM reminder_requests WHERE user_id=$1 AND request_key=$2`, userID, in.RequestKey).
+	err = tx.QueryRowContext(ctx, `SELECT fingerprint,reminder_id FROM reminder_requests WHERE user_id=$1 AND request_key=$2`, userID, in.RequestKey).
 		Scan(&storedFingerprint, &reminderID)
 	if err == nil {
 		if !storedFingerprint.Valid {
 			var exists bool
-			if err = tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM reminders WHERE user_id=$1 AND id=$2)`, userID, reminderID).Scan(&exists); err != nil {
-				fail(w, 500, "Không thể kiểm tra lời nhắc.")
+			if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM reminders WHERE user_id=$1 AND id=$2)`, userID, reminderID).Scan(&exists); err != nil {
+				return reminderFailure(500, "Không thể kiểm tra lời nhắc.")
 			} else if exists {
-				fail(w, 409, "Lời nhắc đã thay đổi. Hãy tải lại.")
+				return reminderFailure(409, "Lời nhắc đã thay đổi. Hãy tải lại.")
 			} else {
-				fail(w, 410, "Lời nhắc đã bị xóa.")
+				return reminderFailure(410, "Lời nhắc đã bị xóa.")
 			}
-			return
 		}
 		if storedFingerprint.String != fingerprint {
-			fail(w, 409, "Mã yêu cầu đã được dùng cho lời nhắc khác.")
-			return
+			return reminderFailure(409, "Mã yêu cầu đã được dùng cho lời nhắc khác.")
 		}
 		var result reminder
-		result, err = readReminder(tx.QueryRowContext(r.Context(), `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders WHERE user_id=$1 AND id=$2`, userID, reminderID))
+		result, err = readReminder(tx.QueryRowContext(ctx, `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders WHERE user_id=$1 AND id=$2`, userID, reminderID))
 		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 410, "Lời nhắc đã bị xóa.")
-			return
+			return reminderFailure(410, "Lời nhắc đã bị xóa.")
 		}
 		if err != nil {
-			fail(w, 500, "Không thể tải lời nhắc.")
-			return
+			return reminderFailure(500, "Không thể tải lời nhắc.")
 		}
 		if err = tx.Commit(); err != nil {
-			fail(w, 500, "Không thể tải lời nhắc.")
-			return
+			return reminderFailure(500, "Không thể tải lời nhắc.")
 		}
-		response(w, 200, map[string]any{"reminder": result})
-		return
+		return 200, map[string]any{"reminder": result}
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		fail(w, 500, "Không thể kiểm tra lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể kiểm tra lời nhắc.")
 	}
 	reminderID, err = id()
 	if err != nil {
-		fail(w, 500, "Không thể tạo lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể tạo lời nhắc.")
 	}
 	var result reminder
-	result, err = readReminder(tx.QueryRowContext(r.Context(), `INSERT INTO reminders (id,user_id,title,due_at,time_zone,monthly)
+	result, err = readReminder(tx.QueryRowContext(ctx, `INSERT INTO reminders (id,user_id,title,due_at,time_zone,monthly)
 		SELECT $1,$2,$3,$4,$5,$6 WHERE $4::timestamptz > clock_timestamp()
-		RETURNING id,title,due_at,time_zone,revision,monthly`, reminderID, s.user.ID, in.Title, when, in.TimeZone, in.Monthly))
+		RETURNING id,title,due_at,time_zone,revision,monthly`, reminderID, owner, in.Title, when, in.TimeZone, in.Monthly))
 	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, 400, "Thời gian lời nhắc phải ở trong tương lai.")
-		return
+		return reminderFailure(400, "Thời gian lời nhắc phải ở trong tương lai.")
 	}
 	if err != nil {
-		fail(w, 500, "Không thể lưu lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể lưu lời nhắc.")
 	}
-	if _, err = tx.ExecContext(r.Context(), `INSERT INTO reminder_requests(user_id,request_key,fingerprint,reminder_id) VALUES($1,$2,$3,$4)`, userID, in.RequestKey, fingerprint, reminderID); err != nil {
-		fail(w, 500, "Không thể lưu lời nhắc.")
-		return
+	if _, err = tx.ExecContext(ctx, `INSERT INTO reminder_requests(user_id,request_key,fingerprint,reminder_id) VALUES($1,$2,$3,$4)`, userID, in.RequestKey, fingerprint, reminderID); err != nil {
+		return reminderFailure(500, "Không thể lưu lời nhắc.")
 	}
 	if err = tx.Commit(); err != nil {
-		fail(w, 500, "Không thể lưu lời nhắc. Hãy thử lại với cùng mã yêu cầu.")
-		return
+		return reminderFailure(500, "Không thể lưu lời nhắc. Hãy thử lại với cùng mã yêu cầu.")
 	}
-	response(w, 201, map[string]any{"reminder": result})
+	return 201, map[string]any{"reminder": result}
 }
 
 func (a *server) listReminders(w http.ResponseWriter, r *http.Request, s session) {
@@ -192,32 +190,34 @@ func (a *server) listReminders(w http.ResponseWriter, r *http.Request, s session
 		}
 		cursor = values[0]
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders
-		WHERE user_id=$1 AND id>$2 ORDER BY id LIMIT $3`, s.user.ID, cursor, limit+1)
+	status, out := a.reminderPage(r.Context(), s.user.ID, cursor, limit)
+	response(w, status, out)
+}
+
+func (a *server) reminderPage(ctx context.Context, owner string, cursor string, limit int) (int, map[string]any) {
+	rows, err := a.db.QueryContext(ctx, `SELECT id,title,due_at,time_zone,revision,monthly FROM reminders
+		WHERE user_id=$1 AND id>$2 ORDER BY id LIMIT $3`, owner, cursor, limit+1)
 	if err != nil {
-		fail(w, 500, "Không thể tải lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể tải lời nhắc.")
 	}
 	defer rows.Close()
 	items := make([]reminder, 0)
 	for rows.Next() {
 		item, err := readReminder(rows)
 		if err != nil {
-			fail(w, 500, "Không thể tải lời nhắc.")
-			return
+			return reminderFailure(500, "Không thể tải lời nhắc.")
 		}
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
-		fail(w, 500, "Không thể tải lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể tải lời nhắc.")
 	}
 	var nextCursor any
 	if len(items) > limit {
 		items = items[:limit]
 		nextCursor = items[len(items)-1].ID
 	}
-	response(w, 200, map[string]any{"reminders": items, "nextCursor": nextCursor})
+	return 200, map[string]any{"reminders": items, "nextCursor": nextCursor}
 }
 
 func (a *server) reminderNotificationSnapshot(w http.ResponseWriter, r *http.Request, s session) {
@@ -312,16 +312,23 @@ func (a *server) getReminder(w http.ResponseWriter, r *http.Request, s session) 
 	response(w, 200, map[string]any{"reminder": item})
 }
 
-func (a *server) reminderChangeConflict(w http.ResponseWriter, r *http.Request, s session, id string) {
+func (a *server) reminderChangeConflict(ctx context.Context, owner, id string) (int, map[string]any) {
 	var revision int64
-	err := a.db.QueryRowContext(r.Context(), `SELECT revision FROM reminders WHERE user_id=$1 AND id=$2`, s.user.ID, id).Scan(&revision)
+	err := a.db.QueryRowContext(ctx, `SELECT revision FROM reminders WHERE user_id=$1 AND id=$2`, owner, id).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, 404, "Không tìm thấy lời nhắc.")
+		return reminderFailure(404, "Không tìm thấy lời nhắc.")
 	} else if err != nil {
-		fail(w, 500, "Không thể kiểm tra lời nhắc.")
+		return reminderFailure(500, "Không thể kiểm tra lời nhắc.")
 	} else {
-		fail(w, 409, "Lời nhắc đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+		return reminderFailure(409, "Lời nhắc đã thay đổi. Hãy tải lại trước khi tiếp tục.")
 	}
+}
+
+type reminderEdit struct {
+	Title    string `json:"title"`
+	DueAt    string `json:"dueAt"`
+	TimeZone string `json:"timeZone"`
+	Revision int64  `json:"revision"`
 }
 
 func (a *server) updateReminder(w http.ResponseWriter, r *http.Request, s session) {
@@ -330,69 +337,61 @@ func (a *server) updateReminder(w http.ResponseWriter, r *http.Request, s sessio
 		fail(w, 404, "Không tìm thấy lời nhắc.")
 		return
 	}
-	var in struct {
-		Title    string `json:"title"`
-		DueAt    string `json:"dueAt"`
-		TimeZone string `json:"timeZone"`
-		Revision int64  `json:"revision"`
-	}
+	var in reminderEdit
 	if !decode(w, r, &in) {
 		return
 	}
+	status, out := a.changeReminder(r.Context(), s.user.ID, id, in)
+	response(w, status, out)
+}
+
+func (a *server) changeReminder(ctx context.Context, owner string, id string, in reminderEdit) (int, map[string]any) {
 	when, ok := validateReminder(&in.Title, in.DueAt, in.TimeZone)
 	if !ok || in.Revision < 1 {
-		fail(w, 400, "Lời nhắc không hợp lệ.")
-		return
+		return reminderFailure(400, "Lời nhắc không hợp lệ.")
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		fail(w, 500, "Không thể cập nhật lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
 	defer tx.Rollback()
 	var userID string
-	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM users WHERE id=$1 FOR UPDATE", s.user.ID).Scan(&userID); err != nil {
-		fail(w, 500, "Không thể cập nhật lời nhắc.")
-		return
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", owner).Scan(&userID); err != nil {
+		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
-	item, err := readReminder(tx.QueryRowContext(r.Context(), `UPDATE reminders SET title=$4,due_at=$5,time_zone=$6,revision=revision+1
+	item, err := readReminder(tx.QueryRowContext(ctx, `UPDATE reminders SET title=$4,due_at=$5,time_zone=$6,revision=revision+1
 		WHERE user_id=$1 AND id=$2 AND revision=$3 AND (NOT monthly OR $6='Asia/Ho_Chi_Minh') AND $5::timestamptz > clock_timestamp()
 		RETURNING id,title,due_at,time_zone,revision,monthly`,
 		userID, id, in.Revision, in.Title, when, in.TimeZone))
 	if errors.Is(err, sql.ErrNoRows) {
 		var revision int64
-		err = tx.QueryRowContext(r.Context(), `SELECT revision FROM reminders WHERE user_id=$1 AND id=$2`, userID, id).Scan(&revision)
+		err = tx.QueryRowContext(ctx, `SELECT revision FROM reminders WHERE user_id=$1 AND id=$2`, userID, id).Scan(&revision)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			fail(w, 404, "Không tìm thấy lời nhắc.")
+			return reminderFailure(404, "Không tìm thấy lời nhắc.")
 		case err != nil:
-			fail(w, 500, "Không thể kiểm tra lời nhắc.")
+			return reminderFailure(500, "Không thể kiểm tra lời nhắc.")
 		case revision != in.Revision:
-			fail(w, 409, "Lời nhắc đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+			return reminderFailure(409, "Lời nhắc đã thay đổi. Hãy tải lại trước khi tiếp tục.")
 		default:
-			fail(w, 400, "Thời gian lời nhắc phải ở trong tương lai.")
+			return reminderFailure(400, "Thời gian lời nhắc phải ở trong tương lai.")
 		}
-		return
 	}
 	if err != nil {
-		fail(w, 500, "Không thể cập nhật lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
-	result, err := tx.ExecContext(r.Context(), `UPDATE reminder_requests SET fingerprint=NULL WHERE user_id=$1 AND reminder_id=$2`, userID, id)
+	result, err := tx.ExecContext(ctx, `UPDATE reminder_requests SET fingerprint=NULL WHERE user_id=$1 AND reminder_id=$2`, userID, id)
 	if err != nil {
-		fail(w, 500, "Không thể cập nhật lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
 	count, err := result.RowsAffected()
 	if err != nil || count != 1 {
-		fail(w, 500, "Không thể cập nhật lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
 	if err = tx.Commit(); err != nil {
-		fail(w, 500, "Không thể xác nhận cập nhật. Hãy tải lại.")
-		return
+		return reminderFailure(500, "Không thể xác nhận cập nhật. Hãy tải lại.")
 	}
-	response(w, 200, map[string]any{"reminder": item})
+	return 200, map[string]any{"reminder": item}
 }
 
 func (a *server) deleteReminder(w http.ResponseWriter, r *http.Request, s session) {
@@ -407,45 +406,42 @@ func (a *server) deleteReminder(w http.ResponseWriter, r *http.Request, s sessio
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Revision < 1 {
-		fail(w, 400, "Phiên bản lời nhắc không hợp lệ.")
-		return
+	status, out := a.removeReminder(r.Context(), s.user.ID, id, in.Revision)
+	response(w, status, out)
+}
+
+func (a *server) removeReminder(ctx context.Context, owner string, id string, revision int64) (int, map[string]any) {
+	if revision < 1 {
+		return reminderFailure(400, "Phiên bản lời nhắc không hợp lệ.")
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		fail(w, 500, "Không thể xóa lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể xóa lời nhắc.")
 	}
 	defer tx.Rollback()
 	var userID string
-	if err = tx.QueryRowContext(r.Context(), "SELECT id FROM users WHERE id=$1 FOR UPDATE", s.user.ID).Scan(&userID); err != nil {
-		fail(w, 500, "Không thể xóa lời nhắc.")
-		return
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", owner).Scan(&userID); err != nil {
+		return reminderFailure(500, "Không thể xóa lời nhắc.")
 	}
 	var deletedID string
-	err = tx.QueryRowContext(r.Context(), `DELETE FROM reminders WHERE user_id=$1 AND id=$2 AND revision=$3 RETURNING id`, userID, id, in.Revision).Scan(&deletedID)
+	err = tx.QueryRowContext(ctx, `DELETE FROM reminders WHERE user_id=$1 AND id=$2 AND revision=$3 RETURNING id`, userID, id, revision).Scan(&deletedID)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = tx.Rollback()
-		a.reminderChangeConflict(w, r, s, id)
-		return
+		return a.reminderChangeConflict(ctx, owner, id)
 	}
 	if err != nil {
-		fail(w, 500, "Không thể xóa lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể xóa lời nhắc.")
 	}
-	result, err := tx.ExecContext(r.Context(), `UPDATE reminder_requests SET fingerprint=NULL WHERE user_id=$1 AND reminder_id=$2`, userID, deletedID)
+	result, err := tx.ExecContext(ctx, `UPDATE reminder_requests SET fingerprint=NULL WHERE user_id=$1 AND reminder_id=$2`, userID, deletedID)
 	if err != nil {
-		fail(w, 500, "Không thể xóa lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể xóa lời nhắc.")
 	}
 	count, err := result.RowsAffected()
 	if err != nil || count != 1 {
-		fail(w, 500, "Không thể xóa lời nhắc.")
-		return
+		return reminderFailure(500, "Không thể xóa lời nhắc.")
 	}
 	if err = tx.Commit(); err != nil {
-		fail(w, 500, "Không thể xác nhận lời nhắc đã xóa. Hãy tải lại.")
-		return
+		return reminderFailure(500, "Không thể xác nhận lời nhắc đã xóa. Hãy tải lại.")
 	}
-	response(w, 200, map[string]bool{"deleted": true})
+	return 200, map[string]any{"deleted": true}
 }

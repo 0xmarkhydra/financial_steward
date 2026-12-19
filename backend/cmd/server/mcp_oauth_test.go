@@ -207,7 +207,7 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
 		t.Fatal(err)
 	}
-	if len(reply.Result.Tools) != 47 || reply.Result.Tools[46].Name != "query_spending" {
+	if len(reply.Result.Tools) != 51 || reply.Result.Tools[46].Name != "query_spending" {
 		t.Fatal(len(reply.Result.Tools))
 	}
 	for _, tool := range reply.Result.Tools {
@@ -215,6 +215,9 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 			t.Fatal(tool.Name, "missing auth metadata")
 		}
 		scopes := strings.Join(tool.SecuritySchemes[0].Scopes, " ")
+		if oauthHasScope(scopes, oauthReminderScope) != (strings.HasSuffix(tool.Name, "_personal_reminder") || tool.Name == "list_personal_reminders") {
+			t.Fatal(tool.Name, scopes)
+		}
 		if !oauthHasScope(scopes, oauthReadScope) || oauthHasScope(scopes, oauthWriteScope) != (isMCPExtra(tool.Name) && tool.Name != "estimate_installment_interest") {
 			t.Fatal(tool.Name, scopes)
 		}

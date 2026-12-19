@@ -24,7 +24,7 @@
 - Chuyển giữa ví của mình: `record_transfer` ghi một sự kiện, `amount` là tiền đến ví nhận, `fee` là phí trả thêm. `accountChanges` ghi thay đổi từng ví, không phải số dư. Tra cứu bằng `list_financial_records` với `kind=transfer`. Không thực hiện chuyển tiền ngân hàng.
 - Hoàn tiền: `record_refund` liên kết khoản chi qua `transactionId`. Thu hồi cho vay: `record_loan_repayment` tách `amount` (gốc) và `interest` (thu nhập lãi). Không ghi thêm giao dịch thu cho hai trường hợp này.
 - Rollover planner: track due dates, fees, funding sources and status. Completing a rollover does NOT change principal automatically.
-- `POST /mcp`: `finance:read` cho phép dùng 7 công cụ trong `mcpReadTools`, tra cứu chi tiêu, định giá tài sản và ước tính lãi trả góp. Các công cụ mở rộng khác cần thêm `finance:write`, kể cả một số truy vấn chi tiết.
+- `POST /mcp`: `finance:read` cho phép dùng 7 công cụ trong `mcpReadTools`, tra cứu chi tiêu, định giá tài sản và ước tính lãi trả góp. Bốn công cụ lời nhắc cá nhân yêu cầu riêng `reminders:manage`. Các công cụ tài chính mở rộng khác cần thêm `finance:write`, kể cả một số truy vấn chi tiết.
 
 ## Kết nối ChatGPT
 Trong Flutter (web, iOS, Android), đăng nhập rồi mở Cài đặt → Kết nối ChatGPT. Chỉ sao chép URL công khai. Không gửi token ứng dụng cho ChatGPT. Trên ChatGPT web, nếu tài khoản được tạo ứng dụng, dùng URL đó và OAuth. Kiểm tra quyền trước khi đồng ý. Xem [hướng dẫn ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
@@ -34,7 +34,9 @@ Cập nhật trạng thái để xem số phiên OAuth còn hiệu lực (kể c
 Kiểm thử PostgreSQL cục bộ: trong `backend`, chạy `MCP_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMCPPostgresIntegration`. Chỉ chạy `SMOKE_ALLOW_OAUTH_CLIENT=1 npm run smoke:staging` khi được phép tạo OAuth client tồn tại lâu dài trên staging. Script cố xóa tài khoản thử, không xóa client. Cần kiểm tra riêng ngay trong ChatGPT để xác nhận tích hợp.
 
 ## Notifications
-The agent currently calculates warnings on screen only. Server-side scheduled checks, notification delivery, push permissions, deduplication and notification history remain TODO.
+Cấp riêng quyền quản lý lời nhắc trên trang OAuth. `list_personal_reminders`: 25 mục mỗi trang, tiếp tục theo `nextCursor`; mốc của lịch tháng là kỳ đầu. `create_personal_reminder`, `update_personal_reminder`, `delete_personal_reminder`: gọi với `confirmed=false`, hiển thị lịch và phạm vi thay đổi, chờ người dùng xác nhận rồi gửi cùng tham số với `confirmed=true`, `previewToken` và `previewExpires`. Xem trước có hiệu lực 5 phút theo tài khoản, phiên, nội dung và phiên bản. Giữ nguyên `requestKey` UUID v4 khi thử lại lệnh tạo. Không ghi giao dịch.
+
+Mở Cú trên iPhone để đồng bộ lịch thông báo cục bộ khi đã cấp quyền. API trả tối đa 50 lần sắp tới, tối đa 12 lần mỗi lịch tháng. Lưu lịch không bảo đảm đã phát thông báo. Chưa có worker APNs chạy trên máy chủ.
 
 ## Data safety
 MCP can write financial records with expanded consent but cannot perform a bank transfer. The financial numbers are estimates from user-entered records. Never request card PAN, CVV, bank password or OTP.

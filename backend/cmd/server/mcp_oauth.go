@@ -20,6 +20,7 @@ import (
 )
 
 const oauthReadScope = "finance:read"
+const oauthReminderScope = "reminders:manage"
 const oauthWriteScope = "finance:write"
 const oauthOfflineScope = "offline_access"
 const oauthAccessTTL = 15 * time.Minute
@@ -53,12 +54,12 @@ func oauthHash(raw string) string {
 func oauthRandom() (string, error) { raw, _, err := token(); return raw, err }
 func oauthValidScope(raw string) bool {
 	fields := strings.Fields(raw)
-	if len(fields) < 1 || len(fields) > 3 {
+	if len(fields) < 1 || len(fields) > 4 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, item := range fields {
-		if seen[item] || item != oauthReadScope && item != oauthOfflineScope && item != oauthWriteScope {
+		if seen[item] || item != oauthReadScope && item != oauthOfflineScope && item != oauthWriteScope && item != oauthReminderScope {
 			return false
 		}
 		seen[item] = true
@@ -120,7 +121,7 @@ func (a *server) protectedMetadata(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 503, "mcp_oauth_not_configured")
 		return
 	}
-	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope, oauthWriteScope, oauthOfflineScope}})
+	oauthJson(w, 200, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}, "scopes_supported": []string{oauthReadScope, oauthWriteScope, oauthOfflineScope, oauthReminderScope}})
 }
 func (a *server) authServerMetadata(w http.ResponseWriter, r *http.Request) {
 	origin := oauthOrigin()
@@ -131,7 +132,7 @@ func (a *server) authServerMetadata(w http.ResponseWriter, r *http.Request) {
 	oauthJson(w, 200, map[string]any{
 		"issuer": origin, "authorization_endpoint": origin + "/oauth/authorize",
 		"token_endpoint": origin + "/oauth/token", "registration_endpoint": origin + "/oauth/register",
-		"scopes_supported":                               []string{oauthReadScope, oauthWriteScope, oauthOfflineScope},
+		"scopes_supported":                               []string{oauthReadScope, oauthWriteScope, oauthOfflineScope, oauthReminderScope},
 		"response_types_supported":                       []string{"code"},
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
@@ -247,8 +248,9 @@ small{color:#9b5a3a}ul{font-size:13px;line-height:1.7;color:#526d7b}</style></he
 <input type="hidden" name="web_account" value="{{.Account}}">
 {{else}}<label>Email tài khoản Quản gia<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
 <label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>{{end}}
-<label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với phạm vi {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên.</label>
+<label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với quyền tài chính {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên{{if .Reminders}} và quyền quản lý lời nhắc cá nhân{{end}}.</label>
 {{if not .Write}}<label><input style="margin-right:6px" type="checkbox" name="grant_write" value="yes"> Tôi cũng cho phép ChatGPT đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi tài chính (không chuyển tiền thật).</label>{{end}}
+{{if .Reminders}}<p>Yêu cầu bao gồm đọc, tạo, sửa và xóa lời nhắc cá nhân trong Cú.</p>{{else}}<label><input type="checkbox" name="grant_reminders" value="yes"> Cho phép ChatGPT đọc, tạo, sửa và xóa lời nhắc cá nhân trong Cú.</label>{{end}}
 {{if .Offline}}<p>Kết nối được cấp quyền tự gia hạn tối đa 30 ngày kể từ lần làm mới gần nhất; bạn có thể thu hồi bất cứ lúc nào.</p>{{else}}<label><input style="margin-right:6px" type="checkbox" name="grant_offline" value="yes"> Duy trì kết nối ChatGPT (tự gia hạn, không phải đăng nhập lại mỗi lần; hết hạn sau 30 ngày không làm mới hoặc khi thu hồi).</label>{{end}}
 <button type="submit">{{if .Account}}Cấp quyền cho ChatGPT{{else}}Đăng nhập và cấp quyền{{end}}</button></form>
 {{if not .Account}}
@@ -275,7 +277,7 @@ func oauthConsentPage(w http.ResponseWriter, requestID, errorText, scope, accoun
 	// A no-referrer policy serializes Origin as null for browser form POSTs.
 	// Send only the origin, never the authorization URL or its query parameters.
 	w.Header().Set("Referrer-Policy", "strict-origin")
-	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Account": account, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope), "Offline": oauthHasScope(scope, oauthOfflineScope)})
+	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Account": account, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope), "Offline": oauthHasScope(scope, oauthOfflineScope), "Reminders": oauthHasScope(scope, oauthReminderScope)})
 }
 
 // OAuth request failures are logged by fixed reason only; never log URLs, state,
@@ -453,6 +455,9 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	scope = oauthConsentScope(scope, r.PostForm.Get("grant_write"))
 	scope = oauthConsentOffline(scope, r.PostForm.Get("grant_offline"))
+	if r.PostForm.Get("grant_reminders") == "yes" && !oauthHasScope(scope, oauthReminderScope) {
+		scope += " " + oauthReminderScope
+	}
 	if _, err = tx.ExecContext(r.Context(), `DELETE FROM mcp_oauth_pending WHERE id_hash=$1`, oauthHash(requestID)); err != nil {
 		oauthError(w, 500, "server_error")
 		return

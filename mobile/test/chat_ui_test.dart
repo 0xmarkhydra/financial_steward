@@ -64,7 +64,7 @@ void main() {
         return http.Response(jsonEncode({
           'configured': true, 'oauthIssuer': api,
           'endpoint': valid ? '$api/mcp' : '$api/mcp?token=secret',
-          'authorizedConnections': revoked ? 0 : 3, 'writeConnections': revoked ? 0 : 1,
+          'reminderConnections': revoked ? 0 : 2, 'authorizedConnections': revoked ? 0 : 3, 'writeConnections': revoked ? 0 : 1,
         }), 200);
       }));
     await t.pumpWidget(AIChatApp(book));
@@ -81,7 +81,8 @@ void main() {
     home.settings();
     await t.pumpAndSettle();
     await tap('Kết nối ChatGPT');
-    expect(find.text('2 chỉ đọc · 1 được đọc và ghi'), findsOneWidget);
+    expect(find.text('Sổ thu chi: 2 chỉ đọc · 1 được đọc và ghi'), findsOneWidget);
+    expect(find.text('2 phiên được quản lý lời nhắc'), findsOneWidget);
     expect(find.text('Sao chép địa chỉ'), findsNothing);
     expect(find.textContaining('secret'), findsNothing);
     valid = true;

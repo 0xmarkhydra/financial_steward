@@ -264,7 +264,7 @@ func (a *server) middleware(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Expose-Headers", "Retry-After")
 				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Steward-Web")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Steward-Web,X-Steward-Owner")
 				if strings.HasPrefix(r.URL.Path, "/api/v1/") && strings.HasPrefix(origin, "https://") {
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
@@ -492,6 +492,10 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			FROM users u WHERE u.id=s.user_id AND s.token_hash=$1
 			AND s.expires_at>now() AND s.created_at+interval '90 days'>now()
 			RETURNING u.id,u.email,s.expires_at`, hash).Scan(&u.ID, &u.Email, &expiry)
+			if owner := r.Header.Get("X-Steward-Owner"); err == nil && owner != "" && owner != u.ID {
+				fail(w, 412, "Tài khoản đã thay đổi. Hãy tải lại trang.")
+				return
+			}
 			if err == nil && r.URL.Path != "/api/v1/auth/logout" && r.URL.Path != "/api/v1/account" {
 				setWebCookie(w, raw, expiry)
 			}

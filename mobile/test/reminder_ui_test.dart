@@ -48,6 +48,31 @@ class ReminderTestHome extends Home {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('Lịch ngày 31 giữ mốc sau tháng thiếu ngày và qua năm mới', () {
+    final start = DateTime.utc(2023, 1, 31, 8, 15);
+    expect(nextMonthlyReminder(start, DateTime.utc(2022)), start);
+    expect(nextMonthlyReminder(start, start), DateTime.utc(2023, 2, 28, 8, 15));
+    expect(nextMonthlyReminder(start, DateTime.utc(2024, 2, 29, 8)), DateTime.utc(2024, 2, 29, 8, 15));
+    expect(nextMonthlyReminder(start, DateTime.utc(2024, 2, 29, 9)), DateTime.utc(2024, 3, 31, 8, 15));
+    expect(nextMonthlyReminder(start, DateTime.utc(2024, 12, 31, 9)), DateTime.utc(2025, 1, 31, 8, 15));
+  });
+  test('Web: mất phản hồi vẫn gửi lại cùng mã, không dùng bộ nhớ thiết bị', () async {
+    final writes = <J>[];
+    final book = Book(web: true, apiUrl: 'https://api.example.test', client: MockClient((req) async {
+      if (req.url.path.endsWith('/login')) return http.Response('{"user":{"id":"one","email":"test@example.invalid"}}',200);
+      expect(req.headers['X-Steward-Owner'], 'one');
+      if (req.url.path.endsWith('/state')) return http.Response('{"data":{},"revision":0}',200);
+      writes.add(jsonDecode(req.body) as J);
+      if (writes.length == 1) throw http.ClientException('offline');
+      return http.Response(jsonEncode({'reminder': {...writes.last, 'id':'cccccccc-cccc-4ccc-8ccc-cccccccccccc','revision':1}}),200,headers:{'content-type':'application/json; charset=utf-8'});
+    }));
+    await book.signIn('test@example.invalid','test',false);
+    await expectLater(book.createReminder('Tiền điện',DateTime.utc(2099,1,31),monthly:true),throwsA(isA<http.ClientException>()));
+    expect((await book.pendingReminder())?['monthly'],true);
+    await book.retryReminder();
+    expect(writes.last,writes.first);
+    expect(await book.pendingReminder(),isNull);
+  });
   Future<List<Map<String, dynamic>>> openDstReminder(WidgetTester tester, String dueAt) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
@@ -188,7 +213,7 @@ void main() {
     expect(find.textContaining('chưa có thông báo'), findsOneWidget);
   });
 
-  testWidgets('tạo lời nhắc chỉ gửi sau khi người dùng xác nhận', (
+  for (final monthly in [false, true]) testWidgets('tạo lời nhắc monthly=$monthly chỉ gửi sau khi người dùng xác nhận', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(430, 932);
@@ -197,7 +222,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final created = <Map<String, dynamic>>[];
     final book = Book(
-      web: false,
+      web: monthly,
       apiUrl: 'https://api.example.test',
       deviceSession: ReminderTestDevice(),
       client: MockClient((request) async {
@@ -210,6 +235,7 @@ void main() {
           jsonEncode({
             'reminder': {
               'id': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              if (monthly) 'monthly': payload['monthly'],
               'title': payload['title'],
               'dueAt': payload['dueAt'],
               'timeZone': payload['timeZone'],
@@ -238,6 +264,10 @@ void main() {
     await tester.tap(find.text('Thêm lời nhắc'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Nhắc đóng tiền điện');
+    if (monthly) {
+      await tester.tap(find.text('Lặp hằng tháng'));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
     expect(created, isEmpty);
@@ -245,12 +275,13 @@ void main() {
     await tester.tap(find.text('Xác nhận lưu'));
     await tester.pumpAndSettle();
     expect(created, hasLength(1));
+    expect(created.single['monthly'], monthly ? true : null);
     expect(created.single['title'], 'Nhắc đóng tiền điện');
     expect(created.single['timeZone'], 'Asia/Ho_Chi_Minh');
     expect(home.error, isEmpty);
   });
 
-  testWidgets('sửa và xóa dùng phiên bản hiện tại và yêu cầu xác nhận', (
+  for (final monthly in [false, true]) testWidgets('sửa và xóa monthly=$monthly dùng phiên bản hiện tại và yêu cầu xác nhận', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(430, 932);
@@ -260,7 +291,8 @@ void main() {
     Map<String, dynamic>? item = {
       'id': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       'title': 'Đóng tiền điện',
-      'dueAt': '2099-01-02T09:30:00+07:00',
+      'dueAt': monthly ? '2020-01-31T09:30:00+07:00' : '2099-01-02T09:30:00+07:00',
+      if (monthly) 'monthly': true,
       'timeZone': 'Asia/Ho_Chi_Minh',
       'revision': 1,
     };
@@ -283,7 +315,7 @@ void main() {
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         writes.add((request.method, payload));
         if (request.method == 'PUT') {
-          item = {'id': item!['id'], ...payload, 'revision': 2};
+          item = {'id': item!['id'], ...payload, if (monthly) 'monthly': true, 'revision': 2};
           return http.Response(
             jsonEncode({'reminder': item}),
             200,
@@ -315,6 +347,10 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'Đóng tiền nước');
     await tester.tap(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
+    if (monthly) {
+      expect(find.text('Sửa cả chuỗi lời nhắc?'), findsOneWidget);
+      expect(find.textContaining('Kỳ tới:'), findsWidgets);
+    }
     expect(writes, isEmpty);
     await tester.tap(find.text('Xác nhận lưu'));
     await tester.pumpAndSettle();
@@ -325,6 +361,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xóa lời nhắc'));
     await tester.pumpAndSettle();
+    if (monthly) expect(find.text('Xóa cả chuỗi lời nhắc?'), findsOneWidget);
     expect(writes, hasLength(1));
     await tester.tap(find.text('Xác nhận xóa'));
     await tester.pumpAndSettle();

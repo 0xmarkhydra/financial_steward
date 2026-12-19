@@ -4217,7 +4217,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
               'toolEvents': true,
-              if (b.nativeSession) 'monthlyReminders': true,
+              if (b.canRestore) 'monthlyReminders': true,
               if (scope == null && photo == null) 'agent': true,
               if (file != null) 'document': file,
               if (file != null && chatFiles.any((f) => f.image != null))

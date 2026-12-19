@@ -122,6 +122,16 @@ func testWebSessionDatabase(t *testing.T, a *server) {
 		t.Fatalf("web registration %d", register.Code)
 	}
 	cookie := register.Result().Cookies()[0]
+	stale := httptest.NewRequest("POST", "/api/v1/reminders", nil)
+	stale.Header.Set("Origin", "https://quan-gia.codelocal.cloud")
+	stale.Header.Set(webAuthHeader, "1")
+	stale.Header.Set("X-Steward-Owner", "different-account")
+	stale.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	a.withAuth(a.createReminder)(rec, stale)
+	if rec.Code != 412 || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("stale tab: %d", rec.Code)
+	}
 	if strings.Contains(register.Body.String(), cookie.Value) {
 		t.Fatal("secret returned in JSON")
 	}

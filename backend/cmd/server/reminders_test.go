@@ -210,7 +210,34 @@ func TestReminderNotificationSnapshot(t *testing.T) {
 	if json.Unmarshal(schedule["reminders"], &dates) != nil || len(dates) != 13 || dates[2].DueAt.Format(time.RFC3339) != "2099-02-28T01:00:00Z" || dates[3].DueAt.Day() != 31 || dates[1].ID == dates[2].ID {
 		t.Fatal(dates)
 	}
-
+	if _, err := db.Exec("UPDATE reminders SET due_at='2020-01-31T08:00:00+07:00' WHERE id=$1", recurring.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		day    string
+		status int
+	}{{"30", 400}, {"31", 200}} {
+		edit := fmt.Sprintf(`{"title":"Đổi giờ","dueAt":"2020-01-%sT12:30:00+07:00","timeZone":"Asia/Ho_Chi_Minh","revision":1}`, tc.day)
+		status, result := reminderRequest(t, base, "PUT", "/api/v1/reminders/"+recurring.ID, tokenB, edit)
+		if status != tc.status {
+			t.Fatal(status, result)
+		}
+		if status == 200 && (json.Unmarshal(result["reminder"], &recurring) != nil || !recurring.Monthly || recurring.DueAt.Day() != 31 || recurring.DueAt.Hour() != 12) {
+			t.Fatal(recurring)
+		}
+	}
+	_, schedule = reminderRequest(t, base, "GET", path, tokenB, "")
+	if json.Unmarshal(schedule["reminders"], &dates) != nil || len(dates) != 13 {
+		t.Fatal(schedule)
+	}
+	for _, d := range dates {
+		if d.ID == "00000000-0000-4000-8000-000000000900" {
+			continue
+		}
+		if d.DueAt.In(spendZone).AddDate(0, 0, 1).Day() != 1 || d.DueAt.In(spendZone).Hour() != 12 {
+			t.Fatal(d)
+		}
+	}
 }
 
 func TestReminderRejectsPastWrites(t *testing.T) {

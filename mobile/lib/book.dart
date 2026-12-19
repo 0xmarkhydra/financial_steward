@@ -12,6 +12,16 @@ import 'session_client.dart'
 
 typedef J = Map<String, dynamic>;
 String iso(DateTime t) => t.toIso8601String().substring(0, 10);
+// Both arguments use UTC fields for Vietnam wall time, like createReminder.
+DateTime nextMonthlyReminder(DateTime anchor, DateTime now) {
+  if (anchor.isAfter(now)) return anchor;
+  DateTime occurrence(int month) => DateTime.utc(now.year, month,
+      min(anchor.day, DateTime.utc(now.year, month + 1, 0).day),
+      anchor.hour, anchor.minute, anchor.second, anchor.millisecond, anchor.microsecond);
+  final current = occurrence(now.month);
+  return current.isAfter(now) ? current : occurrence(now.month + 1);
+}
+
 String dm(DateTime t) => '${t.day}/${t.month}';
 String id() => DateTime.now().microsecondsSinceEpoch.toString();
 String _secureUuid() {
@@ -191,6 +201,8 @@ class Book {
   bool _webSignedIn = false;
   int _sessionGeneration = 0;
   bool _reminderBusy = false;
+  // ponytail: retain ambiguous web writes in this tab only; use server drafts for reload recovery.
+  J? _webReminder;
   int _notificationSequence = 0, _reminderEpoch = 0;
   int? _notificationLeaseGeneration;
   String? _notificationLease;
@@ -396,6 +408,7 @@ class Book {
   DateTime? _renewAt;
   Future<void>? _renewal;
   void _resetTokens() {
+    _webReminder = null;
     token = '';
     _refreshToken = null;
     _renewAt = null;
@@ -587,6 +600,7 @@ class Book {
     req.headers['Content-Type'] = 'application/json';
     if (web) {
       req.headers['X-Steward-Web'] = '1';
+      if (userId.isNotEmpty) req.headers['X-Steward-Owner'] = userId;
     } else if (bearer.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $bearer';
     }
@@ -625,6 +639,9 @@ class Book {
       throw const FormatException('Phản hồi AI chưa hoàn tất.');
     }
     final response = await http.Response.fromStream(res);
+    if (web && response.statusCode == 412) {
+      throw const SessionApiError(412, 'Tài khoản đã thay đổi. Hãy tải lại trang.');
+    }
     if (response.statusCode == 409 && onTool == null) {
       throw 'Dữ liệu đã thay đổi. Hãy đồng bộ lại trước khi lưu.';
     }
@@ -650,7 +667,7 @@ class Book {
   }
 
   Future<J> createReminder(String title, DateTime wallTime, {bool monthly = false}) async {
-    if (!nativeSession || demo || userId.isEmpty) {
+    if (!canRestore || demo || userId.isEmpty) {
       throw 'Không thể lưu lời nhắc an toàn trên thiết bị này.';
     }
     final name = title.trim();
@@ -671,7 +688,7 @@ class Book {
     }
 
     try {
-      if (await device.readReminder(apiUrl, owner) != null) {
+      if (await pendingReminder() != null) {
         throw 'Có lời nhắc chưa xác nhận. Hãy kiểm tra trước khi tạo mới.';
       }
       checkSession();
@@ -686,6 +703,10 @@ class Book {
         'dueAt': '${iso(wallTime)}T$time:00+07:00',
         'timeZone': 'Asia/Ho_Chi_Minh',
       };
+      if (web) {
+        _webReminder = payload;
+        return await _sendReminder(owner, generation, payload);
+      }
       final write = device.writeReminder(apiUrl, owner, jsonEncode(payload));
       _reminderWrites[owner] = write;
       try {
@@ -703,7 +724,7 @@ class Book {
   }
 
   Future<J> retryReminder() async {
-    if (!nativeSession || demo || userId.isEmpty) {
+    if (!canRestore || demo || userId.isEmpty) {
       throw 'Không thể kiểm tra lời nhắc an toàn trên thiết bị này.';
     }
     if (_reminderBusy) throw 'Đang xử lý lời nhắc. Hãy đợi.';
@@ -719,10 +740,11 @@ class Book {
   }
 
   Future<J?> pendingReminder() async {
-    if (!nativeSession || demo || userId.isEmpty) {
+    if (!canRestore || demo || userId.isEmpty) {
       throw 'Không thể kiểm tra lời nhắc an toàn trên thiết bị này.';
     }
     final owner = userId, generation = _sessionGeneration;
+    if (web) return _webReminder;
     final raw = await device.readReminder(apiUrl, owner);
     if (!isReminderSession(generation, owner)) {
       throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
@@ -762,6 +784,10 @@ class Book {
       if (!isReminderSession(generation, owner)) {
         throw 'Phiên đã thay đổi. Hãy đăng nhập lại để kiểm tra lời nhắc.';
       }
+      if (web) {
+        _webReminder = null;
+        return;
+      }
       try {
         await device.clearReminder(apiUrl, owner);
       } catch (_) {
@@ -793,6 +819,10 @@ class Book {
       throw 'Không thể xác nhận lời nhắc đã lưu. Hãy thử kiểm tra lại.';
     }
     reminderChanged();
+    if (web) {
+      _webReminder = null;
+      return result;
+    }
     try {
       await device.clearReminder(apiUrl, owner);
     } catch (_) {
@@ -807,6 +837,7 @@ class Book {
   Future<void> clearDeletedReminder(String owner, int generation) async {
     if (isReminderSession(generation, owner)) {
       _sessionGeneration++;
+      _webReminder = null;
       userId = '';
     }
     final write = _reminderWrites[owner];
@@ -854,8 +885,9 @@ class Book {
         _renewAt = _renewTime(response);
         _refreshToken = response['refreshToken'] as String;
       }
-      await reload();
       final user = response['user'] as J;
+      if (web) userId = user['id'] ?? '';
+      await reload();
       provider = social?['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
@@ -932,6 +964,7 @@ class Book {
         remembered = false;
         throw 'Tài khoản phiên lưu không khớp. Hãy đăng nhập lại.';
       }
+      if (web) userId = user['id'] ?? '';
       await reload();
       if (generation != _sessionGeneration) return null;
       if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {

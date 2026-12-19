@@ -966,7 +966,9 @@ extension Panels on Home {
             ? 'giờ Việt Nam'
             : item['timeZone'];
     if (item['monthly'] == true && match != null) {
-      return 'Ngày ${match[3]} hằng tháng · ${match[4]}:${match[5]} ($zone)';
+      final anchor = DateTime.parse(raw).toUtc().add(const Duration(hours: 7));
+      final next = nextMonthlyReminder(anchor, DateTime.now().toUtc().add(const Duration(hours: 7)));
+      return 'Ngày ${anchor.day} hằng tháng · ${match[4]}:${match[5]}\nKỳ tới: ${localDate(iso(next))} (GMT+7)';
     }
     return match == null
         ? '$raw ($zone)'
@@ -980,7 +982,7 @@ extension Panels on Home {
       cursor == null ? 'reminders' : 'reminders?cursor=$cursor',
     );
     if (!b.isReminderSession(generation, owner)) return;
-    final pending = b.nativeSession ? await b.pendingReminder() : null;
+    final pending = b.canRestore ? await b.pendingReminder() : null;
     if (!b.isReminderSession(generation, owner)) return;
     final reminders = result['reminders'];
     final next = result['nextCursor'];
@@ -1001,6 +1003,8 @@ extension Panels on Home {
               ).hasMatch(x['id']) ||
               x['title'] is! String ||
               x['timeZone'] is! String ||
+              (x.containsKey('monthly') && x['monthly'] is! bool) ||
+              (x['monthly'] == true && x['timeZone'] != 'Asia/Ho_Chi_Minh') ||
               x['dueAt'] is! String ||
               DateTime.tryParse(x['dueAt']) == null ||
               x['revision'] is! int ||
@@ -1078,13 +1082,15 @@ extension Panels on Home {
               ),
           ],
         ],
+        if (pending != null && b.web)
+          txt('Yêu cầu chờ chỉ được giữ trong tab này. Nếu tải lại trang, hãy kiểm tra danh sách trước khi tạo lại.', 13, muted),
         if (pending != null)
           action(
             'Kiểm tra lời nhắc chưa xác nhận',
             Icons.sync,
             () => confirmPendingReminder(pending),
           ),
-        if (b.nativeSession && pending == null) ...[
+        if (b.canRestore && pending == null) ...[
           if (!b.demo)
             action(
               'Nhắc với Cú',
@@ -1279,7 +1285,7 @@ extension Panels on Home {
         } else {
           final result = await b.retryReminder();
           final due = DateTime.parse(result['reminder']['dueAt'] as String);
-          expired = !due.isAfter(DateTime.now());
+          expired = result['reminder']['monthly'] != true && !due.isAfter(DateTime.now());
         }
       } catch (_) {
         if (!b.isReminderSession(generation, owner)) return;
@@ -1325,8 +1331,9 @@ extension Panels on Home {
       context: page,
       builder:
           (dialog) => AlertDialog(
-            title: const Text('Xóa lời nhắc?'),
-            content: Text(item['title']),
+            scrollable: true,
+            title: Text(item['monthly'] == true ? 'Xóa cả chuỗi lời nhắc?' : 'Xóa lời nhắc?'),
+            content: Text("${item['title']}\n${reminderWhen(item)}"),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
@@ -1371,13 +1378,16 @@ extension Panels on Home {
             : DateTime.parse(
               item['dueAt'],
             ).toUtc().add(const Duration(hours: 7));
+    final anchor = chosen;
+    var monthly = item?['monthly'] == true;
+    bool ongoing() => item?['monthly'] == true && iso(chosen) == iso(anchor) &&
+        !anchor.isAfter(DateTime.now().toUtc().add(const Duration(hours: 7)));
     var name = item?['title'] as String? ?? '', warning = '';
     String time() =>
         '${chosen.hour.toString().padLeft(2, '0')}:'
         '${chosen.minute.toString().padLeft(2, '0')}';
-    bool future() => DateTime.parse(
-      '${iso(chosen)}T${time()}:00+07:00',
-    ).isAfter(DateTime.now());
+    String dueAt() => '${iso(chosen)}T${time()}:00+07:00';
+    bool validTime() => ongoing() || DateTime.parse(dueAt()).isAfter(DateTime.now());
     sheet(item == null ? 'Thêm lời nhắc' : 'Sửa lời nhắc', [
       StatefulBuilder(
         builder:
@@ -1390,7 +1400,7 @@ extension Panels on Home {
                   onChanged: (value) => name = value,
                 ),
                 ListTile(
-                  title: const Text('Ngày'),
+                  title: Text(monthly ? 'Ngày bắt đầu' : 'Ngày'),
                   trailing: Text(localDate(iso(chosen))),
                   onTap: () async {
                     final date = await pick(chosen);
@@ -1433,6 +1443,14 @@ extension Panels on Home {
                     }
                   },
                 ),
+                if (item == null)
+                  SwitchListTile.adaptive(
+                    title: const Text('Lặp hằng tháng'),
+                    value: monthly,
+                    onChanged: (value) => refresh(() => monthly = value),
+                  ),
+                if (monthly)
+                  txt('Ngày ${chosen.day} hằng tháng.${chosen.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}', 14, muted),
                 if (warning.isNotEmpty) txt(warning, 13, red),
                 button('Tiếp tục', () async {
                   final title = name.trim();
@@ -1441,7 +1459,7 @@ extension Panels on Home {
                     refresh(() => warning = 'Kiểm tra nội dung lời nhắc.');
                     return;
                   }
-                  if (!future()) {
+                  if (!validTime()) {
                     refresh(
                       () => warning = 'Hãy chọn thời gian trong tương lai.',
                     );
@@ -1451,10 +1469,11 @@ extension Panels on Home {
                     context: c,
                     builder:
                         (dialog) => AlertDialog(
-                          title: const Text('Xác nhận lời nhắc'),
-                          content: Text(
-                            '$title\n${localDate(iso(chosen))} ${time()} (giờ Việt Nam)',
-                          ),
+                          scrollable: true,
+                          title: Text(monthly ? (item == null ? 'Nhắc hằng tháng' : 'Sửa cả chuỗi lời nhắc?') : 'Xác nhận lời nhắc'),
+                          content: Text(monthly
+                              ? '$title\n${reminderWhen({"monthly": true, "dueAt": dueAt(), "timeZone": "Asia/Ho_Chi_Minh"})}'
+                              : '$title\n${localDate(iso(chosen))} ${time()} (giờ Việt Nam)'),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.pop(dialog, false),
@@ -1468,7 +1487,7 @@ extension Panels on Home {
                         ),
                   );
                   if (confirmed != true || !c.mounted) return;
-                  if (!future()) {
+                  if (!validTime()) {
                     refresh(
                       () => warning = 'Hãy chọn thời gian trong tương lai.',
                     );
@@ -1481,15 +1500,15 @@ extension Panels on Home {
                       throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
                     }
                     if (item == null) {
-                      await b.createReminder(title, chosen);
+                      await b.createReminder(title, chosen, monthly: monthly);
                     } else {
-                      final dueAt = '${iso(chosen)}T${time()}:00+07:00';
+                      final due = dueAt();
                       final result = await b.api(
                         'reminders/${item['id']}',
                         method: 'PUT',
                         body: {
                           'title': title,
-                          'dueAt': dueAt,
+                          'dueAt': due,
                           'timeZone': 'Asia/Ho_Chi_Minh',
                           'revision': item['revision'],
                         },
@@ -1499,10 +1518,11 @@ extension Panels on Home {
                       if (updated is! J ||
                           updated['id'] != item['id'] ||
                           updated['title'] != title ||
+                          (updated['monthly'] == true) != monthly ||
                           updated['timeZone'] != 'Asia/Ho_Chi_Minh' ||
                           updated['dueAt'] is! String ||
                           DateTime.tryParse(updated['dueAt']) !=
-                              DateTime.tryParse(dueAt) ||
+                              DateTime.tryParse(due) ||
                           updated['revision'] != item['revision'] + 1) {
                         throw 'Chưa xác nhận được thay đổi. Hãy tải lại danh sách.';
                       }

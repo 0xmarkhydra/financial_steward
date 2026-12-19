@@ -360,7 +360,9 @@ func (a *server) changeReminder(ctx context.Context, owner string, id string, in
 		return reminderFailure(500, "Không thể cập nhật lời nhắc.")
 	}
 	item, err := readReminder(tx.QueryRowContext(ctx, `UPDATE reminders SET title=$4,due_at=$5,time_zone=$6,revision=revision+1
-		WHERE user_id=$1 AND id=$2 AND revision=$3 AND (NOT monthly OR $6='Asia/Ho_Chi_Minh') AND $5::timestamptz > clock_timestamp()
+		WHERE user_id=$1 AND id=$2 AND revision=$3 AND (NOT monthly OR $6='Asia/Ho_Chi_Minh')
+		AND ($5::timestamptz > clock_timestamp() OR (monthly AND due_at <= clock_timestamp() AND
+		    (due_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ($5::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))
 		RETURNING id,title,due_at,time_zone,revision,monthly`,
 		userID, id, in.Revision, in.Title, when, in.TimeZone))
 	if errors.Is(err, sql.ErrNoRows) {

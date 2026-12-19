@@ -51,7 +51,7 @@ func TestEmailRecovery(t *testing.T) {
 		t.Helper()
 		select {
 		case m := <-sent:
-			if m.address != email || m.reset != reset || len(m.code) != 32 {
+			if m.address != email || m.reset != reset || len(m.code) != 35 || !disclosedSecret.MatchString("mã của tôi: "+m.code) {
 				t.Fatal("unexpected message")
 			}
 			return m.code

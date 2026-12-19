@@ -18,7 +18,8 @@ const chatMidnight = `(date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') 
 const secretChatPattern = `(mật khẩu|mat khau|password|(^|[^a-z])otp([^a-z]|$)|mã pin|ma pin|api[ _.-]?key|số thẻ|so the|mã xác thực|ma xac thuc|cvv|cvc|` + secretValue + `)`
 
 // Explicit values only: users can still ask about a forgotten password or OTP.
-const secretValue = `(^|[^a-z])(otp|mã xác thực|ma xac thuc|mã pin|ma pin|cvv|cvc)[[:space:]]*((của tôi|cua toi|của bạn|cua ban)[[:space:]]*)?(là|la)?[[:space:]]*[:=]?[[:space:]]*[0-9]([ -]?[0-9]){2,}` +
+const secretValue = `(^|[^a-z])(otp|mã xác thực|ma xac thuc|mã xác minh|ma xac minh|mã đăng nhập|ma dang nhap|mã đặt lại mật khẩu|mã khôi phục|mã bảo mật|mã pin|ma pin|cvv|cvc)[[:space:]]*((của tôi|cua toi|của bạn|cua ban)[[:space:]]*)?(là|la)?[[:space:]]*[:=]?[[:space:]]*[0-9]([ -]?[0-9]){2,}` +
+	`|cu-[0-9a-f]{32}|^[[:space:]]*[0-9a-f]{32}[[:space:]]*$` +
 	`|(mật khẩu|mat khau|password|api[ _.-]?key)[[:space:]]*((của tôi|cua toi)[[:space:]]*)?(là[[:space:]]+|la[[:space:]]+|[:=][[:space:]]*)[^[:space:]]{4,}` +
 	`|(^|[^0-9])[0-9]{4}([ -][0-9]{4}){3}([^0-9]|$)|(số thẻ|so the|card number)[[:space:]:=]*[0-9]{13,19}`
 

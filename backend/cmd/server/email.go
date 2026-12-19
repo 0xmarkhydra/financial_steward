@@ -119,7 +119,7 @@ func (a *server) emailCode(w http.ResponseWriter, r *http.Request, owner user) {
 				unavailable()
 				return
 			}
-			code := hex.EncodeToString(raw)
+			code := "cu-" + hex.EncodeToString(raw)
 			result, err := tx.ExecContext(ctx, `INSERT INTO email_codes(user_id,digest) VALUES($1,$2)
      ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,issued_at=now(),failures=0
      WHERE email_codes.issued_at <= now()-interval '1 minute'`, uid, oauthHash(fmt.Sprintf("%t:%s", reset, code)))

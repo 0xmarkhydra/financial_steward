@@ -639,14 +639,19 @@ func (a *server) deleteAccount(w http.ResponseWriter, r *http.Request, s session
 	if !decode(w, r, &in) || !a.throttle(w, r, "password:"+s.user.ID) {
 		return
 	}
-	var hash, provider, subject string
-	err := a.db.QueryRowContext(r.Context(), "SELECT password_hash,coalesce(provider,''),coalesce(subject,'') FROM users WHERE id=$1", s.user.ID).Scan(&hash, &provider, &subject)
+	var hash, provider, subject, device string
+	err := a.db.QueryRowContext(r.Context(), `SELECT u.password_hash,coalesce(u.provider,''),coalesce(u.subject,''),coalesce(s.device,'')
+		FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.token_hash=$2`, s.user.ID, s.hash).Scan(&hash, &provider, &subject, &device)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 401, "Phiên đã hết hạn. Hãy đăng nhập lại.")
+		return
+	}
 	if err != nil {
 		fail(w, 500, "Không đọc được tài khoản.")
 		return
 	}
 	if provider != "" {
-		if in.Provider != provider {
+		if in.Provider != provider || in.Device != device {
 			fail(w, 403, "Hãy xác thực bằng tài khoản ban đầu.")
 			return
 		}

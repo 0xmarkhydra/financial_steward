@@ -18,10 +18,12 @@ import (
 
 func TestSocialLogin(t *testing.T) {
 	for provider, issuer := range map[string]string{"apple": "https://appleid.apple.com", "google": "https://accounts.google.com"} {
-		t.Run(provider, func(t *testing.T) { checkSocialLogin(t, provider, issuer) })
+		for _, platform := range []string{"", "Android", "iOS"} {
+			t.Run(provider+"/"+platform, func(t *testing.T) { checkSocialLogin(t, provider, issuer, platform) })
+		}
 	}
 }
-func checkSocialLogin(t *testing.T, provider, issuer string) {
+func checkSocialLogin(t *testing.T, provider, issuer, platform string) {
 	_, url := reminderTestServer(t)
 	db, err := sql.Open("pgx", url)
 	if err != nil {
@@ -57,6 +59,7 @@ func checkSocialLogin(t *testing.T, provider, issuer string) {
 		return `{"provider":"` + provider + `","device":"` + device + `","idToken":"` + raw + `"}`
 	}
 	var cookie *http.Cookie
+	access := map[string]string{}
 	login := func(sub, aud, email, nonce string, status int) string {
 		req := httptest.NewRequest("POST", "/api/v1/auth/social", strings.NewReader(proof(sub, aud, email, nonce)))
 		if device == "" {
@@ -82,6 +85,7 @@ func checkSocialLogin(t *testing.T, provider, issuer string) {
 			}
 			cookie = cookies[0]
 		}
+		access[device] = auth.Token
 		return auth.User.ID
 	}
 	const mail = "social@example.invalid"
@@ -101,29 +105,47 @@ func checkSocialLogin(t *testing.T, provider, issuer string) {
 	if login("one", "browser", "", "g", 200) != uid {
 		t.Fatal("browser lost identity")
 	}
-	remove := func(body string, want int) {
+	remove := func(platform, body string, want int) {
 		t.Helper()
 		req := httptest.NewRequest("DELETE", "/api/v1/account", strings.NewReader(body))
-		req.Header.Set("Origin", origin)
-		req.Header.Set(webAuthHeader, "1")
-		req.Header.Set("X-Steward-Owner", uid)
-		req.AddCookie(cookie)
+		if platform == "" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set(webAuthHeader, "1")
+			req.Header.Set("X-Steward-Owner", uid)
+			req.AddCookie(cookie)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+access[platform])
+		}
 		w := httptest.NewRecorder()
 		a.withAuth(a.deleteAccount)(w, req)
 		if w.Code != want {
 			t.Fatalf("delete: got %d want %d", w.Code, want)
 		}
-		if want == 200 {
+		if want == 200 && platform == "" {
 			cookies := w.Result().Cookies()
 			if len(cookies) != 1 || cookies[0].Name != webCookieName || cookies[0].MaxAge >= 0 {
 				t.Fatal("deleted account retained web cookie")
 			}
 		}
 	}
-	remove(proof("two", "browser", mail, "h"), 403)
-	remove(proof("one", "browser", "", "g"), 403)
-	remove(proof("one", "browser", "", "i"), 200)
-	remove("{}", 401)
+	// A valid proof for another platform must not authorize deletion.
+	remove("iOS", proof("one", "browser", "", "web-proof"), 403)
+	remove("Android", proof("one", "browser", "", "web-proof"), 403)
+	device = "iOS"
+	remove("", proof("one", "test", "", "ios-proof"), 403)
+	remove("Android", proof("one", "test", "", "ios-proof"), 403)
+	device = ""
+	remove("", proof("two", "browser", mail, "h"), 403)
+	remove("", proof("one", "browser", "", "g"), 403)
+	device = platform
+	audience := "browser"
+	if device == "iOS" {
+		audience = "test"
+	}
+	remove(device, proof("one", audience, "", "i"), 200)
+	remove("", "{}", 401)
+	remove("iOS", "{}", 401)
+	remove("Android", "{}", 401)
 	var remaining int
 	if err := db.QueryRow("SELECT count(*) FROM sessions WHERE user_id=$1", uid).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("remaining sessions: %d, err: %v", remaining, err)

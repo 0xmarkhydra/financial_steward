@@ -158,6 +158,8 @@ class Event {
   final bool done;
   final J raw;
   bool get transfer => kind == 'transfers';
+  final int? reference;
+  bool get marker => reference != null;
   bool get onCard => done && (kind == 'transactions' || kind == 'receivables') && raw['cardId'] != null;
   int get cashValue => onCard ? 0 : value;
   bool get cardPayment => debt?['kind'] == 'card';
@@ -169,7 +171,7 @@ class Event {
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
   int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
   String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference});
 }
 
 class SessionApiError implements Exception {
@@ -1309,7 +1311,7 @@ class Book {
       add(
         x,
         'phuongEntries',
-        payout ? 'Lĩnh phường' : 'Góp phường',
+        payout ? 'Lĩnh phường' : x['kind'] == 'fee' ? 'Phí phường' : 'Góp phường',
         x['date'],
         numOf(x['amount']) * (payout ? 1 : -1),
       );
@@ -1413,14 +1415,9 @@ class Book {
           if (p['round'] == i) {
             covered |= p['coversRound'] == true;
             amount -= numOf(p['expectedWithheld']);
-            add(
-              g,
-              'phuongGroups',
-              'Lĩnh ${g["name"]}',
-              iso(t),
-              numOf(p['expectedNet']),
-              false,
-            );
+            final payout = numOf(p['expectedNet']);
+            out.add(Event(iso(t), 'Lĩnh ${g["name"]}', payout, false,
+                'phuongGroups', g, reference: payout == 0 ? 0 : null));
           }
         }
         if (!covered && amount > 0) {
@@ -1436,6 +1433,15 @@ class Book {
       }
     }
 
+    for (final x in items('rollovers')) {
+      final date = x['dueDate'] as String;
+      if (x['status'] != 'planned' || !date.startsWith(prefix)) continue;
+      final debt = debts[x['debtId']];
+      if (x['kind'] == 'card' && debt != null &&
+          list(debt, 'cardStatements').any((s) => s['period'] == prefix)) continue;
+      out.add(Event(date, 'Đáo hạn · ${debt?["name"] ?? "Khoản nợ"}', 0, false,
+          'rollovers', x, reference: numOf(x['amount'])));
+    }
     for (final x in items('debts')) {
       if (x['origin'] == 'new_cash') {
         add(x, 'debts', x['name'], x['createdAt'], numOf(x['cashReceived']));
@@ -1444,9 +1450,13 @@ class Book {
       if (statements.isNotEmpty) {
         for (final s in statements.where((s) => s['period'] == prefix)) {
           final rollover = s['method'] == 'rollover';
+          final minimum = cardMinimumRemaining(x, s, items('payments'));
+          if (rollover && minimum > 0) {
+            out.add(Event(s['dueDate'], 'Đối soát tối thiểu · ${x["name"]}', 0,
+                false, 'debts', x, reference: minimum));
+          }
           final left = rollover
-              ? cardRolloverFeeRemaining(x, s, items('payments'))
-              : cardMinimumRemaining(x, s, items('payments'));
+              ? cardRolloverFeeRemaining(x, s, items('payments')) : minimum;
           if (left > 0) {
             add(x, 'debts',
                 '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
@@ -1649,14 +1659,16 @@ class Book {
     }
     final start = opening['date'] as String;
     final month = start.substring(0, 7);
+    final asOf = iso(today);
     return numOf(opening['amount']) +
         total(
           events
               .where(
                 (x) =>
                     (forecast || x.done) &&
+                    (x.done || x.value <= 0 || x.day.compareTo(asOf) >= 0) &&
                     (x.day.compareTo(start) >= 0 ||
-                        (!x.done && x.value < 0 && x.day.startsWith(month))) &&
+                        (!x.done && x.value < 0 && (x.kind == 'cashPlans' || x.day.startsWith(month)))) &&
                     x.day.compareTo(end) <= 0,
               )
               .map((x) => x.cashValue),

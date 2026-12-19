@@ -24,6 +24,18 @@ type cashRoom struct {
 	question   string
 }
 
+func checkPaymentMarkers(rows []mcpDeadline) string {
+	for _, row := range rows {
+		switch row.Kind {
+		case "card_bank_minimum_check":
+			return "Ngân hàng đã ghi nhận đủ khoản tối thiểu của thẻ đáo hạn chưa?"
+		case "rollover":
+			return "Bạn cần tự trả bao nhiêu tiền cho kỳ đáo hạn?"
+		}
+	}
+	return ""
+}
+
 func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
@@ -38,17 +50,17 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			r.Overdue += p.Amount
 		}
 	}
-	for _, row := range paymentSchedule(d, now, true) {
+	rows := paymentSchedule(d, now, true)
+	if r.question == "" {
+		r.question = checkPaymentMarkers(rows)
+	}
+	for _, row := range rows {
 		switch {
 		case outflowLabels[row.Kind] != "":
 			r.Due += row.Amount
 			if row.Date < today {
 				r.Overdue += row.Amount
 			}
-		case row.Kind == "card_bank_minimum_check" && r.question == "":
-			r.question = "Ngân hàng đã ghi nhận đủ khoản tối thiểu của thẻ đáo hạn chưa?"
-		case row.Kind == "rollover" && r.question == "":
-			r.question = "Bạn cần tự trả bao nhiêu tiền cho kỳ đáo hạn?"
 		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
 			r.Incoming += row.Amount
 		}

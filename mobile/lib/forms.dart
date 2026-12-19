@@ -2241,6 +2241,14 @@ extension Panels on Home {
 
   void showEvent(Event e) {
     if (Navigator.canPop(page)) close();
+    if (e.marker) {
+      if (e.kind == 'phuongGroups') {
+        module(e.kind);
+      } else {
+        manage(e.kind, e.raw);
+      }
+      return;
+    }
     final editable =
         ['transactions', 'cashPlans'].contains(e.kind) &&
         !b

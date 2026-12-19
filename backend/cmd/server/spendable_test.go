@@ -172,6 +172,9 @@ func TestCashRoom(t *testing.T) {
 	if r := calculateRoom(d, now); r.Due != 1.85e6 || r.Spendable != nil {
 		t.Fatal(r)
 	}
+	if text := monthlyReply(d, now, r.Cash); !strings.Contains(text, "1.550.000 ₫") || !strings.Contains(text, "Ngân hàng") || strings.Contains(text, "bạn dư") {
+		t.Fatal(text)
+	}
 }
 
 func TestRoomIntent(t *testing.T) {

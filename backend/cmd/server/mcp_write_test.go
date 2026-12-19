@@ -493,6 +493,34 @@ func TestCategoryReportKeepsTripsSeparate(t *testing.T) {
 	}
 }
 
+func TestChatCategoryResolution(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "income", Category: "Thu nhập > Taxi"},
+		{Type: "expense", Category: "Công việc > Taxi"},
+	}
+	args := map[string]any{"category": "taxi"}
+	rows := categoryCatalog(d)
+	if q := resolveChatCategory(rows, args, "expense"); q != "" || args["category"] != "Công việc > Taxi" {
+		t.Fatal(q, args)
+	}
+	d.Budgets = []finance.Budget{{Category: "Cá nhân > Taxi", Limit: 100000}}
+	args["category"] = "Taxi"
+	rows = categoryCatalog(d)
+	q := resolveChatCategory(rows, args, "expense")
+	if !strings.Contains(q, "Cá nhân > Taxi") || !strings.Contains(q, "Công việc > Taxi") || strings.Contains(q, "Thu nhập") || args["category"] != "Taxi" {
+		t.Fatal(q, args)
+	}
+	args["category"] = "Cá nhân > Taxi"
+	if resolveChatCategory(rows, args, "expense") != "" || args["category"] != "Cá nhân > Taxi" {
+		t.Fatal(args)
+	}
+	rows = append(rows, categoryEntry{Name: "Đã ẩn", Archived: true}, categoryEntry{Name: "Mật khẩu"})
+	if got := chatCategories(rows, "Taxi?"); len(got) != 3 {
+		t.Fatal(got)
+	}
+}
+
 func TestCategoryCreation(t *testing.T) {
 	d := finance.Empty()
 	args := map[string]any{"operation": "create", "kind": "expense", "fromCategory": "Gia đình > Học đàn"}

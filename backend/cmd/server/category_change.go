@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"financialsteward/backend/internal/finance"
 )
@@ -61,6 +62,57 @@ func categoryCatalog(d finance.Data) []categoryEntry {
 	}
 	slices.SortFunc(result, func(a, b categoryEntry) int { return cmp.Compare(a.Kind+":"+a.Name, b.Kind+":"+b.Name) })
 	return result
+}
+
+func chatCategories(rows []categoryEntry, text string) []categoryEntry {
+	words := func(s string) string {
+		return strings.Join(strings.FieldsFunc(searchText(s), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		}), " ")
+	}
+	query := " " + words(text) + " "
+	out := rows[:0]
+	for _, c := range rows {
+		if c.Archived || secretChat.MatchString(c.Name) {
+			continue
+		}
+		if len(rows) > 40 {
+			leaf := words(c.Path[len(c.Path)-1])
+			if leaf == "" || !strings.Contains(query, " "+leaf+" ") {
+				continue
+			}
+		}
+		out = append(out, c)
+		if len(out) > 40 {
+			return nil
+		}
+	}
+	return out
+}
+
+// Resolve a bare leaf only within its own income/expense tree.
+func resolveChatCategory(rows []categoryEntry, args map[string]any, kind string) string {
+	label, _ := args["category"].(string)
+	if label == "" || strings.Contains(label, ">") {
+		return ""
+	}
+	key := searchText(label)
+	var options []string
+	for _, c := range rows {
+		if c.Kind != kind || c.Archived || secretChat.MatchString(c.Name) {
+			continue
+		}
+		if searchText(c.Path[len(c.Path)-1]) == key {
+			options = append(options, c.Name)
+		}
+	}
+	if len(options) == 1 {
+		args["category"] = options[0]
+	}
+	if len(options) > 1 {
+		return "Có nhiều danh mục “" + label + "”. Bạn chọn nhóm nào?\n• " + strings.Join(options[:min(5, len(options))], "\n• ")
+	}
+	return ""
 }
 
 func categoryKind(t finance.Transaction) string {

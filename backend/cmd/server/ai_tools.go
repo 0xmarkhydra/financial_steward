@@ -1011,6 +1011,28 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		args = withExpenseDefaults(prefs, call.Name, args, today)
+		if len(financeContext) >= 2 && financeContext[1] == "agent" {
+			var entries []any
+			switch call.Name {
+			case "record_transactions":
+				entries, _ = args["items"].([]any)
+			case "record_transaction", "record_card_purchase", "record_shared_expense":
+				entries = []any{args}
+			}
+			if len(entries) > 0 {
+				catalog := categoryCatalog(d)
+				for _, entry := range entries {
+					row, _ := entry.(map[string]any)
+					kind, _ := row["type"].(string)
+					if call.Name == "record_card_purchase" || call.Name == "record_shared_expense" {
+						kind = "expense"
+					}
+					if question := resolveChatCategory(catalog, row, kind); question != "" {
+						return aiProposal{Message: question}, nil
+					}
+				}
+			}
+		}
 		if call.Name == "record_loan_repayment" && call.target == "" {
 			for _, l := range d.Receivables {
 				if l.ID == args["loanId"] {

@@ -110,6 +110,62 @@ func TestSpendingLoad(t *testing.T) {
 	}
 }
 
+// Measure the public MCP read path, including database fetch and decoding.
+func TestHistoryLoad(t *testing.T) {
+	if os.Getenv("SPENDING_LOAD") != "1" {
+		t.Skip("set SPENDING_LOAD=1 and REMINDER_TEST_LOCAL_POSTGRES=1")
+	}
+	_, url := reminderTestServer(t)
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := server{db: db}
+	today := time.Now().In(spendZone).Format(time.DateOnly)
+	for _, size := range []int{100, 10000, 100000} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			owner, want := seedSpending(t, db, size+samples+1, today, 40000)
+			args := map[string]any{"kind": "transaction", "query": "an ngoai", "limit": float64(10)}
+			var times []time.Duration
+			seen := map[string]bool{}
+			for range samples {
+				start := time.Now()
+				result, err := a.mcpExtra(context.Background(), owner, "list_financial_records", args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				times = append(times, time.Since(start))
+				out := result.(map[string]any)
+				if out["matchCount"] != size/2 || out["expenseVND"] != strconv.Itoa(int(want)) {
+					t.Fatal(out)
+				}
+				rows := out["records"].([]foundTransaction)
+				if len(rows) != 10 {
+					t.Fatal("incomplete page", len(rows))
+				}
+				for _, row := range rows {
+					if seen[row.ID] || row.Category != "Ăn ngoài > Ca cao" {
+						t.Fatal(row)
+					}
+					seen[row.ID] = true
+				}
+				if next, ok := out["nextAfterId"]; ok {
+					args["afterId"] = next
+				} else {
+					if len(seen) != size/2 {
+						t.Fatal("missing transactions")
+					}
+					clear(seen)
+					delete(args, "afterId")
+				}
+			}
+			slices.Sort(times)
+			t.Logf("history n=%d p95=%v", samples, times[samples*95/100-1])
+		})
+	}
+}
+
 const samples = 20
 
 func seedSpending(t *testing.T, db *sql.DB, size int, today string, unit float64) (string, float64) {

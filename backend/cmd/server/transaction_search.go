@@ -96,9 +96,28 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 		}
 	}
 	// Search the complete snapshot without changing insertion order in the book.
-	categoryMatches := map[string]bool{}
-	categoryQuery := searchText(categoryKey(query))
-	var matches []int
+	categoryMatches, walletMatches := map[string]bool{}, map[string]bool{}
+	categoryQuery := query
+	for alias, canonical := range categoryAliases {
+		if query == searchText(alias) {
+			categoryQuery = searchText(canonical)
+			break
+		}
+	}
+	compare := func(i, j int) int {
+		a, b := &d.Transactions[i], &d.Transactions[j]
+		if a.Date != b.Date {
+			return cmp.Compare(b.Date, a.Date)
+		}
+		return cmp.Compare(b.ID, a.ID)
+	}
+	cursor := -1
+	if after != "" {
+		cursor = slices.IndexFunc(d.Transactions, func(t finance.Transaction) bool { return t.ID == after })
+	}
+	cursorMatched := after == ""
+	count, remaining := 0, 0
+	matches := make([]int, 0, int(limit)+1)
 	var spent, income, refunds big.Int
 	for i, t := range d.Transactions {
 		if t.Date < from || to != "" && t.Date > to || amount != 0 && t.Amount != amount && int64(t.Amount)+shares[t.ID] != int64(amount) {
@@ -108,8 +127,18 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 		if t.RefundOf != "" {
 			kind = "refund"
 		}
-		if direction != "" && direction != kind || wallet != "" && searchText(t.Wallet) != wallet {
+		if direction != "" && direction != kind {
 			continue
+		}
+		if wallet != "" {
+			match, known := walletMatches[t.Wallet]
+			if !known {
+				match = searchText(t.Wallet) == wallet
+				walletMatches[t.Wallet] = match
+			}
+			if !match {
+				continue
+			}
 		}
 		if query != "" && !cards[t.CardID] && !borrowers[t.ID] {
 			match, known := categoryMatches[t.Category]
@@ -122,7 +151,7 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 				continue
 			}
 		}
-		matches = append(matches, i)
+		count++
 		n := big.NewInt(int64(t.Amount))
 		switch kind {
 		case "expense":
@@ -132,28 +161,31 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 		case "refund":
 			refunds.Add(&refunds, n)
 		}
-	}
-	slices.SortFunc(matches, func(i, j int) int {
-		a, b := d.Transactions[i], d.Transactions[j]
-		if a.Date != b.Date {
-			return cmp.Compare(b.Date, a.Date)
+		if i == cursor {
+			cursorMatched = true
 		}
-		return cmp.Compare(b.ID, a.ID)
-	})
-	result := map[string]any{"currency": "VND", "matchCount": len(matches), "expenseVND": spent.String(), "incomeVND": income.String(), "refundVND": refunds.String(), "netExpenseVND": new(big.Int).Sub(&spent, &refunds).String()}
-	if after != "" {
-		i := slices.IndexFunc(matches, func(i int) bool { return d.Transactions[i].ID == after })
-		if i < 0 {
-			return nil, errors.New("cursor no longer matches; restart search")
+		if cursor >= 0 && compare(i, cursor) <= 0 {
+			continue
 		}
-		matches = matches[i+1:]
+		// Keep only this page in date/ID order. Totals still cover every match.
+		remaining++
+		if len(matches) == int(limit) && compare(i, matches[len(matches)-1]) >= 0 {
+			continue
+		}
+		pos, _ := slices.BinarySearchFunc(matches, i, compare)
+		matches = slices.Insert(matches, pos, i)
+		matches = matches[:min(len(matches), int(limit))]
 	}
-	page := make([]finance.Transaction, min(len(matches), int(limit)))
-	for i, index := range matches[:len(page)] {
+	if !cursorMatched {
+		return nil, errors.New("cursor no longer matches; restart search")
+	}
+	result := map[string]any{"currency": "VND", "matchCount": count, "expenseVND": spent.String(), "incomeVND": income.String(), "refundVND": refunds.String(), "netExpenseVND": new(big.Int).Sub(&spent, &refunds).String()}
+	page := make([]finance.Transaction, len(matches))
+	for i, index := range matches {
 		page[i] = d.Transactions[index]
 		page[i].Note = ""
 	}
-	if len(matches) > len(page) {
+	if remaining > len(page) {
 		result["nextAfterId"] = page[len(page)-1].ID
 	}
 	result["records"] = transactionRows(page, d)

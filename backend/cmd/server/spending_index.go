@@ -19,23 +19,17 @@ import (
 func spendKey(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(s)), " "))
 }
+
+var categoryAliases = map[string]string{
+	"ăn tại nhà": "ăn nhà", "cafe": "cà phê", "cafe sữa": "cà phê sữa",
+	"ca cao": "cacao", "xăng xe": "xăng", "học tập": "giáo dục",
+	"y tế": "sức khỏe", "sức khoẻ": "sức khỏe",
+}
+
 func categoryKey(label string) string {
 	key := spendKey(label)
-	switch key {
-	case "ăn tại nhà":
-		return "ăn nhà"
-	case "cafe":
-		return "cà phê"
-	case "cafe sữa":
-		return "cà phê sữa"
-	case "ca cao":
-		return "cacao"
-	case "xăng xe":
-		return "xăng"
-	case "học tập":
-		return "giáo dục"
-	case "y tế", "sức khoẻ":
-		return "sức khỏe"
+	if canonical, ok := categoryAliases[key]; ok {
+		return canonical
 	}
 	return key
 }

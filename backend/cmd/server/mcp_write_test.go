@@ -430,6 +430,22 @@ func TestFullTransactionSearch(t *testing.T) {
 	if page["netExpenseVND"] != "110000" || page["incomeVND"] != "0" || page["refundVND"] != "50000" {
 		t.Fatal(page)
 	}
+	args["limit"] = float64(2)
+	page = find()
+	if page["nextAfterId"] != "b" || page["records"].([]foundTransaction)[0].ID != "refund" {
+		t.Fatal(page)
+	}
+	args["afterId"] = "b"
+	page = find()
+	rows := page["records"].([]foundTransaction)
+	if len(rows) != 1 || rows[0].ID != "a" || page["nextAfterId"] != nil || page["netExpenseVND"] != "110000" {
+		t.Fatal(page)
+	}
+	args["afterId"] = "0"
+	if _, err := readMCPRecords(d, tool, args); err == nil {
+		t.Fatal("cursor outside filter")
+	}
+	delete(args, "afterId")
 	d.Transactions[1].Category = "Cà phê"
 	d.Transactions[len(d.Transactions)-1].Category = "Cà phê"
 	if got := find(); got["matchCount"] != 3 {
@@ -438,6 +454,13 @@ func TestFullTransactionSearch(t *testing.T) {
 	args["query"] = "cafe"
 	if got := find(); got["netExpenseVND"] != "30000" {
 		t.Fatal("missing coffee alias", got)
+	}
+	d.Transactions[2].Category = "Giáo dục"
+	for _, q := range []string{"học tập", "HOC TAP"} {
+		args["query"] = q
+		if got := find(); got["matchCount"] != 1 || got["expenseVND"] != "9000" {
+			t.Fatal(q, got)
+		}
 	}
 	for _, bad := range []map[string]any{{"kind": "transaction", "fromDate": "2026-02-29"}, {"kind": "transaction", "fromDate": "2026-03-01", "toDate": "2026-02-28"}, {"kind": "debt", "query": "name"}, {"kind": "transaction", "limit": float64(0)}, {"kind": "transaction", "limit": float64(26)}, {"kind": "transaction", "owner": "other"}} {
 		if validateExtra(tool, bad) == nil {

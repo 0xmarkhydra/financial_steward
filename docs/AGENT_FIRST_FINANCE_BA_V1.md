@@ -146,3 +146,13 @@ Trong backend: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/ser
 |100.000|2.560,82|59,15|118,24|
 
 TestBookBackfill kiểm tra bỏ qua sổ đang khóa, rollback khi lỗi chỉ mục, chạy lại sau khi hết lỗi, không ghi trùng, từ chối công bố chỉ mục khi bút toán lệch.
+
+### Tìm lịch sử · 19/12/2026
+
+Trong backend: `SPENDING_LOAD=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestHistoryLoad$' -v -count=1`. PostgreSQL cục bộ, 20 lượt mỗi cỡ, tìm “an ngoai” khớp nửa sổ, 10 dòng/trang. Tính cả tải sổ và tổng trên mọi dòng khớp, không tính HTTP hay mô hình AI. Chỉ giữ trang cần trả theo ngày và ID giảm dần thay vì sắp xếp toàn bộ kết quả.
+
+| Số giao dịch | p95 trước (ms) | p95 sau (ms) |
+|---:|---:|---:|
+|100|0,66|0,58|
+|10.000|19,78|18,12|
+|100.000|192,87|179,46|

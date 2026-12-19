@@ -101,14 +101,19 @@ func mcpExtraTools() []any {
 	add("void_financial_record", "Keep the requestKey for restore_transaction if the user asks to undo a transaction deletion. For a split expense use kind=shared_bill and recordId of the personal transaction, only after explicit confirmation to remove the entire bill and every linked receivable. Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "shared_bill", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
 	return tools
 }
-func isMCPExtra(name string) bool {
+
+var extraNames = func() map[string]bool {
+	names := map[string]bool{}
 	for _, t := range mcpExtraTools() {
-		if t.(map[string]any)["name"] == name {
-			return true
-		}
+		names[t.(map[string]any)["name"].(string)] = true
 	}
-	return false
+	return names
+}()
+
+func isMCPExtra(name string) bool {
+	return extraNames[name]
 }
+
 func validateExtra(name string, args map[string]any) error {
 	tools := mcpExtraTools()
 	if isReminderTool(name) {

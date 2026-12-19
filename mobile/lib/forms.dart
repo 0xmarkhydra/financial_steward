@@ -603,6 +603,20 @@ extension Panels on Home {
     final endpoint = '${b.apiUrl}/mcp';
     final ready = status['configured'] == true && status['oauthIssuer'] == b.apiUrl &&
         status['endpoint'] == endpoint && Uri.tryParse(endpoint)?.scheme == 'https';
+    const groups = {
+      'finance:read': 'Chỉ cần quyền đọc',
+      'finance:write': 'Cần quyền đọc và ghi',
+      'reminders:manage': 'Cần quyền quản lý lời nhắc',
+    };
+    final catalog = status['catalog'];
+    final features = {
+      if (catalog is Map)
+        for (final key in groups.keys)
+          if (catalog[key] case final List names)
+            key: names.whereType<String>().toList(),
+    };
+    final total = features.values.expand((names) => names).length;
+    var expanded = false;
     sheet('Kết nối ChatGPT', [
       box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         txt(count == 0 ? 'Chưa có phiên kết nối' : '$count phiên còn hiệu lực', 17, ink, FontWeight.w700),
@@ -619,6 +633,33 @@ extension Panels on Home {
       ])),
       gap(),
       if (ready) ...[
+        if (total > 0)
+          StatefulBuilder(builder: (_, refresh) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton(
+                onPressed: () => refresh(() => expanded = !expanded),
+                child: Text(expanded ? 'Thu gọn danh sách' : 'Xem $total tính năng Cú hỗ trợ'),
+              ),
+              if (expanded) ...[
+                txt('ChatGPT có thể chưa nhận đủ tính năng. Nếu thiếu, hãy mở Cài đặt › Ứng dụng trên ChatGPT, chọn Cú và làm mới danh sách công cụ nếu có.', 14, ink),
+                for (final entry in features.entries) ...[
+                  gap(12),
+                  txt('${groups[entry.key]} · ${entry.value.length}', 15, ink, FontWeight.w700),
+                  gap(6),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final name in entry.value)
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 9),
+                        decoration: BoxDecoration(color: green.withAlpha(18), borderRadius: BorderRadius.circular(10)),
+                        child: txt(name, 13, ink),
+                      ),
+                  ]),
+                ],
+                gap(),
+              ],
+            ],
+          )),
         txt('Trên ChatGPT web, mở Cài đặt › Ứng dụng. Nếu tài khoản hỗ trợ tạo ứng dụng, bật chế độ nhà phát triển rồi chọn Tạo ứng dụng.', 14, ink),
         gap(8),
         txt('Dán địa chỉ dưới đây vào ô URL máy chủ MCP, chọn OAuth và đăng nhập Cú để cấp quyền.', 14, ink),

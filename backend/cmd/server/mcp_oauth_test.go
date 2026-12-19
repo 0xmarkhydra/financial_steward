@@ -195,7 +195,8 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 	var reply struct {
 		Result struct {
 			Tools []struct {
-				Name            string
+				Name, Title     string
+				Annotations     struct{ ReadOnlyHint *bool }
 				SecuritySchemes []struct {
 					Type   string
 					Scopes []string
@@ -211,6 +212,9 @@ func TestToolOAuthSecuritySchemes(t *testing.T) {
 		t.Fatal(len(reply.Result.Tools))
 	}
 	for _, tool := range reply.Result.Tools {
+		if tool.Title == "" || tool.Annotations.ReadOnlyHint == nil || (!isMCPExtra(tool.Name) && !isReminderTool(tool.Name) && !*tool.Annotations.ReadOnlyHint) {
+			t.Fatal(tool.Name, "missing title or incorrect read annotation")
+		}
 		if len(tool.SecuritySchemes) != 1 || tool.SecuritySchemes[0].Type != "oauth2" || len(tool.Meta["securitySchemes"]) == 0 {
 			t.Fatal(tool.Name, "missing auth metadata")
 		}

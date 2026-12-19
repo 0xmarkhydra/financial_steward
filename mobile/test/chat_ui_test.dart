@@ -63,9 +63,14 @@ void main() {
         expect(r.url.path, '/api/v1/mcp/status');
         return http.Response(jsonEncode({
           'configured': true, 'oauthIssuer': api,
+          'catalog': {
+            'finance:read': ['Tính lãi trả góp'],
+            'finance:write': ['Ghi hoàn tiền'],
+            'reminders:manage': ['Tạo lời nhắc'],
+          },
           'endpoint': valid ? '$api/mcp' : '$api/mcp?token=secret',
           'reminderConnections': revoked ? 0 : 2, 'authorizedConnections': revoked ? 0 : 3, 'writeConnections': revoked ? 0 : 1,
-        }), 200);
+        }), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -88,6 +93,12 @@ void main() {
     valid = true;
     await tap('Cập nhật trạng thái');
     expect(find.text('$api/mcp'), findsOneWidget);
+    await tap('Xem 3 tính năng Cú hỗ trợ');
+    expect(find.text('Chỉ cần quyền đọc · 1'), findsOneWidget);
+    expect(find.text('Tính lãi trả góp'), findsOneWidget);
+    expect(find.text('Ghi hoàn tiền'), findsOneWidget);
+    await tap('Thu gọn danh sách');
+    expect(find.text('Ghi hoàn tiền'), findsNothing);
     await tap('Ngắt tất cả kết nối');
     await tap('Hủy');
     expect(revoked, isFalse);

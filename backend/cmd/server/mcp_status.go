@@ -12,6 +12,12 @@ func (a *server) mcpOAuthStatus(w http.ResponseWriter, r *http.Request, s sessio
 		fail(w, 500, "Không thể đọc trạng thái OAuth.")
 		return
 	}
-	response(w, 200, map[string]any{"configured": origin != "", "endpoint": oauthResource(),
+	catalog := map[string][]string{}
+	for _, raw := range mcpTools() {
+		name := raw.(map[string]any)["name"].(string)
+		access := mcpAccess(name)
+		catalog[access] = append(catalog[access], mcpTitles[name])
+	}
+	response(w, 200, map[string]any{"catalog": catalog, "configured": origin != "", "endpoint": oauthResource(),
 		"authorizedConnections": count, "writeConnections": writers, "reminderConnections": reminders, "oauthIssuer": origin})
 }

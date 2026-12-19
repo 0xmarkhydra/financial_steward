@@ -42,6 +42,80 @@ func mcpReadTools() []any {
 	}
 }
 
+var mcpTitles = map[string]string{
+	"reconcile_ledger":              "Đối soát sổ",
+	"query_savings_goals":           "Tiến độ tiết kiệm",
+	"query_net_worth":               "Tài sản ròng",
+	"get_financial_summary":         "Tổng hợp tài chính",
+	"list_upcoming_payments":        "Lịch thanh toán",
+	"suggest_spending_budget":       "Ngân sách",
+	"analyze_spending_behavior":     "Phân tích chi tiêu",
+	"list_financial_records":        "Tra cứu sổ",
+	"record_transfer":               "Chuyển nội bộ",
+	"record_refund":                 "Ghi hoàn tiền",
+	"record_card_purchase":          "Chi bằng thẻ tín dụng",
+	"record_transaction":            "Ghi thu chi",
+	"record_shared_expense":         "Chia hóa đơn",
+	"record_loan_given":             "Cho vay",
+	"record_loan_repayment":         "Thu hồi khoản vay",
+	"estimate_installment_interest": "Tính lãi trả góp",
+	"record_debt":                   "Thêm khoản nợ",
+	"update_debt":                   "Sửa khoản nợ",
+	"set_card_statement":            "Sao kê thẻ",
+	"set_wallet_balance":            "Số dư từng ví",
+	"set_cash_opening":              "Số dư đầu ngày",
+	"set_debt_installments":         "Lịch trả góp",
+	"set_debt_payoff_terms":         "Phí tất toán",
+	"estimate_debt_payoff":          "Ước tính tất toán",
+	"record_debt_payment":           "Trả nợ",
+	"create_cash_plan":              "Lập kế hoạch",
+	"manage_savings_goal":           "Mục tiêu tiết kiệm",
+	"manage_category":               "Quản lý danh mục",
+	"set_budget":                    "Đặt ngân sách tháng",
+	"record_phuong_entry":           "Ghi kỳ phường",
+	"create_phuong_group":           "Tạo dây phường",
+	"activate_phuong_group":         "Kích hoạt dây phường",
+	"set_phuong_payout_plan":        "Kế hoạch lĩnh phường",
+	"link_phuong_cash_plan":         "Liên kết kỳ phường",
+	"get_phuong_projection":         "Dự tính kỳ phường",
+	"create_rollover":               "Lịch đáo hạn",
+	"update_rollover_status":        "Cập nhật đáo hạn",
+	"settle_cash_plan":              "Hoàn tất kế hoạch",
+	"cancel_cash_plan":              "Hủy kế hoạch",
+	"set_loan_due_date":             "Hạn thu hồi nợ",
+	"update_financial_preferences":  "Thiết lập tài chính",
+	"correct_transaction":           "Sửa giao dịch",
+	"remove_duplicate_debt":         "Xóa khoản nợ trùng",
+	"restore_transaction":           "Khôi phục giao dịch",
+	"void_financial_record":         "Xóa bản ghi",
+	"value_asset":                   "Định giá tài sản",
+	"query_spending":                "Tra cứu chi tiêu",
+	"list_personal_reminders":       "Xem lời nhắc",
+	"create_personal_reminder":      "Tạo lời nhắc",
+	"update_personal_reminder":      "Sửa lời nhắc",
+	"delete_personal_reminder":      "Xóa lời nhắc",
+}
+
+func mcpTools() []any {
+	tools := mcpReadTools()
+	for _, raw := range tools {
+		raw.(map[string]any)["annotations"] = map[string]any{"readOnlyHint": true, "openWorldHint": false}
+	}
+	tools = append(tools, mcpExtraTools()...)
+	tools = append(tools, valuationTool(), spendTool())
+	return append(tools, reminderTools()...)
+}
+
+func mcpAccess(name string) string {
+	if isReminderTool(name) {
+		return oauthReminderScope
+	}
+	if name != "estimate_installment_interest" && isMCPExtra(name) {
+		return oauthWriteScope
+	}
+	return oauthReadScope
+}
+
 func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 	if r.Method != http.MethodPost {
 		fail(w, 405, "MCP chỉ hỗ trợ POST.")
@@ -75,7 +149,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		default:
 			init.Version = "2025-03-26"
 		}
-		result = map[string]any{"protocolVersion": init.Version, "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.2.1"}}
+		result = map[string]any{"protocolVersion": init.Version, "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]any{"name": "financial-steward", "version": "0.3.0"}}
 	case "ping":
 		result = map[string]any{}
 
@@ -93,17 +167,14 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		result = map[string]any{"contents": []any{cardResource(true)}}
 	case "tools/list":
-		tools := append(mcpReadTools(), mcpExtraTools()...)
-		tools = append(tools, valuationTool())
-		tools = append(tools, spendTool())
-		tools = append(tools, reminderTools()...)
+		tools := mcpTools()
 		for _, raw := range tools {
 			tool := raw.(map[string]any)
 			scopes := []string{oauthReadScope}
-			if isReminderTool(tool["name"].(string)) {
-				scopes = append(scopes, oauthReminderScope)
-			} else if isMCPExtra(tool["name"].(string)) && tool["name"] != "estimate_installment_interest" {
-				scopes = append(scopes, oauthWriteScope)
+			name := tool["name"].(string)
+			tool["title"] = mcpTitles[name]
+			if access := mcpAccess(name); access != oauthReadScope {
+				scopes = append(scopes, access)
 			}
 			schemes := []any{map[string]any{"type": "oauth2", "scopes": scopes}}
 			tool["securitySchemes"] = schemes

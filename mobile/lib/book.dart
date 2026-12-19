@@ -1162,7 +1162,26 @@ class Book {
         (start.day > firstDay ? 1 : 0);
   }
 
-  List<Event> events(DateTime month) {
+  // Imported books may already deduct principal for payments dated in the future.
+  ({List<J> paid, Map<String, int> balances}) paymentsThrough(String cutoff) {
+    final balances = <String, int>{
+      for (final d in items('debts')) d['id']: numOf(d['balance']),
+    };
+    final paid = <J>[];
+    for (final p in items('payments')) {
+      if (p['date'].compareTo(cutoff) <= 0) {
+        paid.add(p);
+      } else {
+        final id = p['debtId'];
+        if (balances.containsKey(id)) balances[id] = balances[id]! + numOf(p['principal']);
+      }
+    }
+    return (paid: paid, balances: balances);
+  }
+
+  List<Event> events(DateTime month, {DateTime? asOf}) {
+    final cutoff = iso(asOf ?? today);
+    final payments = paymentsThrough(cutoff);
     final out = <Event>[];
     final debts = {for (final d in items('debts')) d['id']: d};
     void add(
@@ -1198,7 +1217,7 @@ class Book {
         false,
       );
     }
-    for (final x in items('payments')) {
+    for (final x in payments.paid) {
       out.add(debtPaymentEvent(debts[x['debtId']], x));
     }
     for (final x in items('phuongEntries')) {
@@ -1222,6 +1241,7 @@ class Book {
       );
       int remaining = numOf(x['amount']);
       for (final r in list(x, 'receipts')) {
+        if (r['date'].compareTo(cutoff) > 0) continue;
         out.add(loanReceiptEvent(x, r));
         remaining -= numOf(r['amount']);
       }
@@ -1345,13 +1365,13 @@ class Book {
       if (statements.isNotEmpty) {
         for (final s in statements.where((s) => s['period'] == prefix)) {
           final rollover = s['method'] == 'rollover';
-          final minimum = cardMinimumRemaining(x, s, items('payments'));
+          final minimum = cardMinimumRemaining(x, s, payments.paid);
           if (rollover && minimum > 0) {
             out.add(Event(s['dueDate'], 'Đối soát tối thiểu · ${x["name"]}', 0,
                 false, 'debts', x, reference: minimum));
           }
           final left = rollover
-              ? cardRolloverFeeRemaining(x, s, items('payments')) : minimum;
+              ? cardRolloverFeeRemaining(x, s, payments.paid) : minimum;
           if (left > 0) {
             add(x, 'debts',
                 '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
@@ -1360,7 +1380,8 @@ class Book {
         }
         continue;
       }
-      if (numOf(x['balance']) <= 0) continue;
+      final balance = payments.balances[x['id']]!;
+      if (balance <= 0) continue;
       String due(int n) => iso(
         DateTime(
           month.year,
@@ -1368,7 +1389,7 @@ class Book {
           min(n, DateTime(month.year, month.month + 1, 0).day),
         ),
       );
-      final paid = items('payments').where(
+      final paid = payments.paid.where(
         (p) =>
             p['debtId'] == x['id'] &&
             ((p['period'] ?? '') == '' ? p['date'] : p['period'])
@@ -1409,7 +1430,7 @@ class Book {
       } else if (x['repaymentType'] == 'interest_only') {
         remaining = minimum - total(paid.map((p) => numOf(p['interest'])));
       } else {
-        final initial = numOf(x['balance']) + total(paid.map((p) => numOf(p['principal'])));
+        final initial = balance + total(paid.map((p) => numOf(p['principal'])));
         remaining = min(minimum, initial) - paidTotal;
       }
       final date = due(x['dueDay']);
@@ -1471,13 +1492,13 @@ class Book {
   String? checkIn(DateTime now) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
-    final rows = events(now);
+    final rows = events(now, asOf: now);
     if (now.hour < 12) {
       final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
       Event? dueOn(List<Event> entries, String day) => entries.where(
           (e) => !e.done && e.value < 0 && e.day == day).firstOrNull;
       final due = dueOn(rows, date) ??
-          dueOn(tomorrow.month == now.month ? rows : events(tomorrow), iso(tomorrow));
+          dueOn(tomorrow.month == now.month ? rows : events(tomorrow, asOf: now), iso(tomorrow));
       if (due != null) {
         final when = due.day == date ? 'hôm nay' : 'ngày mai';
         return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';

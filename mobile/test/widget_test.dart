@@ -352,7 +352,12 @@ void main() {
       {'debtId':'loan', 'date':'2027-02-20', 'principal':400000, 'interest':100000, 'fee':0},
     ];
     final feb = DateTime(2027,2);
-    final last = book.events(feb).singleWhere((e) => !e.done);
+    final before = book.events(feb, asOf: DateTime(2027,2,19));
+    expect(before.singleWhere((e) => !e.done).value, -1500000);
+    expect(before.where((e) => e.kind == 'payments'), hasLength(1));
+    expect(book.paymentsThrough('2027-02-19').balances['loan'], 1200000);
+    expect(loan['balance'], 800000);
+    final last = book.events(feb, asOf: DateTime(2027,2,28)).singleWhere((e) => !e.done);
     expect(last.day, '2027-02-28');
     expect(last.value, -1000000);
     expect(book.events(DateTime(2027,3)).where((e) => !e.done), isEmpty);
@@ -362,12 +367,12 @@ void main() {
     book.data['payments'] = [
       {'debtId':'loan', 'date':'2027-02-10', 'principal':600000, 'interest':0, 'fee':0},
     ];
-    expect(book.events(feb).singleWhere((e) => !e.done).value, -400000);
+    expect(book.events(feb, asOf: DateTime(2027,2,28)).singleWhere((e) => !e.done).value, -400000);
     loan['installments'] = [
       {'date':'2027-02-20','principal':500000,'interest':80000,'fee':20000},
       {'date':'2027-03-20','principal':500000,'interest':40000,'fee':0},
     ];
-    expect(book.events(feb).singleWhere((e) => !e.done).value, -100000);
+    expect(book.events(feb, asOf: DateTime(2027,2,28)).singleWhere((e) => !e.done).value, -100000);
   });
   testWidgets('Mục tiêu trên màn hẹp: ẩn tiến độ, hủy rồi xác nhận xóa', (t) async {
     t.view.devicePixelRatio = 1;
@@ -500,9 +505,16 @@ void main() {
     h.module('debts');
     await t.pumpAndSettle();
     expect(find.text('Lãi còn lại theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
+    Navigator.pop(h.page);
+    await t.pumpAndSettle();
     debt['apr'] = 12.5;
     debt['fixedPlan']['fees'] = 100000;
     debt['fixedPlan']['estimatedAnnualRate'] = 5.91;
+    debt['balance'] = 46700000;
+    h.b.data['payments'].add({'id':'scheduled','debtId':'loan','date':'2027-01-25',
+      'principal':1900000,'interest':90000,'fee':10000});
+    h.module('debts');
+    await t.pumpAndSettle();
     await t.ensureVisible(find.text('Shinhan'));
     await t.pumpAndSettle();
     await t.tap(find.text('Shinhan'));
@@ -512,6 +524,9 @@ void main() {
     expect(find.text('3.300.000 ₫'), findsOneWidget);
     expect(find.text('100.000 ₫'), findsOneWidget);
     expect(find.text('52.000.000 ₫'), findsOneWidget);
+    expect(find.text('48.600.000 ₫'), findsOneWidget);
+    expect(find.textContaining('1 bản ghi ngày tương lai'), findsOneWidget);
+    expect(debt['balance'], 46700000);
     expect(t.takeException(), isNull);
   });
 
@@ -629,7 +644,14 @@ void main() {
       };
     });
     await t.pumpAndSettle();
+    final loan = b.items('receivables').single;
+    loan['receipts'].add({'id':'later','date':'2026-12-26','amount':200000,'interest':25000});
+    b.data['payments'].add({'id':'p2','date':'2026-12-24','debtId':'c','cardMethod':'rollover',
+      'period':'2026-12','fee':50000});
     final dec = b.events(b.today);
+    expect(h.left(loan),200000);
+    expect(dec.singleWhere((e) => !e.done && e.kind=='receivables').value,200000);
+    expect(dec.singleWhere((e) => !e.done && e.kind=='debts' && !e.marker).value,-50000);
     expect(dec.singleWhere((e) => e.marker).reference, 500000);
     expect(b.cash(b.today,dec),9780000);
     expect(b.cash(DateTime(2026,12,31),dec,forecast:true),9630000);

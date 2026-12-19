@@ -463,12 +463,84 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 		if debt.RepaymentType == "interest_only" && debt.Minimum > 0 {
 			lines = append(lines, "Bạn còn phải trả lãi mấy tháng nữa?")
 		} else if debt.RepaymentType == "installment" {
-			lines = append(lines, "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?")
+			lines = append(lines, quotePrompt)
 		} else {
 			lines = append(lines, "Chưa đủ lịch trả để tính tổng lãi còn lại. Bạn có bảng trả nợ không?")
 		}
 	}
 	return strings.Join(lines, "\n\n")
+}
+
+const quotePrompt = "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?"
+
+var quotePart = regexp.MustCompile(`^(?:(?:còn )?([0-9]{1,3}) (?:kỳ|tháng)(?: bằng nhau)?|(?:mỗi (?:kỳ|tháng) |trả đều |(?:trả )?cố định )?([0-9][0-9., ]*(?:tr|triệu|k|nghìn|đ|₫|vnd)?)(?:/(?:tháng|kỳ)| mỗi (?:tháng|kỳ)| cả gốc và lãi)?|(?:không|ko) phí(?: và không bảo hiểm)?|tổng phí (.+))$`)
+
+// Replay only consecutive replies to our own quote. Re-read principal from
+// the ledger, never from a chat message. No mutation or payment proposal.
+func quoteFollowUp(d finance.Data, turns []aiMessage) string {
+	i := len(turns) - 2
+	for ; i >= 1 && i >= len(turns)-6; i -= 2 {
+		if strings.HasSuffix(turns[i].Content, quotePrompt) {
+			break
+		}
+	}
+	if i < 1 || i < len(turns)-6 {
+		return ""
+	}
+	m := debtAnswer.FindStringSubmatch(turns[i].Content)
+	if m == nil || m[2] == "" {
+		return ""
+	}
+	rows := namedDebts(currentDebts(d, time.Now().In(spendZone).Format(time.DateOnly)), spendKey(m[2]), false)
+	if len(rows) != 1 || rows[0].APR > 0 || rows[0].InterestExpected > 0 {
+		return ""
+	}
+	v := rows[0]
+	reply := interestReply(d, v.Name, true)
+	args := map[string]any{"amount": v.Balance}
+	for ; i < len(turns); i += 2 {
+		if turns[i].Role != "assistant" || turns[i].Content != reply || turns[i+1].Role != "user" || strings.ContainsAny(turns[i+1].Content, "?？") {
+			return ""
+		}
+		answer := strings.ReplaceAll(normalizedQuestion(turns[i+1].Content), "không phí, không bảo hiểm", "không phí")
+		for _, part := range strings.Split(answer, ", ") {
+			match := quotePart.FindStringSubmatch(part)
+			if match == nil {
+				return ""
+			}
+			key, value := "includedFees", 0.0
+			switch {
+			case match[1] != "":
+				key = "remainingPayments"
+				value, _ = strconv.ParseFloat(match[1], 64)
+				if value < 1 || value > 600 {
+					return ""
+				}
+			case match[2] != "", match[3] != "":
+				if match[2] != "" {
+					key = "fixedPayment"
+				}
+				var ok bool
+				value, ok = chatVND(match[2]+match[3], true)
+				if !ok || value <= 0 {
+					return ""
+				}
+			}
+			if args[key] != nil {
+				return ""
+			}
+			args[key] = value
+		}
+		summary, question := installmentQuote(args)
+		reply = v.Name + " · Dư gốc **" + vnd(v.Balance) + "**\n" + strings.TrimSpace(summary+"\n"+question)
+		if question == "" {
+			if i+2 < len(turns) {
+				return ""
+			}
+			reply += "\nƯớc tính với kỳ đầu sau một tháng. Chưa thay đổi sổ."
+		}
+	}
+	return reply
 }
 
 func planArgs(v finance.Debt, args map[string]any) map[string]any {

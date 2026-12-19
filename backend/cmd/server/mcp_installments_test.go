@@ -8,6 +8,43 @@ import (
 	"time"
 )
 
+func TestQuoteFollowUp(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", RepaymentType: "installment", Original: 50e6, Balance: 50e6, Minimum: 2e6, DueDay: 25, CreatedAt: "2026-01-01"}}
+	begin := []aiMessage{{"user", "Lãi suất Shinhan bao nhiêu?"}, {"assistant", interestReply(d, "Shinhan", true)}}
+	turns := begin
+	for _, step := range []struct{ answer, want string }{
+		{"30 kỳ", "trả cố định bao nhiêu"},
+		{"2 triệu/tháng", "Chi phí gồm lãi và phí ≈ 14,63%/năm"},
+		{"không phí, không bảo hiểm", "Lãi suất ≈ 14,63%/năm"},
+	} {
+		turns = append(turns, aiMessage{"user", step.answer})
+		got := quoteFollowUp(d, turns)
+		if !strings.Contains(got, step.want) {
+			t.Fatal(step.answer, got)
+		}
+		turns = append(turns, aiMessage{"assistant", got})
+	}
+	ask := func(text string) string { return quoteFollowUp(d, append(begin, aiMessage{"user", text})) }
+	if got := ask("Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, tổng phí 1 triệu"); !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") {
+		t.Fatal(got)
+	}
+	for _, text := range []string{"tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu"} {
+		if got := ask(text); got != "" {
+			t.Fatal(text, got)
+		}
+	}
+	d.Debts[0].Balance = 48e6
+	if got := ask("30 kỳ, 2 triệu, không phí"); got != "" {
+		t.Fatal(got)
+	}
+	d.Debts[0].Balance = 50e6
+	d.Debts = append(d.Debts, d.Debts[0])
+	if got := ask("30 kỳ, 2 triệu, không phí"); got != "" {
+		t.Fatal(got)
+	}
+}
+
 func TestMonthlyInterestQuote(t *testing.T) {
 	d := finance.Empty()
 	v := finance.Debt{ID: "loan", Name: "Shinhan", Kind: "bank", Original: 50e6, Balance: 40e6, Minimum: 2e6, InterestExpected: 500000, InterestDueDay: 12, DueDay: 25, CreatedAt: "2026-01-01"}

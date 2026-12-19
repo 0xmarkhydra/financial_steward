@@ -681,6 +681,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.Message = loanReply(d, match[1], sentAt.In(spendZone).Format(time.DateOnly))
+	} else if n := len(input.Messages); extended && n >= 3 && strings.Contains(input.Messages[n-2].Content, " · Dư gốc **") {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = quoteFollowUp(d, input.Messages)
 	}
 	if proposal.Message != "" || proposal.call != nil {
 		if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {

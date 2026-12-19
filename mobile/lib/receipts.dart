@@ -343,6 +343,9 @@ extension Receipts on Home {
         !deviceLocked &&
         !obscured &&
         b.isReminderSession(generation, owner);
+    bool matches(J? row, J draft) => row != null &&
+        row['type'] == 'expense' && row['cardId'] == null &&
+        const ['id','date','amount','category'].every((key) => row[key] == draft[key]);
     final ready = pendingPhotos.where((e) => e['category'] != null).toList();
     if (ready.isEmpty || !current()) return;
     final counts = <(String, int), int>{};
@@ -360,10 +363,7 @@ extension Receipts on Home {
       final row = saved[e['id']];
       final key = (e['date'] as String, numOf(e['amount']));
       if (row != null) {
-        if (row['type'] == 'expense' && row['date'] == e['date'] &&
-            row['amount'] == e['amount'] && row['category'] == e['category']) {
-          done.add(e);
-        }
+        if (matches(row, e)) done.add(e);
       } else if (counts[key] == 1 && !existing.contains(key)) {
         fresh.add(e);
       }
@@ -397,8 +397,7 @@ extension Receipts on Home {
         }
         for (final (i, draft) in fresh.indexed) {
           final row = rows[i], reply = turns[2*i+1];
-          if (row['type'] != 'expense' || row['cardId'] != null ||
-              const ['id','date','amount','category'].any((key) => row[key] != draft[key]) ||
+          if (!matches(row, draft) ||
               reply['role'] != 'assistant' || reply['transactionIds'] is! List ||
               (reply['transactionIds'] as List).length != 1 || reply['transactionIds'][0] != draft['id']) {
             throw const FormatException();
@@ -424,9 +423,22 @@ extension Receipts on Home {
         final alerts = list(result,'spendingAlerts');
         if (alerts.isNotEmpty) b.onSpendAlerts?.call(alerts);
       } catch (_) {
-        if (current()) update(() => error =
-            'Chưa xác minh được khoản chi. Cú giữ ảnh để đối chiếu khi mở lại.');
-        return;
+        // A timeout can follow a committed write. Read back once; never resend.
+        if (!current()) return;
+        try {
+          await b.reload();
+          if (!current()) return;
+          final rows = {for (final t in b.items('transactions'))
+            if (ids.contains(t['id'])) t['id']: t};
+          if (b.revision <= revision ||
+              [...done, ...fresh].any((e) => !matches(rows[e['id']], e))) {
+            throw const FormatException();
+          }
+        } catch (_) {
+          if (current()) update(() => error =
+              'Chưa xác minh được khoản chi. Cú giữ ảnh để đối chiếu khi mở lại.');
+          return;
+        }
       }
       done.addAll(fresh);
     }
@@ -453,7 +465,7 @@ extension Receipts on Home {
     final owner = b.userId, generation = b.sessionGeneration;
     final ids = assets.toSet(), revision = b.revision;
     bool safe() =>
-        mounted && (!recorded || revision == b.revision) &&
+        mounted && active && (!recorded || revision == b.revision) &&
         !deviceLocked &&
         !obscured &&
         b.isReminderSession(generation, owner) &&
@@ -484,6 +496,10 @@ extension Receipts on Home {
           ),
     );
     if (ok != true || !safe()) return false;
+    if (recorded) {
+      await b.reload();
+      if (!safe()) return false;
+    }
     return await _photos.invokeMethod<bool>('delete', ids.toList()) == true;
   }
 
@@ -491,15 +507,25 @@ extension Receipts on Home {
     final ids = items.map((e) => e['asset']).whereType<String>().toList();
     if (ids.isEmpty) return;
     final owner = b.userId, generation = b.sessionGeneration;
+    final revision = b.revision;
     var deleted = false;
     if (!deviceLocked && !obscured) {
       try {
         deleted = await confirmPhotoDeletion(ids, recorded: true);
       } on PlatformException {
         // Photos can reject deletion independently of ledger sync.
+      } catch (_) {
+        if (mounted && b.isReminderSession(generation, owner)) {
+          update(() => error = 'Chưa kiểm tra được sổ. Ảnh vẫn được giữ lại.');
+        }
+        return;
       }
     }
     if (!mounted || !b.isReminderSession(generation, owner)) return;
+    if (!deleted && revision != b.revision) {
+      update(() => error = 'Sổ đã thay đổi. Cú giữ ảnh để bạn đối chiếu lại.');
+      return;
+    }
     final reviewed = ids.toSet();
     await saveQueue({...receipts, 'savedAssets':[
       for (final e in savedPhotos)

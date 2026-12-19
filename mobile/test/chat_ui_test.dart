@@ -556,6 +556,14 @@ void main() {
     var attempts = 0;
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client:MockClient((req) async {
+        if (req.method == 'GET') {
+          return http.Response.bytes(utf8.encode(jsonEncode({
+            'revision': attempts < 3 ? 0 : 1,
+            'data': {'transactions': [
+              if (attempts >= 3) {'id':'a','category':'Ăn uống','date':'2026-12-16','amount':85000,'type':'expense'},
+            ]},
+          })), 200);
+        }
         expect(req.method,'PUT');
         final body = jsonDecode(utf8.decode(req.bodyBytes));
         final item = body['photoExpenses'].single;
@@ -667,6 +675,60 @@ void main() {
     await home.cleanSavedPhotos(refresh:false,automatic:true);
     expect(deleted,['private-asset','matched']);
     expect(find.text('Xóa ảnh'),findsNothing);
+  });
+  testWidgets('mất phản hồi ghi ảnh: đọc lại, giữ ảnh nếu mất mạng hoặc sổ đổi khi xác nhận', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final deleted = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'delete') deleted.addAll(List<String>.from(call.arguments));
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final row = {'id':'photo-a','category':'Ăn uống','date':'2026-12-16','amount':85000};
+    int writes = 0, reads = 0;
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((req) async {
+        if (req.method == 'PUT') {
+          writes++;
+          throw http.ClientException('lost acknowledgement');
+        }
+        reads++;
+        if (reads == 2) return http.Response('{}',503);
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'revision':reads == 1 ? 1 : 2,
+          'data':{'transactions':[if (reads == 1) {...row,'type':'expense'}]},
+        })),200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active=true;
+      book.token='test';
+      book.userId='test-user';
+      home.receipts={'pending':[{...row,'asset':'local-only'}]};
+    });
+    final saving = home.recordPhotos();
+    await t.pumpAndSettle();
+    expect(home.pendingPhotos,isEmpty);
+    expect(home.savedPhotos.single['asset'],'local-only');
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    await saving;
+    expect(home.error,contains('Chưa kiểm tra được sổ'));
+    expect(home.savedPhotos,hasLength(1));
+    final second = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    await second;
+    expect(home.error,contains('Sổ đã thay đổi'));
+    expect(book.items('transactions'),isEmpty);
+    expect(deleted,isEmpty);
+    expect(writes,1);
+    expect(reads,3);
   });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();

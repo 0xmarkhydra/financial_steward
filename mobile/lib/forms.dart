@@ -2443,7 +2443,7 @@ extension Panels on Home {
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
               txt(
-                '${localDate(e.day)} · ${(e.debt != null || e.loan != null || e.kind == 'phuongEntries') && e.day.compareTo(iso(b.today)) > 0
+                '${localDate(e.day)} · ${e.done && e.day.compareTo(iso(b.today)) > 0
                     ? "Ngày tương lai · Chưa tính vào sổ hôm nay"
                     : e.done
                     ? "Đã ghi nhận"
@@ -2863,9 +2863,18 @@ extension Panels on Home {
 
   String rateLabel(num rate) => rate.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
 
-  Widget rateBadge(J x) {
+  String annualLabel(J x) {
     final high = expensive(x);
     final rate = rateLabel(apr(x));
+    return x['interestFree'] == true && apr(x) == 0
+            ? 'Không tính lãi · 0%/năm'
+            : apr(x) <= 0 && x['fixedPlan'] == null && scheduleRate(x) == null
+            ? 'Chưa rõ lãi suất (%/năm)'
+            : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm';
+  }
+
+  Widget rateBadge(J x) {
+    final high = expensive(x);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -2873,11 +2882,7 @@ extension Panels on Home {
         borderRadius: BorderRadius.circular(20),
       ),
       child: txt(
-        x['interestFree'] == true && apr(x) == 0
-            ? 'Không tính lãi · 0%/năm'
-            : apr(x) <= 0 && x['fixedPlan'] == null && scheduleRate(x) == null
-            ? 'Chưa rõ lãi suất (%/năm)'
-            : '${high ? "Lãi cao · " : ""}${(x["apr"] as num? ?? 0) == 0 ? "≈ " : ""}$rate%/năm',
+        annualLabel(x),
         12,
         high ? red : muted,
         FontWeight.w700,

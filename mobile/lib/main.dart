@@ -494,7 +494,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void _refreshCalendar() {
     // Reloads replace data; local photo imports append rows and advance revision.
-    final key = (b.sessionGeneration, b.userId, b.data, b.revision, day.year, day.month);
+    final key = (b.sessionGeneration, b.userId, b.data, b.revision, iso(b.today), day.year, day.month);
     if (_calendarKey == key) return;
     events = b.events(day);
     _byDay.clear();
@@ -1658,6 +1658,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     11,
                     muted,
                   ),
+                  if ((e.kind == 'debts' ? e.raw : e.debt) case final debt?)
+                    txt(annualLabel(debt), 11, expensive(debt) ? red : muted, FontWeight.w600),
                 ],
               ),
             ),
@@ -1930,6 +1932,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget ledger() {
     final term = query.toLowerCase();
+    final cutoff = iso(b.today), prefix = iso(day).substring(0, 7);
+    bool future(J t) => t['date'].startsWith(prefix) && t['date'].compareTo(cutoff) > 0;
+    final pending = filter != 0 || prefix.compareTo(cutoff.substring(0, 7)) < 0 ? <Event>[] : [
+      for (final t in b.items('transactions').where(future))
+        Event(t['date'], transactionTitle(t), numOf(t['amount']) * (t['type'] == 'income' ? 1 : -1), true, 'transactions', t),
+      for (final t in b.items('transfers').where(future)) transferEvent(t),
+    ].where((e) => e.name.toLowerCase().contains(term)).toList();
     final a = month.where((x) {
       final matches = switch (filter) {
         1 => !x.done && x.value > 0,
@@ -2041,7 +2050,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         ),
         gap(),
-        if (a.isEmpty)
+        for (final e in pending)
+          ListTile(
+            title: txt(e.name, 14),
+            subtitle: txt('${localDate(e.day)} · Chưa đến ngày, chưa tính', 12, muted),
+            trailing: txt(cash(e.displayAmount), 14),
+            onTap: () => showEvent(e),
+          ),
+        if (a.isEmpty && pending.isEmpty)
           box(
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 22),
@@ -2054,7 +2070,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
             ),
           )
-        else ...[
+        else if (a.isNotEmpty) ...[
           row(
             txt('${a.length} giao dịch · ${groups.length} ngày', 13, muted),
             Column(

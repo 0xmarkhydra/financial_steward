@@ -1183,6 +1183,18 @@ class Book {
         if (balances.containsKey(id)) balances[id] = balances[id]! + numOf(p['principal']);
       }
     }
+    void reverseCard(J x, int amount) {
+      final id = x['cardId'];
+      if (balances.containsKey(id) && x['date'].compareTo(cutoff) > 0) {
+        balances[id] = balances[id]! - amount;
+      }
+    }
+    for (final t in items('transactions')) {
+      if (t['cardId'] != null) reverseCard(t, spending(t));
+    }
+    for (final l in items('receivables')) {
+      if (l['cardId'] != null) reverseCard(l, numOf(l['amount']));
+    }
     return (paid: paid, balances: balances);
   }
 
@@ -1212,9 +1224,10 @@ class Book {
     }
 
     for (final x in items('transfers')) {
-      out.add(transferEvent(x));
+      if (x['date'].compareTo(cutoff) <= 0) out.add(transferEvent(x));
     }
     for (final x in items('transactions')) {
+      if (x['date'].compareTo(cutoff) > 0) continue;
       add(
         x,
         'transactions',
@@ -1241,6 +1254,7 @@ class Book {
       out.add(phuongEvent(x));
     }
     for (final x in items('receivables')) {
+      if (x['date'].compareTo(cutoff) > 0) continue;
       add(
         x,
         'receivables',
@@ -1368,7 +1382,7 @@ class Book {
           'rollovers', x, reference: numOf(x['amount'])));
     }
     for (final x in items('debts')) {
-      if (x['origin'] == 'new_cash') {
+      if (x['origin'] == 'new_cash' && x['createdAt'].compareTo(cutoff) <= 0) {
         add(x, 'debts', x['name'], x['createdAt'], numOf(x['cashReceived']));
       }
       final statements = list(x, 'cardStatements');

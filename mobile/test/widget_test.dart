@@ -11,10 +11,10 @@ void main() {
     await t.pumpAndSettle();
     final h = t.state<Home>(find.byType(Steward));
     final b = h.b;
-    final december = DateTime(2026, 12, 31), january = DateTime(2027, 1, 1);
+    final december = DateTime(2025, 12, 31), january = DateTime(2026, 1, 1);
     b.data = {
       'debts': [{'id':'d','name':'Khoản vay','dueDay':1,'minimum':200000,
-        'balance':1000000,'createdAt':'2026-12-15'}],
+        'balance':1000000,'createdAt':'2025-12-15'}],
       'transactions': <J>[],
     };
     h.select(december);
@@ -23,7 +23,7 @@ void main() {
     expect(h.month, isEmpty);
     expect(find.bySemanticsLabel(RegExp('1/1, .*chi 200.000')), findsOneWidget);
     h.update(() {
-      b.items('transactions').add({'date':'2026-12-31','amount':70000,'type':'expense','category':'Ăn'});
+      b.items('transactions').add({'date':'2025-12-31','amount':70000,'type':'expense','category':'Ăn'});
       b.revision++;
     });
     await t.pumpAndSettle();
@@ -337,6 +337,28 @@ void main() {
     final events = book.events(DateTime(2026, 10));
     expect(events.singleWhere((e) => e.kind == 'receipts').value, 1050000);
     expect(events.singleWhere((e) => !e.done).value, 2000000);
+  });
+
+  test('Dư thẻ và dòng tiền chỉ tính từ ngày phát sinh', () {
+    final book = Book();
+    const date = '2027-02-15';
+    book.data['debts'] = [
+      {'id':'c','kind':'card','name':'Visa','balance':140000,'minimum':0,'dueDay':20},
+      {'id':'b','name':'Vay','origin':'new_cash','createdAt':date,'cashReceived':500000,'balance':500000,'minimum':0,'dueDay':20},
+    ];
+    book.data['transactions'] = [
+      {'id':'t','cardId':'c','category':'Ăn','type':'expense','amount':40000,'date':date},
+      {'refundOf':'t','cardId':'c','category':'Ăn','type':'income','amount':10000,'date':date},
+    ];
+    book.data['receivables'] = [{'cardId':'c','borrower':'An','date':date,'amount':10000}];
+    book.data['transfers'] = [{'date':date,'fee':1000,'amount':50000,'from':'A','to':'B'}];
+    final feb = DateTime(2027,2);
+    expect(book.paymentsThrough('2027-02-14').balances['c'], 100000);
+    expect(book.events(feb, asOf: DateTime(2027,2,14)).where((e) => e.done), isEmpty);
+    final actual = book.events(feb, asOf: DateTime.parse(date)).where((e) => e.done);
+    expect(total(actual.map((e) => e.cashValue)), 499000);
+    expect(total(actual.map((e) => e.spent)), 31000);
+    expect(book.paymentsThrough(date).balances['c'], 140000);
   });
 
   test('Trả một phần, kỳ cuối tháng 2 và ngừng sau kỳ cuối', () {

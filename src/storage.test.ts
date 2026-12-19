@@ -30,6 +30,15 @@ async function exported(data:FinanceData) {
 }
 
 describe('legacy backup import', () => {
+  it('keeps a flat monthly fee through export and rejects conflicting totals', async () => {
+    const data = current();
+    data.debts[0] = {...data.debts[0], repaymentType:'installment', minimum:60,
+      fixedPlan:{months:2,lastPayment:50,periodicFee:5,fees:10,estimatedAnnualRate:0}};
+    const backup = await exported(data);
+    expect(parseData(backup,current()).debts[0].fixedPlan).toEqual(data.debts[0].fixedPlan);
+    backup.finance.debts[0].fixedPlan.periodicFee = 4;
+    expect(() => parseData(backup,current())).toThrow();
+  });
   it('exports omitted server fields explicitly and restores their empty values', async () => {
     const serverData: FinanceData = {
       version: 1, debts: [], transactions: [], payments: [], budgets: [],

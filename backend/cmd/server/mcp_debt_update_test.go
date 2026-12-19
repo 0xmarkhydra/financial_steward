@@ -354,6 +354,42 @@ func TestAnnualRateAndRemainingInterest(t *testing.T) {
 	}
 }
 
+func TestPeriodicFeeSurvivesSave(t *testing.T) {
+	for _, tc := range []struct{ payment, last, rate float64 }{{2e6, 1e6, 11.30}, {2050000, 1050000, 13.45}} {
+		d := finance.Empty()
+		args := map[string]any{"requestKey": "periodic-fee", "name": "Shinhan", "kind": "bank", "amount": 50e6, "minimum": tc.payment, "fixedPayment": tc.payment, "lastPayment": tc.last, "remainingPayments": 30.0, "includedPeriodicFee": 50000.0, "repaymentType": "installment", "dueDay": 25.0}
+		if err := validateExtra("record_debt", args); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := applyMCPWrite(&d, "record_debt", args, "loan", "2026-01-01"); err != nil {
+			t.Fatal(err)
+		}
+		d.Debts[0].FixedPlan.EstimatedAnnualRate = 0
+		raw, _ := json.Marshal(d)
+		saved, err := finance.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := saved.Debts[0]
+		p := v.FixedPlan
+		if p.PeriodicFee != 50000 || p.Fees != 1500000 || p.EstimatedAnnualRate != tc.rate || !strings.Contains(installmentAnswer(args), debtRate(v)) {
+			t.Fatal(p, installmentAnswer(args))
+		}
+		args["interestExpected"] = 0.0
+		if !strings.Contains(installmentAnswer(args), "không lãi nhưng") {
+			t.Fatal(args)
+		}
+		args["includedFees"] = 1500000.0
+		if validateExtra("record_debt", args) == nil {
+			t.Fatal("double fee")
+		}
+		p.PeriodicFee++
+		if finance.ValidateInstallmentTerms(v) == nil {
+			t.Fatal("inconsistent total")
+		}
+	}
+}
+
 func TestCompleteSavedInstallment(t *testing.T) {
 	d := finance.Empty()
 	args := map[string]any{"requestKey": "old-loan", "name": "Shinhan", "kind": "bank", "amount": 50e6, "minimum": 2e6, "repaymentType": "installment", "dueDay": 25.0}

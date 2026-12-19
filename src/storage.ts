@@ -15,6 +15,8 @@ function validInstallments(d:Record<string,unknown>):boolean {
    if(!obj(plan)||rows!==undefined||d.kind==='card'||d.repaymentType!=='installment'||!num(d.original)||!d.original||!num(d.minimum)||!d.minimum||
      !num(plan.months)||!Number.isInteger(plan.months)||plan.months<1||plan.months>600||!num(plan.lastPayment)||!plan.lastPayment||
      !num(plan.fees)||!num(plan.estimatedAnnualRate)||!Number.isInteger(plan.lastPayment)||!Number.isInteger(plan.fees))return false;
+   const fee=plan.periodicFee;
+   if(fee!==undefined&&(!num(fee)||!Number.isInteger(fee)||fee>=Math.min(d.minimum,plan.lastPayment)||(fee>0&&fee*plan.months!==plan.fees)))return false;
    const prior=plan.priorPaid;
    let principal=d.original;
    if(prior!==undefined){
@@ -98,7 +100,7 @@ const backupFields:Record<string,string[]>={
   root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['billId','cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   priorPaid:['principal','interest','fee'],
-  fixedPlan:['priorPaid','months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
+  fixedPlan:['priorPaid','months','lastPayment','fees','periodicFee','estimatedAnnualRate','firstDueDate'],
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],

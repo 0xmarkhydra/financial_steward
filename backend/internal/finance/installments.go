@@ -35,6 +35,7 @@ type FixedPlan struct {
 	Months              int        `json:"months"`
 	LastPayment         float64    `json:"lastPayment"`
 	Fees                float64    `json:"fees"`
+	PeriodicFee         float64    `json:"periodicFee,omitempty"`
 	EstimatedAnnualRate float64    `json:"estimatedAnnualRate"`
 }
 
@@ -57,6 +58,11 @@ func (p FixedPlan) AnnualRate(principal, payment float64) float64 {
 		return 0
 	}
 	net := (total - p.Fees) / total
+	if p.PeriodicFee > 0 {
+		payment -= p.PeriodicFee
+		p.LastPayment -= p.PeriodicFee
+		net = 1
+	}
 	lo, hi := 0.0, (total-p.Fees)/principal
 	for i := 0; i < 80; i++ {
 		r := (lo + hi) / 2
@@ -144,6 +150,7 @@ func ValidateInstallmentTerms(d Debt) error {
 		total := p.Total(d.Minimum)
 		if p.Months < 1 || p.Months > 600 || d.Kind == "card" || d.RepaymentType != "installment" ||
 			d.Original <= 0 || d.Minimum <= 0 || !amount(p.LastPayment) || p.LastPayment <= 0 ||
+			!amount(p.PeriodicFee) || (p.PeriodicFee > 0 && (p.PeriodicFee*float64(p.Months) != p.Fees || p.PeriodicFee >= min(d.Minimum, p.LastPayment))) ||
 			!amount(p.Fees) || !amount(total) || total-p.Fees < principal ||
 			(d.InterestFree && total-p.Fees != principal) || len(d.Installments) > 0 {
 			return fmt.Errorf("invalid fixed installment plan")

@@ -679,7 +679,7 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 			return "Khoản " + label + ": mỗi kỳ bạn trả tổng cộng bao nhiêu, gồm cả gốc và lãi?"
 		}
 		if skip {
-			for _, key := range []string{"fixedPayment", "remainingPayments", "lastPayment", "includedFees", "firstDueDate"} {
+			for _, key := range []string{"fixedPayment", "remainingPayments", "lastPayment", "includedFees", "includedPeriodicFee", "firstDueDate"} {
 				delete(args, key)
 			}
 		} else if hasInstallmentQuote(args) {

@@ -13,7 +13,13 @@ import (
 )
 
 func fixedPlan(principal, payment, count, last, fees float64) *finance.FixedPlan {
-	p := &finance.FixedPlan{Months: int(count), LastPayment: last, Fees: fees}
+	return monthlyPlan(principal, payment, count, last, fees, 0)
+}
+func monthlyPlan(principal, payment, count, last, fees, periodic float64) *finance.FixedPlan {
+	if periodic > 0 {
+		fees = count * periodic
+	}
+	p := &finance.FixedPlan{Months: int(count), LastPayment: last, Fees: fees, PeriodicFee: periodic}
 	p.EstimatedAnnualRate = p.AnnualRate(principal, payment)
 	return p
 }
@@ -24,7 +30,9 @@ func annualRateText(p *finance.FixedPlan) string {
 		return "Lãi suất ước tính ≈ 0%/năm"
 	}
 	s := "Lãi suất ≈ " + label + "%/năm · Dư nợ giảm dần"
-	if p.Fees > 0 {
+	if p.PeriodicFee > 0 {
+		s += " (đã trừ " + vnd(p.PeriodicFee) + "/kỳ)"
+	} else if p.Fees > 0 {
 		s += " (phí phân bổ theo số tiền mỗi kỳ)"
 	}
 	return s
@@ -54,23 +62,24 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	if last <= 0 || total > 9e15 || total < principal || total-principal < fees {
 		return "", "Tổng tiền các kỳ chưa khớp dư gốc và phí. Bạn kiểm tra số kỳ còn lại, tiền kỳ cuối và tổng phí nhé?"
 	}
+	periodic, _ := args["includedPeriodicFee"].(float64)
 	if fee, ok := args["periodicFee"].(float64); ok {
 		included, known := args["feeIncluded"].(bool)
 		if !known {
 			return "", "Phí " + vnd(fee) + " mỗi kỳ, kể cả kỳ cuối, " + feeInclusionPrompt
 		}
-		// Remove the same fee from every payment, even a smaller final payment.
-		if included {
-			payment -= fee
-			last -= fee
-		} else {
+		if !included {
+			payment += fee
+			last += fee
 			total += count * fee
 		}
-		fees = count * fee
-		if payment <= 0 || last <= 0 || total-fees < principal || total > 9e15 {
+		periodic = fee
+	}
+	if periodic > 0 {
+		fees, known = count*periodic, true
+		if periodic >= min(payment, last) || total-fees < principal || total > 9e15 {
 			return "", "Tiền trả sau khi tách phí chưa khớp dư gốc. Bạn kiểm tra lại số kỳ, tiền trả và phí nhé?"
 		}
-		return fmt.Sprintf("Còn %.0f kỳ · Tổng trả %s\nLãi còn lại: %s · Phí: %s (%s/kỳ)\n%s", count, vnd(total), vnd(total-fees-principal), vnd(fees), vnd(fee), annualRateText(fixedPlan(principal, payment, count, last, 0))), ""
 	}
 	summary = fmt.Sprintf("Còn %.0f kỳ · Tổng trả %s", count, vnd(total))
 	if different && last != payment {
@@ -90,13 +99,13 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	}
 	summary += "\nLãi còn lại: " + vnd(interest) + " · Phí: " + vnd(fees)
 	if apr, _ := args["apr"].(float64); apr == 0 && args["interestExpected"] != float64(0) {
-		summary += "\n" + annualRateText(fixedPlan(principal, payment, count, last, fees))
+		summary += "\n" + annualRateText(monthlyPlan(principal, payment, count, last, fees, periodic))
 	}
 	return summary, ""
 }
 
 func hasInstallmentQuote(args map[string]any) bool {
-	return args["fixedPayment"] != nil || args["remainingPayments"] != nil || args["lastPayment"] != nil || args["includedFees"] != nil
+	return args["fixedPayment"] != nil || args["remainingPayments"] != nil || args["lastPayment"] != nil || args["includedFees"] != nil || args["includedPeriodicFee"] != nil
 }
 
 func installmentAnswer(args map[string]any) string {
@@ -636,7 +645,10 @@ func completePlan(v *finance.Debt, payments []finance.Payment, args map[string]a
 	if !ok {
 		last = v.Minimum
 	}
-	v.FixedPlan = fixedPlan(v.Balance, v.Minimum, args["remainingPayments"].(float64), last, args["includedFees"].(float64))
+	count := args["remainingPayments"].(float64)
+	fees, _ := args["includedFees"].(float64)
+	periodic, _ := args["includedPeriodicFee"].(float64)
+	v.FixedPlan = monthlyPlan(v.Balance, v.Minimum, count, last, fees, periodic)
 	v.FixedPlan.FirstDueDate = first
 	if prior != (finance.PriorPaid{}) {
 		v.FixedPlan.PriorPaid = &prior

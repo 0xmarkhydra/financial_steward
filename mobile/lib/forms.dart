@@ -636,7 +636,7 @@ extension Panels on Home {
       if (count > 0)
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: red),
-          icon: const Icon(Icons.link_off_rounded),
+          icon: const Icon(Icons.lock_outline),
           label: const Text('Ngắt tất cả kết nối'),
           onPressed: () async {
             if (!current()) return;
@@ -785,7 +785,7 @@ extension Panels on Home {
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
     if (!b.demo)
-      action('Kết nối ChatGPT', Icons.link_rounded, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
+      action('Kết nối ChatGPT', Icons.chat_bubble_outline, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
     if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất điện thoại khác'),
     action('Nhật ký', Icons.history, journal),
     action(

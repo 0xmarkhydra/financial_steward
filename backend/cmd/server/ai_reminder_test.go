@@ -785,6 +785,9 @@ func TestChatMCPConfirm(t *testing.T) {
 		tool, args := "list_upcoming_payments", "{}"
 		switch last {
 		case "tiền sửa xe cho mẹ":
+			if n := len(body.Input); n < 2 || body.Input[n-2].Role != "assistant" || !strings.Contains(body.Input[n-2].Content, "ảnh giao dịch") {
+				t.Fatal("missing local prompt before reply")
+			}
 			tool, args = "photo_record_transaction", `{"type":"expense","category":"Sửa xe"}`
 		case "vé đó hết 25k", "vé đó hết 50k":
 			tool, args = "complete_expenses", `{"amount":25000}`

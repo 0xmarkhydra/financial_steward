@@ -2680,7 +2680,24 @@ extension Panels on Home {
     final generation = b.sessionGeneration, owner = b.userId;
     final data = await b.api('state?view=categories&owner=$owner');
     if (!mounted || !b.isReminderSession(generation, owner)) return;
-    final catalog = list(data, 'categories');
+    final groups = list(data, 'defaults');
+    final catalog = <J>[
+      for (final group in groups) ...[
+        {'kind':group['kind'],'name':group['name'],'path':[group['name']], 'standard':true},
+        for(final item in (group['items'] as List? ?? const []))
+          {'kind':group['kind'],'name':'${group["name"]} > $item','path':[group['name'],item],'standard':true},
+      ],
+    ];
+    for (final row in list(data, groups.isEmpty ? 'categories':'personal')) {
+      catalog.removeWhere((c)=>c['kind']==row['kind'] && c['name']==row['name']);
+      catalog.add(row);
+    }
+    const badges = {
+      'Ăn uống':'🍲','Dịch vụ sinh hoạt':'💡','Đi lại':'🚕','Trang phục':'👕','Hưởng thụ':'🌴',
+      'Con cái':'🧸','Hiếu hỉ':'🎁','Ngân hàng':'🏦','Nhà cửa':'🏠','Phát triển bản thân':'📚',
+      'Sức khỏe':'🩺','Tiền ra':'💸','Lương':'💵','Thưởng':'🏅','Lãi tiết kiệm':'🏦','Tiền lãi':'📈',
+      'Tiền vào':'📥','Được cho/tặng':'🎁','Cho vay':'🤝','Đi vay':'👛','Trả nợ':'📤','Thu nợ':'📥',
+    };
     var kind = 'expense', query = '';
     var limit = 40;
     final expanded = <String>{};
@@ -2692,18 +2709,22 @@ extension Panels on Home {
     void manage(J row) {
       close();
       final name = row['name'] as String;
+      if(kind=='debt'){chatBalance('Tôi muốn ghi $name ');return;}
       final group = 'danh mục ${getKind()} $name';
       if (row['archived'] == true) {
         chatBalance('Khôi phục $group');
         return;
       }
       sheet(name, [
+        action('Ghi với Cú', Icons.chat_bubble_outline, () => chatBalance('Ghi ${getKind()} vào danh mục $name, số tiền ')),
         action('Thêm nhóm con', Icons.add_rounded,
             () => chatBalance('Tạo $group > ')),
+        if(row['standard']!=true) ...[
         action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
         action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
         action('Lưu trữ', Icons.folder_outlined, () => chatBalance('Lưu trữ $group'),
             'Ngừng ghi mới, giữ lịch sử'),
+        ],
       ]);
     }
 
@@ -2733,6 +2754,42 @@ extension Panels on Home {
             void toggle() => refresh(() {
               if (!expanded.remove(path)) expanded.add(path);
             });
+            if (groups.isNotEmpty && depth == 0) {
+              yield Padding(padding:const EdgeInsets.only(bottom:12),child:box(Column(
+                crossAxisAlignment:CrossAxisAlignment.stretch,
+                children:[
+                  Row(children:[
+                    Text(badges[name] ?? '🗂️',style:const TextStyle(fontSize:23)),
+                    const SizedBox(width:10),
+                    Expanded(child:TextButton(
+                      style:TextButton.styleFrom(alignment:Alignment.centerLeft,padding:EdgeInsets.zero),
+                      onPressed:row==null ? null : ()=>manage(row),
+                      child:txt(name,16,archived?muted:ink,FontWeight.w700))),
+                    if(kind!='debt' && !archived)
+                      IconButton(tooltip:'Thêm hạng mục con vào $name',onPressed:()=>createGroup(path),
+                        icon:Icon(Icons.add_rounded,color:green))
+                    else const Icon(Icons.chevron_right,size:18),
+                  ]),
+                  if(branch) Wrap(spacing:6,runSpacing:6,children:[
+                    for(final child in node.children.values)
+                      ActionChip(
+                        label:Text(child.name,softWrap:true),
+                        onPressed:child.entries.isEmpty ? ()=>createGroup('$path > ${child.name}') : ()=>manage(child.entries.last),
+                        avatar:child.children.isEmpty?null:const Icon(Icons.folder_outlined,size:16),
+                      ),
+                  ]),
+                  if(branch && node.children.values.any((c)=>c.children.isNotEmpty)) ...[
+                    for(final child in node.children.values)
+                      if(child.children.isNotEmpty) ...[
+                        gap(8),
+                        txt(child.name,13,muted,FontWeight.w600),
+                        ...tree(child.children,'$path > ${child.name}',1),
+                      ],
+                  ],
+                ],
+              )));
+              continue;
+            }
             yield Padding(
               padding: EdgeInsets.only(left: math.min(depth, 4) * 14.0),
               child: ListTile(
@@ -2762,26 +2819,26 @@ extension Panels on Home {
 
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            for (final k in ['expense', 'income'])
+            for (final k in ['expense', 'income', if(groups.isNotEmpty) 'debt'])
               Expanded(child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: ChoiceChip(
                   showCheckmark: false,
                   labelStyle: TextStyle(fontFamily: 'Roboto', color: kind == k ? green : ink, fontWeight: FontWeight.w700),
-                  label: Center(child: Text('${k == 'expense' ? 'Chi' : 'Thu'} · ${catalog.where((r) => r['kind'] == k).length}')),
+                  label: Center(child: Text(groups.isEmpty ? '${k == 'expense' ? 'Chi' : 'Thu'} · ${catalog.where((r) => r['kind'] == k).length}' : const {'expense':'Chi tiêu','income':'Thu tiền','debt':'Vay nợ'}[k]!,textAlign:TextAlign.center)),
                   selected: kind == k,
-                  onSelected: (_) => refresh(() => kind = k),
+                  onSelected: (_) => refresh(() {kind = k; query='';}),
                 ),
               )),
           ]),
           gap(8),
-          TextField(
+          TextField(key:ValueKey(kind),
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search_rounded), hintText: 'Tìm danh mục'),
             onChanged: (s) => refresh(() => query = _unaccented(s.trim())),
           ),
           gap(),
-          FilledButton.icon(
+          if(kind!='debt') FilledButton.icon(
             onPressed: () => createGroup(),
             icon: const Icon(Icons.add_rounded),
             label: Text('Tạo danh mục ${getKind()} với Cú'),

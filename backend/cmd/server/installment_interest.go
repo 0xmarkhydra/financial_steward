@@ -60,7 +60,7 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	}
 	total := (count-1)*payment + last
 	if last <= 0 || total > 9e15 || total < principal || total-principal < fees {
-		return "", "Tổng tiền các kỳ chưa khớp dư gốc và phí. Bạn kiểm tra số kỳ còn lại, tiền kỳ cuối và tổng phí nhé?"
+		return "", mismatchPrompt
 	}
 	periodic, _ := args["includedPeriodicFee"].(float64)
 	if fee, ok := args["periodicFee"].(float64); ok {
@@ -113,16 +113,13 @@ func hasInstallmentQuote(args map[string]any) bool {
 var fullTermQuote = regexp.MustCompile(`^(?:t[oô]i )?vay (?:ng[aâ]n h[aà]ng )?(.+?)[,;]? (?:tr[aả] g[oó]p |trong )?([1-9][0-9]{0,2}) th[aá]ng[,;]? m[oỗ]i th[aá]ng (?:tr[aả] )?(.+?)[,;]? (kh[oô]ng (?:c[oó] )?ph[ií][,;]? )?(?:t[ií]nh )?l[aã]i(?: su[aấ]t)?(?: n[aă]m|/n[aă]m)?(?: bao nhi[eê]u)?$`)
 
 func fullTermAnswer(turns []aiMessage) string {
-	// A standalone quote can ask about the last payment, fees and inclusion.
-	for i := len(turns) - 1; i >= max(0, len(turns)-7); i -= 2 {
+	// Replay only matching estimates and their immediate clarifications.
+	for i := len(turns) - 1; i >= max(0, len(turns)-11); i -= 2 {
 		if turns[i].Role != "user" {
 			return ""
 		}
 		if args := fullTermArgs(normalizedQuestion(turns[i].Content)); args != nil {
 			return continueQuote(turns[i+1:], args, "", installmentAnswer(args))
-		}
-		if i == 0 || !(strings.HasSuffix(turns[i-1].Content, feePrompt) || strings.HasSuffix(turns[i-1].Content, feeInclusionPrompt)) {
-			return ""
 		}
 	}
 	return ""
@@ -540,7 +537,10 @@ const feeInclusionPrompt = "đã nằm trong số tiền bạn vừa nêu hay ph
 const feePrompt = "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
 const quotePrompt = "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?"
 const countPrompt = "Để tính lãi suất (%/năm), bạn còn bao nhiêu kỳ phải trả, tính cả kỳ cuối?"
+const mismatchPrompt = "Tổng tiền các kỳ chưa khớp dư gốc và phí. Bạn kiểm tra số kỳ còn lại, tiền kỳ cuối và tổng phí nhé?"
+const correctionPrompt = "Bạn muốn sửa tiền mỗi tháng, kỳ cuối hay tổng phí? Nhắn kèm số tiền, ví dụ “mỗi tháng 2 triệu”."
 
+var correctionPrefix = regexp.MustCompile(`^(?:nhầm|nham|mình nhầm|tôi nhầm|sửa lại|sua lai)[,:]? (?:là )?`)
 var bareCount = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
 var quoteWords = strings.NewReplacer("thang", "tháng", "ky", "kỳ", "trieu", "triệu", "moi ", "mỗi ", "tra ", "trả ", "khong ", "không ", "phi", "phí", "cuoi ", "cuối ", "tong ", "tổng ")
 var quoteCount = regexp.MustCompile(`^(?:còn )?([0-9]{1,3}) (?:kỳ|tháng)(?: bằng nhau)?$`)
@@ -650,12 +650,35 @@ func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string)
 	if len(turns)%2 != 0 {
 		return ""
 	}
+	_, question := installmentQuote(args)
 	for i := 0; i < len(turns); i += 2 {
 		if turns[i].Role != "assistant" || turns[i].Content != reply || turns[i+1].Role != "user" || strings.ContainsAny(turns[i+1].Content, "?？") {
 			return ""
 		}
 		answer := strings.ReplaceAll(normalizedQuestion(turns[i+1].Content), "không phí, không bảo hiểm", "không phí")
-		if strings.HasSuffix(reply, feeInclusionPrompt) {
+		if correctionPrefix.MatchString(answer) || question == mismatchPrompt || strings.HasSuffix(reply, correctionPrompt) {
+			// Only replace an explicitly named term. A bare amount could be a fee or a payment.
+			part := quoteWords.Replace(correctionPrefix.ReplaceAllString(answer, ""))
+			key, value, ok := quoteField(part, false)
+			if !ok {
+				return ""
+			}
+			if _, bare := chatVND(part, true); bare {
+				reply = prefix + correctionPrompt
+				continue
+			}
+			switch key {
+			case "includedFees":
+				delete(args, "periodicFee")
+				delete(args, "feeIncluded")
+			case "periodicFee":
+				delete(args, "includedFees")
+				delete(args, "feeIncluded")
+			}
+			args[key] = value
+		} else if question == "" {
+			return ""
+		} else if strings.HasSuffix(reply, feeInclusionPrompt) {
 			switch answer {
 			case "da gom", "đã gồm", "đã bao gồm", "đã tính", "đã gồm phí", "đã bao gồm phí", "trong đó":
 				args["feeIncluded"] = true
@@ -687,12 +710,10 @@ func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string)
 				return ""
 			}
 		}
-		summary, question := installmentQuote(args)
+		var summary string
+		summary, question = installmentQuote(args)
 		reply = prefix + strings.TrimSpace(summary+"\n"+question)
 		if question == "" {
-			if i+2 < len(turns) {
-				return ""
-			}
 			reply += "\nƯớc tính với kỳ đầu sau một tháng. Chưa thay đổi sổ."
 		}
 	}

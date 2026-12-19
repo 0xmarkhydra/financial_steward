@@ -530,6 +530,37 @@ func TestScheduleAnnualRate(t *testing.T) {
 	}
 }
 
+func TestQuoteCorrection(t *testing.T) {
+	turns := []aiMessage{{"user", "Vay 50tr 20 tháng mỗi tháng 2tr không phí lãi bao nhiêu?"}}
+	ask := func(answer string) string {
+		return fullTermAnswer(append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", answer}))
+	}
+	if got := ask("30 kỳ"); !strings.Contains(got, "14,63%/năm") {
+		t.Fatal(got)
+	}
+	turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", "nhầm, 30 kỳ"})
+	if got := ask("Sửa lại mỗi tháng 2,5tr"); !strings.Contains(got, "Lãi còn lại: 25.000.000 ₫") {
+		t.Fatal(got)
+	}
+	for _, text := range []string{"2tr", "nhầm 30 kỳ, 31 kỳ", "đã trả 2tr", "ghi chi 50k", "nhầm 35 kỳ?"} {
+		if got := ask(text); got != "" {
+			t.Fatal(text, got)
+		}
+	}
+	if got := ask("nhầm 2,5tr"); got != correctionPrompt {
+		t.Fatal(got)
+	}
+	turns = append(turns, aiMessage{"assistant", fullTermAnswer(turns)}, aiMessage{"user", "nhầm 2,5tr"})
+	if got := ask("mỗi tháng 2,5tr"); !strings.Contains(got, "Tổng trả 75.000.000 ₫") {
+		t.Fatal(got)
+	}
+	turns[0].Content = "Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"
+	turns = turns[:1]
+	if got := ask("nhầm, mỗi tháng 2,5tr"); !strings.Contains(got, "Tổng trả 75.000.000 ₫") || !strings.HasSuffix(got, feePrompt) {
+		t.Fatal(got)
+	}
+}
+
 func TestStandaloneQuoteFees(t *testing.T) {
 	turns := []aiMessage{{"user", "Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?"}}
 	ask := func(answer string) string {
@@ -567,7 +598,19 @@ func TestDebtCardRate(t *testing.T) {
 	if got := quoteFollowUp(d, turns); !strings.Contains(got, "14,63%/năm") {
 		t.Fatal(got)
 	}
+	corrected := append(turns, aiMessage{"assistant", quoteFollowUp(d, turns)}, aiMessage{"user", "nhầm, phí 50k/tháng"})
+	question := quoteFollowUp(d, corrected)
+	if !strings.HasSuffix(question, feeInclusionPrompt) {
+		t.Fatal(question)
+	}
+	corrected = append(corrected, aiMessage{"assistant", question}, aiMessage{"user", "đã gồm"})
+	if got := quoteFollowUp(d, corrected); !strings.Contains(got, "Lãi còn lại: 8.500.000 ₫") {
+		t.Fatal(got)
+	}
 	d.Debts[0].Balance = 48e6
+	if got := quoteFollowUp(d, corrected); got != "" {
+		t.Fatal(got)
+	}
 	if got := quoteFollowUp(d, turns); got != "" {
 		t.Fatal(got)
 	}

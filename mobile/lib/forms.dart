@@ -88,6 +88,10 @@ Future<J?> socialProof(BuildContext context, String provider) async {
   } on SignInWithAppleAuthorizationException catch (e) {
     if (e.code == AuthorizationErrorCode.canceled) return null;
     throw 'Apple không xác thực được. Vui lòng thử lại.';
+  } on SignInWithAppleCredentialsException catch (e) {
+    // The web plugin wraps Apple's popup errors in a credentials exception.
+    if (kIsWeb && e.message.endsWith('popup_closed_by_user')) return null;
+    throw 'Apple không xác thực được. Vui lòng thử lại.';
   } on GoogleSignInException catch (e) {
     if (e.code == GoogleSignInExceptionCode.canceled) return null;
     throw 'Google không xác thực được. Vui lòng thử lại.';

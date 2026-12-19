@@ -783,6 +783,17 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			fail(w, 400, "Danh sách khoản chi không hợp lệ.")
 			return
 		}
+		// Photo IDs are local to each device. Match either direction, including
+		// card purchases and the full debit of a shared bill, under the book lock.
+		seen := cashCandidates(previous, true)
+		for _, p := range in.PhotoExpenses {
+			debit := movement{p.Date, -int64(p.Amount)}
+			if seen[debit] > 0 || seen[movement{p.Date, int64(p.Amount)}] > 0 {
+				fail(w, 409, "Có khoản cùng ngày và số tiền. Chưa ghi lô ảnh này. Hãy kiểm tra trong chat.")
+				return
+			}
+			seen[debit]++
+		}
 	}
 	if in.PhotoExpenses == nil {
 		if err := data.CheckPaymentChanges(previous, time.Now().In(spendZone).Format(time.DateOnly)); err != nil {

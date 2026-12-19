@@ -187,6 +187,13 @@ func testLedger(t *testing.T, a *server, owner string) {
 	save(400)
 	photos.PhotoExpenses = photos.PhotoExpenses[:1]
 	photos.PhotoExpenses[0].ID = "photo-3"
+	save(409) // Same payment, different device ID and a fresh revision.
+	photos.PhotoExpenses[0].Amount = 71000
+	second := photos.PhotoExpenses[0]
+	second.ID = "photo-4"
+	photos.PhotoExpenses = append(photos.PhotoExpenses, second)
+	save(409) // Two indistinguishable receipts must wait for clarification.
+	photos.PhotoExpenses = photos.PhotoExpenses[:1]
 	save(200)
 	var ok bool
 	if err := a.db.QueryRow(`SELECT jsonb_array_length(messages)=6 AND messages->1->'card'->>'detail'='Ví 1'

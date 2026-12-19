@@ -2,6 +2,12 @@
 
 **Lưu ý:** Phần lịch sử bên dưới không chứng minh trạng thái triển khai hiện tại. Mã local hiện có quyền ghi tài chính; không mô tả kết nối MCP là chỉ đọc nếu người dùng đã cấp `finance:write`. Chưa có tool MCP tạo lời nhắc cá nhân.
 
+## Tài khoản đăng nhập bằng Apple hoặc Google
+
+Từ trang cấp quyền, mở Cú trên web trong cùng trình duyệt và đăng nhập lại bằng phương thức ban đầu. Trở về trang cấp quyền, chọn **Kiểm tra tài khoản Apple / Google**, kiểm tra email và quyền rồi xác nhận. Không nhập mật khẩu Apple/Google vào Cú. Nếu yêu cầu hết hạn, khởi tạo lại từ ChatGPT.
+
+Trang kiểm tra không cấp quyền. Cả hai lần gửi đều yêu cầu Origin chính xác của máy chủ OAuth và phiên web Apple/Google còn hiệu lực được tạo trong 10 phút gần nhất. Lúc xác nhận, email phải khớp tài khoản đang đăng nhập. Không gia hạn phiên qua biểu mẫu OAuth.
+
 ## Nguyên nhân lỗi ở màn hình ChatGPT
 
 Thông báo **“Không thể tự động xác định cài đặt OAuth”** xảy ra khi ChatGPT không thể khám phá được OAuth Protected Resource Metadata (RFC 9728) và Authorization Server Metadata (RFC 8414). Trước nhánh này, `POST /mcp` chỉ yêu cầu một bearer token của ứng dụng, không có OAuth.

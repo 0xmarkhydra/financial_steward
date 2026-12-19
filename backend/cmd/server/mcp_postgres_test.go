@@ -7,6 +7,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -88,6 +89,55 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	}
 	uid, write := seed("test1@example.invalid", oauthReadScope+" "+oauthWriteScope)
 	other, read := seed("test2@example.invalid", oauthReadScope)
+	t.Run("recent social web session requires explicit same-account consent", func(t *testing.T) {
+		const email = "social@example.invalid"
+		owner, _ := seed(email, oauthReadScope)
+		if _, err := db.Exec("UPDATE users SET provider='apple', password_hash='!' WHERE id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		auth, err := createSession(ctx, db, user{ID: owner}, true, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		requestID, _ := oauthRandom()
+		if _, err = db.Exec(`INSERT INTO mcp_oauth_pending VALUES ($1,'test-client','https://chatgpt.com/connector_platform_oauth_redirect','challenge','finance:read',$2,'opaque-state',now()+interval '10 minutes')`, oauthHash(requestID), oauthResource()); err != nil {
+			t.Fatal(err)
+		}
+		post := func(origin, form string, code int, contains string) {
+			t.Helper()
+			r := httptest.NewRequest("POST", "/oauth/authorize", strings.NewReader("request_id="+requestID+"&"+form))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("Origin", origin)
+			r.AddCookie(&http.Cookie{Name: webCookieName, Value: auth.Token})
+			w := httptest.NewRecorder()
+			a.oauthAuthorize(w, r)
+			if w.Code != code || !strings.Contains(w.Body.String(), contains) || strings.Contains(w.Body.String(), auth.Token) {
+				t.Fatalf("unexpected response %d, want %d (%s)", w.Code, code, contains)
+			}
+		}
+		post("", "preview_web=yes", 403, "invalid_web_origin")
+		post(oauthOrigin(), "preview_web=yes&consent=yes", 200, `name="web_account" value="social@example.invalid"`)
+		post(oauthOrigin(), "web_account="+email, 400, "consent_required")
+		post(oauthOrigin(), "web_account=other@example.invalid&consent=yes", 200, "Chưa tìm thấy phiên")
+		if _, err = db.Exec("UPDATE sessions SET created_at=now()-interval '11 minutes' WHERE user_id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		post(oauthOrigin(), "web_account="+email+"&consent=yes", 200, "Chưa tìm thấy phiên")
+		if _, err = db.Exec("UPDATE users SET provider='google' WHERE id=$1", owner); err != nil {
+			t.Fatal(err)
+		}
+		auth, err = createSession(ctx, db, user{ID: owner}, true, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		post(oauthOrigin(), "preview_web=yes", 200, email)
+		post(oauthOrigin(), "web_account="+email+"&consent=yes", 303, "")
+		var scope string
+		if err = db.QueryRow("SELECT scope FROM mcp_oauth_codes WHERE user_id=$1", owner).Scan(&scope); err != nil || scope != oauthReadScope {
+			t.Fatal(err, scope)
+		}
+		post(oauthOrigin(), "web_account="+email+"&consent=yes", 400, "consent_session_expired_or_used")
+	})
 	t.Run("account scoped connection permissions and revocation", func(t *testing.T) {
 		account, _ := seed("revoke@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		check := func(owner string, count, writers int) {

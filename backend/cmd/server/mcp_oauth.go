@@ -234,27 +234,38 @@ func (a *server) oauthClientRedirect(clientID, redirect string) bool {
 const oauthPage = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Quản gia · Kết nối ChatGPT</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#f4f9f8;min-height:100vh;display:grid;place-items:center;margin:0;color:#193949}
-main{max-width:450px;width:calc(100% - 44px);background:white;border-radius:18px;padding:25px;box-shadow:0 12px 45px #1939491a}
+*{box-sizing:border-box}main{max-width:450px;width:calc(100% - 24px);overflow-wrap:anywhere;background:white;border-radius:18px;padding:25px;box-shadow:0 12px 45px #1939491a}
 h1{font-size:22px;margin:10px 0}p{line-height:1.7;color:#5a7180;font-size:13px}label{display:grid;gap:7px;font-size:13px;font-weight:650;margin-top:16px}
-input{border:1px solid #d1dfdf;border-radius:9px;padding:13px;font-size:14px}button{width:100%;border:0;border-radius:9px;padding:14px;margin-top:20px;background:#098a73;color:white;font-weight:800;cursor:pointer}
+input{min-width:0;border:1px solid #d1dfdf;border-radius:9px;padding:13px;font-size:14px}button{width:100%;border:0;border-radius:9px;padding:14px;margin-top:20px;background:#098a73;color:white;font-weight:800;cursor:pointer}
 small{color:#9b5a3a}ul{font-size:13px;line-height:1.7;color:#526d7b}</style></head><body><main>
-<p>🔒 <b>Quản gia tài chính</b> · Kết nối MCP</p><h1>Cho phép ChatGPT truy cập thông tin tài chính?</h1>
+<p><b>Cú Quản Gia Thu Chi</b> · Kết nối ChatGPT</p><h1>Cho phép ChatGPT truy cập thông tin tài chính?</h1>
 <p>Bạn đang cấp quyền cho một kết nối bên ngoài. Hãy xác nhận đây là yêu cầu do bạn chủ động thực hiện.</p>
 <ul><li>Đọc tổng hợp thu chi, lịch thanh toán và hạn mức chi.</li><li>Không đọc mã thẻ, OTP hay mật khẩu.</li>{{if .Write}}<li>Được đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi giao dịch, công nợ, ngân sách, lịch thu chi và phường theo yêu cầu của bạn; không chuyển tiền thật.</li>{{else}}<li>Mặc định không được tạo, sửa hoặc xóa giao dịch. Bạn có thể chủ động cấp thêm quyền ghi bên dưới.</li>{{end}}</ul>
 <form method="post" action="/oauth/authorize" autocomplete="off">
 <input type="hidden" name="request_id" value="{{.RequestID}}">
-<label>Email tài khoản Quản gia<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
-<label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>
+{{if .Account}}<p>Bạn đang cấp quyền bằng tài khoản <b>{{.Account}}</b>.</p>
+<input type="hidden" name="web_account" value="{{.Account}}">
+{{else}}<label>Email tài khoản Quản gia<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
+<label>Mật khẩu Quản gia<input name="password" type="password" required autocomplete="current-password" minlength="12"></label>{{end}}
 <label><input style="margin-right:6px" type="checkbox" name="consent" value="yes" required> Tôi đồng ý với phạm vi {{if .Write}}đọc và ghi{{else}}chỉ đọc{{end}} nêu trên.</label>
 {{if not .Write}}<label><input style="margin-right:6px" type="checkbox" name="grant_write" value="yes"> Tôi cũng cho phép ChatGPT đọc chi tiết, tạo, chỉnh sửa và hủy bản ghi tài chính (không chuyển tiền thật).</label>{{end}}
 {{if .Offline}}<p>Kết nối được cấp quyền tự gia hạn tối đa 30 ngày kể từ lần làm mới gần nhất; bạn có thể thu hồi bất cứ lúc nào.</p>{{else}}<label><input style="margin-right:6px" type="checkbox" name="grant_offline" value="yes"> Duy trì kết nối ChatGPT (tự gia hạn, không phải đăng nhập lại mỗi lần; hết hạn sau 30 ngày không làm mới hoặc khi thu hồi).</label>{{end}}
-<button type="submit">Đăng nhập và cấp quyền</button></form>
+<button type="submit">{{if .Account}}Cấp quyền cho ChatGPT{{else}}Đăng nhập và cấp quyền{{end}}</button></form>
+{{if not .Account}}
+<p>Dùng Apple hoặc Google? <a href="https://quan-gia.codelocal.cloud/" target="_blank" rel="noopener noreferrer">Đăng nhập Cú trên web</a> trong cùng trình duyệt, rồi quay lại đây trong 10 phút. Nếu đã đăng nhập từ trước, hãy đăng xuất và đăng nhập lại.</p>
+<form method="post" action="/oauth/authorize">
+<input type="hidden" name="request_id" value="{{.RequestID}}">
+<button name="preview_web" value="yes">Kiểm tra tài khoản Apple / Google</button></form>{{end}}
 <p><small>{{.Error}}</small></p><p>Chỉ tiếp tục nếu đường dẫn trình duyệt bắt đầu bằng <b>{{.Issuer}}</b>. Đóng trang để hủy.</p>
 </main></body></html>`
 
 var oauthPageTemplate = template.Must(template.New("oauth").Parse(oauthPage))
 
 func oauthHTML(w http.ResponseWriter, requestID, errorText, scope string) {
+	oauthConsentPage(w, requestID, errorText, scope, "")
+}
+
+func oauthConsentPage(w http.ResponseWriter, requestID, errorText, scope, account string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Chromium checks form-action against the cross-origin 303 destination too.
 	// Only the validated ChatGPT callback host is allowed; POST still goes to self.
@@ -264,7 +275,7 @@ func oauthHTML(w http.ResponseWriter, requestID, errorText, scope string) {
 	// A no-referrer policy serializes Origin as null for browser form POSTs.
 	// Send only the origin, never the authorization URL or its query parameters.
 	w.Header().Set("Referrer-Policy", "strict-origin")
-	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope), "Offline": oauthHasScope(scope, oauthOfflineScope)})
+	_ = oauthPageTemplate.Execute(w, map[string]any{"RequestID": requestID, "Account": account, "Issuer": oauthOrigin(), "Error": errorText, "Write": oauthHasScope(scope, oauthWriteScope), "Offline": oauthHasScope(scope, oauthOfflineScope)})
 }
 
 // OAuth request failures are logged by fixed reason only; never log URLs, state,
@@ -373,13 +384,20 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		oauthAuthorizeError(w, r, 400, "invalid_request", "missing_or_invalid_consent_session")
 		return
 	}
-	if r.PostForm.Get("consent") != "yes" {
+	preview := r.PostForm.Get("preview_web") == "yes"
+	account := r.PostForm.Get("web_account")
+	web := preview || account != ""
+	if web && r.Header.Get("Origin") != oauthOrigin() {
+		oauthAuthorizeError(w, r, 403, "access_denied", "invalid_web_origin")
+		return
+	}
+	if !preview && r.PostForm.Get("consent") != "yes" {
 		oauthAuthorizeError(w, r, 400, "access_denied", "consent_required")
 		return
 	}
 	// The rate limiter covers both account and remote address.
 	email := normalizedEmail(r.PostForm.Get("email"))
-	if !a.throttle(w, r, email) {
+	if !web && !a.throttle(w, r, email) {
 		return
 	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
@@ -403,11 +421,30 @@ func (a *server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	// Only explicit, authenticated resource-owner consent may expand the requested scope.
 	// Never elevate an existing access/refresh token or grant silently on reconnect.
 	var u user
-	var hashed string
-	err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
-		oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.", scope)
-		return
+	if web {
+		// SameSite=Strict omits the cookie on the initial visit from ChatGPT.
+		// Recheck the recent sign-in on both same-origin posts; never renew it here.
+		hash, _, ok := sessionCredential(r, true)
+		if ok {
+			err = tx.QueryRowContext(r.Context(), `SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id
+ WHERE s.token_hash=$1 AND s.expires_at>now() AND s.created_at>now()-interval '10 minutes'
+ AND u.provider IN ('apple','google') FOR SHARE OF s`, hash).Scan(&u.ID, &u.Email)
+		}
+		if !ok || err != nil || (!preview && account != u.Email) {
+			oauthHTML(w, requestID, "Chưa tìm thấy phiên phù hợp. Hãy đăng nhập lại Cú bằng Apple hoặc Google rồi kiểm tra tài khoản.", scope)
+			return
+		}
+		if preview {
+			oauthConsentPage(w, requestID, "", scope, u.Email)
+			return
+		}
+	} else {
+		var hashed string
+		err = tx.QueryRowContext(r.Context(), "SELECT id,email,password_hash FROM users WHERE email=$1", email).Scan(&u.ID, &u.Email, &hashed)
+		if err != nil || bcrypt.CompareHashAndPassword([]byte(hashed), []byte(r.PostForm.Get("password"))) != nil {
+			oauthHTML(w, requestID, "Email hoặc mật khẩu không chính xác.", scope)
+			return
+		}
 	}
 	raw, err := oauthRandom()
 	if err != nil {

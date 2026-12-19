@@ -39,14 +39,14 @@ J? transferDraft(
   if ((!standard && !(receipt && RegExp(
         r'thanh cong|da thanh toan|hoan tat|successful|completed|success\b',
       ).hasMatch(s))) ||
-      RegExp(r'khong thanh cong|chua thanh cong|that bai|dang xu ly|dang cho|da huy|bi huy|tu choi|pending|failed|unsuccessful|cancel|not successful|declined|reversed').hasMatch(s)) {
+      RegExp(r'(?:khong|chua) (?:thanh cong|hoan tat|hoan thanh|duoc xu ly|thanh toan)|that bai|dang xu ly|dang cho|cho xac nhan|da huy|bi huy|tu choi|pending|failed|unsuccessful|cancel|not (?:successful|completed|paid)|incomplete|declined|reversed').hasMatch(s)) {
     return null;
   }
   // A VND balance next to a foreign payment is not a settlement amount.
   if (_foreignNotice.hasMatch(s)) return null;
   // Nonstandard currency layouts are drafts only.
   final normalized = s.replaceAll(RegExp(r'(?<=\d)[.,]00(?=\s*(?:vnd|₫|d\b|dong\b))'), '').replaceAllMapped(
-    RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?!\d)'),
+    RegExp(r'(?<![0-9] )\b(vnd)\s*[:]?\s*(\d{1,3}(?:[., ]\d{3})+|\d{1,12})(?:[.,]00)?(?!\d|[.,]\d)'),
     (m) => '${m[2]} vnd',
   ).replaceAll(RegExp(r'\bdong\b'), 'vnd');
   final amounts = RegExp(
@@ -849,9 +849,10 @@ extension Receipts on Home {
 
   bool isReceiptAnswer(String text) {
     final reply = text.trim().toLowerCase();
-    if (reply.isEmpty || reply.length > 120 || reply.contains('?') ||
+    if (reply.isEmpty || reply.length > 120 || reply.contains('?') || reply.contains('？') ||
         mentionedAmounts(reply).isNotEmpty) return false;
-    if (RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|sai|đổi|chỉnh|xóa|xoá|xoa|hủy|huỷ|không|chưa|bỏ qua|nhắc|xem|tổng|tìm|bao nhiêu|gì|mấy|số dư|vừa rồi|trước đó|hôm qua|đã ghi|giúp tôi|cho tôi|nếu|dự kiến)([\s,.!]|$)').hasMatch(reply)) return false;
+    if (RegExp(r'^(?:va\s+|voi\s+|[&/+,:-]\s*)?\d|(?:^|\s)(?:lai suat|tinh lai|bao cao|thong ke|so du|so sanh|phan tich|liet ke)(?:\s|$)').hasMatch(_unaccented(reply))) return false;
+    if (RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|sai|đổi|chỉnh|xóa|xoá|xoa|hủy|huỷ|không|chưa|bỏ qua|nhắc|xem|tổng|tìm|bao nhiêu|gì|mấy|còn bao|ảnh|vừa rồi|trước đó|hôm qua|đã ghi|giúp tôi|cho tôi|nếu|dự kiến)([\s,.!]|$)').hasMatch(reply)) return false;
     return !RegExp(r'^(ok|ừ|có|vâng|đúng|chào|hi|hello|cảm ơn|chi|thu)[.! ]*$').hasMatch(reply);
   }
 
@@ -907,6 +908,15 @@ extension Receipts on Home {
         (item['outgoing'] == true ? 'bạn chi cho việc gì?' : 'là tiền thu hay chi, dùng cho việc gì?');
   }
 
+  Widget photoButton(String asset, String tooltip) => IconButton(
+    tooltip: tooltip,
+    onPressed: () => showDialog<void>(
+      context: page,
+      builder: (_) => Dialog(child: InteractiveViewer(child: receiptPreview(asset))),
+    ),
+    icon: SizedBox(width: 36, height: 48, child: receiptPreview(asset)),
+  );
+
   Widget photoQuestion(int index) {
     final J item = pendingPhotos[index];
     final date = DateTime.parse(item['date']);
@@ -936,24 +946,7 @@ extension Receipts on Home {
             child: Row(
               children: [
                 if (asset != null)
-                  IconButton(
-                    tooltip: 'Xem ảnh ${index + 1}',
-                    onPressed:
-                        () => showDialog<void>(
-                          context: page,
-                          builder:
-                              (_) => Dialog(
-                                child: InteractiveViewer(
-                                  child: receiptPreview(asset),
-                                ),
-                              ),
-                        ),
-                    icon: SizedBox(
-                      width: 36,
-                      height: 48,
-                      child: receiptPreview(asset),
-                    ),
-                  )
+                  photoButton(asset, 'Xem ảnh ${index + 1}')
                 else
                   const SizedBox(width: 12),
                 Expanded(
@@ -1003,14 +996,18 @@ extension Receipts on Home {
           if (receipts['report'] is String)
             txt(receipts['report'], 12, chatMuted),
           gap(6),
+          Row(children: [
+            if (pendingPhotos.first['asset'] case final String asset when count > 1)
+              photoButton(asset, 'Xem ảnh đang hỏi'),
+            Expanded(child: txt(
+              '${count > 1 ? "Ảnh 1/$count · " : ""}${receiptQuestion(pendingPhotos.first)}',
+              15,
+              chatInk,
+              FontWeight.w600,
+            )),
+          ]),
           txt(
-            receiptQuestion(pendingPhotos.first),
-            15,
-            chatInk,
-            FontWeight.w600,
-          ),
-          txt(
-            'Trả lời ngay, ví dụ “ăn trưa”. Cú tự ghi chi rồi hỏi tiếp. '
+            '${count > 1 ? "Nhắn “ăn trưa” cho ảnh 1 hoặc “ảnh 2 ăn trưa” cho ảnh 2." : "Trả lời ngay, ví dụ “ăn trưa”."} Cú tự ghi chi rồi hỏi tiếp. '
             'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết.',
             12,
             chatMuted,

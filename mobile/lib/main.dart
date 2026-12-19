@@ -4063,10 +4063,31 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final scope = entryScope;
     final typed = voice || raw == message.text;
     voice = voice || (typed && raw == dictatedText);
-    final replyToPhoto = showPendingPhotos && typed && file == null && !busy && isReceiptAnswer(raw);
+    final numbered = typed && file == null && pendingPhotos.isNotEmpty
+        ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
+            caseSensitive: false, dotAll: true).firstMatch(raw.trim())
+        : null;
+    final index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? 0) - 1;
+    final purpose = numbered?[2]?.trim() ?? raw.trim();
+    final canReply = showPendingPhotos && typed && file == null && !busy;
+    if (numbered != null) {
+      if (!canReply || index < 0 || index >= pendingPhotos.length ||
+          (purpose.isNotEmpty && !isReceiptAnswer(purpose))) {
+        ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+          content: Text('Chưa ghi sổ. Chọn một ảnh đang chờ rồi cho Cú biết khoản đó dùng vào việc gì.'),
+        ));
+        return;
+      }
+      if (purpose.isEmpty) {
+        final J selected = pendingPhotos[index];
+        message.clear();
+        startEntry(DateTime.parse(selected['date']), photo: selected);
+        return;
+      }
+    }
     final J? photo =
-        replyToPhoto
-            ? pendingPhotos.first
+        canReply && isReceiptAnswer(purpose)
+            ? pendingPhotos[index]
             : typed && !RegExp(r'^(sửa|đổi|chỉnh|xóa|xoá|hủy|huỷ) ', caseSensitive: false).hasMatch(raw.trim())
             ? entryPhoto
             : null;
@@ -4103,7 +4124,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}'
             : 'Ảnh giao dịch ngày ${iso(date)}, ${photo['amount']} ₫. '
               '${photo['outgoing'] == true ? "Tiền chuyển đi." : "Chưa rõ chiều tiền."} '
-              'Cú hỏi: Khoản này là gì? Người dùng trả lời: ${raw.trim()}';
+              'Cú hỏi: Khoản này là gì? Người dùng trả lời: $purpose';
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;

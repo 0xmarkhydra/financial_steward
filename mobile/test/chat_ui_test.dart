@@ -518,7 +518,16 @@ void main() {
       expect(draft?['amount'], 250000, reason: text);
       expect(draft?['outgoing'], isNull);
     }
-    expect(transferDraft('Payment unsuccessful VND 250,000', day), isNull);
+    for (final text in [
+      'Payment unsuccessful VND 250,000',
+      'Payment not completed VND 250,000',
+      'Giao dịch chưa hoàn tất 250.000 đ',
+      'Payment successful VND 250,50',
+      'Payment successful VND 250,000.75',
+    ]) {
+      expect(transferDraft(text, day), isNull, reason: text);
+    }
+    expect(transferDraft('Payment successful VND 250,000.00', day)?['amount'], 250000);
     expect(item['outgoing'], true);
     for (final note in ['Ghi có', 'Chuyển giữa các tài khoản', 'Trả góp', 'Thanh toán thẻ tín dụng', 'Refund']) {
       expect(transferDraft('$receipt\n$note', day)!['outgoing'], isNull, reason: note);
@@ -1260,6 +1269,9 @@ void main() {
     expect(home.expenseAmounts('cà phê 65k đi xe hết 20 phút'), [65000]);
     expect(home.expenseAmounts('đi xe hết 20'), isEmpty);
     expect(home.isReceiptAnswer('sửa xe'), isTrue);
+    expect(home.isReceiptAnswer('Tính lãi Shinhan'), isFalse);
+    expect(home.isReceiptAnswer('Báo cáo tháng này'), isFalse);
+    expect(home.isReceiptAnswer('lai suat Shinhan'), isFalse);
     await say('Chi ăn trưa 85k');
     expect(writes, 1);
     expect(home.chat.last, contains('Đã ghi sổ'));
@@ -1293,8 +1305,18 @@ void main() {
       {'id': 'other', 'amount': 35000, 'date': '2026-12-16', 'time':'14:20'},
     ]});
     await t.pumpAndSettle();
+    expect(find.textContaining('Ảnh 1/2 · Khoản'), findsOneWidget);
     expect(find.textContaining('lúc 12:10'), findsOneWidget);
-    await say('ăn trưa');
+    final before = sent.length;
+    await say('ảnh 3 ăn trưa');
+    expect(sent.length, before);
+    await say('ảnh 2 và ảnh 1 ăn trưa');
+    await say('ảnh 1,2 ăn trưa');
+    expect(sent.length, before);
+    home.update(() => home.receipts['pending'] = home.pendingPhotos.reversed.toList());
+    await t.pumpAndSettle();
+    await say('Ảnh số 2: ăn trưa');
+    expect(sent.last, endsWith('trả lời: ăn trưa'));
     expect(writes, 2);
     expect(sent.last, contains('85000 ₫'));
     expect(sent.last, isNot(contains('secret')));

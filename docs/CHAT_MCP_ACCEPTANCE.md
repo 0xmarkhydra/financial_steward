@@ -9,6 +9,7 @@ Bổ sung BA V1; ưu tiên hội thoại thay form. Không tự chuyển tiền 
 
 ## Ảnh thanh toán tự ghi
 - Ảnh và chữ OCR ở trên máy. API chỉ nhận mã do app tạo, ngày, số tiền và danh mục của mỗi khoản cùng tài khoản và phiên bản sổ. Mã có thể khác nhau giữa thiết bị. Nếu trùng ngày và số tiền với dòng tiền trong sổ hoặc trong lô, không tự ghi lô đó. Không gộp hai giao dịch thật: người dùng có thể làm rõ trong chat. Kiểm thử PostgreSQL từ backend: `MCP_TEST_LOCAL_POSTGRES=1 REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run '^TestMCPPostgresIntegration$/^ledger_lifecycle$' -count=1`.
+- Khi chat hiển thị nhiều ảnh chờ: cuối danh sách có số và ảnh thu nhỏ của khoản đang hỏi. “Ăn trưa” dùng ảnh đầu; “ảnh 2” chọn ảnh; “ảnh 2 ăn trưa” trả lời riêng ảnh thứ hai. Số thứ tự theo danh sách hiện tại, đánh lại sau khi ghi hoặc bỏ qua. Chặn số ngoài danh sách, không gửi số thứ tự làm số tiền. Kiểm thử nhận diện loại “giao dịch chưa hoàn tất” và số VND có phần lẻ khác 0.
 - 19/12/2026, API staging `d713be5`, tài khoản tạm đã xóa: 10 khoản khác số tiền, 10 thẻ chi đúng dấu và ID trong phản hồi và khi tải lại chat. Gửi phiên bản cũ, lô có một khoản mới và một khoản nghi trùng với sổ, lô có hai khoản giống nhau đều trả 409. Sổ giữ nguyên 10 dòng, revision 1. Thử từ dữ liệu sau nhận diện, không thay thế kiểm thử PhotoKit.
 
 ## Lãi suất khoản vay

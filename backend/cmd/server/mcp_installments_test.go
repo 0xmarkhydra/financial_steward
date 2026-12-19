@@ -25,11 +25,25 @@ func TestQuoteFollowUp(t *testing.T) {
 		}
 		turns = append(turns, aiMessage{"assistant", got})
 	}
+	turns = append(turns[:6], aiMessage{"user", "Kỳ cuối trả 1 triệu"})
+	preview := quoteFollowUp(d, turns)
+	if !strings.Contains(preview, "Tổng trả 59.000.000 ₫") || !strings.HasSuffix(preview, feePrompt) {
+		t.Fatal(preview)
+	}
+	turns = append(turns, aiMessage{"assistant", preview}, aiMessage{"user", "1 triệu"})
+	got := quoteFollowUp(d, turns)
+	if !strings.Contains(got, "Lãi còn lại: 8.000.000 ₫") || !strings.Contains(got, "12,02%/năm") {
+		t.Fatal(got)
+	}
+	turns[len(turns)-1].Content = "50k/tháng"
+	if got := quoteFollowUp(d, turns); got != "" {
+		t.Fatal(got)
+	}
 	ask := func(text string) string { return quoteFollowUp(d, append(begin, aiMessage{"user", text})) }
 	if got := ask("Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, tổng phí 1 triệu"); !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") {
 		t.Fatal(got)
 	}
-	for _, text := range []string{"tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu"} {
+	for _, text := range []string{"tối thiểu 2 triệu, 30 kỳ", "30 kỳ, 2 triệu, 3 triệu", "30 kỳ, 2 triệu, không phí?", "đã trả 2 triệu", "30 kỳ, 2 triệu, kỳ cuối 1 triệu, kỳ cuối 3 triệu", "30 kỳ, 2 triệu, tổng phí 50k/tháng"} {
 		if got := ask(text); got != "" {
 			t.Fatal(text, got)
 		}

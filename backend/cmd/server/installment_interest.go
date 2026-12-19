@@ -64,7 +64,7 @@ func installmentQuote(args map[string]any) (summary, question string) {
 			cost := fixedPlan(principal, payment, count, last, 0).EstimatedAnnualRate
 			summary += strings.Replace(fmt.Sprintf("\nChi phí gồm lãi và phí ≈ %.2f%%/năm trên dư nợ giảm dần", cost), ".", ",", 1)
 		}
-		return summary, "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
+		return summary, feePrompt
 	}
 	interest := total - principal - fees
 	if args["interestExpected"] == float64(0) && interest != 0 {
@@ -471,20 +471,45 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 	return strings.Join(lines, "\n\n")
 }
 
+const feePrompt = "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
 const quotePrompt = "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?"
 
-var quotePart = regexp.MustCompile(`^(?:(?:còn )?([0-9]{1,3}) (?:kỳ|tháng)(?: bằng nhau)?|(?:mỗi (?:kỳ|tháng) |trả đều |(?:trả )?cố định )?([0-9][0-9., ]*(?:tr|triệu|k|nghìn|đ|₫|vnd)?)(?:/(?:tháng|kỳ)| mỗi (?:tháng|kỳ)| cả gốc và lãi)?|(?:không|ko) phí(?: và không bảo hiểm)?|tổng phí (.+))$`)
+var quoteCount = regexp.MustCompile(`^(?:còn )?([0-9]{1,3}) (?:kỳ|tháng)(?: bằng nhau)?$`)
+var quotePayment = regexp.MustCompile(`^(?:mỗi (?:kỳ|tháng) |trả đều |(?:trả )?cố định )?(.+?)(?:/(?:tháng|kỳ)| mỗi (?:tháng|kỳ)| cả gốc và lãi)?$`)
+
+func quoteField(part string, askingFees bool) (string, float64, bool) {
+	if m := quoteCount.FindStringSubmatch(part); m != nil {
+		count, _ := strconv.ParseFloat(m[1], 64)
+		return "remainingPayments", count, count > 0 && count <= 600
+	}
+	switch part {
+	case "không phí", "ko phí", "không phí và không bảo hiểm":
+		return "includedFees", 0, true
+	}
+	key := "fixedPayment"
+	if last, ok := strings.CutPrefix(part, "kỳ cuối "); ok {
+		key, part = "lastPayment", strings.TrimPrefix(last, "trả ")
+	} else if fees, ok := strings.CutPrefix(part, "tổng phí "); ok {
+		key, part = "includedFees", strings.TrimPrefix(fees, "và bảo hiểm ")
+	} else if askingFees {
+		key = "includedFees"
+	} else if m := quotePayment.FindStringSubmatch(part); m != nil {
+		part = m[1]
+	}
+	value, ok := chatVND(part, true)
+	return key, value, ok && (value > 0 || key == "includedFees")
+}
 
 // Replay only consecutive replies to our own quote. Re-read principal from
 // the ledger, never from a chat message. No mutation or payment proposal.
 func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 	i := len(turns) - 2
-	for ; i >= 1 && i >= len(turns)-6; i -= 2 {
+	for ; i >= 1 && i >= len(turns)-8; i -= 2 {
 		if strings.HasSuffix(turns[i].Content, quotePrompt) {
 			break
 		}
 	}
-	if i < 1 || i < len(turns)-6 {
+	if i < 1 || i < len(turns)-8 {
 		return ""
 	}
 	m := debtAnswer.FindStringSubmatch(turns[i].Content)
@@ -503,30 +528,10 @@ func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 			return ""
 		}
 		answer := strings.ReplaceAll(normalizedQuestion(turns[i+1].Content), "không phí, không bảo hiểm", "không phí")
+		askingFees := strings.HasSuffix(reply, feePrompt)
 		for _, part := range strings.Split(answer, ", ") {
-			match := quotePart.FindStringSubmatch(part)
-			if match == nil {
-				return ""
-			}
-			key, value := "includedFees", 0.0
-			switch {
-			case match[1] != "":
-				key = "remainingPayments"
-				value, _ = strconv.ParseFloat(match[1], 64)
-				if value < 1 || value > 600 {
-					return ""
-				}
-			case match[2] != "", match[3] != "":
-				if match[2] != "" {
-					key = "fixedPayment"
-				}
-				var ok bool
-				value, ok = chatVND(match[2]+match[3], true)
-				if !ok || value <= 0 {
-					return ""
-				}
-			}
-			if args[key] != nil {
+			key, value, ok := quoteField(part, askingFees)
+			if !ok || args[key] != nil {
 				return ""
 			}
 			args[key] = value

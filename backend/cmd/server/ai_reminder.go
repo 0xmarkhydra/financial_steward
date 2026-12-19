@@ -638,6 +638,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	lookupTool := "list_financial_records"
 	request, selection := debtRequest(input.Messages)
 	interestText := normalizedQuestion(request)
 	if n := len(input.Messages); extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
@@ -686,9 +687,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.Message = quoteFollowUp(d, input.Messages)
+		lookupTool = "estimate_installment_interest"
 	}
 	if proposal.Message != "" || proposal.call != nil {
-		if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
+		if event != nil && input.ToolEvents && event("tool", lookupTool) != nil {
 			return
 		}
 	} else if call := categoryCall(last); extended && call != nil {

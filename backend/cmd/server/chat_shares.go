@@ -14,6 +14,7 @@ import (
 )
 
 type shareReport struct {
+	FeedbackOnly bool   `json:"feedbackOnly,omitempty"`
 	SendFeedback bool   `json:"sendFeedback,omitempty"`
 	Feedback     string `json:"feedback"`
 	Expected     string `json:"expected"`
@@ -32,7 +33,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 	unavailable := func() { fail(w, 503, "Chưa thể quản lý liên kết. Vui lòng thử lại.") }
 	if r.Method == http.MethodDelete {
 		key := r.PathValue("id")
-		err := a.db.QueryRowContext(ctx, "DELETE FROM chat_shares WHERE user_id=$1 AND id::text=$2 RETURNING id", owner, key).Scan(&key)
+		err := a.db.QueryRowContext(ctx, "DELETE FROM chat_shares WHERE user_id=$1 AND id::text=$2 AND report->>'feedbackOnly' IS DISTINCT FROM 'true' RETURNING id", owner, key).Scan(&key)
 		if err == sql.ErrNoRows {
 			fail(w, 404, "Liên kết không tồn tại.")
 			return
@@ -45,7 +46,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		rows, err := a.db.QueryContext(ctx, `SELECT id,left(report->>'feedback',100),created_at,expires_at FROM chat_shares WHERE user_id=$1 AND expires_at>now() ORDER BY created_at DESC`, owner)
+		rows, err := a.db.QueryContext(ctx, `SELECT id,left(report->>'feedback',100),created_at,expires_at FROM chat_shares WHERE user_id=$1 AND expires_at>now() AND report->>'feedbackOnly' IS DISTINCT FROM 'true' ORDER BY created_at DESC`, owner)
 		if err != nil {
 			unavailable()
 			return
@@ -73,6 +74,10 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		shareReport
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.FeedbackOnly && (!in.SendFeedback || strings.TrimSpace(in.Feedback) == "" || in.ConversationID != "" || in.Transcript != "" || in.Expected != "") {
+		fail(w, 400, "Chỉ gửi nội dung góp ý, không kèm hội thoại.")
 		return
 	}
 	if in.ConversationID != "" && !validReminderUUID(in.ConversationID) {
@@ -119,13 +124,21 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 	var expires time.Time
 	err = a.db.QueryRowContext(ctx, `INSERT INTO chat_shares(id,user_id,conversation_id,token_hash,report)
  SELECT $1,$2,NULLIF($3,'')::uuid,$4,$5 WHERE ($3='' OR EXISTS(SELECT 1 FROM ai_chats WHERE user_id=$2 AND id::text=$3))
- AND (SELECT count(*) FROM chat_shares WHERE user_id=$2)<20 RETURNING expires_at`, key, owner, in.ConversationID, hash, data).Scan(&expires)
+ AND (SELECT count(*) FROM chat_shares WHERE user_id=$2 AND COALESCE(report->>'feedbackOnly','false')=CAST($6::boolean AS text))<20 RETURNING expires_at`, key, owner, in.ConversationID, hash, data, in.FeedbackOnly).Scan(&expires)
 	if err == sql.ErrNoRows {
+		if in.FeedbackOnly {
+			fail(w, 429, "Bạn đã gửi nhiều góp ý. Vui lòng thử lại sau.")
+			return
+		}
 		fail(w, 409, "Cuộc trò chuyện không còn khả dụng hoặc đã có 20 liên kết. Hãy kiểm tra và thu hồi bớt.")
 		return
 	}
 	if err != nil {
 		unavailable()
+		return
+	}
+	if in.FeedbackOnly {
+		response(w, 201, map[string]bool{"sent": true})
 		return
 	}
 	response(w, 201, map[string]any{"token": raw, "id": key, "expiresAt": expires})
@@ -145,7 +158,7 @@ func (a *server) sharedChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	var data []byte
 	var created, expires time.Time
-	err := a.db.QueryRowContext(r.Context(), "SELECT report,created_at,expires_at FROM chat_shares WHERE token_hash=$1 AND expires_at>now()", oauthHash(r.PathValue("token"))).Scan(&data, &created, &expires)
+	err := a.db.QueryRowContext(r.Context(), "SELECT report,created_at,expires_at FROM chat_shares WHERE token_hash=$1 AND expires_at>now() AND report->>'feedbackOnly' IS DISTINCT FROM 'true'", oauthHash(r.PathValue("token"))).Scan(&data, &created, &expires)
 	if err == sql.ErrNoRows {
 		fail(w, 404, "Liên kết không tồn tại hoặc đã hết hạn.")
 		return

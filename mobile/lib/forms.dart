@@ -823,8 +823,10 @@ extension Panels on Home {
         () => notificationSettings(),
       ),
     if (!b.demo && !hide) ...[
-      action('Chia sẻ & phản hồi', Icons.chat_bubble_outline,
-          () => shareConversation(chat.length - 1), 'Xem lại đoạn chat và tạo liên kết'),
+      action('Gửi góp ý', Icons.feedback_outlined, sendProductFeedback),
+      if (chat.isNotEmpty)
+        action('Chia sẻ hội thoại', Icons.chat_bubble_outline,
+            () => shareConversation(chat.length - 1), 'Xem lại đoạn chat và tạo liên kết'),
       action('Liên kết đã chia sẻ', Icons.history_rounded, manageShares,
           'Xem hạn dùng hoặc thu hồi'),
     ],

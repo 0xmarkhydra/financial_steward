@@ -2741,7 +2741,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             TextButton.icon(
                               onPressed: () => shareConversation(index),
                               icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                              label: const Text('Chia sẻ & phản hồi'),
+                              label: const Text('Chia sẻ hội thoại'),
                             ),
                         ],
                       ),

@@ -49,6 +49,25 @@ func TestChatShareLifecycle(t *testing.T) {
 	call("GET", "feedback", "", "", 401)
 	call("GET", "feedback", one, "", 401)
 	call("GET", "feedback?cursor=bad", reader, "", 400)
+	call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý","transcript":"Không gửi chat"}`, 400)
+	private := call("POST", route, one, `{"feedbackOnly":true,"sendFeedback":true,"feedback":"Góp ý riêng"}`, 201)
+	if string(private["sent"]) != "true" || private["token"] != nil {
+		t.Fatal("feedback must not produce a shareable token")
+	}
+	const privateToken = "test-only-feedback-token"
+	if _, err := db.Exec("UPDATE chat_shares SET token_hash=$1 WHERE report->>'feedbackOnly'='true'", oauthHash(privateToken)); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "shared/"+privateToken, "", "", 404)
+	if string(call("GET", route, one, "", 200)["shares"]) != "[]" {
+		t.Fatal("standalone feedback must not appear in share management")
+	}
+	if !strings.Contains(string(call("GET", "feedback", reader, "", 200)["items"]), "Góp ý riêng") {
+		t.Fatal("standalone feedback missing from authenticated feed")
+	}
+	if _, err := db.Exec("DELETE FROM chat_shares WHERE report->>'feedbackOnly'='true'"); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 21; i++ {
 		userID, bearer := uid, one
 		if i >= 19 {

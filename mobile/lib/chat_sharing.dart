@@ -1,6 +1,107 @@
 part of 'main.dart';
 
 extension ChatSharing on Home {
+  void sendProductFeedback() {
+    final generation = b.sessionGeneration, owner = b.userId;
+    bool current() =>
+        mounted &&
+        active &&
+        !hide &&
+        !deviceLocked &&
+        !obscured &&
+        b.isReminderSession(generation, owner);
+    if (!current()) return;
+    composerFocus.unfocus();
+    var message = '', failure = '';
+    var sending = false, sent = false;
+    sheet('Gửi góp ý', [
+      StatefulBuilder(
+        builder: (context, refresh) {
+          bool live() =>
+              context.mounted &&
+              ModalRoute.isCurrentOf(context) == true &&
+              current();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (sent) ...[
+                txt('Đã gửi góp ý. Cảm ơn bạn!', 16, ink, FontWeight.w600),
+                gap(),
+                FilledButton(onPressed: close, child: const Text('Xong')),
+              ] else ...[
+                txt(
+                  'Chỉ gửi nội dung bạn nhập. Không kèm cuộc trò chuyện hay tệp.',
+                  14,
+                  muted,
+                ),
+                gap(),
+                TextFormField(
+                  enabled: !sending,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                    labelText: 'Nội dung góp ý',
+                    hintText: 'Bạn muốn Cú cải thiện điều gì?',
+                  ),
+                  onChanged:
+                      (value) => refresh(() {
+                        message = value;
+                        failure = '';
+                      }),
+                ),
+                if (failure.isNotEmpty) txt(failure, 14, red),
+                gap(8),
+                FilledButton(
+                  onPressed:
+                      sending || sent || message.trim().isEmpty
+                          ? null
+                          : () async {
+                            if (!live() || sending || sent) return;
+                            refresh(() {
+                              sending = true;
+                              failure = '';
+                            });
+                            try {
+                              final result = await b.api(
+                                'ai/shares?owner=$owner',
+                                method: 'POST',
+                                body: {
+                                  'feedbackOnly': true,
+                                  'sendFeedback': true,
+                                  'feedback': message.trim(),
+                                  'platform':
+                                      kIsWeb
+                                          ? 'Web'
+                                          : defaultTargetPlatform.name,
+                                },
+                              );
+                              if (result['sent'] != true)
+                                throw const FormatException();
+                              if (live()) refresh(() => sent = true);
+                            } catch (e) {
+                              if (live())
+                                refresh(
+                                  () =>
+                                      failure =
+                                          e is SessionApiError
+                                              ? e.message
+                                              : 'Chưa xác nhận được đã gửi. Vui lòng thử lại.',
+                                );
+                            } finally {
+                              if (live()) refresh(() => sending = false);
+                            }
+                          },
+                  child: Text(sending ? 'Đang gửi…' : 'Gửi'),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    ]);
+  }
+
   void shareConversation(int end) {
     final generation = b.sessionGeneration,
         owner = b.userId,
@@ -28,14 +129,10 @@ extension ChatSharing on Home {
     String preview(int start) =>
         lines.skip(start).join('\n\n').replaceAll(private, '[đã ẩn]');
     var start = math.max(0, lines.length - 6);
-    var transcript = preview(start),
-        feedback = '',
-        expected = '',
-        warning = '',
-        url = '';
+    var transcript = preview(start), warning = '', url = '';
     var sending = false, edited = false, copied = false;
     final platform = kIsWeb ? 'Web' : defaultTargetPlatform.name;
-    sheet('Chia sẻ & phản hồi', [
+    sheet('Chia sẻ hội thoại', [
       StatefulBuilder(
         builder: (context, refresh) {
           bool live() =>
@@ -49,9 +146,7 @@ extension ChatSharing on Home {
                 txt('Liên kết có hiệu lực 7 ngày', 16, ink, FontWeight.w700),
                 gap(8),
                 txt(
-                  feedback.trim().isNotEmpty || expected.trim().isNotEmpty
-                      ? 'Đã gửi phản hồi cho đội Cú. Bạn có thể dán link vào agent có quyền đọc web.'
-                      : 'Dán link vào agent có quyền đọc web hoặc gửi cho hỗ trợ.',
+                  'Dán link vào agent có quyền đọc web hoặc gửi cho hỗ trợ.',
                   14,
                   muted,
                 ),
@@ -102,27 +197,6 @@ extension ChatSharing on Home {
                 muted,
               ),
               gap(),
-              TextFormField(
-                enabled: !sending,
-                maxLines: 3,
-                minLines: 1,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: 'Cú gặp lỗi gì?',
-                  hintText: 'Ví dụ: Cú vẫn tính lãi dù mình nói không lãi',
-                ),
-                onChanged: (v) => feedback = v,
-              ),
-              TextFormField(
-                enabled: !sending,
-                maxLines: 3,
-                minLines: 1,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: 'Bạn mong đợi điều gì?',
-                ),
-                onChanged: (v) => expected = v,
-              ),
               if (lines.isNotEmpty) ...[
                 if (lines.length > 6)
                   SwitchListTile.adaptive(
@@ -167,8 +241,6 @@ extension ChatSharing on Home {
                 muted,
               ),
               gap(),
-              txt('Nếu bạn điền lỗi hoặc mong đợi, đội Cú và agent hỗ trợ sẽ nhận cả phản hồi và đoạn chat này.', 14, ink, FontWeight.w600),
-              gap(8),
               if (warning.isNotEmpty) txt(warning, 14, red),
               FilledButton(
                 onPressed:
@@ -176,12 +248,9 @@ extension ChatSharing on Home {
                         ? null
                         : () async {
                           if (!live()) return;
-                          if (feedback.trim().isEmpty &&
-                              transcript.trim().isEmpty && expected.trim().isEmpty) {
+                          if (transcript.trim().isEmpty) {
                             refresh(
-                              () =>
-                                  warning =
-                                      'Nhập phản hồi hoặc chọn đoạn chat nhé.',
+                              () => warning = 'Chọn đoạn chat để chia sẻ nhé.',
                             );
                             return;
                           }
@@ -195,10 +264,7 @@ extension ChatSharing on Home {
                               method: 'POST',
                               body: {
                                 'conversationId': thread,
-                                'sendFeedback': feedback.trim().isNotEmpty || expected.trim().isNotEmpty,
                                 'platform': platform,
-                                'feedback': feedback.trim(),
-                                'expected': expected.trim(),
                                 'transcript': transcript.trim(),
                               },
                             );

@@ -483,8 +483,23 @@ void main() {
     expect(h.expensive(loan), isFalse);
     expect(h.apr({...loan, 'apr': 18}), 18);
     expect(h.scheduleRate({...loan, 'dueDay': 15}), isNull);
-    expect(find.text('Lãi còn lại theo kế hoạch: 9.400.000 ₫'), findsOneWidget);
+    expect(find.text('Cần đối chiếu lại lãi và phí'), findsOneWidget);
+    expect(find.textContaining('Lãi còn lại theo kế hoạch'), findsNothing);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
+    expect(h.needsReconciliation({...loan, 'installments': [{'date':'2020-01-01'}]}), isTrue);
+    Navigator.pop(h.page);
+    await t.pumpAndSettle();
+    final debt = h.b.items('debts').last;
+    debt['fixedPlan'] = {
+      'months': 26, 'fees': 0, 'lastPayment': 2000000,
+      'firstDueDate': iso(DateTime(h.b.today.year + 1, 1, 25)),
+      'priorPaid': {'principal':1400000, 'interest':600000, 'fee':25000},
+      'estimatedAnnualRate': 6.08,
+    };
+    h.b.data['payments'][0]['fee'] = 25000;
+    h.module('debts');
+    await t.pumpAndSettle();
+    expect(find.text('Lãi còn lại theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

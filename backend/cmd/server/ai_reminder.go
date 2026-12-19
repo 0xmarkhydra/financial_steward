@@ -96,6 +96,7 @@ func (a *server) showAIProvider(w http.ResponseWriter, r *http.Request, s sessio
 }
 
 const dailyAIRequests = 500
+const nextQuotaDay = chatMidnight + ` + interval '24 hours'`
 
 func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time.Time, error) {
 	tx, err := db.BeginTx(ctx, nil)
@@ -112,17 +113,19 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time
 		WHERE ai_global_quota.reset_at <= now() OR ai_global_quota.requests < 1000
 		RETURNING reset_at`).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `SELECT reset_at FROM ai_global_quota WHERE id=1`).Scan(&reset)
+		err = tx.QueryRowContext(ctx, `SELECT greatest(reset_at,
+			(SELECT reset_at FROM ai_request_quota WHERE user_id=$1 AND requests >= $2))
+			FROM ai_global_quota WHERE id=1`, owner, dailyAIRequests).Scan(&reset)
 		return false, reset, err
 	}
 	if err != nil {
 		return false, time.Time{}, err
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO ai_request_quota(user_id, requests, reset_at)
-		VALUES ($1, 1, now() + interval '24 hours')
+		VALUES ($1, 1, `+nextQuotaDay+`)
 		ON CONFLICT (user_id) DO UPDATE SET
 		requests = CASE WHEN ai_request_quota.reset_at <= now() THEN 1 ELSE ai_request_quota.requests + 1 END,
-		reset_at = CASE WHEN ai_request_quota.reset_at <= now() THEN now() + interval '24 hours' ELSE ai_request_quota.reset_at END
+		reset_at = excluded.reset_at
 		WHERE ai_request_quota.reset_at <= now() OR ai_request_quota.requests < $2
 		RETURNING reset_at`, owner, dailyAIRequests).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -806,10 +809,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 			defer tx.Rollback()
-			if _, e = tx.ExecContext(ctx, `DELETE FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2 AND requests=1`, s.user.ID, reset); e != nil {
+			// Serialize refunds: two failures must not both skip deleting the last slot.
+			var count int
+			if e = tx.QueryRowContext(ctx, `SELECT requests FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2 FOR UPDATE`, s.user.ID, reset).Scan(&count); e != nil {
 				return
 			}
-			if _, e = tx.ExecContext(ctx, `UPDATE ai_request_quota SET requests=requests-1 WHERE user_id=$1 AND reset_at=$2 AND requests>1`, s.user.ID, reset); e == nil {
+			query := `UPDATE ai_request_quota SET requests=requests-1 WHERE user_id=$1 AND reset_at=$2`
+			if count == 1 {
+				query = `DELETE FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2`
+			}
+			if _, e = tx.ExecContext(ctx, query, s.user.ID, reset); e == nil {
 				_ = tx.Commit()
 			}
 		}()

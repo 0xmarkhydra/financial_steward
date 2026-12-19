@@ -47,8 +47,15 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	}
 	defer db.Close()
 	var wg sync.WaitGroup
-	if _, err = db.Exec("INSERT INTO ai_request_quota VALUES ($1,$2,now()+interval '1 hour')", account.ID, dailyAIRequests-20); err != nil {
+	if _, err = db.Exec("INSERT INTO ai_request_quota VALUES ($1,$2,now()+interval '2 days')", account.ID, dailyAIRequests-20); err != nil {
 		t.Fatal(err)
+	}
+	if err := migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	var migrated bool
+	if err := db.QueryRow("SELECT reset_at = "+nextQuotaDay+" FROM ai_request_quota WHERE user_id=$1", account.ID).Scan(&migrated); err != nil || !migrated {
+		t.Fatal("legacy quota did not move to midnight", err)
 	}
 	results := make(chan bool, 30)
 	for i := 0; i < 30; i++ {
@@ -72,6 +79,30 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	}
 	if allowed != 20 {
 		t.Fatalf("allowed %d requests, want 20", allowed)
+	}
+	ctx := context.Background()
+	var midnight time.Time
+	if err := db.QueryRow("SELECT " + nextQuotaDay).Scan(&midnight); err != nil || midnight.In(spendZone).Format("15:04:05") != "00:00:00" {
+		t.Fatal(midnight, err)
+	}
+	if _, err := db.Exec("UPDATE ai_global_quota SET requests=1000, reset_at=$1", midnight.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); ok || err != nil || !retry.Equal(midnight) {
+		t.Fatal("wrong retry time when both quotas are full", ok, retry, err)
+	}
+	if _, err := db.Exec("UPDATE ai_request_quota SET reset_at=now()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE ai_global_quota SET reset_at=now()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); !ok || err != nil || !retry.Equal(midnight) {
+		t.Fatal("new day", ok, retry, err)
+	}
+	var used int
+	if err := db.QueryRow("SELECT requests FROM ai_request_quota WHERE user_id=$1", account.ID).Scan(&used); err != nil || used != 1 {
+		t.Fatal(used, err)
 	}
 }
 

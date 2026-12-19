@@ -600,6 +600,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal = contractProposal(d, match, selection, seen)
+	} else if name := rateRequest(interestText, input.Messages); extended && name != "" {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = interestReply(d, name, true, selection...)
 	} else if match := interestQuestion.FindStringSubmatch(interestText); extended && match != nil {
 		if !loadBook() {
 			return

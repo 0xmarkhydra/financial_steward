@@ -189,6 +189,42 @@ func planSummary(d finance.Debt, paid paymentTotals) string {
 
 var interestQuestion = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) (?:còn (?:phải trả )?bao nhiêu (?:tiền )?lãi|còn (?:phải trả )?(?:tiền )?lãi bao nhiêu|đã trả bao nhiêu (?:tiền )?lãi|(lãi suất|lãi) bao nhiêu(?: ?%(?:/năm)?| một năm|/năm)?)$`)
 
+// Rate questions are reads, including a short follow-up to a debt receipt.
+// Never reuse a prior number, a balance or an assistant-supplied percentage.
+const ratePercent = `(?:bao nhiêu|mấy) ?(?:%|phần trăm)(?: ?/ ?năm| (?:một|mỗi) năm)?`
+const rateAmount = `(?:là )?(?:` + ratePercent + `|bao nhiêu(?: (?:một|mỗi) năm|/năm)?)`
+const rateSuffix = `(?:lãi suất(?: năm)? ` + rateAmount + `|lãi ` + ratePercent + `)`
+
+var rateFirst = regexp.MustCompile(`^lãi suất (?:năm )?(?:của )?(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateAmount + `$`)
+var rateLast = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateSuffix + `$`)
+var rateFollowUp = regexp.MustCompile(`^(?:còn )?(?:khoản (?:vay |nợ )?(?:này|đó) )?(?:` + rateSuffix + `|` + ratePercent + `)$`)
+var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi))`)
+
+func rateRequest(q string, messages []aiMessage) string {
+	if !rateFollowUp.MatchString(q) {
+		match := rateFirst.FindStringSubmatch(q)
+		if match == nil {
+			match = rateLast.FindStringSubmatch(q)
+		}
+		if match == nil {
+			return ""
+		}
+		if match[1] != "này" && match[1] != "đó" {
+			return match[1]
+		}
+	}
+	for i := len(messages) - 2; i >= 1 && messages[i].Role == "assistant"; i -= 2 {
+		answer := messages[i].Content
+		if m := debtAnswer.FindStringSubmatch(answer); m != nil {
+			return m[1] + m[2]
+		}
+		if !strings.HasPrefix(answer, debtChoiceIntro+" ") || !strings.Contains(answer, viewDebt) {
+			break
+		}
+	}
+	return ""
+}
+
 const (
 	debtChoiceIntro = "Có nhiều khoản cùng tên"
 	viewDebt        = "Bạn muốn xem khoản nào?"

@@ -109,6 +109,32 @@ func TestFixedPlanLastMonthAndPartialPayments(t *testing.T) {
 	}
 }
 
+func TestRateRequest(t *testing.T) {
+	for _, q := range []string{"Lãi suất Shinhan là bao nhiêu?", "Lãi suất năm của khoản vay Shinhan bao nhiêu?", "Shinhan lãi mấy phần trăm một năm?", "Khoản Shinhan lãi suất là bao nhiêu %/năm?"} {
+		if name := rateRequest(normalizedQuestion(q), nil); name != "shinhan" {
+			t.Fatal(q, name)
+		}
+	}
+	turns := []aiMessage{{"user", "Vay Shinhan"}, {"assistant", "Đã ghi sổ · Shinhan\nDư gốc: 50.000.000 ₫\nLãi suất 18%/năm"}, {"user", ""}}
+	book := finance.Empty()
+	book.Debts = []finance.Debt{{Name: "Shinhan", Balance: 50e6, APR: 12.5}}
+	for _, q := range []string{"Còn khoản này bao nhiêu % một năm?", "Lãi suất là bao nhiêu?", "Lãi suất khoản đó là bao nhiêu?", "Mấy %/năm?"} {
+		name := rateRequest(normalizedQuestion(q), turns)
+		if got := interestReply(book, name, true); got != "Shinhan · Lãi suất: 12,5%/năm" {
+			t.Fatal(q, got)
+		}
+	}
+	for _, q := range []string{"Lãi suất Shinhan là 18%/năm", "Còn bao nhiêu tiền lãi?", "Lãi suất bao nhiêu mỗi tháng?", "Tôi trả 2 triệu"} {
+		if name := rateRequest(normalizedQuestion(q), turns); name != "" {
+			t.Fatal(q, name)
+		}
+	}
+	turns[1].Content = "Đã ghi chi 60.000 ₫"
+	if name := rateRequest("mấy %/năm", turns); name != "" {
+		t.Fatal(name)
+	}
+}
+
 func TestDebtProgress(t *testing.T) {
 	book := finance.Empty()
 	d := finance.Debt{ID: "loan", Name: "Shinhan", Original: 50e6, Balance: 48.6e6, Minimum: 2e6, FixedPlan: fixedPlan(50e6, 2e6, 30, 2e6, 300000)}

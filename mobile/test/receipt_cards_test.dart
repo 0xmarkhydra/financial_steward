@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 void main() {
-  testWidgets('Chỉ chuyển câu hỏi số dư cho lượt trả lời ngay sau đó', (t) async {
+  testWidgets('Số dư: gửi cả câu hỏi và câu trả lời theo đúng lịch sử AI', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final requests = <Map>[];
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
@@ -26,9 +26,10 @@ void main() {
       h.ask(text);
       await t.pumpAndSettle();
     }
-    expect(requests, hasLength(2));
-    expect(requests.first['checkIn'],contains('tổng số dư'));
-    expect(requests.last.containsKey('checkIn'),isFalse);
+    expect(requests, hasLength(3));
+    expect(requests.first['messages'].single['content'],'Số dư hiện tại?');
+    expect(requests[1]['messages'].last['content'],'500k');
+    expect(requests.every((r) => r['agent'] == true && !r.containsKey('checkIn')),isTrue);
   });
   testWidgets('Tài sản ròng âm: ẩn số tiền và màu cảnh báo trên màn hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

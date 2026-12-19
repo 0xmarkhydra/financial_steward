@@ -802,42 +802,36 @@ void main() {
     expect(home.aiMessages, hasLength(2));
   });
 
-  testWidgets('hỏi chi hôm nay khi đăng nhập chỉ đọc sổ trên máy', (t) async {
-    var calls = 0;
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
-      calls++;
-      return http.Response('{}', 500);
-    }));
+  testWidgets('Đăng nhập: hỏi chi tiêu và hỏi tiếp qua AI, không gửi ghi chú riêng', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final sent = <J>[];
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client: MockClient((r) async {
+        sent.add({'path':r.url.path,...jsonDecode(utf8.decode(r.bodyBytes)) as J});
+        return http.Response(jsonEncode({'conversationId':'today', 'proposal':{
+          'message':'AI ${sent.length}', 'title':'','dueAt':'','timeZone':''}}),200);
+      }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
     home.update(() {
       home.active = true;
+      home.tab = 2;
       book.token = 'session';
       book.userId = 'owner';
-      book.data = {'transactions': [
-        {'date': iso(book.today), 'category': 'Cacao', 'amount': 40000, 'type': 'expense', 'note': 'riêng tư'},
-        {'date': iso(book.today), 'category': 'Ăn sáng', 'amount': 30000, 'type': 'expense'},
-        {'date': iso(book.today), 'category': 'Cacao', 'amount': 10000, 'type': 'income', 'refundOf':'buy'},
-        {'date': iso(book.today), 'category': 'Lương', 'amount': 1000000, 'type': 'income'},
-        {'date': '2020-01-01', 'category': 'Cũ', 'amount': 90000, 'type': 'expense'},
-      ], 'transfers':[{'date':iso(book.today), 'from':'Bank', 'to':'Ví','amount':1000000,'fee':3000}]};
+      book.data['transactions'] = [{'date':iso(book.today),'category':'Cacao','amount':40000,'type':'expense','note':'riêng tư'}];
     });
     await t.pumpAndSettle();
-    await t.tap(find.text('Trợ lý'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'nay tôi tiêu gì rồi');
-    await t.pump();
-    await t.tap(find.byTooltip('Gửi tin nhắn'));
-    await t.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(home.chat.last, allOf(contains('63.000 ₫'), contains('Cacao'), contains('Ăn sáng'), contains('Phí chuyển tiền')));
-    expect(home.chat.last, isNot(anyOf(contains('Lương'), contains('Cũ'), contains('riêng tư'))));
-    home.ask('Còn hôm qua?');
-    await t.pumpAndSettle();
-    expect(home.chat.last, contains('chưa ghi'));
-    expect(home.aiMessages, isEmpty);
-    expect(calls, 0);
+    for (final text in ['nay tôi tiêu gì rồi', 'Còn hôm qua?']) {
+      home.ask(text);
+      await t.pumpAndSettle();
+    }
+    expect(sent, hasLength(2), reason:home.chat.toString());
+    expect(sent.every((r) => r['agent'] == true && r['path'].endsWith('/ai/chat')), isTrue);
+    expect(sent.last['conversationId'], 'today');
+    expect(sent.last['messages'][1]['content'], 'AI 1');
+    expect(jsonEncode(sent), isNot(contains('riêng tư')));
+    expect(home.chat.last, 'AI 2');
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

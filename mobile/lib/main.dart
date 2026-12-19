@@ -2497,7 +2497,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'suggest_spending_budget' => 'Đang tính ngân sách…',
               'reconcile_ledger' => 'Đang đối soát sổ…',
               'analyze_spending_behavior' => 'Đang xem cách bạn chi tiêu…',
-              'set_wallet_balance' || 'set_cash_opening' => 'Đang kiểm tra số dư…',
+              'query_spending' => 'Đang đối chiếu chi tiêu…',
+              'value_asset' => 'Đang tính giá trị…',
+              'query_balance' || 'set_current_balance' || 'set_wallet_balance' || 'set_cash_opening' => 'Đang kiểm tra số dư…',
               'record_card_purchase' => 'Đang kiểm tra thẻ…',
               'record_transaction' || 'record_transactions' => 'Đang kiểm tra giao dịch…',
               'estimate_installment_interest' => 'Đang tính lãi trả góp…',
@@ -2713,6 +2715,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_refund': 'Ghi hoàn tiền',
     'create_cash_plan': 'Lập kế hoạch',
     'list_financial_records': 'Tra cứu sổ',
+    'query_balance': 'Xem số dư',
+    'set_current_balance': 'Cập nhật số dư',
+    'query_spending': 'Tra cứu chi tiêu',
+    'value_asset': 'Định giá tài sản',
     'estimate_installment_interest': 'Tính lãi trả góp',
     'estimate_debt_payoff': 'Ước tính tất toán',
     'get_phuong_projection': 'Dự tính kỳ phường',
@@ -4151,7 +4157,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     followChat.value = true;
     chime('send');
     final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
-    if (file == null && scope == null && photo == null && date == null &&
+    if (b.demo && file == null && scope == null && photo == null && date == null &&
         const {'số dư','số dư hiện tại','số dư bao nhiêu','tôi còn bao nhiêu tiền','còn bao nhiêu tiền','mình còn bao nhiêu tiền'}.contains(query)) {
       final today = b.today;
       final value = b.cash(today, b.events(today));
@@ -4161,10 +4167,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'status':value == null ? 'Chưa có số dư đầu kỳ' : 'Theo sổ','amount':value,
       };
       const prompt = 'Chưa có số dư đầu kỳ. Bạn muốn lưu tổng số dư hiện tại là bao nhiêu?';
-      if (value == null && !b.demo) {
-        checkInPrompt = prompt;
-        reportCards[chat.length + 1]!['title'] = 'Bạn muốn lưu tổng số dư hiện tại là bao nhiêu?';
-      }
       replyLocally(value == null ? prompt : 'Số dư theo sổ · ${cash(value)}');
       return;
     }
@@ -4185,16 +4187,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         !RegExp(
           r'\d|(^| )(nếu|giả sử|mai|tuần|năm|nhắc|thêm|nên|có thể|ghi giúp|dự kiến|so với|thu|ngân sách|còn lại)( |$)',
         ).hasMatch(query);
-    lastWasSpending =
-        file == null &&
-        scope == null &&
-        (followUp || (period != null && spendingQuery &&
-            (b.demo || query.split(' ').every(const {
-              'hôm', 'nay', 'qua', 'tháng', 'này', 'trước', 'tôi', 'mình', 'đã',
-              'chi', 'tiêu', 'mua', 'xài', 'gì', 'bao', 'nhiêu', 'mấy', 'những',
-              'khoản', 'hết', 'liệt', 'kê', 'xem', 'tổng', 'tiền', 'rồi', 'tiết',
-              'các', 'vậy', 'thế', 'có', 'cho', 'của',
-            }.contains))));
+    lastWasSpending = b.demo && file == null && scope == null &&
+        (followUp || (period != null && spendingQuery));
     if (lastWasSpending) {
       final today = b.today;
       final monthly = period!.startsWith('tháng');

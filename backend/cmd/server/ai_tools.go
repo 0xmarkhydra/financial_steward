@@ -67,7 +67,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
-		if extended && slices.Contains(lookedUp, name) {
+		if name == "restore_transaction" || extended && slices.Contains(lookedUp, name) {
 			continue
 		}
 		if extended && name == "list_financial_records" && len(lookedUp) > 0 {
@@ -1026,6 +1026,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 }
 
 func agentWrite(name string) bool {
+	// In-app undo is bound to the latest receipt.
+	if name == "restore_transaction" {
+		return false
+	}
 	if name == "record_transactions" {
 		return true
 	}

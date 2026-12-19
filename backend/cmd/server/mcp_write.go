@@ -93,7 +93,8 @@ func mcpExtraTools() []any {
 	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing standalone income/expense record. Resolve ID and get explicit user confirmation of changes first; preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
-	add("void_financial_record", "For a split expense use kind=shared_bill and recordId of the personal transaction, only after explicit confirmation to remove the entire bill and every linked receivable. Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "shared_bill", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
+	add("restore_transaction", "Undo only the most recent standalone transaction deletion while the book is unchanged. Use the exact requestKey of the previous void_financial_record as deletionKey, its recordId as transactionId and a NEW requestKey. Only after the user explicitly requests undo. Never recreate by recording a new expense.", map[string]any{"transactionId": str, "deletionKey": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "deletionKey", "confirmed"}, true)
+	add("void_financial_record", "Keep the requestKey for restore_transaction if the user asks to undo a transaction deletion. For a split expense use kind=shared_bill and recordId of the personal transaction, only after explicit confirmation to remove the entire bill and every linked receivable. Remove an erroneous standalone transaction, internal transfer including fee, debt payment, loan repayment or phuong entry; requires explicit user confirmation and reason. Restores debt principal where applicable. Does not reverse any real bank transfer.", map[string]any{"kind": enum("transaction", "shared_bill", "transfer", "payment", "loan_receipt", "phuong_entry"), "recordId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"kind", "recordId", "reason", "confirmed"}, true)
 	return tools
 }
 func isMCPExtra(name string) bool {
@@ -1354,8 +1355,22 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			return nil, err
 		}
 	}
-	if name == "restore_transaction" && turn != nil {
-		record, err = turn.restore(ctx, tx, userID, &next)
+	if name == "restore_transaction" {
+		deletionKey, _ := args["deletionKey"].(string)
+		target, _ := args["transactionId"].(string)
+		if turn != nil {
+			deletionKey = turn.deletionKey
+			if deletionKey == "" {
+				deletionKey = turn.key("void_financial_record", revision-1)
+			}
+		}
+		if args["confirmed"] != true || len(deletionKey) < 8 || len(deletionKey) > 100 || target == "" || len(target) > 100 {
+			return nil, fmt.Errorf("confirmed undo requires the original deletion key and transaction ID")
+		}
+		record, err = restoreTransaction(ctx, tx, userID, deletionKey, target, revision, &next)
+		if err != nil {
+			return nil, fmt.Errorf("cannot restore: verify last deletion and unchanged book")
+		}
 	} else {
 		if action == nil && turn == nil {
 			args = withExpenseDefaults(next.Preferences, name, args, today)

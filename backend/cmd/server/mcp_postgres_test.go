@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"maps"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -202,6 +203,51 @@ func TestMCPPostgresIntegration(t *testing.T) {
 	t.Run("ledger lifecycle", func(t *testing.T) {
 		owner, _ := seed("ledger@example.invalid", oauthReadScope)
 		testLedger(t, a, owner)
+	})
+	t.Run("undo last transaction via MCP", func(t *testing.T) {
+		owner, token := seed("undo@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			out, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return out
+		}
+		id := send("record_transaction", map[string]any{"requestKey": "tea-original", "type": "expense", "category": "Trà sữa", "amount": 60000})["record"].(map[string]any)["id"]
+		del := map[string]any{"kind": "transaction", "recordId": id, "requestKey": "tea-removed", "reason": "ghi nhầm", "confirmed": true}
+		send("void_financial_record", del)
+		undo := map[string]any{"transactionId": id, "deletionKey": "tea-removed", "requestKey": "tea-restore", "confirmed": true}
+		reject := func(tok string, params map[string]any) {
+			t.Helper()
+			if _, err := call(tok, "restore_transaction", params); err == nil {
+				t.Fatal("unexpected restore", params)
+			}
+		}
+		reject(read, undo)
+		reject(write, undo)
+		for k, v := range map[string]any{"confirmed": false, "transactionId": "unrelated", "deletionKey": "wrong-key", "amount": 10000} {
+			bad := maps.Clone(undo)
+			bad[k] = v
+			reject(token, bad)
+		}
+		for range 2 {
+			out := send("restore_transaction", undo)
+			card := out["card"].(map[string]any)
+			if card["id"] != id || card["status"] != "Đã khôi phục" || card["amount"] != -60000.0 || out["revision"] != 3.0 {
+				t.Fatal(out)
+			}
+		}
+		if report, err := a.checkLedger(context.Background(), owner); err != nil || !report.Matched || report.Revision != 3 {
+			t.Fatal(report, err)
+		}
+		del["requestKey"] = "tea-removed-again"
+		send("void_financial_record", del)
+		undo["requestKey"] = "tea-new-restore"
+		reject(token, undo)
+		undo["deletionKey"] = del["requestKey"]
+		send("record_transaction", map[string]any{"requestKey": "other-expense", "type": "expense", "category": "Taxi", "amount": 50000})
+		reject(token, undo)
 	})
 	t.Run("credit expense, repayment and refund", func(t *testing.T) {
 		_, token := seed("purchase@example.invalid", oauthReadScope+" "+oauthWriteScope)

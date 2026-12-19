@@ -18,11 +18,12 @@ import (
 // A receipt reference is valid for one specific chat turn and ledger revision.
 // The server interprets the user's words. Model output cannot supply a new target.
 type receiptTurn struct {
-	Owner    string `json:"owner"`
-	Thread   string `json:"conversationId"`
-	Record   string `json:"transactionId"`
-	Revision int64  `json:"revision"`
-	Text     string `json:"text"`
+	Owner       string `json:"owner"`
+	Thread      string `json:"conversationId"`
+	Record      string `json:"transactionId"`
+	Revision    int64  `json:"revision"`
+	Text        string `json:"text"`
+	deletionKey string
 }
 
 var changeAmount = regexp.MustCompile(`^(?:đổi|sửa|chỉnh)(?: (?:khoản|giao dịch) vừa rồi)? (?:thành|lại thành|là) (.+)$`)
@@ -78,9 +79,9 @@ func (a *server) receiptCommand(w http.ResponseWriter, r *http.Request, s sessio
 	response(w, 200, result)
 }
 
-func (t receiptTurn) check(ctx context.Context, tx *sql.Tx, owner, op string, rev int64) error {
+func (t *receiptTurn) check(ctx context.Context, tx *sql.Tx, owner, op string, rev int64) error {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT messages->-1->'card' FROM ai_chats WHERE user_id=$1 AND id=$2 AND messages->-1->>'role'='assistant' FOR UPDATE`, owner, t.Thread).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT messages->-1->'card', COALESCE(messages->-1->>'deletionKey','') FROM ai_chats WHERE user_id=$1 AND id=$2 AND messages->-1->>'role'='assistant' FOR UPDATE`, owner, t.Thread).Scan(&raw, &t.deletionKey)
 	if err != nil {
 		return err
 	}
@@ -93,17 +94,17 @@ func (t receiptTurn) check(ctx context.Context, tx *sql.Tx, owner, op string, re
 
 // The deleted row stays in the original write receipt. Restore only that
 // server snapshot, never transaction fields supplied by a caller.
-func (t receiptTurn) restore(ctx context.Context, tx *sql.Tx, owner string, d *finance.Data) (any, error) {
+func restoreTransaction(ctx context.Context, tx *sql.Tx, owner, key, record string, revision int64, d *finance.Data) (any, error) {
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT result->'record'->'affectedRecord' FROM mcp_write_receipts WHERE user_id=$1
- AND request_key=COALESCE((SELECT messages->-1->>'deletionKey' FROM ai_chats WHERE user_id=$1 AND id=$4),$2)
+ AND request_key=$2
  AND result->'record'->>'operation'='void_financial_record' AND result->>'revision'=$3
- AND result->'card'->>'type'='transaction'`, owner, t.key("void_financial_record", t.Revision-1), strconv.FormatInt(t.Revision, 10), t.Thread).Scan(&raw)
+ AND result->'card'->>'type'='transaction'`, owner, key, strconv.FormatInt(revision, 10)).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}
 	var v finance.Transaction
-	if json.Unmarshal(raw, &v) != nil || v.ID != t.Record {
+	if json.Unmarshal(raw, &v) != nil || v.ID != record {
 		return nil, errors.New("missing archived transaction")
 	}
 	for _, r := range d.Transactions {

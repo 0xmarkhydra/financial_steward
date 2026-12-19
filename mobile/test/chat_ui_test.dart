@@ -714,6 +714,15 @@ void main() {
     expect(find.text('Lãi suất hiện tại 12,5%/năm'), findsOneWidget);
     expect(find.textContaining('22%/năm'), findsNothing);
     home.update(() {
+      home.hide = true;
+      home.receiptCards.values.single['detail'] = 'Lãi suất: 22%/năm · Lãi 500.000 ₫';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Lãi suất hiện tại 12,5%/năm'), findsOneWidget);
+    expect(find.textContaining('22%/năm'), findsNothing);
+    expect(find.textContaining('.000 ₫'), findsNothing);
+    home.update(() {
+      home.hide = false;
       book.data['debts'] = <J>[{'id': 'loan', 'name': 'Shinhan', 'original': 50000000,
         'balance': 50000000, 'repaymentType': 'installment', 'minimum': 2000000,
         'dueDay': 25, 'createdAt': '2026-12-18', 'kind': 'bank'}];

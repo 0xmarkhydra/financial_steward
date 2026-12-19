@@ -312,9 +312,9 @@ extension ReceiptConversation on Home {
     }
     if (card['type'] == 'debt') {
       final debt = b.items('debts').where((row) => row['id'] == key).firstOrNull;
-      var terms = card['detail'] as String? ?? '';
+      var terms = hide ? '' : card['detail'] as String? ?? '';
       final ask = !hide && debt != null && needsRate(debt);
-      if (!hide && debt != null) {
+      if (debt != null) {
         final rate = apr(debt);
         final free = debt['interestFree'] == true;
         final known = rate > 0 || free || debt['fixedPlan']?['estimatedAnnualRate'] == 0 || scheduleRate(debt) == 0;
@@ -337,7 +337,7 @@ extension ReceiptConversation on Home {
       return compactReceipt(
         card['title'], numOf(card['amount']), card['date'], card['status'],
         debt == null || aiBusy || busy ? null : () => manage('debts', debt),
-        debtTerms: hide ? '' : terms,
+        debtTerms: terms,
         onRate: ask && !aiBusy && !busy ? () => askRate(debt) : null,
       );
     }

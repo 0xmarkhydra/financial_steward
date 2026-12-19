@@ -37,9 +37,9 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Cú nhận diện ảnh chuyển khoản ngay trên iPhone để giúp bạn phân loại. Chỉ ảnh bạn chủ động gửi trong chat mới được chuyển cho AI.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quản gia dùng mic khi bạn bấm nút nói để soạn tin nhắn.</string>
+	<string>Cú dùng mic khi bạn chạm hoặc giữ nút Cú để nhập thu chi bằng giọng nói, ví dụ “Ăn sáng 40 nghìn”.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Chuyển lời nói tiếng Việt thành văn bản để bạn xem lại trước khi gửi.</string>
+	<string>Chuyển giọng nói thành chữ trong chat. Chạm Cú để soạn và xem lại; giữ rồi thả để gửi ngay nội dung nhận diện.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Xác thực để bảo vệ dữ liệu tài chính cá nhân.</string>
 	<key>UIBackgroundModes</key>

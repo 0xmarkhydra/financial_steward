@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Trước khi mở đăng ký rộng rãi | Đã có luồng xác minh và đặt lại mật khẩu. Chưa bật gửi thư thật. | Cấu hình SMTP, thử nhận thư và đặt lại bằng hộp thư kiểm thử được phép. |
 | Trước khi phát hành lên kho | Android dùng cấu hình ký upload khi có `CU_UPLOAD_DIR`. Ngày 19/12, `jarsigner -verify -strict` xác minh được AAB 34 với chứng thư upload khớp Play Console. | Cài thử bản Play ký trên thiết bị thật. |
-| Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Cập nhật chính sách dữ liệu. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Không tự gửi, không tự đọc số dư. |
+| Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Đã mô tả hai chế độ nhập và dịch vụ nhận dạng/đọc trong help.html. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Chạm để xem lại; chỉ giữ và thả mới gửi ngay. Vuốt lên để hủy. Không tự đọc số dư. |
 | Đợt UX kế tiếp | Có phản hồi nhấn, chuyển tab và tùy chọn giảm chuyển động; chưa đo hiệu năng máy thật. | Đo ở chế độ profile với lịch nhiều giao dịch, đổi tab liên tục và chat dài; kiểm tra VoiceOver/TalkBack, cỡ chữ lớn. |
 
 ## 1. Trước khi cấp quyền truy cập người dùng thật
@@ -93,7 +93,7 @@ Dùng bundletool 1.18.3, llvm-readelf trong NDK, keytool và jarsigner. Chỉ đ
 
 ## 4. Cần tạo thêm để vượt qua store review
 
-- [ ] Chính sách quyền riêng tư công khai và liên kết truy cập bên trong ứng dụng.
+- [x] [Chính sách quyền riêng tư](https://quan-gia.codelocal.cloud/help.html#privacy) và [hướng dẫn xóa tài khoản](https://quan-gia.codelocal.cloud/help.html#delete) công khai. Cài đặt → Hỗ trợ và quyền riêng tư. Đối chiếu nhãn trên từng kho riêng.
 - [ ] Điều khoản sử dụng, liên hệ hỗ trợ, hiển thị thông báo về kế hoạch trả nợ chỉ mang tính mô phỏng.
 - [ ] Thử chuyển phát email xác minh và khôi phục trên môi trường phát hành.
 - [ ] App icon PNG / adaptive icon đủ kích thước theo Apple/Google.

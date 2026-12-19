@@ -9,7 +9,7 @@ header,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}img{border-ra
 a{color:#164dc0;text-underline-offset:4px}h1,h2,h3,summary{line-height:1.3;color:#10264e}
 h1,h2{margin:44px 0 16px;letter-spacing:-.03em}h3{margin:28px 0 6px;font-size:18px}
 details{background:white;padding:18px;border-radius:18px;margin:10px 0;border:1px solid #e0e8f4}
-summary{cursor:pointer;font-weight:600}small{color:#556579}section{scroll-margin-top:24px}footer{margin-top:36px}
+summary{cursor:pointer;font-weight:600}small{color:#556579}section{scroll-margin-top:24px}footer{margin-top:36px}body{overflow-wrap:anywhere}
 </style>
 <header><img src="/apple-touch-icon.png" alt="" width="52" height="52"><strong>Cú Quản Gia Thu Chi</strong></header>
 <h1>Trung tâm hỗ trợ</h1>
@@ -19,9 +19,13 @@ summary{cursor:pointer;font-weight:600}small{color:#556579}section{scroll-margin
 <details open><summary>Ghi một khoản thu hoặc chi</summary>
 <p>Trong chat, gõ hoặc đọc “Chi cà phê 40k”. Khi đã rõ số tiền và mục đích, Cú tự ghi khoản chi. Một số khoản thu rõ ràng như “Nhận lương 12 triệu” cũng được ghi ngay. Nếu Cú hỏi thêm, trả lời ngay trong chat.</p>
 <p>Kiểm tra thẻ giao dịch vừa lưu. Chạm thẻ để chọn <b>Sửa bằng AI</b> hoặc <b>Xóa giao dịch</b>. Cú sẽ hỏi trước khi xóa. Bạn cũng có thể sửa thủ công trong Thu chi theo ngày.</p></details>
+<details><summary>Nói với Cú: xem lại, gửi nhanh hoặc hủy</summary>
+<p>Trong ô chat, chạm nút Cú để đọc chính tả, chạm lần nữa để dừng và sửa chữ trước khi gửi. Bắt đầu nói sẽ xóa nội dung đang gõ.</p>
+<p>Để gửi nhanh, giữ nút Cú, chờ nút chuyển đỏ rồi nói, ví dụ “Chi ăn sáng 40 nghìn”. <b>Thả tay để gửi</b> phần chữ nhận diện được. Muốn hủy, kéo ngón tay lên đến khi thấy trạng thái hủy rồi mới thả.</p>
+<p>Khi chọn nghe câu trả lời, hãy lưu ý người xung quanh có thể nghe thấy số tiền. Chạm lại để dừng.</p></details>
 <details><summary>Tính lãi suất năm và ghi tiền trả nợ</summary>
 <p>Hỏi “Shinhan lãi suất bao nhiêu %/năm?”. Nếu có nhiều khoản cùng tên, đối chiếu ngày vay và dư gốc rồi nhắn số thứ tự, ví dụ “khoản 2”. Xem lãi suất không làm thay đổi sổ.</p>
-<p>Chưa biết lãi suất hợp đồng? Cho Cú biết dư gốc, số kỳ còn lại, mức trả cố định mỗi tháng và phí, kể cả bảo hiểm. Ví dụ: gốc 50 triệu, 30 kỳ × 2 triệu, không phí thì tiền lãi là 10 triệu, ước tính 14,63%/năm trên dư nợ giảm dần. Mức trả tối thiểu và ngày đến hạn chưa đủ để tính.</p>
+<p>Chưa biết lãi suất hợp đồng? Cho Cú biết dư gốc, số kỳ còn lại, mức trả cố định mỗi tháng và phí, kể cả bảo hiểm. Ví dụ: gốc 50 triệu, 30 kỳ × 2 triệu, không phí thì tiền lãi là 10 triệu, ước tính 14,63%/năm trên dư nợ giảm dần. Mức trả tối thiểu và ngày đến hạn chưa đủ để tính. Kết quả mô phỏng không thay thế lãi suất hợp đồng hoặc báo giá tất toán của bên cho vay.</p>
 <p>Khi đã trả, nhắn “Đã trả nợ Shinhan 2 triệu, trong đó lãi 550 nghìn, phí 50 nghìn”. Cú tách 1,4 triệu tiền gốc. Kiểm tra đúng khoản và dư gốc còn lại trước khi xác nhận. Không cần ghi thêm một khoản chi.</p></details>
 <details><summary>Sửa hoặc xóa một lần trả nợ, trả thẻ</summary>
 <p>Mở <b>Nợ</b>, chọn khoản vay hoặc thẻ, rồi tìm <b>Lịch sử trả</b>. Bạn cũng có thể chạm vào khoản đã trả trên lịch. Chọn <b>Sửa lần trả</b> để đổi ngày thực trả và số tiền. Kỳ sao kê đã chọn vẫn giữ nguyên.</p>
@@ -41,6 +45,7 @@ summary{cursor:pointer;font-weight:600}small{color:#556579}section{scroll-margin
 <p>Khi dịch vụ gửi mã khả dụng, vào Cài đặt → Xác minh email trước khi cần khôi phục. Nếu quên mật khẩu, chọn Quên mật khẩu? ở màn đăng nhập và dùng email đã xác minh. Mã dùng một lần trong 10 phút, hết hiệu lực sau 5 lần nhập sai. Chỉ dùng mã mới nhất. Nếu chưa xác minh được email, liên hệ support@codelocal.cloud. Không cung cấp mã cho người khác.</p>
 <p>Nếu đăng nhập bằng email và mật khẩu, chọn Cài đặt → Đổi mật khẩu. Sau khi đổi, mọi thiết bị sẽ đăng xuất và bạn cần kết nối lại các ứng dụng như ChatGPT. Với Apple hoặc Google, hãy đổi mật khẩu tại dịch vụ đó.</p>
 <p>Trên iPhone và Android, Cú tự ghi nhớ đăng nhập. Đóng ứng dụng không đăng xuất. Nếu bật khóa ứng dụng trong Cài đặt, bạn cần mở khóa mỗi lần khởi động lại hoặc sau 5 phút không thao tác. Phiên tự gia hạn khi sử dụng. Sau 90 ngày không gia hạn, khi đổi mật khẩu hoặc bị đăng xuất từ xa, bạn cần đăng nhập lại.</p>
+<p>Trên web, phiên hết hạn sau 30 ngày không sử dụng hoặc tối đa 90 ngày kể từ lúc đăng nhập. Nếu dùng máy chung, hãy đăng xuất khi xong.</p>
 <p>Vào Cài đặt → Thiết bị đăng nhập để thu hồi phiên di động khác. Danh sách không bao gồm trình duyệt và phiên từ bản cũ.</p></details>
 <details><summary>Face ID không mở được ứng dụng</summary>
 <p>Chọn Mở khóa thiết bị và dùng mật mã nếu iOS đề xuất. Kiểm tra quyền Face ID trong Cài đặt iPhone. Sau khi mở khóa, có thể chọn Tắt khóa ứng dụng trong Cài đặt của Cú và xác thực. Phiên đăng nhập vẫn được giữ.</p></details>
@@ -62,6 +67,9 @@ summary{cursor:pointer;font-weight:600}small{color:#556579}section{scroll-margin
 <small>LYNX AI SOLUTION JOINT STOCK COMPANY · Cập nhật 19/12/2026</small>
 <h3>Dữ liệu tài khoản và tài chính</h3>
 Cú xử lý email, thông tin xác thực, mã tài khoản và phiên đăng nhập để đăng nhập và bảo vệ tài khoản. Sổ thu chi, số dư, nợ, ngân sách, kế hoạch, ghi chú và lời nhắc được lưu trên máy chủ để đồng bộ và tính toán. Kết nối sử dụng HTTPS. Hạ tầng dịch vụ gồm Railway và PostgreSQL.
+<h3>Đăng nhập bằng Apple hoặc Google</h3>
+<p>Nếu bạn chọn đăng nhập bằng Apple hoặc Google, Cú gửi mã xác thực tới máy chủ Cú để kiểm tra. Cú lưu tên dịch vụ, mã tài khoản do dịch vụ cấp và email đã xác minh khi tạo tài khoản. Bạn có thể dùng địa chỉ chuyển tiếp của Apple. Cú không nhận mật khẩu Apple hoặc Google.</p>
+<p>Google Sign-In yêu cầu email và hồ sơ cơ bản. Google có thể xử lý thông tin tài khoản, thiết bị và hoạt động đăng nhập để cung cấp, bảo vệ và phân tích dịch vụ. Cú không yêu cầu quyền đọc danh bạ hoặc vị trí để đăng nhập. Xem <a href="https://policies.google.com/privacy?hl=vi">chính sách của Google</a> và <a href="https://www.apple.com/legal/privacy/vn/">chính sách của Apple</a>.</p>
 <h3>Trợ lý AI và kết nối bên ngoài</h3>
 Trước lần gửi đầu tiên trên thiết bị, Cú hiển thị tên nhà cung cấp và hỏi quyền chia sẻ. Chọn “Để sau” để giữ bản nháp. Bạn có thể thu hồi quyền trong Cài đặt › Chia sẻ với AI. Việc này không xóa lịch sử đã lưu. Khi bạn dùng chat AI, dịch vụ gửi tin nhắn, phần lịch sử liên quan và dữ liệu tài chính cần thiết cho nhà cung cấp mô hình AI để trả lời hoặc đề xuất thao tác. Lịch sử được lưu theo tài khoản. Mỗi ngày mới theo giờ Việt Nam có thể bắt đầu một cuộc trò chuyện mới. Nếu bạn kết nối một dịch vụ qua MCP, dịch vụ đó có thể đọc hoặc sửa dữ liệu trong phạm vi bạn cấp. Không gửi mật khẩu ngân hàng, mã PIN hoặc OTP.
 <h3>Ảnh và nhận diện ký tự</h3>
@@ -69,9 +77,9 @@ Trước lần gửi đầu tiên trên thiết bị, Cú hiển thị tên nhà
 <h3>Thông báo trên iPhone</h3>
 <p>Nếu bạn chọn nhận từ máy chủ, Cú gửi mã thiết bị nhận thông báo đến máy chủ Cú và dùng dịch vụ thông báo của Apple để xác minh, gửi lời nhắc chung. Mã này liên kết với phiên đăng nhập, không dùng cho quảng cáo. Tên, nội dung lời nhắc và số tiền không được gửi qua thông báo. Chuyển về lịch trên máy hoặc đăng xuất để hủy đăng ký.</p>
 <h3>Quyền trên thiết bị</h3>
-Hệ điều hành xử lý xác thực sinh trắc học. Cú chỉ nhận kết quả xác thực. Ứng dụng di động tự lưu mã phiên trong kho bảo mật của thiết bị, không lưu mật khẩu. Chọn Đăng xuất để xóa phiên trên máy. Nhập giọng nói sử dụng dịch vụ nhận dạng của hệ điều hành, có thể cần mạng. Khi bật thông báo, mã thiết bị và lịch nhắc được xử lý để gửi thông báo qua Apple. Bạn có thể thu hồi các quyền trong Cài đặt thiết bị.
+Hệ điều hành xử lý xác thực sinh trắc học. Cú chỉ nhận kết quả xác thực. Ứng dụng di động tự lưu mã phiên trong kho bảo mật của thiết bị, không lưu mật khẩu. Chọn Đăng xuất để xóa phiên trên máy. Nhận dạng giọng nói và đọc câu trả lời dùng dịch vụ của thiết bị hoặc trình duyệt. Tùy cài đặt, dịch vụ này có thể gửi âm thanh hoặc văn bản qua mạng để xử lý. Khi bạn giữ rồi thả nút Cú, ứng dụng gửi văn bản đã nhận diện vào chat, không gửi tệp ghi âm cho máy chủ Cú. Bạn có thể thu hồi các quyền trong Cài đặt thiết bị.
 <h3>Lưu giữ và xóa</h3>
-Dữ liệu đang dùng được lưu để phục vụ tài khoản cho đến khi bạn xóa bản ghi tương ứng hoặc xóa tài khoản. Khi xóa tài khoản thành công, hệ thống xóa tài khoản và dữ liệu liên kết khỏi cơ sở dữ liệu hoạt động. Bản sao lưu và dữ liệu đã chuyển cho dịch vụ bạn kết nối có thể có thời hạn lưu riêng. Xóa tài khoản không xóa ảnh gốc trong thư viện của bạn.
+Dữ liệu đang dùng được lưu để phục vụ tài khoản cho đến khi bạn xóa bản ghi tương ứng hoặc xóa tài khoản. Xóa giao dịch không xóa lịch sử chat hay nhật ký thay đổi. Nhật ký có thể giữ tên khoản, số tiền, thao tác và thời điểm để bạn đối chiếu cho đến khi xóa tài khoản. Khi xóa tài khoản thành công, hệ thống xóa tài khoản và dữ liệu liên kết khỏi cơ sở dữ liệu hoạt động. Bản sao lưu và dữ liệu đã chuyển cho dịch vụ bạn kết nối có thể có thời hạn lưu riêng. Xóa tài khoản không xóa ảnh gốc trong thư viện của bạn.
 </section>
 <section id="delete">
 <h2>Yêu cầu xóa tài khoản Cú Quản Gia Thu Chi</h2>

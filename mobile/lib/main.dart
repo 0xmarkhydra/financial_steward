@@ -3931,10 +3931,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     var saved = false;
     try {
-      final result = await b.api(
+      final result = await b.chatWrite(
         'ai/confirm',
-        method: 'POST',
-        body: {'confirmed': true, 'action': action},
+        {'confirmed': true, 'action': action},
+        () => current() && !deviceLocked && !obscured,
       );
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';

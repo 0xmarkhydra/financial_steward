@@ -95,16 +95,16 @@ extension ReceiptConversation on Home {
     });
     var saved = false;
     try {
-      final result = await b.api(
+      final result = await b.chatWrite(
         'ai/receipt-turn',
-        method: 'POST',
-        body: {
+        {
           'owner': owner,
           'conversationId': thread,
           'text': text,
           'transactionId': card['id'],
           'revision': card['revision'],
         },
+        () => current() && !deviceLocked && !obscured,
       );
       if (!current()) return;
       final next = result['card'];

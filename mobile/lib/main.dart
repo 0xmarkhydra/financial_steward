@@ -3826,7 +3826,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final onlyExpenses = expenseRows.isNotEmpty && expenseRows.every((row) => row['type'] == 'expense');
     final text = raw.trim().toLowerCase();
     final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);
-    if (photo != null && (!matchesPhoto || !pendingPhotos.any((p) => p['id'] == photo['id']))) {
+    if (photo != null && (!matchesPhoto ||
+        !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount']) ||
+        mentionedAmounts(text).any((amount) => amount != photo['amount']))) {
       update(() => chat.add('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
       return;
     }
@@ -3857,7 +3859,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       for (final old in previousExpenses) {
         final index = remaining.indexWhere((row) =>
             row['category'] == old['category'] && row['amount'] == old['amount'] &&
-            row['date'] == old['date'] && row['type'] == old['type']);
+            row['date'] == old['date'] && row['type'] == old['type'] &&
+            row['wallet'] == old['wallet']);
         if (index < 0) break;
         remaining.removeAt(index);
       }
@@ -4054,7 +4057,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final canReply = showPendingPhotos && typed && file == null && !busy && !aiBusy;
     if (numbered != null) {
       if (!canReply || index < 0 || index >= pendingPhotos.length ||
-          (purpose.isNotEmpty && !isReceiptAnswer(purpose))) {
+          RegExp(r'^(?:[&/+,\-]|\d|(?:và|với)\s+(?:ảnh|\d))', caseSensitive: false).hasMatch(purpose)) {
         ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
           content: Text('Chưa ghi sổ. Chọn một ảnh đang chờ rồi cho Cú biết khoản đó dùng vào việc gì.'),
         ));
@@ -4067,46 +4070,29 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         return;
       }
     }
-    final J? photo =
-        canReply && isReceiptAnswer(purpose)
-            ? pendingPhotos[index]
-            : typed && !RegExp(r'^(sửa|đổi|chỉnh|xóa|xoá|hủy|huỷ) ', caseSensitive: false).hasMatch(raw.trim())
-            ? entryPhoto
-            : null;
-    final date =
-        photo != null
-            ? DateTime.parse(photo['date'])
-            : typed && entryPhoto == null
-            ? entryDay
-            : null;
+    final J? photo = canReply ? pendingPhotos[index]
+        : typed && file == null ? entryPhoto : null;
+    final selectedPhoto = photo == null ? null : entryPhoto;
+    final date = typed && photo == null ? entryDay : null;
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
-    final pending = pendingExpenses;
-    List<J>? previousExpenses;
-    if (pending != null && scope == null && file == null && date == null && photo == null) {
-      final answer = raw.trim().toLowerCase().replaceFirst(RegExp(r'[.!]+$'), '');
-      final yes = pending.inferred && RegExp(r'^(đúng|đúng rồi|ừ|ừ đúng rồi|ok|chuẩn|vâng|phải)$').hasMatch(answer);
-      final amount = RegExp(r'^\d[\d.,]*\s*(k|nghìn|ngàn|triệu|tr|đ|₫|đồng|vnd)?$').hasMatch(answer)
-          ? mentionedAmounts(answer).firstOrNull : null;
-      if (yes || amount != null) {
-        previousExpenses = [...pending.known, {...pending.missing, if (amount != null) 'amount': amount}];
-      }
-    }
+    final pending = scope == null && file == null && date == null && photo == null
+        ? pendingExpenses : null;
+    J draft(J row, {bool includeAmount = true}) => {
+      'category': row['category'],
+      'date': row['date'],
+      if (includeAmount) 'amount': row['amount'],
+      if (row['wallet'] != null) 'wallet': row['wallet'],
+    };
     final input =
-        previousExpenses != null
-            ? 'Ghi các khoản chi: ${previousExpenses.map((row) => "${row['category']} ${row['amount']} ₫ ngày ${row['date']}").join("; ")}'
-            : bankEmail != null
+        bankEmail != null
             ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
             : file != null
             ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Phân tích nội dung. Nếu là biên lai hoặc bảng chi tiêu, nêu ngày, số tiền, mục đích và tổng thu chi. Hỏi lại phần chưa rõ, chưa ghi sổ." : raw.trim()}'
             : scope != null
             ? '${toolLabels[scope.tool]}: ${raw.trim()}'
             : date == null
-            ? raw
-            : photo == null
-            ? 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}'
-            : 'Ảnh giao dịch ngày ${iso(date)}, ${photo['amount']} ₫. '
-              '${photo['outgoing'] == true ? "Tiền chuyển đi." : "Chưa rõ chiều tiền."} '
-              'Cú hỏi: Khoản này là gì? Người dùng trả lời: $purpose';
+            ? purpose
+            : 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}';
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;
@@ -4338,13 +4324,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
-              if (file == null && scope == null && photo == null && !replying &&
+              if (file == null && scope == null && !replying &&
                   !viewingHistory && conversationId.isNotEmpty &&
                   receipt?['type'] == 'transaction' && receipt?['revision'] == b.revision)
                 'lastReceiptId': receipt!['id'],
               'toolEvents': true,
               if (b.canRestore) 'monthlyReminders': true,
-              if (scope == null && photo == null) 'agent': true,
+              if (scope == null) 'agent': true,
+              if (photo != null) 'pendingPhoto': {
+                'amount': photo['amount'], 'date': photo['date'],
+                'outgoing': photo['outgoing'] == true,
+              },
+              if (pending != null) 'pendingBatch': {
+                'known': [for (final row in pending.known) draft(row)],
+                'missing': draft(pending.missing, includeAmount: pending.inferred),
+              },
               if (file != null) 'document': file,
               if (file != null && chatFiles.any((f) => f.image != null))
                 'images': [
@@ -4416,14 +4410,29 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             usedTools[chat.length] = toolSummary();
           }
           if (action != null) {
+            final resolved = result['resolvedPending'];
+            List<J>? previousExpenses;
+            if (resolved == 'batch' && pending != null) {
+              final amounts = mentionedAmounts(raw.toLowerCase());
+              if (amounts.length > 1 || (amounts.isEmpty && !pending.inferred)) {
+                update(() {
+                  pendingExpenses = pending;
+                  chat.add('Cú chưa ghi sổ. Bạn cho biết số tiền của khoản ${pending.missing["category"]} nhé.');
+                });
+                return;
+              }
+              previousExpenses = [...pending.known, {
+                ...pending.missing, if (amounts.isNotEmpty) 'amount': amounts.single,
+              }];
+            }
             await confirmFinance(
               action as J,
               generation,
               owner,
               epoch,
-              file == null ? photo : null,
+              resolved == 'photo' ? photo : null,
               scope?.name,
-              raw,
+              purpose,
               fromFile: file != null,
               previousExpenses: previousExpenses,
             );
@@ -4454,9 +4463,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
             }
-            if (photo != null) {
-              entryDay = date;
+            if (photo != null && (selectedPhoto != null || numbered != null)) {
+              entryDay = DateTime.parse(photo['date']);
               entryPhoto = photo;
+            }
+            if (pending != null && result['report'] == null && reply.contains('?')) {
+              pendingExpenses = pending;
             }
             linkReport(result);
             markdownReplies.add(chat.length);
@@ -4576,8 +4588,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             } else {
               if (typed && !voice && message.text.isEmpty) {
                 entryScope = scope;
-                entryDay = date;
-                entryPhoto = photo;
+                entryDay = selectedPhoto == null ? date : DateTime.parse(selectedPhoto['date']);
+                entryPhoto = selectedPhoto;
+                pendingExpenses = pending;
                 message.value = TextEditingValue(
                   text: raw,
                   selection: TextSelection.collapsed(offset: raw.length),

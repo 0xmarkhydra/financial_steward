@@ -829,15 +829,6 @@ extension Receipts on Home {
                 : Image.memory(snapshot.data!),
   );
 
-  bool isReceiptAnswer(String text) {
-    final reply = text.trim().toLowerCase();
-    if (reply.isEmpty || reply.length > 120 || reply.contains('?') || reply.contains('？') ||
-        mentionedAmounts(reply).isNotEmpty) return false;
-    if (RegExp(r'^(?:va\s+|voi\s+|[&/+,:-]\s*)?\d|(?:^|\s)(?:lai suat|tinh lai|bao cao|thong ke|so du|so sanh|phan tich|liet ke)(?:\s|$)').hasMatch(_unaccented(reply))) return false;
-    if (RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|sai|đổi|chỉnh|xóa|xoá|xoa|hủy|huỷ|không|chưa|bỏ qua|nhắc|xem|tổng|tìm|bao nhiêu|gì|mấy|còn bao|ảnh|vừa rồi|trước đó|hôm qua|đã ghi|giúp tôi|cho tôi|nếu|dự kiến)([\s,.!]|$)').hasMatch(reply)) return false;
-    return !RegExp(r'^(ok|ừ|có|vâng|đúng|chào|hi|hello|cảm ơn|chi|thu)[.! ]*$').hasMatch(reply);
-  }
-
   Set<(String, int)> photoMatches(Iterable photos) {
     final days = photos.map((e) => e['date']).toSet();
     final found = <(String, int)>{};

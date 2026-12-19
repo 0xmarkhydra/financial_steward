@@ -237,9 +237,9 @@ func (a *server) reminderNotificationSnapshot(w http.ResponseWriter, r *http.Req
                   + extract(month from local_now)-extract(month from anchor))::int AS first_month
         ) offsets
         CROSS JOIN LATERAL (
-          SELECT n, (anchor + make_interval(months => n)) AT TIME ZONE 'Asia/Ho_Chi_Minh' AS occurrence
+          SELECT n, reminder_occurrence(r.due_at, n) AS occurrence
           FROM generate_series(first_month,first_month+12) n
-          WHERE anchor + make_interval(months => n) > local_now
+          WHERE reminder_occurrence(r.due_at, n) > CURRENT_TIMESTAMP
           ORDER BY n LIMIT 12
         ) dates
         WHERE user_id=$1 AND monthly

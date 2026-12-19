@@ -454,3 +454,70 @@ func TestEnqueueDuePushesConcurrentAndActiveSessions(t *testing.T) {
 		t.Fatalf("stale revision claimed: %v", err)
 	}
 }
+
+func TestMonthlyPushOccurrences(t *testing.T) {
+	_, dbURL := reminderTestServer(t)
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		at   string
+		want int
+	}{
+		{"2024-01-31 23:57+07", -1},
+		{"2024-02-01 00:01+07", 0},
+		{"2024-02-28 23:58+07", -1},
+		{"2024-03-01 00:02+07", 1},
+		{"2024-03-01 00:04+07", -1},
+		{"2024-03-30 23:58+07", -1},
+		{"2024-03-31 23:58+07", 2},
+		{"2025-01-01 00:02+07", 11},
+		{"2025-02-28 23:58+07", 13},
+	} {
+		var n int
+		err := db.QueryRow(`SELECT coalesce((SELECT due_push_occurrences('2024-01-31 23:58+07',true,$1)),-1)`, tc.at).Scan(&n)
+		if err != nil || n != tc.want {
+			t.Fatal(tc.at, n, err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO users(id,email,password_hash) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','monthly@example.invalid','x')`,
+		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('session','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day')`,
+		`INSERT INTO push_devices(token,environment,user_id,session_hash) VALUES('aa','sandbox','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session')`,
+		`INSERT INTO reminders(id,user_id,title,due_at,time_zone,monthly)
+		 VALUES('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','monthly',
+		 ((now()-interval '1 minute') AT TIME ZONE 'Asia/Ho_Chi_Minh' - interval '4 years') AT TIME ZONE 'Asia/Ho_Chi_Minh','Asia/Ho_Chi_Minh',true)`,
+		`INSERT INTO push_queue(reminder_id,revision,token,environment,session_hash,started_at,outcome)
+		 SELECT id,revision,'aa','sandbox','session',now(),'accepted' FROM reminders`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	sends := 0
+	client := &http.Client{Transport: testRoundTrip(func(*http.Request) (*http.Response, error) {
+		sends++
+		return &http.Response{StatusCode: 200, ProtoMajor: 2, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	for i := 0; i < 2; i++ {
+		if err := enqueueDuePushes(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		if err := processPushOnce(ctx, db, client, "test"); err != nil {
+			t.Fatal(err)
+		}
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var receipts int
+	if err := db.QueryRow(`SELECT count(*) FROM push_receipts WHERE occurrence IN (0,48) AND outcome='accepted'`).Scan(&receipts); err != nil || receipts != 2 || sends != 1 {
+		t.Fatal(receipts, sends, err)
+	}
+}

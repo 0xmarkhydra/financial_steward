@@ -6,7 +6,11 @@ CREATE TABLE IF NOT EXISTS push_receipts (
   PRIMARY KEY (reminder_id, revision, token_hash, environment)
 );
 
-INSERT INTO push_receipts(reminder_id, revision, token_hash, environment)
-SELECT reminder_id, revision, encode(sha256(convert_to(token, 'UTF8')), 'hex'), environment
+-- This backfill runs on every startup, including after monthly delivery is enabled.
+ALTER TABLE push_queue ADD COLUMN IF NOT EXISTS occurrence INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE push_receipts ADD COLUMN IF NOT EXISTS occurrence INTEGER NOT NULL DEFAULT 0;
+
+INSERT INTO push_receipts(reminder_id, revision, occurrence, token_hash, environment)
+SELECT reminder_id, revision, occurrence, encode(sha256(convert_to(token, 'UTF8')), 'hex'), environment
 FROM push_queue WHERE started_at IS NOT NULL
 ON CONFLICT DO NOTHING;

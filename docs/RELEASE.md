@@ -65,6 +65,8 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 - [ ] Test trên iPhone thật: đăng nhập, thao tác thu chi, mất mạng, đăng xuất, xóa tài khoản, cập nhật phiên bản.
 - [ ] App Store Connect: screenshots, chính sách quyền riêng tư, thông tin nhà phát triển, hỗ trợ người dùng, khai báo dữ liệu thu thập, TestFlight review.
 
+[TestFlight công khai](https://testflight.apple.com/join/wDuhZQ5M) hiển thị đúng tên Cú và nút View in TestFlight ngày 19/12/2026. Đây không phải xác nhận phát hành App Store.
+
 ## 3. Build Android
 
 - [x] Máy phát hành 19/12: Android Studio 2025.3, SDK 36, JDK 21 trong Android Studio; terminal mặc định Java 17.
@@ -79,7 +81,7 @@ python3 scripts/check-android-bundle.py mobile/build/app/outputs/bundle/release/
 Bằng chứng 19/12/2026 — `cloud.financialsteward.app`:
 - SHA-256 AAB 34 cục bộ: `e0bde7f0a949a62bf115f23b268581421df013cffe6b7036c365507435389e44`.
 - SHA-256 chứng thư upload trên Play Console: `7a0bd6fe0394cdc7249e9557acca78abee97eb982f126572c2e77648e608daf3`.
-- [Phát hành công khai](https://play.google.com/store/apps/details?id=cloud.financialsteward.app): 31. [Thử nghiệm công khai](https://play.google.com/apps/testing/cloud.financialsteward.app): 34, chỉ Việt Nam, không giới hạn số người. Đã gửi riêng thay đổi tiếp tục kênh bị tạm dừng; Google đang xem xét. Kiểm tra bằng tài khoản thử đủ điều kiện sau khi được duyệt, không suy ra có thể tham gia từ trạng thái AAB.
+- [Phát hành công khai](https://play.google.com/store/apps/details?id=cloud.financialsteward.app): 31. [Thử nghiệm công khai](https://play.google.com/apps/testing/cloud.financialsteward.app): 34, chỉ Việt Nam, không giới hạn số người. Play Console xác nhận kênh đã hoạt động, bản 34 phát hành 12:55 ngày 19/12/2026. Link tham gia hiển thị đúng tên ứng dụng, LYNX AI và nút Become a tester trong Chrome. Chưa xác minh cài đặt trên thiết bị thật.
 
 Đăng nhập Google Android: AAB 34 dùng OAuth Web làm serverClientId, khớp audience của API. Trên Google Auth Platform, kiểm tra từng OAuth Android cho package trên với SHA-1 của chứng thư ký phân phối Play, không dùng khoá upload. Kiểm tra 19/12 ghi nhận chỉ có Android Debug. Hai chứng thư phân phối cần đối chiếu:
 - `deployment_cert.der`: `B3:53:48:49:CE:46:3C:AD:CA:43:0B:0B:F4:41:81:A6:80:D9:90:E7`.

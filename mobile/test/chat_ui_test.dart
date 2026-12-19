@@ -55,6 +55,36 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Hạng mục chuẩn: mở mục con rồi tạo nhánh với Cú', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(350, 730);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
+      client:MockClient((req) async =>http.Response(jsonEncode({'defaults':[
+        {'kind':'expense','name':'Đi lại','items':['Taxi/thuê xe']},
+        {'kind':'debt','name':'Đi vay'},
+      ],'personal':[{'kind':'expense','name':'Đi lại > Taxi/thuê xe > Đi làm','path':['Đi lại','Taxi/thuê xe','Đi làm']}]}),200,headers:{'content-type':'application/json; charset=utf-8'})));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update((){h.active=true;book.token='test';book.userId='user';});
+    await t.pumpAndSettle();
+    h.categories();
+    await t.pumpAndSettle();
+    expect(find.text('Đi làm'),findsOneWidget);
+    await t.tap(find.text('Vay nợ'));
+    await t.pumpAndSettle();
+    expect(find.text('Đi vay'),findsOneWidget);
+    await t.tap(find.text('Chi tiêu'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(ActionChip,'Taxi/thuê xe'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thêm nhóm con'));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Tạo danh mục chi Đi lại > Taxi/thuê xe > ');
+  });
+
   testWidgets('Link agent chỉ chứa bản đã xem lại đến lượt được chọn', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(350, 730);

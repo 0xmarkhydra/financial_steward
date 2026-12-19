@@ -6,7 +6,7 @@
 
 | Ưu tiên | Phát hiện | Điều kiện hoàn tất |
 | --- | --- | --- |
-| Trước khi mở đăng ký rộng rãi | API tài khoản chưa có luồng quên mật khẩu và xác minh email (`backend/cmd/server/main.go`). | Mã dùng một lần hết hạn, giới hạn yêu cầu, thu hồi phiên cũ sau đổi mật khẩu. |
+| Trước khi mở đăng ký rộng rãi | Đã có luồng xác minh và đặt lại mật khẩu. Chưa bật gửi thư thật. | Cấu hình SMTP, thử nhận thư và đặt lại bằng hộp thư kiểm thử được phép. |
 | Trước khi phát hành lên kho | Android dùng cấu hình ký upload khi có `CU_UPLOAD_DIR`. Ngày 19/12, `jarsigner -verify` xác minh được AAB cục bộ, chứng thư tự ký. | Đối chiếu SHA-256 với khóa upload trên Play Console và cài thử qua kênh nội bộ. |
 | Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Cập nhật chính sách dữ liệu. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Không tự gửi, không tự đọc số dư. |
 | Đợt UX kế tiếp | Có phản hồi nhấn, chuyển tab và tùy chọn giảm chuyển động; chưa đo hiệu năng máy thật. | Đo ở chế độ profile với lịch nhiều giao dịch, đổi tab liên tục và chat dài; kiểm tra VoiceOver/TalkBack, cỡ chữ lớn. |
@@ -17,7 +17,8 @@
 - [ ] API HTTPS, cấu hình đúng `APP_ENV=production`, `DATABASE_URL`, `CORS_ORIGINS`.
 - [ ] Rate limit đủ mạnh và phân tán khi chạy nhiều instance (Redis hoặc API gateway).
 - [x] Đổi mật khẩu khi đã đăng nhập: giới hạn chung với xác nhận xóa, thu hồi phiên web, di động và quyền OAuth. Kiểm tra bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMobileRotation` trong `backend/`.
-- [ ] Xác thực email, quên mật khẩu, đặt lại bằng mã một lần, kiểm thử giới hạn gửi và nhập mã.
+- [x] Xác thực email, quên mật khẩu, giới hạn gửi và nhập mã: kiểm thử PostgreSQL với hộp thư giả lập (`TestEmailRecovery`). Mã một lần, hết hạn sau 10 phút hoặc 5 lần sai. Gửi lại sau 60 giây. Chỉ email đã xác minh mới có thể đặt lại.
+- [ ] Tại dịch vụ API cấu hình bí mật `SMTP_HOST` (chỉ hostname, TLS trực tiếp cổng 465), `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` (AUTH PLAIN qua TLS). Kiểm tra `GET /api/v1/auth/email-status` trả `emailEnabled: true`, sau đó thử nhận thư thật, kiểm tra mã và đăng nhập lại. Cờ chỉ phản ánh cấu hình, không đảm bảo thư đã tới.
 - [ ] Thử riêng tư giữa 2 tài khoản: API không trả dữ liệu tài khoản khác.
 - [ ] Kiểm tra nhập dữ liệu, đối chiếu gốc-lãi-phí, xung đột đồng bộ và khôi phục backup.
 - [ ] Thiết kế quy trình xóa tài khoản và xóa dữ liệu lưu trong backup theo chính sách lưu trữ.
@@ -61,7 +62,7 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 
 - [ ] Chính sách quyền riêng tư công khai và liên kết truy cập bên trong ứng dụng.
 - [ ] Điều khoản sử dụng, liên hệ hỗ trợ, hiển thị thông báo về kế hoạch trả nợ chỉ mang tính mô phỏng.
-- [ ] Email xác minh, reset password, thử lỗi auth và giới hạn thử đăng nhập.
+- [ ] Thử chuyển phát email xác minh và khôi phục trên môi trường phát hành.
 - [ ] App icon PNG / adaptive icon đủ kích thước theo Apple/Google.
 - [ ] Test crash/performance trên mobile, accessibility và nội dung ở vùng tai thỏ/safe area.
 - [ ] CI release kiểm tra build, test, ký app và store metadata.

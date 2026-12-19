@@ -315,6 +315,8 @@ extension Panels on Home {
                 ),
               ),
             ),
+            if (!register)
+              TextButton(onPressed: () => emailRecovery(reset: true), child: const Text('Quên mật khẩu?')),
             gap(6),
             TextButton.icon(
               onPressed: () {
@@ -851,6 +853,8 @@ extension Panels on Home {
       }),
     ),
     if (!b.demo && b.provider.isEmpty)
+      action('Xác minh email', Icons.lock_outline, () => emailRecovery(reset: false)),
+    if (!b.demo && b.provider.isEmpty)
       action('Đổi mật khẩu', Icons.lock_outline, changePassword),
     if (!b.demo) action('Đồng bộ', Icons.sync, () => run(b.reload)),
     action(
@@ -864,6 +868,119 @@ extension Panels on Home {
     if (!b.demo)
       action('Xóa tài khoản', Icons.delete_outline, deleteAccount),
   ]);
+
+  void emailRecovery({required bool reset}) => run(() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() => mounted && generation == b.sessionGeneration && owner == b.userId;
+    final state = await b.api(reset ? 'auth/email-status' : 'me');
+    if (!current()) return;
+    final label = reset ? 'Quên mật khẩu' : 'Xác minh email';
+    if (!reset && state['emailVerified'] == true) {
+      sheet(label, [txt('${b.email} đã được xác minh.', 15)]);
+      return;
+    }
+    if (state['emailEnabled'] != true) {
+      sheet(label, [
+        txt('Cú chưa hỗ trợ gửi mã qua email lúc này. Nếu bạn đăng nhập bằng Apple hoặc Google, hãy dùng lại nút đó.', 15),
+        gap(),
+        const SelectableText('Hỗ trợ: support@codelocal.cloud'),
+        txt('Không gửi mật khẩu hoặc mã xác minh cho bất kỳ ai.', 13, muted),
+      ]);
+      return;
+    }
+    var address = reset ? mail.text.trim() : b.email;
+    var code = '', next = '', repeat = '', warning = '';
+    var sent = false, saving = false, done = false;
+    sheet(label, [StatefulBuilder(builder: (context, refresh) {
+      Future<void> submit({bool resend = false}) async {
+        if (saving || !current()) return;
+        final confirm = sent && !resend;
+        if (!address.contains('@')) {
+          refresh(() => warning = 'Nhập email đã đăng ký.');
+          return;
+        }
+        if (confirm && code.isEmpty) {
+          refresh(() => warning = 'Dán mã trong email.');
+          return;
+        }
+        if (confirm && reset) {
+          final size = utf8.encode(next).length;
+          if (size < 12 || size > 72 || next != repeat) {
+            refresh(() => warning = next != repeat ? 'Hai mật khẩu mới chưa khớp.' : 'Mật khẩu mới cần 12–72 byte.');
+            return;
+          }
+        }
+        refresh(() { saving = true; warning = ''; });
+        try {
+          final result = await b.api(reset ? 'auth/reset-password' : 'auth/verify-email', method: 'POST', body: {
+            if (reset) 'email': address,
+            if (confirm) 'code': code,
+            if (confirm && reset) 'newPassword': next,
+          });
+          if (!current() || !context.mounted) return;
+          if (result[confirm ? 'ok' : 'accepted'] != true) throw 'Chưa xác nhận được kết quả.';
+          sent = true;
+          done = confirm;
+          if (resend) warning = 'Mỗi phút chỉ gửi một mã. Dùng mã mới nhất trong email.';
+          if (done && reset) {
+            mail.text = address;
+            password.clear();
+          }
+        } catch (e) {
+          warning = e is SessionApiError ? e.message : 'Chưa thể kết nối. Hãy thử lại.';
+        } finally {
+          if (context.mounted) refresh(() => saving = false);
+        }
+      }
+      if (done) return Column(children: [
+        txt(reset ? 'Đã đổi mật khẩu và đăng xuất mọi thiết bị. Hãy đăng nhập lại.' : 'Đã xác minh $address.', 15),
+        gap(),
+        FilledButton(onPressed: close, child: const Text('Xong')),
+      ]);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!sent && reset)
+          TextFormField(
+            initialValue: address, enabled: !saving,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Email đã đăng ký'),
+            onChanged: (v) => address = v.trim(),
+          )
+        else
+          txt(address, 15),
+        gap(),
+        txt(sent ? 'Nếu đủ điều kiện, bạn sẽ nhận được mã có hiệu lực 10 phút. Chỉ nhập mã tại đây.'
+            : reset ? 'Chỉ dành cho tài khoản đã xác minh email. Nếu dùng Apple hoặc Google, hãy đăng nhập bằng dịch vụ đó.'
+            : 'Xác minh để dùng email này khi bạn quên mật khẩu.', 14, muted),
+        if (sent) ...[
+          gap(),
+          TextFormField(
+            key: const ValueKey('emailCode'), enabled: !saving,
+            autocorrect: false, enableSuggestions: false,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            decoration: const InputDecoration(labelText: 'Mã trong email'),
+            onChanged: (v) => code = v.trim(),
+          ),
+          if (reset)
+            for (final again in [false, true]) ...[
+              gap(),
+              TextFormField(
+                obscureText: true, enabled: !saving,
+                autocorrect: false, enableSuggestions: false,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: InputDecoration(labelText: again ? 'Nhập lại mật khẩu mới' : 'Mật khẩu mới (12–72 byte)'),
+                onChanged: (v) { if (again) { repeat = v; } else { next = v; } },
+              ),
+            ],
+        ],
+        if (warning.isNotEmpty) Semantics(liveRegion: true, child: txt(warning, 14, red)),
+        gap(),
+        FilledButton(onPressed: saving ? null : () => submit(),
+          child: Text(saving ? 'Đang xử lý…' : !sent ? 'Gửi mã' : reset ? 'Đặt lại mật khẩu' : 'Xác minh')),
+        if (sent) TextButton(onPressed: saving ? null : () => submit(resend: true), child: const Text('Gửi lại mã')),
+      ]);
+    })]);
+  });
 
   void changePassword() {
     final owner = b.userId, generation = b.sessionGeneration;

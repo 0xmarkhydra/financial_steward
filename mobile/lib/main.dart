@@ -17,6 +17,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart'
     show
         HapticFeedback,
+        SystemUiOverlayStyle,
         TextInputFormatter,
         MethodChannel,
         PlatformException,
@@ -757,8 +758,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: design.theme(),
       builder:
-          (context, child) => Stack(
-            children: [
+          (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: (!active && !restoring && !restoreFailed || dark)
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: Stack(children: [
               if (child != null)
                 ExcludeSemantics(
                   excluding: obscured || deviceLocked,
@@ -770,7 +774,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (spark > 0 && active) sparkle(),
               if (obscured || deviceLocked)
                 Positioned.fill(child: Material(child: privacyScreen())),
-            ],
+            ]),
           ),
       home: Builder(
         builder: (ctx) {
@@ -3039,7 +3043,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
                 itemCount: count,
                 itemBuilder: (context, i) {
-                  if (showPhoto && i >= chat.length) return photoQuestion(i - chat.length);
+                  if (showPhoto && i >= chat.length) {
+                    return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
+                  }
                   if (reportCards[i] case final report?) {
                     return reportView(report);
                   }
@@ -3120,7 +3126,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   bool get showPendingPhotos => pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
       decision == null && streaming == null && pendingExpenses == null &&
-      !scanning && entryDay == null && entryScope == null && chatFiles.isEmpty && !aiBusy;
+      !scanning && entryDay == null && entryScope == null && chatFiles.isEmpty;
 
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
@@ -4069,7 +4075,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         : null;
     final index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? 0) - 1;
     final purpose = numbered?[2]?.trim() ?? raw.trim();
-    final canReply = showPendingPhotos && typed && file == null && !busy;
+    final canReply = showPendingPhotos && typed && file == null && !busy && !aiBusy;
     if (numbered != null) {
       if (!canReply || index < 0 || index >= pendingPhotos.length ||
           (purpose.isNotEmpty && !isReceiptAnswer(purpose))) {

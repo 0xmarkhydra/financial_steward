@@ -15,21 +15,28 @@ func TestDueCheckIn(t *testing.T) {
 	d.Debts = []finance.Debt{debt}
 	d.Payments = []finance.Payment{{DebtID: debt.ID, Date: "2026-12-30", Period: "2027-01", Principal: 5e5, Interest: 2e5}}
 	const prompt = "Theo lịch, Shinhan đến hạn ngày mai · 1.300.000 ₫. Bạn đã thanh toán khoản này chưa?"
-	for answer, want := range map[string]string{"rồi": "bao nhiêu", "mình không": installmentReminder, "ko nhớ": "sao kê", "2tr": "hay dự kiến"} {
-		amount, _ := chatVND(answer, true)
-		got := dueReply(d, now, prompt, answer, amount)
+	for answer, want := range map[string]string{"paid": "bao nhiêu", "partial": "Phần đã chuyển", "unpaid": installmentReminder, "unsure": "sao kê", "amount_only": "hay dự kiến"} {
+		var amount float64
+		if answer == "amount_only" {
+			amount = 2e6
+		}
+		got := dueReply(d, now, prompt, answer, amount, "")
 		if !strings.Contains(got, "01/01/2027") || !strings.Contains(got, want) {
 			t.Fatal(answer, got)
 		}
 	}
+	const follow = "Bạn chuyển hôm nào?"
+	if got := dueReply(d, now, prompt, "partial", 0, follow); !strings.Contains(got, follow) || strings.Contains(got, "bao nhiêu") {
+		t.Fatal(got)
+	}
 	debt.ID, debt.Minimum = "second", 1.3e6
 	d.Debts = append(d.Debts, debt)
-	if got := dueReply(d, now, prompt, "rồi", 0); !strings.Contains(got, "trùng tên") {
+	if got := dueReply(d, now, prompt, "paid", 0, ""); !strings.Contains(got, "trùng tên") {
 		t.Fatal(got)
 	}
 	d.Debts = d.Debts[:1]
 	d.Payments[0].Principal = 1.8e6
-	if got := dueReply(d, now, prompt, "chưa", 0); !strings.Contains(got, "kiểm tra lại lịch") {
+	if got := dueReply(d, now, prompt, "unpaid", 0, ""); !strings.Contains(got, "kiểm tra lại lịch") {
 		t.Fatal(got)
 	}
 }
@@ -189,20 +196,20 @@ func TestPriorInstallmentNeedsReconciliation(t *testing.T) {
 			}
 		}
 		prompt := monthlyReply(d, now, nil)
-		for answer, want := range map[string]string{"đã trả rồi": "thực trả", "mới trả một phần": "lãi và phí", "chưa": "700.000 ₫", "ko nhớ": "sao kê"} {
-			got := installmentFollowUp(d, now, prompt, answer)
-			if !installmentAnswerText.MatchString(answer) || !strings.Contains(got, want) || !strings.Contains(got, "01/2027") {
+		for answer, want := range map[string]string{"paid": "thực trả", "partial": "lãi và phí", "unpaid": "700.000 ₫", "unsure": "sao kê"} {
+			got := installmentFollowUp(d, now, prompt, answer, "")
+			if !strings.Contains(got, want) || !strings.Contains(got, "01/2027") {
 				t.Fatal(answer, got)
 			}
 		}
-		pending := installmentFollowUp(d, now, prompt, "chưa")
+		pending := installmentFollowUp(d, now, prompt, "unpaid", "")
 		for answer, want := range map[string]bool{"mai lúc 8h": true, "8:30 sáng mai": true, "8h ăn sáng 50k": false, "trả 700k": false} {
 			active, _ := reminderThread([]aiMessage{{"user", "chưa"}, {"assistant", pending}, {"user", answer}})
 			if active != want {
 				t.Fatal(answer, active)
 			}
 		}
-		if got := installmentFollowUp(d, now.AddDate(0, 0, 1), prompt, "rồi"); !strings.Contains(got, "thay đổi") {
+		if got := installmentFollowUp(d, now.AddDate(0, 0, 1), prompt, "paid", ""); !strings.Contains(got, "thay đổi") {
 			t.Fatal(got)
 		}
 		if r = calculateRoom(d, now.AddDate(0, 0, 1)); r.Incomplete || *r.Spendable != 6.5e6 {

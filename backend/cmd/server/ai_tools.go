@@ -103,6 +103,11 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
 			continue
 		}
+		if extended && name == "list_upcoming_payments" && slices.Contains(lookedUp, "paymentCheck") {
+			tool["description"] = tool["description"].(string) + " For the latest payment check pass paymentStatus without period. For paid or partial include a short Vietnamese follow-up question ONLY about missing payment details. Never infer a payment from a number or from the schedule."
+			schema["properties"].(map[string]any)["question"] = map[string]any{"type": "string", "maxLength": 180, "description": "One question, no claims, no invented amounts. Respect interest-free terms."}
+			schema["properties"].(map[string]any)["paymentStatus"] = map[string]any{"type": "string", "enum": []string{"paid", "partial", "unpaid", "unsure", "amount_only"}}
+		}
 		if extended && name == "estimate_installment_interest" {
 			schema["properties"].(map[string]any)["debtName"] = map[string]string{"type": "string", "description": "Exact saved debt name. For a saved loan always pass debtName instead of amount. The ledger supplies outstanding principal. Keep this name in follow-up corrections."}
 			schema["required"] = []string{}

@@ -784,6 +784,10 @@ func TestChatMCPConfirm(t *testing.T) {
 		last := body.Input[len(body.Input)-1].Content
 		tool, args := "list_upcoming_payments", "{}"
 		switch last {
+		case "tiền vẫn nằm trong túi chưa chuyển được bác ơi", "rồi", "chưa":
+			args = `{"paymentStatus":"unpaid"}`
+		case "2tr":
+			tool, args = "record_transaction", `{"amount":2000000,"type":"expense","category":"Khác"}`
 		case "500k", "1tr05", "tổng số dư 1tr":
 			tool, args = "set_current_balance", `{"amount":500000}`
 			if last == "1tr05" {
@@ -807,7 +811,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	}
 	// The app displayed a local reminder after an older balance question.
 	// A short payment reply must never replace the account balance.
-	for _, answer := range []string{"2tr", "rồi", "chưa"} {
+	for _, answer := range []string{"2tr", "rồi", "chưa", "tiền vẫn nằm trong túi chưa chuyển được bác ơi"} {
 		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "agent": true, "revision": rev,
 			"checkIn":  "Theo lịch, Khoản đã xóa đến hạn hôm nay · 2.000.000 ₫. Bạn đã thanh toán khoản này chưa?",
 			"messages": []aiMessage{{"user", "Lưu số dư"}, {"assistant", askCash}, {"user", answer}}})

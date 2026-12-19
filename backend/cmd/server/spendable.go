@@ -77,7 +77,7 @@ const installmentReminder = "Bạn muốn Cú nhắc trả vào ngày nào, lúc
 const installmentPrompt = "Bạn đã trả khoản này chưa?"
 const dueCheckIn = ". Bạn đã thanh toán khoản này chưa?"
 
-func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float64) string {
+func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float64, follow string) string {
 	var match mcpDeadline
 	today, tomorrow := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
 	for _, row := range paymentSchedule(d, now, false) {
@@ -114,14 +114,20 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 	if reply := pendingPaymentReply(label, match.Amount, answer); reply != "" {
 		return reply
 	}
+	if follow != "" {
+		return label + " · " + follow + " Cú chưa ghi tiền."
+	}
+	if answer == "partial" {
+		return "Bạn đã trả một phần cho " + label + ". Phần đã chuyển là bao nhiêu, vào ngày nào? Cú chưa ghi tiền."
+	}
 	return "Khoản " + label + ": bạn đã thanh toán bao nhiêu, vào ngày nào? Cú chưa ghi tiền."
 }
 
 func pendingPaymentReply(label string, left float64, answer string) string {
-	if strings.Contains(answer, "nhớ") || strings.Contains(answer, "rõ") {
+	if answer == "unsure" {
 		return "Bạn kiểm tra lịch sử chuyển khoản hoặc sao kê " + label + " nhé. Cú chưa ghi thêm tiền."
 	}
-	if strings.Contains(answer, "chưa") || strings.HasSuffix(answer, "không") || strings.HasSuffix(answer, "ko") || answer == "0" {
+	if answer == "unpaid" {
 		return label + " còn " + vnd(left) + " theo lịch. Cú chưa ghi thanh toán. " + installmentReminder
 	}
 	return ""
@@ -135,7 +141,7 @@ var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) 
 
 // An acknowledgement is not a transaction. Match the exact question against
 // today's ledger before referring to any period, amount or debt.
-func installmentFollowUp(d finance.Data, now time.Time, previous, answer string) string {
+func installmentFollowUp(d finance.Data, now time.Time, previous, answer, follow string) string {
 	snapshot := currentDebts(d, now.Format(time.DateOnly))
 	for _, v := range snapshot.Debts {
 		if v.Balance <= 0 || (v.FixedPlan == nil && len(v.Installments) == 0) || expiredPlan(v, now) {
@@ -151,6 +157,9 @@ func installmentFollowUp(d finance.Data, now time.Time, previous, answer string)
 		label := v.Name + " kỳ " + period
 		if reply := pendingPaymentReply(label, left, answer); reply != "" {
 			return reply
+		}
+		if follow != "" {
+			return label + " · " + follow + " Cú chưa ghi tiền."
 		}
 		parts := "lãi và phí"
 		if v.InterestFree {

@@ -664,7 +664,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	direct := !extended && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	amount, bare := chatVND(question, true)
-	dueAnswer := extended && duePrompt && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
+	previous := ""
+	if extended && len(input.Messages) >= 3 && input.CheckIn == "" {
+		previous = input.Messages[len(input.Messages)-2].Content
+	}
+	paymentCheck := extended && (duePrompt || strings.HasSuffix(previous, installmentPrompt))
+	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if checkBook {
@@ -677,7 +682,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
-		if history != nil && !dueAnswer {
+		if history != nil {
 			input.Messages = history
 		}
 		if document {
@@ -701,8 +706,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if dueAnswer {
-			financeContext[0] += "\nDùng list_upcoming_payments để kiểm tra lời nhắc vừa hiện. Không ghi tiền."
+		if paymentCheck {
+			financeContext = append(financeContext, "paymentCheck")
 		}
 		if extended {
 			if !loadBook() {
@@ -847,12 +852,35 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = aiProposal{Message: "Bạn cho Cú biết tổng số dư hiện tại của tất cả ví và tài khoản nhé. Chưa thay đổi sổ."}
 			break
 		}
-		if dueAnswer {
-			if event != nil && input.ToolEvents && event("tool", "list_upcoming_payments") != nil {
-				return
+		if paymentCheck {
+			var args map[string]any
+			if proposal.call.Name == "list_upcoming_payments" && json.Unmarshal([]byte(proposal.call.Arguments), &args) == nil && args["paymentStatus"] != nil {
+				status, _ := args["paymentStatus"].(string)
+				follow, hasQuestion := args["question"].(string)
+				if hasQuestion {
+					delete(args, "question")
+				}
+				if len(args) != 1 || !slices.Contains([]string{"paid", "partial", "unpaid", "unsure", "amount_only"}, status) {
+					proposal = aiProposal{Message: "Bạn đã thanh toán khoản này chưa? Cú chưa ghi tiền."}
+					break
+				}
+				if event != nil && input.ToolEvents && event("tool", proposal.call.Name) != nil {
+					return
+				}
+				if status != "paid" && status != "partial" || len(follow) > 540 || !strings.HasSuffix(follow, "?") || strings.ContainsAny(follow, "\n[]<>") {
+					follow = ""
+				}
+				if duePrompt {
+					proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), input.CheckIn, status, amount, follow)}
+				} else {
+					proposal = aiProposal{Message: installmentFollowUp(d, sentAt.In(spendZone), previous, status, follow)}
+				}
+				break
 			}
-			proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), input.CheckIn, question, amount)}
-			break
+			if shortReply {
+				proposal = aiProposal{Message: "Cú chưa đối chiếu được câu trả lời. Bạn kiểm tra lại lịch thanh toán nhé. Cú chưa ghi tiền."}
+				break
+			}
 		}
 		if proposal.call.Name == "restore_transaction" {
 			var args map[string]any
@@ -1380,6 +1408,9 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	prompt += "\nGiờ Việt Nam hiện tại: " + time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.RFC3339)
 	if emit == nil {
 		prompt += "\nNếu không gọi hàm, chỉ trả JSON gồm bốn chuỗi message, title, dueAt, timeZone. Chỉ điền ba trường cuối cho lần nhắc đầu tiên khi đủ nội dung, ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh); còn lại để rỗng."
+	}
+	if extended && slices.Contains(financeContext[2:], "paymentCheck") {
+		prompt += "\nCâu hỏi thanh toán vừa hiện có ưu tiên cao hơn lịch sử trước đó. Nếu đang trả lời câu này, gọi list_upcoming_payments với paymentStatus: paid (đã trả), partial (mới trả một phần), unpaid (chưa trả), unsure (không nhớ) hoặc amount_only (chỉ nêu con số). Với paid hoặc partial, dùng question hỏi đúng phần thiếu (ngày chuyển, số thực trả, lãi và phí nếu áp dụng); không hỏi lại dữ kiện đã nói, không hỏi lãi khi miễn lãi. Không ghi giao dịch, đổi số dư hay tự lấy tiền theo lịch làm số thực trả. Nếu người dùng đưa đầy đủ chi tiết thanh toán thực tế hoặc chuyển chủ đề, xử lý đúng yêu cầu mới."
 	}
 	if importFile && financeContext[0] != "" {
 		prompt += "\nMáy chủ đã đối chiếu với sổ và lọc trùng. Tất cả " + financeContext[0] + " dòng dữ liệu dưới tiêu đề đều là dòng mới của lượt này. Không hỏi lại dòng nào mới. Phân loại từng dòng theo nội dung, Ghi nợ là chi, Ghi có là thu. Nếu đủ thông tin, gọi hàm cho toàn bộ nhóm."

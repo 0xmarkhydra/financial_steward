@@ -59,6 +59,7 @@ Lịch hiển thị màu phân biệt các nhóm, có bộ lọc **Tất cả / 
 
 ## Khoản vay trả góp theo tháng
 
+- Ngày chuyển tiền quyết định đã trả hay chưa; kỳ thanh toán quyết định trừ nghĩa vụ tháng nào. Đã chuyển 30/12 cho kỳ tháng 1 thì giảm ngay nghĩa vụ tháng 1. Bản ghi cũ ghi ngày 20/2 thì đến 19/2 chưa giảm gốc, lãi, phí hoặc số tối thiểu còn thiếu, kể cả khi mở lịch tháng 2. Tương tự, tiền cho vay chưa thu không làm giảm số phải thu. Các bản ghi này vẫn có trong lịch sử để kiểm tra, sửa hoặc xóa có xác nhận.
 - Với kế hoạch cố định, kỳ đầu dùng ngày đã xác nhận. Nếu thiếu, đề xuất ngày đến hạn gần nhất từ ngày ghi vào sổ (giờ Việt Nam); khoản cũ chưa có mốc dùng ngày tạo. Ngày 29–31 được giới hạn theo từng tháng, không thay đổi ngày chuẩn tháng sau.
 - Trả một phần chỉ giảm nghĩa vụ đúng kỳ một lần. Ví dụ kỳ cuối 1,5 triệu gồm cả lãi, đã trả 500 nghìn: còn 1 triệu, dù dư gốc có thể chỉ còn 800 nghìn. Sau kỳ cuối không tạo thêm nghĩa vụ. Nếu còn gốc, Cú yêu cầu đối chiếu.
 - Với khoản không có lịch chi tiết, dư gốc đã trừ thanh toán nên phải cộng lại tiền gốc đã trả trong kỳ trước khi giới hạn mức đầu kỳ. Khoản chỉ trả lãi chỉ trừ số đã trả vào lãi. Không dùng khoản trả gốc để xóa nghĩa vụ lãi.

@@ -2137,7 +2137,10 @@ extension Panels on Home {
     ]);
   }
 
+  int currentDebt(J debt) => b.paymentsThrough(iso(b.today)).balances[debt['id']] ?? numOf(debt['balance']);
+
   void confirmDeletion(Event e) {
+    final future = e.day.compareTo(iso(b.today)) > 0;
     if (e.kind == 'transactions' && b.items('transactions').any((t) => t['refundOf'] == e.raw['id'])) {
       ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Cần xóa khoản hoàn liên kết trước khi xóa khoản chi gốc.')));
       return;
@@ -2160,7 +2163,7 @@ extension Panels on Home {
           txt(paymentParts(e), 13, muted),
         ]), color: bg),
         gap(),
-        txt('Dư nợ sau khi xóa: ${cash(numOf(debt["balance"]) + numOf(e.raw["principal"]))}', 15, ink, FontWeight.w600),
+        txt('Dư nợ sau khi xóa: ${cash(currentDebt(debt) + (future ? 0 : numOf(e.raw["principal"])))}', 15, ink, FontWeight.w600),
         txt('Chỉ xóa lần trả trong sổ. Không hoàn tác giao dịch ngân hàng.', 13, muted),
       ],
       if (e.loan case final loan?) ...[
@@ -2172,8 +2175,8 @@ extension Panels on Home {
           txt('Khoản ${loan["billId"] == null ? "cho vay" : "chia hóa đơn"} ngày ${localDate(loan["date"])}', 13, muted),
         ]), color: bg),
         gap(),
-        txt('Gốc còn phải thu sau khi xóa: ${cash(left(loan) + numOf(e.raw["amount"]))}', 15, ink, FontWeight.w600),
-        if (numOf(e.raw['interest']) > 0)
+        txt('Gốc còn phải thu sau khi xóa: ${cash(left(loan) + (future ? 0 : numOf(e.raw["amount"])))}', 15, ink, FontWeight.w600),
+        if (!future && numOf(e.raw['interest']) > 0)
           txt('Thu nhập từ lãi giảm ${cash(numOf(e.raw["interest"]))}.', 13, muted),
         gap(8),
       ],
@@ -2316,13 +2319,15 @@ extension Panels on Home {
               if (e.debt case final debt?) ...[
                 txt(paymentParts(e), 14, muted),
                 gap(6),
-                rateBadge(debt),
+                rateBadge({...debt, 'balance': currentDebt(debt)}),
               ],
               if (e.kind == 'receipts' && numOf(e.raw['interest']) > 0)
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
               txt(
-                '${localDate(e.day)} · ${e.done
+                '${localDate(e.day)} · ${(e.debt != null || e.loan != null) && e.day.compareTo(iso(b.today)) > 0
+                    ? "Ngày tương lai · Chưa tính vào sổ hôm nay"
+                    : e.done
                     ? "Đã ghi nhận"
                     : e.value > 0
                     ? "Chờ thu"
@@ -2373,7 +2378,7 @@ extension Panels on Home {
         refundAction(e),
       if (e.debt case final debt?)
         action('Sửa lần trả', Icons.edit_outlined, () => debtPayment(debt, old: e.raw),
-            'Dư nợ hiện tại ${cash(numOf(debt["balance"]))}'),
+            'Dư nợ hiện tại ${cash(currentDebt(debt))}'),
       if (e.loan case final loan?)
         action('Sửa lần thu', Icons.edit_outlined, () => loanReceipt(loan, old: e.raw),
             'Khoản ngày ${localDate(loan["date"])}'),
@@ -2792,7 +2797,12 @@ extension Panels on Home {
         ),
       );
 
-  List<Widget> debtOverview(List<J> rows, String value) {
+  List<Widget> debtOverview(List<J> stored) {
+    final payments = b.paymentsThrough(iso(b.today));
+    final source = {for (final d in stored) d['id']: d};
+    final rows = <J>[
+      for (final d in stored) {...d, 'balance': payments.balances[d['id']]},
+    ];
     final due =
         b
             .events(b.today)
@@ -2827,7 +2837,7 @@ extension Panels on Home {
     return [
       debtHero(
         'Tổng dư nợ',
-        value,
+        cash(total(payments.balances.values)),
         'Còn trả tháng ${b.today.month}',
         missing > 0 && due.isEmpty ? 'Chưa rõ' : cash(-sum(due)),
       ),
@@ -2846,14 +2856,15 @@ extension Panels on Home {
         gap(10),
       ],
       for (final x in ordered) ...[
-        tap(debtTile(x, next[x['id']]), () {
+        tap(debtTile(x, next[x['id']], payments.paid), () {
+          final debt = source[x['id']]!;
           close();
           if (x['kind'] == 'card') {
-            manage('debts', x);
+            manage('debts', debt);
             return;
           }
           sheet('Chi tiết khoản nợ', [
-            debtTile(x, next[x['id']], detail: true),
+            debtTile(x, next[x['id']], payments.paid, detail: true),
             if (!b.demo && needsRate(x))
               action('Tính lãi và %/năm', Icons.chat_bubble_outline,
                   () => askRate(x),
@@ -2861,14 +2872,14 @@ extension Panels on Home {
             if (!b.demo && numOf(x['balance']) > 0) action(
               'Ghi trả nợ với Cú',
               Icons.auto_awesome,
-              () => startTool('record_debt_payment', x),
+              () => startTool('record_debt_payment', debt),
             ),
             action(
               'Nhập thủ công',
               Icons.edit_outlined,
-              () => manage('debts', x),
+              () => manage('debts', debt),
             ),
-            ...paymentHistory(x),
+            ...paymentHistory(debt),
           ]);
         }),
         gap(10),
@@ -2876,7 +2887,7 @@ extension Panels on Home {
     ];
   }
 
-  Widget debtTile(J x, Event? due, {bool detail = false}) {
+  Widget debtTile(J x, Event? due, List<J> throughToday, {bool detail = false}) {
     final isCard = x['kind'] == 'card';
     final balance = numOf(x['balance']), original = numOf(x['original']);
     final plan = x['fixedPlan'] as J?;
@@ -2885,7 +2896,7 @@ extension Panels on Home {
     final rows = list(x, 'installments');
     final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
     if (hasPlan && !needsReconciliation(x)) {
-      final payments = b.items('payments').where((p) => p['debtId'] == x['id']);
+      final payments = throughToday.where((p) => p['debtId'] == x['id']);
       final prior = plan?['priorPaid'] as J?;
       final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
       final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
@@ -3071,7 +3082,6 @@ extension Panels on Home {
       ),
     };
     final value = switch (k) {
-      'debts' => cash(total(rows.map((e) => numOf(e['balance'])))),
       'receivables' => cash(total(rows.map(left))),
       'rollovers' => cash(
         total(
@@ -3102,7 +3112,7 @@ extension Panels on Home {
           ),
         )
       else if (k == 'debts')
-        ...debtOverview(rows, value)
+        ...debtOverview(rows)
       else ...[
         box(
           Row(
@@ -3167,9 +3177,10 @@ extension Panels on Home {
     ]);
   }
 
-  int left(J x) =>
-      numOf(x['amount']) -
-      total(list(x, 'receipts').map((p) => numOf(p['amount'])));
+  int left(J x, {bool includeFuture = false}) =>
+      numOf(x['amount']) - total(list(x, 'receipts')
+          .where((p) => includeFuture || p['date'].compareTo(iso(b.today)) <= 0)
+          .map((p) => numOf(p['amount'])));
   Widget record(String k, J x) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
@@ -3494,7 +3505,8 @@ extension Panels on Home {
           (a, c) => c['period'].toString().compareTo(a['period'].toString()),
         );
     String period(J s) => (s['period'] as String).split('-').reversed.join('/');
-    final payments = b.items('payments');
+    final current = b.paymentsThrough(iso(b.today));
+    final payments = current.paid;
     Widget statement(J s) {
       final minimum = cardMinimumRemaining(x, s, payments);
       final rollover = s['method'] == 'rollover';
@@ -3569,12 +3581,12 @@ extension Panels on Home {
     sheet(x['name'], [
       debtHero(
         'Dư nợ thẻ hiện tại',
-        cash(numOf(x['balance'])),
+        cash(current.balances[x['id']]),
         'Kỳ sao kê',
         statements.isEmpty ? 'Chưa có' : period(statements.first),
       ),
       gap(10),
-      rateBadge(x),
+      rateBadge({...x, 'balance': current.balances[x['id']]}),
       if (!b.demo)
         action('Ghi chi bằng thẻ', Icons.credit_card_rounded, () {
           startTool('record_card_purchase', x);
@@ -3626,7 +3638,7 @@ extension Panels on Home {
     final receipts = list(loan, 'receipts').reversed;
     final remaining = left(loan);
     final shared = loan['billId'] != null;
-    final interest = total(receipts.map((r) => numOf(r['interest'])));
+    final interest = total(receipts.where((r) => r['date'].compareTo(iso(b.today)) <= 0).map((r) => numOf(r['interest'])));
     final due = loan['dueDate'] as String? ?? '';
     final late = remaining > 0 && due.isNotEmpty && due.compareTo(iso(b.today)) < 0;
     sheet(loan['borrower'], [
@@ -3664,9 +3676,12 @@ extension Panels on Home {
   List<Widget> moneyHistory(String kind, List<Event> rows) {
     if (rows.isEmpty) return [];
     rows.sort((a, b) => b.day.compareTo(a.day));
+    final today = iso(b.today);
+    final future = rows.where((e) => e.day.compareTo(today) > 0).length;
     return [
       gap(8),
-      title('Lịch sử $kind · ${rows.length} lần'),
+      title('Lịch sử $kind · ${rows.length - future} lần'),
+      if (future > 0) txt('$future bản ghi ngày tương lai chưa tính vào số dư. Chạm để kiểm tra.', 13, muted),
       ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .4),
         child: ListView.builder(
@@ -3677,7 +3692,8 @@ extension Panels on Home {
             return ListTile(
               contentPadding: EdgeInsets.zero,
               title: row(txt(localDate(e.day), 14), fit(signed(e.value), 15, e.value < 0 ? red : incomeColor)),
-              subtitle: e.debt != null ? txt(paymentParts(e), 12, muted)
+              subtitle: e.day.compareTo(today) > 0 ? txt('Ngày tương lai · Chưa tính', 12, muted)
+                  : e.debt != null ? txt(paymentParts(e), 12, muted)
                   : numOf(e.raw['interest']) > 0
                       ? txt('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 12, muted)
                       : null,
@@ -3715,7 +3731,7 @@ extension Panels on Home {
         final principal = numOf(v['principal']), interest = numOf(v['interest']);
         if (principal + interest == 0) throw 'Nhập tiền gốc hoặc lãi.';
         if (shared && interest > 0) throw 'Khoản chia hóa đơn không tính lãi.';
-        if (principal > left(row) + numOf(old?['amount'])) throw 'Vượt số còn phải thu.';
+        if (principal > left(row, includeFuture: true) + numOf(old?['amount'])) throw 'Vượt số còn phải thu.';
         final values = {'amount': principal, 'interest': interest, 'date': day};
         if (old == null) {
           (row['receipts'] ??= []).add({...values, 'id': id()});
@@ -3724,7 +3740,7 @@ extension Panels on Home {
         }
       },
       start: old == null ? b.today : DateTime.parse(old['date']),
-      initial: {'principal': old?['amount'] ?? left(loan), 'interest': old?['interest'] ?? 0},
+      initial: {'principal': old?['amount'] ?? left(loan, includeFuture: true), 'interest': old?['interest'] ?? 0},
     );
   }
 

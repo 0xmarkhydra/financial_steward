@@ -25,6 +25,16 @@ export function loansThrough(data:FinanceData,asOf=localISO()):FinanceData {
     receivables:data.receivables?.filter(l=>l.date<=asOf).map(l=>({...l,receipts:l.receipts.filter(p=>p.date<=asOf)}))
   };
 }
+export function closedPeriod(d:Debt,p:Pick<FinanceData['payments'][number],'date'|'period'>){
+  const plan=d.fixedPlan;
+  return !!plan?.priorPaid && !!plan.firstDueDate && (p.period||monthKey(p.date))<monthKey(plan.firstDueDate);
+}
+export function priorMatches(d:Debt,history:FinanceData['payments']){
+  const prior=d.fixedPlan?.priorPaid;
+  if(!prior)return true;
+  const closed=history.filter(p=>closedPeriod(d,p));
+  return (['principal','interest','fee'] as const).every(k=>total(closed.map(p=>p[k]))===prior[k]);
+}
 export function debtPeriod(data:FinanceData,d:Debt,month:string){
   const payments=data.payments.filter(p=>p.debtId===d.id&&(p.period||monthKey(p.date))===month);
   const interest=total(payments.map(p=>p.interest));
@@ -133,12 +143,13 @@ export function forecast(debts:Debt[], income:number, essentials:number, reserve
       const first=monthKey(plan.firstDueDate||dueDate(d,d.createdAt));
       for(let i=0;i<plan.months;i++)add(addMonths(first,i),i===plan.months-1?plan.lastPayment:d.minimum);
     }else for(const r of d.installments!)add(monthKey(r.date),r.principal+r.interest+r.fee);
-    const history=payments.filter(p=>p.debtId===d.id);
+    const all=payments.filter(p=>p.debtId===d.id);
+    const history=plan?.priorPaid?all.filter(p=>!closedPeriod(d,p)):all;
     for(const p of history)add(p.period||monthKey(p.date),-p.principal-p.interest-p.fee);
     const fees=(plan?.fees??total(d.installments!.map(r=>r.fee)))-total(history.map(p=>p.fee));
     const left=total([...periods.values()]);
     const reconcile=d.name+': cần đối chiếu lịch trả, gốc, lãi và phí đã đóng.';
-    if(fees<0||left<d.balance+fees||d.original-total(history.map(p=>p.principal))!==d.balance)return unavailable(reconcile);
+    if(!priorMatches(d,all)||fees<0||left<d.balance+fees||d.original-total(all.map(p=>p.principal))!==d.balance)return unavailable(reconcile);
     committed+=left;
     interest+=left-d.balance-fees;
     for(const [month,amount] of periods){

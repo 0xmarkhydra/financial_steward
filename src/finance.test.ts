@@ -83,6 +83,23 @@ describe('financial accounting',()=>{
    const loan={...debt('other',2000000,0,0),interestFree:true};
    expect(forecast([plan,loan],1500000,0,0,'avalanche',[],'2026-01')).toMatchObject({months:3,interest:10000,paid:3030000});
  });
+ it('restores a renewed loan and charges only open periods, even when prepaid',()=>{
+   const priorPaid={principal:1000000,interest:120000,fee:30000};
+   const loan:Debt={...debt('renewed',3000000,0,1100000),balance:1000000,repaymentType:'installment',
+     fixedPlan:{firstDueDate:'2026-02-28',months:2,lastPayment:1100000,fees:20000,estimatedAnnualRate:71.31,priorPaid}};
+   const old={id:'old',debtId:loan.id,date:'2026-01-10',note:'',...priorPaid};
+   const early={...old,id:'early',date:'2026-01-30',period:'2026-02',interest:90000,fee:10000};
+   const finance={...structuredClone(EMPTY_DATA),cashOpening:null,rollovers:[],debts:[loan],payments:[old,early]};
+   const backup={format:'financial-steward-finance',version:2,finance};
+   const restored=parseData(backup,EMPTY_DATA);
+   expect(restored.debts[0].fixedPlan?.priorPaid).toEqual(priorPaid);
+   expect(forecast(restored.debts,1100000,0,0,'avalanche',restored.payments,'2026-03'))
+     .toMatchObject({months:1,interest:90000,paid:1100000});
+   expect(forecast([loan],1100000,0,0,'avalanche',[early],'2026-03').reason).toContain('đối chiếu');
+   for(const key of ['principal','interest','fee'] as const){
+     expect(()=>parseData({...backup,finance:{...finance,payments:[{...old,[key]:old[key]+1},early]}},EMPTY_DATA)).toThrow('lịch cũ');
+   }
+ });
  it('reports a minimum payment shortfall',()=>{expect(forecast([debt('a',1200000,0,1000000)],400000,0,0,'avalanche').shortfall).toBe(600000)});
  it('handles month-end due date correctly',()=>{expect(dueDate(debt('a',10000,0),'2026-02-20')).toBe('2026-02-28');expect(daysUntil('2026-03-01','2026-02-28')).toBe(1)});
  it('rejects malformed backup and invalid debt references',()=>{

@@ -12,7 +12,7 @@ import {
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Debt, DebtKind, DebtOrigin, RepaymentType, EntryType, FinanceData, Transaction } from './types';
 import { DEBT_KINDS, EMPTY_DATA, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from './types';
-import { loansThrough, annualLabel, annualRate, addMonths, currentCash, dateLabel, debtOrder, debtPeriod, forecast, lastMonths, localISO, money, monthStats, shortMoney, spendByCategory, thisMonth, total } from './finance';
+import { closedPeriod, loansThrough, annualLabel, annualRate, addMonths, currentCash, dateLabel, debtOrder, debtPeriod, forecast, lastMonths, localISO, money, monthStats, shortMoney, spendByCategory, thisMonth, total } from './finance';
 import { exportData, parseData } from './storage';
 import RolloverPage from './RolloverPage';
 import ChatAgent from './ChatAgent';
@@ -176,6 +176,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     if(!debt||![principal,interest,fee].every(v=>Number.isFinite(v)&&v>=0)||principal+interest+fee<=0||principal>debt.balance){setToast('Khoản thanh toán không hợp lệ hoặc gốc vượt dư nợ.');return;}
     const payment={id:crypto.randomUUID(),debtId,principal,interest,fee,date:s(fd,'date'),period:s(fd,'period'),note:s(fd,'note')};
     if(!payment.date||payment.date>today||payment.date<debt.createdAt){setToast('Ngày thực trả phải từ ngày vay đến hôm nay.');return;}
+    if(closedPeriod(debt,payment)){setToast('Kỳ này đã chốt khi đổi lịch trả góp. Hãy chọn kỳ thuộc lịch mới.');return;}
     if(debt.interestFree&&interest>0){setToast('Khoản này không tính lãi. Hãy kiểm tra lại tiền phí.');return;}
     setData(prev=>({...prev,payments:[...prev.payments,payment],debts:prev.debts.map(d=>d.id===debtId?{...d,balance:d.balance-principal}:d)}));
     success('Đã ghi thanh toán và cập nhật dư nợ gốc.');
@@ -229,7 +230,10 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
     if(shares.some(l=>l.receipts.length)){setToast('Hóa đơn đã có tiền thu lại. Hãy đối chiếu trước khi xóa.');return;}
     const gross=t.amount+total(shares.map(l=>l.amount));
     const delta=t.refundOf?t.amount:-gross;if(t.cardId&&data.debts.some(d=>d.id===t.cardId&&d.balance+delta<0)){setToast('Hãy đối chiếu dư nợ thẻ trước khi xóa.');return;}if(!window.confirm(shares.length?'Xóa cả hóa đơn '+t.category+' ngày '+t.date+' tổng '+money(gross)+' và các khoản phải thu: '+shares.map(l=>l.borrower+' '+money(l.amount)).join(', ')+'?':'Xóa '+(t.refundOf?'khoản hoàn ':'')+t.category+' ngày '+dateLabel(t.date)+' · '+money(t.amount)+'?'))return;setData(prev=>({...prev,receivables:prev.receivables?.filter(l=>l.billId!==t.id),debts:prev.debts.map(d=>d.id===t.cardId?{...d,balance:d.balance+delta}:d),transactions:prev.transactions.filter(x=>x.id!==t.id)}));setToast('Đã xóa giao dịch.');}
-  function removePayment(id:string){const p=data.payments.find(p=>p.id===id);if(!p||!window.confirm(p.date>today?'Xóa lần trả ngày tương lai? Dư nợ hôm nay không đổi.':'Xóa thanh toán này? Phần gốc sẽ được cộng lại vào dư nợ.'))return;setData(prev=>({...prev,payments:prev.payments.filter(x=>x.id!==id),debts:prev.debts.map(d=>d.id===p.debtId?{...d,balance:d.balance+p.principal}:d)}));setToast('Đã hoàn tác thanh toán.');}
+  function removePayment(id:string){const p=data.payments.find(p=>p.id===id);if(!p)return;
+    const debt=data.debts.find(d=>d.id===p.debtId);
+    if(debt&&closedPeriod(debt,p)){setToast('Khoản trả đã chốt trong lịch cũ. Cần đối chiếu lại lịch mới trước khi xóa.');return;}
+    if(!window.confirm(p.date>today?'Xóa lần trả ngày tương lai? Dư nợ hôm nay không đổi.':'Xóa thanh toán này? Phần gốc sẽ được cộng lại vào dư nợ.'))return;setData(prev=>({...prev,payments:prev.payments.filter(x=>x.id!==id),debts:prev.debts.map(d=>d.id===p.debtId?{...d,balance:d.balance+p.principal}:d)}));setToast('Đã hoàn tác thanh toán.');}
   async function importBackup(file:File|undefined){
     if(!file)return;
     if(file.size>10*1024*1024){setToast('Tệp sao lưu không được vượt 10 MB.');return;}

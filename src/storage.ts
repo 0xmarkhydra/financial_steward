@@ -1,4 +1,5 @@
 import type { FinanceData, Debt, Transaction, Payment, Budget, Preferences, Rollover, PhuongGroup, PhuongEntry, AgentMessage, CashPlan, Receivable, Transfer } from './types';
+import { priorMatches } from './finance';
 import { EMPTY_DATA, DEBT_KINDS } from './types';
 export const STORAGE_KEY = 'financial-steward-v1';
 const obj=(x:unknown): x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
@@ -14,8 +15,16 @@ function validInstallments(d:Record<string,unknown>):boolean {
    if(!obj(plan)||rows!==undefined||d.kind==='card'||d.repaymentType!=='installment'||!num(d.original)||!d.original||!num(d.minimum)||!d.minimum||
      !num(plan.months)||!Number.isInteger(plan.months)||plan.months<1||plan.months>600||!num(plan.lastPayment)||!plan.lastPayment||
      !num(plan.fees)||!num(plan.estimatedAnnualRate)||!Number.isInteger(plan.lastPayment)||!Number.isInteger(plan.fees))return false;
+   const prior=plan.priorPaid;
+   let principal=d.original;
+   if(prior!==undefined){
+     if(!obj(prior)||!plan.firstDueDate||!num(prior.principal)||!num(prior.interest)||!num(prior.fee)||
+       ![prior.principal,prior.interest,prior.fee].every(Number.isSafeInteger))return false;
+     principal-=prior.principal;
+     if(principal<=0||principal<Number(d.balance))return false;
+   }
    const sum=(plan.months-1)*d.minimum+plan.lastPayment;
-   if(!Number.isSafeInteger(sum)||sum-plan.fees<d.original||(d.interestFree&&sum-plan.fees!==d.original))return false;
+   if(!Number.isSafeInteger(sum)||sum-plan.fees<principal||(d.interestFree&&sum-plan.fees!==principal))return false;
    if(plan.firstDueDate!==undefined){
      if(!date(plan.firstDueDate)||plan.firstDueDate<String(d.createdAt))return false;
      const [year,month,day]=plan.firstDueDate.split('-').map(Number);
@@ -88,7 +97,8 @@ const backupFields:Record<string,string[]>={
   savingsGoals:['id','name','target','saved','dueDate'],
   root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['billId','cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
-  fixedPlan:['months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
+  priorPaid:['principal','interest','fee'],
+  fixedPlan:['priorPaid','months','lastPayment','fees','estimatedAnnualRate','firstDueDate'],
   debts:['wallet','fixedPlan','interestFree','id','name','lender','kind','original','balance','apr','minimum','dueDay','interestDueDay','interestExpected','createdAt','note','origin','cashReceived','repaymentType','installments','payoffTerms','cardStatements'],
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
@@ -177,7 +187,13 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
     source.amount-=t.amount;
   }
   if(!uniques(debts.map(d=>d.id))||!uniques(transactions.map(t=>t.id))||!uniques(payments.map(p=>p.id))||!uniques(budgets.map(b=>b.category)))throw new Error('Tệp có bản ghi trùng lặp.');
-  if(payments.some(p=>!debts.some(d=>d.id===p.debtId)))throw new Error('Có thanh toán không thuộc khoản nợ nào.');
+  const history=new Map(debts.map(d=>[d.id,[] as Payment[]]));
+  for(const p of payments){
+    const rows=history.get(p.debtId);
+    if(!rows)throw new Error('Có thanh toán không thuộc khoản nợ nào.');
+    rows.push(p);
+  }
+  if(debts.some(d=>!priorMatches(d,history.get(d.id)!)))throw new Error('Gốc, lãi hoặc phí đã trả không khớp lịch cũ.');
   const rollovers=input.rollovers===undefined?[]:input.rollovers;
   if(!Array.isArray(rollovers)||rollovers.length>10000||!rollovers.every(validRollover)||!uniques(rollovers.map(v=>v.id))||rollovers.some(v=>!debts.some(d=>d.id===v.debtId)))throw new Error('Dữ liệu đáo hạn không hợp lệ.');
   const phuongGroups=input.phuongGroups===undefined?[]:input.phuongGroups;

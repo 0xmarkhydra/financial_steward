@@ -16,6 +16,7 @@ BEGIN
     RAISE EXCEPTION 'Account set or credentials differ from trusted source; keep destination offline';
   END IF;
   -- Also cascades to push devices, challenges, recovery and queued deliveries.
+  DELETE FROM chat_shares;
   DELETE FROM sessions;
   DELETE FROM email_codes;
   DELETE FROM auth_limits;

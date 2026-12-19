@@ -1,0 +1,90 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestChatShareLifecycle(t *testing.T) {
+	base, dsn := reminderTestServer(t)
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	call := func(method, path, bearer, body string, want int) map[string]json.RawMessage {
+		t.Helper()
+		status, result := reminderRequest(t, base, method, "/api/v1/"+path, bearer, body)
+		if status != want {
+			t.Fatalf("%s got %d want %d: %s", method, status, want, result["error"])
+		}
+		return result
+	}
+	register := func(name string) (string, string) {
+		auth := call("POST", "auth/register", "", `{"email":"`+name+`@example.invalid","password":"test-only-password-123!"}`, 201)
+		var u user
+		var key string
+		if json.Unmarshal(auth["user"], &u) != nil || json.Unmarshal(auth["token"], &key) != nil {
+			t.Fatal("register")
+		}
+		return u.ID, key
+	}
+	uid, one := register("one")
+	other, two := register("two")
+	thread, _ := id()
+	if _, err = db.Exec("INSERT INTO ai_chats(id,user_id,messages) VALUES($1,$2,'[{\"pendingKey\":\"secret\"}]')", thread, uid); err != nil {
+		t.Fatal(err)
+	}
+	route := "ai/shares?owner=" + uid
+	body := `{"conversationId":"` + thread + `","feedback":"<script>bad()</script>","expected":"0%","transcript":"Bạn · Không lãi","platform":"iOS"}`
+	call("POST", route, "", body, 401)
+	call("POST", route, two, body, 409)
+	call("POST", "ai/shares?owner="+other, two, body, 409)
+	call("POST", route, one, `{"feedback":"OTP: 123456"}`, 400)
+	for _, mode := range []string{"revoke", "expire", "cascade"} {
+		link := call("POST", route, one, body, 201)
+		path := "shared/" + strings.Trim(string(link["token"]), `"`)
+		key := strings.Trim(string(link["id"]), `"`)
+		view := call("GET", path, "", "", 200)
+		encoded, _ := json.Marshal(view)
+		for _, private := range []string{uid, thread, "secret", "token_hash"} {
+			if strings.Contains(string(encoded), private) {
+				t.Fatal("private data")
+			}
+		}
+		if !strings.Contains(string(view["report"]), "Không lãi") {
+			t.Fatal("missing transcript")
+		}
+		req, _ := http.NewRequest("GET", base+"/api/v1/"+path, nil)
+		req.Header.Set("Accept", "text/html")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		html, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if strings.Contains(string(html), "<script>") || !strings.Contains(string(html), "&lt;script&gt;") || !strings.Contains(string(html), "Không lãi") || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal(string(html))
+		}
+		if !strings.Contains(string(call("GET", route, one, "", 200)["shares"]), key) {
+			t.Fatal("missing share")
+		}
+		call("DELETE", "ai/shares/"+key+"?owner="+other, two, "", 404)
+		switch mode {
+		case "revoke":
+			call("DELETE", "ai/shares/"+key+"?owner="+uid, one, "", 200)
+		case "expire":
+			_, err = db.Exec("UPDATE chat_shares SET expires_at=now()")
+		case "cascade":
+			_, err = db.Exec("DELETE FROM ai_chats")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		call("GET", path, "", "", 404)
+	}
+}

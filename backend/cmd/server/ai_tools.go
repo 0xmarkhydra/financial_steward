@@ -452,6 +452,10 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	return text
 }
 
+var verificationLabels = map[string]string{
+	"rollover": "Mốc đáo hạn", "card_bank_minimum_check": "Đối soát tối thiểu thẻ",
+}
+
 var outflowLabels = map[string]string{
 	"scheduled_payable": "Đã lên lịch", "phuong_contribution": "Đóng phường", "card_rollover_fee": "Phí đáo hạn",
 	"card_minimum": "Tối thiểu thẻ", "contractual_installment": "Trả góp", "recurring_estimate": "Ước tính định kỳ",
@@ -498,6 +502,22 @@ func upcomingReply(rows []mcpDeadline, missing int, period string) string {
 		}
 		fmt.Fprintf(&answer, "- %s/%s · **%s** — %s\n", row.Date[8:], month[5:], money(row.Amount), label)
 		count++
+	}
+	checks := 0
+	for _, row := range rows {
+		label := verificationLabels[row.Kind]
+		if label == "" {
+			continue
+		}
+		if checks == 0 {
+			answer.WriteString("\n\n**Cần kiểm tra · Không cộng vào chi**\n")
+		}
+		if checks == 10 {
+			answer.WriteString("Còn các mốc khác trong lịch.")
+			break
+		}
+		fmt.Fprintf(&answer, "- %s/%s · %s — %s\n", row.Date[8:], row.Date[5:7], label, money(row.Amount))
+		checks++
 	}
 	if missing > 0 {
 		fmt.Fprintf(&answer, "\n\nCòn %d thẻ thiếu sao kê, số tiền thực tế có thể cao hơn. Bạn gửi sao kê hoặc mức tối thiểu và hạn trả của từng thẻ nhé?", missing)

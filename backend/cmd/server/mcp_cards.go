@@ -97,6 +97,13 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		labels := map[string]string{"loan_receivable": "Thu nợ", "scheduled_receivable": "Dự thu", "scheduled_payable": "Dự chi", "rollover": "Đáo hạn", "phuong_contribution": "Góp phường", "phuong_payout_expected": "Dự lĩnh", "card_rollover_fee": "Phí", "card_bank_minimum_check": "Đối soát", "card_minimum": "Tối thiểu", "contractual_installment": "Trả góp", "recurring_estimate": "Ước tính"}
 		for _, r := range rows {
 			label := labels[r.Kind]
+			if verificationLabels[r.Kind] != "" {
+				label = "Không cộng vào chi"
+				card.Status = "Cần đối soát"
+				if total == 0 {
+					card.Amount = nil
+				}
+			}
 			if label == "" {
 				label = "Đến hạn"
 			}

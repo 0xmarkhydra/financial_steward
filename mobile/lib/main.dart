@@ -1569,7 +1569,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 height: compact ? 18 : 21,
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Flexible(child: fit('${d.day}', 15, dateColor)),
-                  if (marker) Icon(Icons.flag_rounded, size: 11, color: selected ? Colors.white : green),
+                  if (marker) Icon(Icons.notifications_active_outlined, size: 11, color: selected ? Colors.white : green),
                 ]),
               ),
               SizedBox(
@@ -1631,7 +1631,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final color = e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
     final name = e.name.toLowerCase();
     final icon = switch (name) {
-      _ when e.marker => Icons.event_note_rounded,
+      _ when e.marker => Icons.event_note_outlined,
       _ when e.transfer => Icons.compare_arrows_rounded,
       _ when name.contains('ăn') || name.contains('chợ') =>
         Icons.restaurant_rounded,

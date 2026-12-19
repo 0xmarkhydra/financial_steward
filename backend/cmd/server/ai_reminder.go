@@ -1044,11 +1044,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			missing, _ := data["missingCardStatements"].([]string)
 			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), len(missing), period)}
-			// A spending question omits incoming money and non-additive checks.
+			// Omit income and private names; checks stay visible outside the cash total.
 			var outgoing []mcpDeadline
 			for _, row := range data["deadlines"].([]mcpDeadline) {
-				if label := outflowLabels[row.Kind]; label != "" {
-					row.Name = label
+				row.Name = outflowLabels[row.Kind]
+				if row.Name == "" {
+					row.Name = verificationLabels[row.Kind]
+				}
+				if row.Name != "" {
 					outgoing = append(outgoing, row)
 				}
 			}

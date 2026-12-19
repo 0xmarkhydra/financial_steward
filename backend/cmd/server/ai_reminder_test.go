@@ -952,3 +952,18 @@ func TestMonthlyCardReminderContext(t *testing.T) {
 		t.Fatal("unrelated expense became a reminder")
 	}
 }
+
+func TestFullTermRate(t *testing.T) {
+	for q, want := range map[string]string{
+		"Toi vay ngan hang 50 trieu tra gop 30 thang moi thang 2 trieu khong phi tinh lai suat nam": "14,63%/năm",
+		"Vay 50 triệu, trả góp 30 tháng, mỗi tháng trả 2 triệu, không phí, lãi suất bao nhiêu?":     "10.000.000 ₫",
+		"Vay 50tr 30 tháng mỗi tháng 2tr lãi bao nhiêu?":                                            feePrompt,
+		"Vay 50tr 30 tháng mỗi tháng tối thiểu 2tr lãi bao nhiêu?":                                  "",
+		"Vay 50tr 30 tháng mỗi tháng 2tr đã trả 5 kỳ lãi bao nhiêu?":                                "",
+	} {
+		got := fullTermAnswer(normalizedQuestion(q))
+		if want == "" && got != "" || !strings.Contains(got, want) {
+			t.Errorf("%s: %s", q, got)
+		}
+	}
+}

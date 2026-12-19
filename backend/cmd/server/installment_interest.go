@@ -108,6 +108,28 @@ func hasInstallmentQuote(args map[string]any) bool {
 	return args["fixedPayment"] != nil || args["remainingPayments"] != nil || args["lastPayment"] != nil || args["includedFees"] != nil || args["includedPeriodicFee"] != nil
 }
 
+// Only shortcut standalone quotes. A minimum payment, partial loan history
+// or additional instructions must not be interpreted as a full schedule.
+var fullTermQuote = regexp.MustCompile(`^(?:t[oô]i )?vay (?:ng[aâ]n h[aà]ng )?(.+?)[,;]? (?:tr[aả] g[oó]p |trong )?([1-9][0-9]{0,2}) th[aá]ng[,;]? m[oỗ]i th[aá]ng (?:tr[aả] )?(.+?)[,;]? (kh[oô]ng (?:c[oó] )?ph[ií][,;]? )?(?:t[ií]nh )?l[aã]i(?: su[aấ]t)?(?: n[aă]m|/n[aă]m)?(?: bao nhi[eê]u)?$`)
+
+func fullTermAnswer(q string) string {
+	m := fullTermQuote.FindStringSubmatch(strings.ReplaceAll(q, "trieu", "triệu"))
+	if m == nil {
+		return ""
+	}
+	principal, ok := chatVND(m[1], true)
+	payment, valid := chatVND(m[3], true)
+	if !ok || !valid || principal <= 0 || payment <= 0 {
+		return ""
+	}
+	count, _ := strconv.ParseFloat(m[2], 64)
+	args := map[string]any{"amount": principal, "fixedPayment": payment, "remainingPayments": count}
+	if m[4] != "" {
+		args["includedFees"] = float64(0)
+	}
+	return installmentAnswer(args)
+}
+
 func installmentAnswer(args map[string]any) string {
 	summary, question := installmentQuote(args)
 	if summary == "" {

@@ -7,7 +7,7 @@
 | Ưu tiên | Phát hiện | Điều kiện hoàn tất |
 | --- | --- | --- |
 | Trước khi mở đăng ký rộng rãi | Đã có luồng xác minh và đặt lại mật khẩu. Chưa bật gửi thư thật. | Cấu hình SMTP, thử nhận thư và đặt lại bằng hộp thư kiểm thử được phép. |
-| Trước khi phát hành lên kho | Android dùng cấu hình ký upload khi có `CU_UPLOAD_DIR`. Ngày 19/12, `jarsigner -verify` xác minh được AAB cục bộ, chứng thư tự ký. | Đối chiếu SHA-256 với khóa upload trên Play Console và cài thử qua kênh nội bộ. |
+| Trước khi phát hành lên kho | Android dùng cấu hình ký upload khi có `CU_UPLOAD_DIR`. Ngày 19/12, `jarsigner -verify -strict` xác minh được AAB 34 với chứng thư upload khớp Play Console. | Cài thử bản Play ký trên thiết bị thật. |
 | Trước khi phát hành giọng nói rộng rãi | Nhận dạng và đọc tiếng Việt phụ thuộc dịch vụ hệ điều hành hoặc trình duyệt, có thể xử lý qua mạng. | Cập nhật chính sách dữ liệu. Thử mic thật trên iOS, Android, Chrome: từ chối quyền, nói số tiền, dừng, sửa, hủy, mất mạng và chuyển ứng dụng. Không tự gửi, không tự đọc số dư. |
 | Đợt UX kế tiếp | Có phản hồi nhấn, chuyển tab và tùy chọn giảm chuyển động; chưa đo hiệu năng máy thật. | Đo ở chế độ profile với lịch nhiều giao dịch, đổi tab liên tục và chat dài; kiểm tra VoiceOver/TalkBack, cỡ chữ lớn. |
 
@@ -70,11 +70,16 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 - [x] Máy phát hành 19/12: Android Studio 2025.3, SDK 36, JDK 21 trong Android Studio; terminal mặc định Java 17.
 - [ ] `shorebird release android --dart-define="API_URL=$API_URL"` với API HTTPS thật.
 - [ ] Kiểm tra icon và splash trên thiết bị. Package `cloud.financialsteward.app`. Build 34 dùng PNG; bản native tiếp theo có icon hai lớp từ API 26, PNG dự phòng API 24–25. Ảnh 512 px trên Play Store là tệp riêng.
-- [x] AAB 34 cục bộ: target 36, min 24, tắt backup, xác minh chữ ký với SHA-256 cục bộ và căn chỉnh trang 16 KB cho 8 thư viện 64-bit. Chưa xác nhận khóa upload trên Play Console. Dùng SHA-256 của **Upload key certificate**, không dùng App signing key, khi chạy lại:
+- [x] AAB 34 cục bộ: target 36, min 24, tắt backup, xác minh chữ ký với SHA-256 cục bộ và căn chỉnh trang 16 KB cho 8 thư viện 64-bit. Chứng thư khớp `upload_cert.der` của Play Console (19/12/2026). Dùng SHA-256 của **Upload key certificate**, không dùng App signing key, khi chạy lại:
 
 ```sh
 python3 scripts/check-android-bundle.py mobile/build/app/outputs/bundle/release/app-release.aab "$BUNDLETOOL_JAR" "$LLVM_READELF" 34 "$PLAY_UPLOAD_SHA256"
 ```
+
+Bằng chứng 19/12/2026 — `cloud.financialsteward.app`:
+- SHA-256 AAB 34 cục bộ: `e0bde7f0a949a62bf115f23b268581421df013cffe6b7036c365507435389e44`.
+- SHA-256 chứng thư upload trên Play Console: `7a0bd6fe0394cdc7249e9557acca78abee97eb982f126572c2e77648e608daf3`.
+- [Phát hành công khai](https://play.google.com/store/apps/details?id=cloud.financialsteward.app): 31. [Thử nghiệm công khai](https://play.google.com/apps/testing/cloud.financialsteward.app): 34, chỉ Việt Nam, không giới hạn số người. Đã gửi riêng thay đổi tiếp tục kênh bị tạm dừng; Google đang xem xét. Kiểm tra bằng tài khoản thử đủ điều kiện sau khi được duyệt, không suy ra có thể tham gia từ trạng thái AAB.
 
 Dùng bundletool 1.18.3, llvm-readelf trong NDK, keytool và jarsigner. Chỉ đọc AAB và tạo kho chứng thư công khai tạm thời.
 

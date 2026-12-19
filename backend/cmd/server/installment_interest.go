@@ -176,7 +176,40 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 	return &left
 }
 
+func expiredPlan(d finance.Debt, now time.Time) bool {
+	return d.Balance > 0 && ((d.FixedPlan != nil && d.FixedMonth(now) >= d.FixedPlan.Months) ||
+		(len(d.Installments) > 0 && d.Installments[len(d.Installments)-1].Date < now.Format("2006-01")+"-01"))
+}
+
+const reconcilePrompt = "Bạn đã trả hết hay có lịch trả mới?"
+
+func expiredQuestion(v finance.Debt) string {
+	return fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. %s", v.Name, vnd(v.Balance), reconcilePrompt)
+}
+
+var settledAnswer = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:đã |vừa )?(?:trả hết|tất toán|thanh toán hết)(?: rồi)?$`)
+var renewedAnswer = regexp.MustCompile(`^(?:có |đã có )?lịch (?:trả |trả nợ )?mới(?: rồi)?$`)
+
+func reconcileReply(d finance.Data, now time.Time, previous, answer string) string {
+	for _, v := range paymentsThrough(d, now.Format(time.DateOnly)).Debts {
+		if !expiredPlan(v, now) || !strings.HasSuffix(previous, expiredQuestion(v)) {
+			continue
+		}
+		if len(namedDebts(d, spendKey(v.Name), true)) > 1 {
+			return "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."
+		}
+		if settledAnswer.MatchString(answer) {
+			return "Bạn đã trả " + v.Name + " ngày nào, tổng cộng bao nhiêu tiền, gồm bao nhiêu lãi và phí tất toán? Nếu không có lãi hay phí, bạn nói rõ nhé."
+		}
+		return "Bạn gửi lịch mới của " + v.Name + " nhé: ngày trả, tiền gốc, lãi và phí từng kỳ. Nếu trả đều, cho Cú biết ngày kỳ đầu, số kỳ, số tiền mỗi kỳ và tổng phí."
+	}
+	return "Sổ đã thay đổi. Bạn kiểm tra lại khoản vay trong mục Nợ nhé."
+}
+
 func planSummary(d finance.Debt, paid paymentTotals) string {
+	if expiredPlan(d, time.Now().In(spendZone)) {
+		return expiredQuestion(d)
+	}
 	if d.Balance <= 0 || d.FixedPlan == nil && len(d.Installments) == 0 {
 		return ""
 	}
@@ -346,6 +379,7 @@ func choiceIndex(text string, count int) int {
 }
 
 func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessage) string {
+	d = paymentsThrough(d, time.Now().In(spendZone).Format(time.DateOnly))
 	rows := namedDebts(d, spendKey(name), false)
 	if len(rows) < 2 && len(turns) > 0 {
 		return "Danh sách khoản nợ đã thay đổi. Bạn hỏi lại theo tên khoản vay nhé."

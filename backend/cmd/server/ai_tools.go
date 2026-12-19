@@ -423,7 +423,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 		if total == 0 {
 			return question
 		}
-		return question + "\n\nRiêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**."
+		return "Riêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**.\n\n" + question
 	}
 	if cash != nil {
 		diff := *cash - total
@@ -1447,9 +1447,8 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 			if !found {
 				question = fmt.Sprintf("Thẻ %s chưa có sao kê tháng này. Bạn gửi số tiền tối thiểu và ngày đến hạn được không?", v.Name)
 			}
-		} else if (v.FixedPlan != nil && v.FixedMonth(now) >= v.FixedPlan.Months) ||
-			(len(v.Installments) > 0 && v.Installments[len(v.Installments)-1].Date < today[:7]+"-01") {
-			question = fmt.Sprintf("Khoản %s đã hết kỳ theo kế hoạch nhưng sổ còn %s tiền gốc. Bạn đã trả hết hay có lịch trả mới?", v.Name, vnd(v.Balance))
+		} else if expiredPlan(v, now) {
+			question = expiredQuestion(v)
 		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
 		}

@@ -135,6 +135,35 @@ func TestRateRequest(t *testing.T) {
 	}
 }
 
+func TestExpiredPlanConversation(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "old", Name: "Shinhan", CreatedAt: "2020-01-01", DueDay: 25, Original: 2e6, Balance: 2e6, Minimum: 2.1e6, FixedPlan: fixedPlan(2e6, 2.1e6, 1, 2.1e6, 0)}}
+	now := time.Date(2020, 2, 1, 0, 0, 0, 0, spendZone)
+	d.CashPlans = []finance.CashPlan{{Status: "planned", Direction: "out", DueDate: "2020-02-11", Amount: 5e5}}
+	prompt := monthlyReply(d, now, nil)
+	if !strings.HasSuffix(prompt, reconcilePrompt) || !strings.Contains(prompt, "500.000 ₫") {
+		t.Fatal(prompt)
+	}
+	for answer, want := range map[string]string{"đã trả hết": "phí tất toán", "có lịch mới": "ngày kỳ đầu"} {
+		got := reconcileReply(d, now, prompt, answer)
+		if !strings.Contains(got, want) || !strings.Contains(got, "Shinhan") || strings.Contains(got, "2.000.000") {
+			t.Fatal(got)
+		}
+	}
+	if got := interestReply(d, "shinhan", false); !strings.HasSuffix(got, reconcilePrompt) || strings.Contains(got, "Tổng còn phải trả") {
+		t.Fatal(got)
+	}
+	out, err := readMCPRecords(d, "list_financial_records", map[string]any{"kind": "debt"})
+	body := agentRecords(out, map[string]string{})
+	if err != nil || !strings.Contains(body, `"requiresReconciliation":true`) || strings.Contains(body, "plannedTotalRemaining") {
+		t.Fatal(body, err)
+	}
+	d.Debts[0].Balance = 1e6
+	if got := reconcileReply(d, now, prompt, "đã trả hết"); !strings.Contains(got, "thay đổi") {
+		t.Fatal(got)
+	}
+}
+
 func TestDebtProgress(t *testing.T) {
 	book := finance.Empty()
 	d := finance.Debt{ID: "loan", Name: "Shinhan", Original: 50e6, Balance: 48.6e6, Minimum: 2e6, FixedPlan: fixedPlan(50e6, 2e6, 30, 2e6, 300000)}

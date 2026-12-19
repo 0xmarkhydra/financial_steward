@@ -621,7 +621,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	direct := !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	request, selection := debtRequest(input.Messages)
 	interestText := normalizedQuestion(request)
-	if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
+	if n := len(input.Messages); extended && n >= 3 && !strings.ContainsAny(last, "?？") &&
+		strings.HasSuffix(input.Messages[n-2].Content, reconcilePrompt) && (settledAnswer.MatchString(question) || renewedAnswer.MatchString(question)) {
+		if !loadBook() {
+			return
+		}
+		proposal.Message = reconcileReply(d, sentAt.In(spendZone), input.Messages[n-2].Content, question)
+	} else if match := namedDebtPayment.FindStringSubmatch(question); extended && match != nil && !strings.ContainsAny(last, "?？") {
 		if !loadBook() {
 			return
 		}
@@ -719,8 +725,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 			}
 			var debts []map[string]any
-			paid := paymentsByDebt(d.Payments)
-			for _, v := range d.Debts {
+			asOf := sentAt.In(spendZone)
+			snapshot := paymentsThrough(d, asOf.Format(time.DateOnly))
+			paid := paymentsByDebt(snapshot.Payments)
+			for _, v := range snapshot.Debts {
 				if v.Balance > 0 {
 					debt := map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestFree": v.InterestFree, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt}
 					if v.FixedPlan != nil {
@@ -729,7 +737,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						debt["scheduleSummary"] = scheduleTerms(v)
 					}
 					debt["interestPaid"], debt["feesPaid"] = paid[v.ID].Interest, paid[v.ID].Fees
-					if left := remainingPlan(v, paid[v.ID]); left != nil {
+					if left := remainingPlan(v, paid[v.ID]); left != nil && !expiredPlan(v, asOf) {
 						debt["plannedInterestRemaining"], debt["plannedFeesRemaining"], debt["plannedTotalRemaining"] = left.Interest, left.Fees, left.Total
 					} else if v.FixedPlan != nil || len(v.Installments) > 0 {
 						debt["requiresReconciliation"] = true

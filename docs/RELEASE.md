@@ -116,6 +116,8 @@ Bằng chứng 19/12/2026 — `cloud.financialsteward.app`:
 - SHA-256 chứng thư upload trên Play Console: `7a0bd6fe0394cdc7249e9557acca78abee97eb982f126572c2e77648e608daf3`.
 - [Phát hành công khai](https://play.google.com/store/apps/details?id=cloud.financialsteward.app): 31. [Thử nghiệm công khai](https://play.google.com/apps/testing/cloud.financialsteward.app): 34, chỉ Việt Nam, không giới hạn số người. Play Console xác nhận kênh đã hoạt động, bản 34 phát hành 12:55 ngày 19/12/2026. Link tham gia hiển thị đúng tên ứng dụng, LYNX AI và nút Become a tester trong Chrome. Chưa xác minh cài đặt trên thiết bị thật.
 
+Google Auth Platform · `cu-quan-gia-20261217`: ngày 19/12 đã lưu [trang giới thiệu](https://quan-gia.codelocal.cloud/about.html) và [chính sách quyền riêng tư](https://quan-gia.codelocal.cloud/help.html#privacy) trong Branding. Audience: External, Testing; nút Publish app đã khả dụng. Chưa xác nhận chuyển sang In production. Không có dòng nào trong nhóm quyền nhạy cảm hoặc hạn chế. Cần thử tài khoản thật trên từng nền tảng.
+
 Đăng nhập Google Android: AAB 34 dùng OAuth Web làm serverClientId, khớp audience của API. Trên Google Auth Platform, kiểm tra từng OAuth Android cho package trên với SHA-1 của chứng thư ký phân phối Play, không dùng khoá upload. Kiểm tra 19/12 ghi nhận chỉ có Android Debug. Hai chứng thư phân phối cần đối chiếu:
 - `deployment_cert.der`: `B3:53:48:49:CE:46:3C:AD:CA:43:0B:0B:F4:41:81:A6:80:D9:90:E7`.
 - `hybrid_classical_cert.der`: `F6:47:89:A3:12:2E:2A:6F:51:1B:B1:5C:B4:3A:3B:84:96:43:5B:6C`.

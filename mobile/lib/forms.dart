@@ -549,11 +549,12 @@ extension Panels on Home {
       for (final d in devices.cast<J>())
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(switch (d['device']) {
-            'Web' => Icons.language_rounded,
-            'Phiên cũ' => Icons.devices_rounded,
-            _ => Icons.smartphone_rounded,
-          }, color: green),
+          leading: Icon(
+            d['device'] == 'Web' || d['device'] == 'Phiên cũ'
+                ? Icons.devices_rounded
+                : Icons.smartphone_rounded,
+            color: green,
+          ),
           title: Text(d['current'] ? "${d['device']} · Phiên này" : d['device']),
           subtitle: Text([
             'Đăng nhập: ${stamp(d)}',

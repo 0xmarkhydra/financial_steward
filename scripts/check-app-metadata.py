@@ -54,6 +54,9 @@ for path in (mobile / 'web/manifest.json', root / 'public/manifest.webmanifest')
     for icon in manifest['icons']:
         png(path.parent / icon['src'].lstrip('/'), int(icon['sizes'].split('x')[0]))
 png(root / 'public/apple-touch-icon.png', 180)
+about = (mobile / 'web/about.html').read_text()
+for required in (title, 'href="/help.html#privacy"', 'href="/help.html#delete"', 'href="/"'):
+    assert required in about, required
 help_page = (mobile / 'web/help.html').read_text()
 for required in (title, 'mailto:support@codelocal.cloud', 'id="privacy"', 'id="delete"', 'id="usage"'):
     assert required in help_page, required

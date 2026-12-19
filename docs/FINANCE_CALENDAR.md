@@ -16,6 +16,13 @@ Web `f973fdf` và bản vá stable 115 cho iOS/Android 1.0.0+34 (`36a2c92`), 19/
 - Tiền giải ngân vào dòng tiền từ ngày nhận, không cộng vào thu nhập. Kỳ trả dự kiến vẫn hiện trước ngày giải ngân.
 - Dòng trả nợ trên lịch Flutter hiển thị %/năm hiện tại. Ví dụ: 50 triệu, trả đều 2 triệu trong 30 tháng, không phí, kỳ đầu sau một tháng: tổng lãi 10 triệu, ≈ 14,63%/năm trên dư nợ giảm dần. Nếu chỉ biết tối thiểu 2 triệu ngày 25, cần hỏi mức trả cố định, số kỳ, kỳ cuối và phí.
 
+### Số có thể chi trong chat và MCP
+
+- “Còn phải trả bao nhiêu” gồm khoản chi có lịch từ tháng trước vẫn chưa ghi trả. `priorUnpaidCashPlans` đã nằm trong `calendarRemainingPayable`; không cộng lần hai.
+- Nếu kỳ trả góp trước còn thiếu, Cú hỏi đúng kỳ và số chưa ghi nhận. Chưa coi đó là nợ quá hạn đã được ngân hàng xác nhận. Đã trả sớm hay muộn cần gán đúng kỳ.
+- Nếu thiếu sao kê hoặc cần đối soát thì `incompleteObligations=true`; `cashRoom.spendableNow` và `cashRoom.monthEndBySchedule` bằng null. Báo cáo dùng `missingStatementCount` thay cho danh sách tên thẻ `missingCardStatements`.
+- Kiểm tra trong `backend/`: `go test ./cmd/server -run 'TestCashRoom|TestPriorInstallmentNeedsReconciliation|TestNextMonthPayments'`.
+
 ### Lần trả nợ và thẻ trên Flutter
 
 - Lịch hiển thị tên nợ, phân biệt trả nợ, trả thẻ và phí đáo thẻ. Mở từng lần từ lịch hoặc mục Nợ. Hiện lãi suất năm của khoản nợ, ngày thực trả, kỳ đã chọn, phần gốc, lãi và phí.

@@ -10,6 +10,7 @@ import (
 var roomQuestion = regexp.MustCompile(`^(cuối tháng( này)?( tôi| mình)?( còn (lại )?bao nhiêu( tiền)?)?|(tháng này,? |từ giờ đến cuối tháng )?(tôi |mình |em |anh |chị )?((còn )?(được |có thể )(chi|tiêu|xài)( thêm)? bao nhiêu( tiền)?|còn (chi|tiêu|xài) được bao nhiêu( tiền)?|còn bao nhiêu( tiền)? (để (chi|tiêu|xài)|(chi|tiêu|xài) được))( nữa)?( tháng này| đến cuối tháng)?)$`)
 
 type cashRoom struct {
+	Carry      float64  `json:"priorUnpaidCashPlans"`
 	Saved      float64  `json:"allocatedSavings"`
 	Cash       *float64 `json:"cashBalanceRecorded"`
 	Due        float64  `json:"unpaidThroughMonthEnd"`
@@ -36,6 +37,42 @@ func checkPaymentMarkers(rows []mcpDeadline) string {
 	return ""
 }
 
+// Don't roll an unmatched prior installment into this month's payment:
+// the lender may have already rescheduled it or applied an early payment.
+func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (string, float64) {
+	month := now.Format("2006-01")
+	for _, row := range v.Installments {
+		if row.Date >= month+"-01" {
+			break
+		}
+		if left := finance.InstallmentRemaining(v, row, payments); left > 0 {
+			return row.Date[8:] + "/" + row.Date[5:7] + "/" + row.Date[:4], left
+		}
+	}
+	if v.FixedPlan == nil {
+		return "", 0
+	}
+	paid := map[string]float64{}
+	for _, p := range payments {
+		if p.DebtID != v.ID {
+			continue
+		}
+		key := p.Period
+		if key == "" && len(p.Date) >= 7 {
+			key = p.Date[:7]
+		}
+		paid[key] += p.Principal + p.Interest + p.Fee
+	}
+	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	for i := v.FixedMonth(now); i > 0; i-- {
+		t := first.AddDate(0, -i, 0)
+		if left := v.MonthlyDue(t, 0) - paid[t.Format("2006-01")]; left > 0 {
+			return t.Format("01/2006"), left
+		}
+	}
+	return "", 0
+}
+
 func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
@@ -46,6 +83,7 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	}
 	for _, p := range d.CashPlans {
 		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
+			r.Carry += p.Amount
 			r.Due += p.Amount
 			r.Overdue += p.Amount
 		}
@@ -76,8 +114,9 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	if r.Cash != nil {
 		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved
 		forecast := *r.Cash - r.Due + r.Incoming
-		r.Left, r.Forecast = &left, &forecast
+		r.Left = &left
 		if !r.Incomplete {
+			r.Forecast = &forecast
 			available := max(0, left)
 			r.Spendable = &available
 		}

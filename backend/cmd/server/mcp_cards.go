@@ -109,8 +109,11 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 			}
 			card.Rows = append(card.Rows, cardRow{r.Name, r.Amount, r.Date + " · " + label})
 		}
-		if missing, ok := out["missingCardStatements"].([]string); ok && len(missing) > 0 {
-			card.Status = fmt.Sprintf("Thiếu %d sao kê", len(missing))
+		if missing, _ := out["missingStatementCount"].(int); missing > 0 {
+			card.Status = fmt.Sprintf("Thiếu %d sao kê", missing)
+			if total == 0 {
+				card.Amount = nil
+			}
 		}
 	case "analyze_spending_behavior":
 		card.Type, card.Title, card.Status = "spending", "Chi theo danh mục", "Tháng này"

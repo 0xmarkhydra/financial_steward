@@ -36,7 +36,7 @@ func mcpReadTools() []any {
 		map[string]any{"name": "reconcile_ledger", "description": "Read-only internal consistency check of recorded financial events, wallet movements, outstanding debts and receivables. Does not access bank records or detect duplicate real-world payments.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "query_savings_goals", "description": "Read progress and remaining amounts of all recorded savings goals. Savings are earmarked within cash, not spending or additional assets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "query_net_worth", "description": "Current recorded net worth in VND. Use netWorthRecorded, not spendable money. Null means ask for total cash, never sum wallets. No historical or projected valuations.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary for the authenticated account; amounts in VND.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary in VND. calendarRemainingPayable includes priorUnpaidCashPlans. If incompleteObligations is true, ask for reconciliation; do not infer a surplus.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days by default. Use period=next_month for the entire next calendar month in Vietnam. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"next_month"}}}, "additionalProperties": false}},
 		map[string]any{"name": "suggest_spending_budget", "description": "Use cashRoom for spendable money now and month-end forecast. Never spend expected income. Null spendableNow means missing cash or incomplete obligations. Monthly budget is a separate plan.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "analyze_spending_behavior", "description": "Read-only aggregated spending habits and estimated discretionary budget; never returns raw transaction notes.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
@@ -331,14 +331,14 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	}
 	minTotal := 0.0
 	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
-	missingCardStatements := []string{}
+	missingStatementCount := 0
 	for _, v := range d.Debts {
 		v.Balance += future[v.ID]
 		if v.Balance <= 0 || v.CreatedAt > today {
 			continue
 		}
 
-		if v.Kind == "card" && len(v.CardStatements) > 0 {
+		if v.Kind == "card" {
 			if row, ok := finance.CardStatementFor(v, now.Format("2006-01")); ok {
 				cardBankMinimumRemaining += finance.CardMinimumRemaining(v, row, d.Payments, today)
 				planned := row.MinimumDue
@@ -348,7 +348,10 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 				cardPlannedCash += planned
 				minTotal += planned
 			} else {
-				missingCardStatements = append(missingCardStatements, v.Name)
+				missingStatementCount++
+				if len(v.CardStatements) == 0 {
+					minTotal += v.MonthlyDue(now, principalThisMonth[v.ID])
+				}
 			}
 			continue
 		}
@@ -403,12 +406,14 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			}
 		}
 		movement := finance.CashMovement(d, month+"-01", today)
+		room := calculateRoom(d, now)
 		return map[string]any{
 			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": movement.Borrowed,
 			"receivableBalance": receivable, "monthLoanDisbursed": loanOut, "monthLoanRepaid": loanIn, "monthLoanInterestReceived": loanInterest,
 			"currency": "VND", "asOf": today, "debtBalance": loans + cards,
+			"calendarRemainingPayable": room.Due, "priorUnpaidCashPlans": room.Carry, "incompleteObligations": room.Incomplete,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
-			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
+			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
 			"monthNetRecorded": movement.Net,
@@ -430,7 +435,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 			"essentialsAssumed":               d.Preferences.Essentials,
 			"reserveAssumed":                  d.Preferences.Reserve,
 			"minimumDebtPayments":             minTotal,
-			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingCardStatements": missingCardStatements,
+			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"phuongCommitmentThisMonth":  monthlyPhuongCommitment(d, now),
 			"discretionaryMonthlyBudget": available,
 			"minimumPaymentShortfall":    shortfall,
@@ -440,7 +445,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time) any {
 	upcoming := paymentSchedule(d, now, false)
 	return map[string]any{
 		"asOf": today, "currency": "VND", "deadlines": upcoming,
-		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingCardStatements": missingCardStatements,
+		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingStatementCount": missingStatementCount,
 	}
 }
 
@@ -456,15 +461,15 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 			due = append(due, r)
 		}
 	}
-	missing := []string{}
+	missing := 0
 	for _, v := range d.Debts {
 		if v.Kind == "card" && v.Balance > 0 {
 			if _, ok := finance.CardStatementFor(v, month); !ok {
-				missing = append(missing, v.Name)
+				missing++
 			}
 		}
 	}
-	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingCardStatements": missing, "plannedOutflow": upcomingOutflows(due)[month], "note": "Estimates only. Exclude receivables, rollover markers and bank checks from planned outflow."}
+	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingStatementCount": missing, "plannedOutflow": upcomingOutflows(due)[month], "note": "Estimates only. Exclude receivables, rollover markers and bank checks from planned outflow."}
 }
 
 // The calendar includes unpaid items earlier this month. Upcoming queries

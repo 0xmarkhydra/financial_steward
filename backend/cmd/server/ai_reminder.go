@@ -1050,8 +1050,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			} else {
 				data = mcpFinanceOutputAt(d, tool, sentAt.In(spendZone)).(map[string]any)
 			}
-			missing, _ := data["missingCardStatements"].([]string)
-			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), len(missing), period)}
+			missing, _ := data["missingStatementCount"].(int)
+			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), missing, period)}
 			// Omit income and private names; checks stay visible outside the cash total.
 			var outgoing []mcpDeadline
 			for _, row := range data["deadlines"].([]mcpDeadline) {

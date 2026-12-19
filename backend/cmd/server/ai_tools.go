@@ -409,25 +409,23 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Sprintf("%.0f ₫", n) }
 
 func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
-	rows := paymentSchedule(d, now, true)
-	total := upcomingOutflows(rows)[now.Format("2006-01")]
-	past := 0.0
-	for _, row := range rows {
-		if row.Date < now.Format("2006-01-02") && outflowLabels[row.Kind] != "" {
-			past += row.Amount
-		}
-	}
+	now = now.In(spendZone)
+	room := calculateRoom(d, now)
+	total, past := room.Due, room.Overdue
 	p := message.NewPrinter(language.Vietnamese)
 	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
-	question := missingPaymentQuestion(d, now)
-	if question == "" {
-		question = checkPaymentMarkers(rows)
-	}
-	if question != "" {
+	if room.question != "" {
 		if total == 0 {
-			return question
+			return room.question
 		}
-		return "Riêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**.\n\n" + question
+		text = "Riêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**."
+	}
+	breakdown := ""
+	if room.Carry > 0 {
+		breakdown = p.Sprintf("\n\n- Kế hoạch chi từ tháng trước chưa ghi trả: **%.0f ₫**\n- Lịch tháng này: **%.0f ₫**", room.Carry, total-room.Carry)
+	}
+	if room.question != "" {
+		return text + breakdown + "\n\n" + room.question
 	}
 	if cash != nil {
 		diff := *cash - total
@@ -442,6 +440,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			text = p.Sprintf("So với %.0f ₫ còn phải trả tháng này, bạn %s khoảng **%.0f ₫** nếu không phát sinh thêm thu chi.", total, result, diff)
 		}
 	}
+	text += breakdown
 	if past > 0 {
 		if cash != nil {
 			text += p.Sprintf("\n\nMình đề xuất kiểm tra **%.0f ₫** đã qua ngày hẹn trước. Nếu bạn đã trả đủ phần đó, từ nay đến cuối tháng còn **%.0f ₫** theo lịch.", past, total-past)
@@ -1138,15 +1137,15 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			result = mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
 		}
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
-			result["calendarRemainingPayable"] = upcomingOutflows(paymentSchedule(d, now, true))[now.Format("2006-01")]
-			summary += "\nCòn phải trả tháng này là calendarRemainingPayable, đã trừ thanh toán. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
+			if room, ok := result["cashRoom"].(cashRoom); ok {
+				result["calendarRemainingPayable"] = room.Due
+				result["priorUnpaidCashPlans"] = room.Carry
+				result["incompleteObligations"] = room.Incomplete
+			}
+			summary += "\ncalendarRemainingPayable là số còn phải trả theo lịch đến cuối tháng, đã trừ thanh toán và đã gồm priorUnpaidCashPlans từ tháng trước. Nếu incompleteObligations=true, chỉ nêu phần đã biết, hỏi đối soát và không chốt tiền dư hay dự báo. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
 		}
 		delete(result, "cashOpening")
 		delete(result, "categorySuggestions")
-		if missing, ok := result["missingCardStatements"].([]string); ok {
-			delete(result, "missingCardStatements")
-			result["missingStatementCount"] = len(missing)
-		}
 		if rows, ok := result["deadlines"].([]mcpDeadline); ok {
 			result["outflowsByMonth"] = upcomingOutflows(rows)
 			if emit != nil {
@@ -1458,7 +1457,8 @@ func resolveStatement(d finance.Data, raw string, seen map[string]string) (*aiCa
 
 func missingPaymentQuestion(d finance.Data, now time.Time) string {
 	today := now.Format(time.DateOnly)
-	for _, v := range paymentsThrough(d, today).Debts {
+	snapshot := currentDebts(d, today)
+	for _, v := range snapshot.Debts {
 		if v.Balance <= 0 || v.CreatedAt > today {
 			continue
 		}
@@ -1476,6 +1476,10 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 			}
 		} else if expiredPlan(v, now) {
 			question = expiredQuestion(v)
+		} else if v.FixedPlan != nil || len(v.Installments) > 0 {
+			if period, left := priorShortfall(v, snapshot.Payments, now); left > 0 {
+				question = fmt.Sprintf("Kỳ %s của %s còn %s chưa ghi nhận theo lịch. Bạn đã trả khoản này chưa?", period, v.Name, vnd(left))
+			}
 		} else if v.DueDay != 0 && len(v.Installments) == 0 && v.Minimum == 0 && (v.InterestExpected == 0 || v.InterestDueDay == 0) {
 			question = fmt.Sprintf("Khoản %s còn dư gốc %s. Tháng này bạn cần trả cho khoản này bao nhiêu?", v.Name, vnd(v.Balance))
 		}

@@ -128,6 +128,33 @@ func TestUnreconciledLastInstallment(t *testing.T) {
 	}
 }
 
+func TestPriorInstallmentNeedsReconciliation(t *testing.T) {
+	now := time.Date(2027, 2, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 10e6}
+	for _, fixed := range []bool{true, false} {
+		debt := finance.Debt{ID: "a", Name: "An", Kind: "bank", CreatedAt: "2026-12-01", DueDay: 31, Original: 3e6, Balance: 2e6, Minimum: 2e6}
+		if fixed {
+			debt.FixedPlan = &finance.FixedPlan{Months: 2, FirstDueDate: "2027-01-31", LastPayment: 1.5e6}
+		} else {
+			debt.Installments = []finance.Installment{{Date: "2027-01-31", Principal: 1.7e6, Interest: 3e5}, {Date: "2027-02-28", Principal: 1.3e6, Interest: 2e5}}
+		}
+		d.Debts = []finance.Debt{debt}
+		d.Payments = []finance.Payment{
+			{DebtID: "a", Date: "2026-12-28", Period: "2027-01", Principal: 1e6, Interest: 3e5},
+			{DebtID: "a", Date: "2027-02-16", Period: "2027-01", Principal: 7e5},
+		}
+		d.Debts[0].Balance -= 7e5
+		r := calculateRoom(d, now)
+		if r.Spendable != nil || r.Forecast != nil || r.Due != 1.5e6 || !strings.Contains(r.question, "01/2027") || !strings.Contains(r.question, "700.000 ₫") {
+			t.Fatal(r)
+		}
+		if r = calculateRoom(d, now.AddDate(0, 0, 1)); r.Incomplete || *r.Spendable != 6.5e6 {
+			t.Fatal(r)
+		}
+	}
+}
+
 func TestCashRoom(t *testing.T) {
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, spendZone)
 	d := finance.Empty()
@@ -158,12 +185,19 @@ func TestCashRoom(t *testing.T) {
 	if *roomReply(d, now, "cuối tháng").report.Amount != 10.9e6 {
 		t.Fatal("wrong forecast")
 	}
+	if text := monthlyReply(d, now, r.Cash); !strings.Contains(text, "1.800.000 ₫") || !strings.Contains(text, "300.000 ₫") || !strings.Contains(text, "6.900.000 ₫") {
+		t.Fatal(text)
+	}
 	d.Preferences.Reserve = 9e6
 	if r := calculateRoom(d, now); *r.Spendable != 0 || *r.Left != -3.3e6 {
 		t.Fatal(r)
 	}
 	d.Debts = append(d.Debts, finance.Debt{ID: "card", Name: "secretName", Kind: "card", Balance: 4e6})
 	out := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)
+	upcoming := mcpFinanceOutputAt(d, "list_upcoming_payments", now).(map[string]any)
+	if upcoming["missingStatementCount"] != 1 || out["cashRoom"].(cashRoom).Forecast != nil {
+		t.Fatal(upcoming, out)
+	}
 	raw, _ := json.Marshal(cardResult("suggest_spending_budget", out, &d))
 	if out["cashRoom"].(cashRoom).Spendable != nil || strings.Contains(string(raw), "secretName") || !strings.Contains(roomReply(d, now, q).Message, "sao kê") {
 		t.Fatal(string(raw))

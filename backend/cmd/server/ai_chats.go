@@ -29,8 +29,13 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
+type chatReceipt struct {
+	Card        *financeCard `json:"card"`
+	DeletionKey string       `json:"deletionKey"`
+}
+
 // One snapshot for local rules and the model. File turns have a separate context.
-func (a *server) chatTurns(ctx context.Context, owner, thread string, client []aiMessage, document bool) ([]aiMessage, bool, error) {
+func (a *server) chatTurns(ctx context.Context, owner, thread string, client []aiMessage, document bool, latest *chatReceipt) ([]aiMessage, bool, error) {
 	var today bool
 	var raw []byte
 	err := a.db.QueryRowContext(ctx, `SELECT updated_at >= `+chatMidnight+`,
@@ -48,6 +53,7 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 	}
 	var saved []struct {
 		aiMessage
+		chatReceipt
 		PendingKey string `json:"pendingKey"`
 	}
 	if err := json.Unmarshal(raw, &saved); err != nil {
@@ -59,6 +65,9 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 			m.Content = "[ẩn thông tin bảo mật]"
 		} else if m.PendingKey != "" {
 			m.Content = unconfirmedChat
+		}
+		if latest != nil && i == len(saved)-1 && m.Role == "assistant" && m.PendingKey == "" {
+			*latest = m.chatReceipt
 		}
 		turns = append(turns, m.aiMessage)
 	}
@@ -301,6 +310,8 @@ func finishChatAction(ctx context.Context, tx *sql.Tx, owner string, act aiActio
 		text = "Đã xóa bản ghi đã chọn."
 	case "correct_transaction":
 		text = "Đã sửa giao dịch đã chọn."
+	case "restore_transaction":
+		text = "Đã khôi phục giao dịch vừa xóa."
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE ai_chats SET messages=(
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN

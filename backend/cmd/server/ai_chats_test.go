@@ -87,7 +87,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	turns, _, err := a.chatTurns(ctx, other, photoID, []aiMessage{{"user", "Giao dịch ngày nào?"}}, false)
+	turns, _, err := a.chatTurns(ctx, other, photoID, []aiMessage{{"user", "Giao dịch ngày nào?"}}, false, nil)
 	if err != nil || len(turns) != 3 || turns[0].Content != photo {
 		t.Fatal(turns, err)
 	}
@@ -134,7 +134,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 	call(owner, "GET", thread, 200)
 	memory := func(uid, thread string, client []aiMessage) (string, []aiMessage, error) {
 		if thread != "" {
-			turns, _, err := a.chatTurns(ctx, uid, thread, client, false)
+			turns, _, err := a.chatTurns(ctx, uid, thread, client, false, nil)
 			if err != nil {
 				return "", nil, err
 			}

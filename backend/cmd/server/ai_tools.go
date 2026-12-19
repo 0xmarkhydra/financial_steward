@@ -81,7 +81,15 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
-		if name == "restore_transaction" || extended && slices.Contains(lookedUp, name) {
+		if name == "restore_transaction" {
+			if !extended || !slices.Contains(lookedUp, "canUndo") {
+				continue
+			}
+			tool["description"] = "Only on explicit undo request. Propose restoring the last deleted transaction. The server binds it to the original receipt."
+			schema = map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}
+			delete(tool, "annotations")
+		}
+		if extended && slices.Contains(lookedUp, name) {
 			continue
 		}
 		if extended && name == "list_financial_records" && len(lookedUp) > 0 {
@@ -197,7 +205,7 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 		return
 	}
 	act := in.Action
-	if !in.Confirmed || a.aiKey == "" || !(allowedEntry(act.Name) || (act.Revision != nil && agentWrite(act.Name))) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
+	if !in.Confirmed || a.aiKey == "" || !(allowedEntry(act.Name) || (act.Revision != nil && (agentWrite(act.Name) || act.Name == "restore_transaction"))) || act.Expires <= time.Now().Unix() || !hmac.Equal([]byte(act.Signature), []byte(a.signAction(s, act))) {
 		fail(w, 400, "Đề xuất không hợp lệ hoặc đã hết hạn.")
 		return
 	}

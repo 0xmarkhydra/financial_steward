@@ -598,7 +598,8 @@ func TestChatMCPConfirm(t *testing.T) {
 	})}
 	got.Proposal = aiProposal{}
 	query := strings.NewReplacer(`"mode":"mcp"`, `"mode":"chat","agent":true`, "Ăn trưa 85k", "Xóa khoản Lunch đã nhập sai").Replace(input)
-	if json.Unmarshal(post("chat", query, 200), &got) != nil || got.Proposal.Action == nil || len(got.Proposal.Action.Preview) != 1 || !strings.Contains(got.Proposal.Action.Preview[0], "Xóa Lunch · ") {
+	deleteTurn := strings.Replace(query, `"agent":true`, `"agent":true,"conversationId":"`+thread+`"`, 1)
+	if json.Unmarshal(post("chat", deleteTurn, 200), &got) != nil || got.Proposal.Action == nil || len(got.Proposal.Action.Preview) != 1 || !strings.Contains(got.Proposal.Action.Preview[0], "Xóa Lunch · ") {
 		t.Fatal("missing delete preview")
 	}
 	count(1)
@@ -607,6 +608,29 @@ func TestChatMCPConfirm(t *testing.T) {
 	count(1)
 	post("confirm", string(payload), 200)
 	count(0)
+	deletedKey := got.Proposal.Action.Args["requestKey"].(string)
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(deletedKey)) || !bytes.Contains(body, []byte(txid)) || !bytes.Contains(body, []byte(`"name":"restore_transaction"`)) {
+			t.Fatal("incorrect undo context")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"restore_transaction","arguments":"{}"}]}`))}, nil
+	})}
+	undo, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": thread, "lastReceiptId": txid, "revision": revision, "messages": []aiMessage{{"user", "Thôi cho mình lấy lại khoản vừa bỏ nhé"}}})
+	got.Proposal = aiProposal{}
+	if json.Unmarshal(post("chat", string(undo), 200), &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Name != "restore_transaction" {
+		t.Fatal("missing restore preview", got)
+	}
+	count(0)
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", strings.Replace(string(payload), txid, "other", 1), 400)
+	count(0)
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	count(1)
 
 	book := finance.Empty()
 	for _, bank := range []string{"Techcombank", "VPBank"} {

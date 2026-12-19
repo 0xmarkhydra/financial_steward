@@ -15,6 +15,12 @@ cli = ['java', '-jar', tool]
 run([*cli, 'validate', '--bundle='+bundle], check=True, stdout=DEVNULL)
 manifest = ET.fromstring(check_output([*cli, 'dump', 'manifest', '--bundle='+bundle]))
 app = manifest.find('application')
+for permission in manifest.findall('uses-permission'):
+    if permission.get(android+'name') in {
+        'android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE', 'android.permission.MANAGE_EXTERNAL_STORAGE',
+    }:
+        sys.exit('Photo scanning must use the user-selected folder only')
 if (manifest.get('package') != 'cloud.financialsteward.app' or
         app.get(android+'label') != 'Cú Quản Gia' or
         manifest.get(android+'versionCode') != build or

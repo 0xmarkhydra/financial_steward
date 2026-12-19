@@ -108,6 +108,9 @@ J? transferDraft(
 
 extension Receipts on Home {
   String receiptKey(String owner) => 'receipts.${b.apiUrl}.$owner';
+  Object? photoArgs([Object? value]) => b.androidPhotos
+      ? {'tree': receipts['tree'], 'value': value}
+      : value;
   List get pendingPhotos => receipts['pending'] ?? [];
   Future<void> saveQueue(J state) async {
     final owner = b.userId, generation = b.sessionGeneration;
@@ -142,6 +145,7 @@ extension Receipts on Home {
       final stored = await _vault.read(key: receiptKey(owner));
       if (!current() || stored == null) return;
       var state = jsonDecode(stored) as J;
+      if (b.androidPhotos && state['reviewToday'] == true) todayOnly = true;
       update(() => receipts = state);
       var scanned = 0, unreadable = 0, unmatched = 0, duplicate = 0;
       final today = b.today;
@@ -176,13 +180,13 @@ extension Receipts on Home {
         final ids = recovering ? backlog.take(20).toList() : const <String>[];
         final batch = await _photos.invokeMapMethod<String, dynamic>(
           recovering ? 'retryScan' : 'scan',
-          recovering ? ids : cursor.toDouble(),
+          photoArgs(recovering ? ids : cursor.toDouble()),
         );
         if (!current() || receipts != state) return;
         if (batch == null) {
-          await saveQueue({...state, 'cursor': null});
+          await saveQueue({...state, 'cursor': null, if (b.androidPhotos) 'tree': null});
           update(
-            () => error = 'Đã dừng quét. Hãy cấp lại quyền Ảnh để tiếp tục.',
+            () => error = 'Đã dừng quét. Hãy bật lại nhận diện và cấp quyền để tiếp tục.',
           );
           return;
         }
@@ -279,6 +283,7 @@ extension Receipts on Home {
         state = {
           ...state,
           'pending': queue,
+          if (b.androidPhotos && batch['more'] != true) 'reviewToday': false,
           'unavailable': unavailable.toList(),
           'cursor': todayOnly ? oldCursor : math.max(oldCursor!, cursor),
           if (!todayOnly) 'retryFrom': batch['more'] == true && !recovering
@@ -328,7 +333,7 @@ extension Receipts on Home {
       if (current()) {
         update(
           () =>
-              error = 'Không đọc được ảnh trên iPhone. Thử lại trong Cài đặt.',
+              error = 'Không đọc được ảnh trên máy. Thử lại trong Cài đặt.',
         );
       }
     } finally {
@@ -473,14 +478,16 @@ extension Receipts on Home {
         (recorded || !scanning && receipts == reviewed && !savedPhotos.any((e) => ids.contains(e['asset']))) &&
         !(receipts['unavailable'] as List? ?? []).any(ids.contains) &&
         !pendingPhotos.any((e) => ids.contains(e['asset']));
-    if (ids.isEmpty || !safe()) return false;
+    if (ids.isEmpty || !safe() || b.androidPhotos && receipts['tree'] == null) return false;
     final ok = await showDialog<bool>(
       context: page,
       builder:
           (context) => AlertDialog(
             title: Text('Xóa ${ids.length} ảnh khỏi thư viện?'),
             content: Text(
-              '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Ảnh sẽ chuyển vào “Đã xóa gần đây”. Nếu dùng Ảnh iCloud, ảnh cũng bị xóa trên các thiết bị đồng bộ.',
+              b.androidPhotos
+                  ? '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Android sẽ hỏi trước khi chuyển ảnh vào thùng rác. Ảnh có thể bị xóa trên các thiết bị đồng bộ.'
+                  : '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Ảnh sẽ chuyển vào “Đã xóa gần đây”. Nếu dùng Ảnh iCloud, ảnh cũng bị xóa trên các thiết bị đồng bộ.',
             ),
             actions: [
               TextButton(
@@ -502,7 +509,12 @@ extension Receipts on Home {
       await b.reload();
       if (!safe()) return false;
     }
-    return await _photos.invokeMethod<bool>('delete', ids.toList()) == true;
+    requestingPhotos = true;
+    try {
+      return await _photos.invokeMethod<bool>('delete', photoArgs(ids.toList())) == true;
+    } finally {
+      requestingPhotos = false;
+    }
   }
 
   Future<void> deleteRecorded(List items) async {
@@ -538,7 +550,7 @@ extension Receipts on Home {
     final notice = [
       'Đã ghi sổ ${items.length} giao dịch.',
       if (deleted)
-        'Đã chuyển ${ids.length} ảnh vào “Đã xóa gần đây”.'
+        'Đã chuyển ${ids.length} ảnh vào ${b.androidPhotos ? 'thùng rác' : '“Đã xóa gần đây”'}.'
       else
         'Chưa xóa ${ids.length} ảnh. Ảnh vẫn trong thư viện.',
       if (pendingPhotos.isNotEmpty)
@@ -552,7 +564,7 @@ extension Receipts on Home {
 
   Widget photoBar() {
     final enabled = receipts['cursor'] != null;
-    final label = scanning ? 'Đang đọc ảnh trên iPhone…'
+    final label = scanning ? 'Đang đọc ảnh trên máy…'
         : !enabled ? 'Nhận diện ảnh thanh toán đang tắt'
         : pendingPhotos.isNotEmpty && hide ? '${pendingPhotos.length} ảnh chờ · Bật hiện số tiền để phân loại'
         : pendingPhotos.isNotEmpty ? '${pendingPhotos.length} ảnh chờ phân loại'
@@ -585,14 +597,16 @@ extension Receipts on Home {
     if (mounted && active && !deviceLocked && b.isReminderSession(generation, owner)) go(2);
   });
 
-  void photoSettings() => sheet('Ảnh trên iPhone', [
+  void photoSettings() => sheet(b.androidPhotos ? 'Ảnh trên Android' : 'Ảnh trên iPhone', [
     txt(
-      'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và chữ nhận diện ở trên iPhone. Khoản đã ghi đồng bộ vào sổ và lịch sử chat. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
+      b.androidPhotos
+          ? 'Chọn thư mục Screenshots trong Pictures hoặc DCIM trên máy. Cú đọc ảnh chụp hôm nay rồi quét ảnh mới khi mở app. Ảnh và chữ nhận diện ở trên máy. Khi bạn trả lời trong chat, AI nhận ngày, số tiền và lời bạn viết. Kiểm tra ngày nếu ảnh đã chỉnh sửa. Cú hỏi trước khi chuyển ảnh vào thùng rác.'
+          : 'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và chữ nhận diện ở trên iPhone. Khoản đã ghi đồng bộ vào sổ và lịch sử chat. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),
     if (receipts['cursor'] != null && (receipts['unavailable'] as List? ?? []).isNotEmpty)
-      txt('${receipts['unavailable'].length} ảnh chưa đọc được. Cú giữ lại và thử lại khi mở app. Nếu ảnh ở iCloud, hãy mở ảnh trong thư viện trước.', 13, muted),
+      txt('${receipts['unavailable'].length} ảnh chưa đọc được. Cú giữ lại và thử lại khi mở app.', 13, muted),
     if (receipts['cursor'] != null && photoStatus != null) ...[
       gap(),
       txt(photoStatus!, 13, ink),
@@ -606,20 +620,32 @@ extension Receipts on Home {
       () => run(() async {
         final generation = b.sessionGeneration, owner = b.userId;
         final enable = receipts['cursor'] == null;
+        String? tree;
         if (enable) {
           requestingPhotos = true;
           try {
-            if (await _photos.invokeMethod<bool>('enable') != true) {
+            if (b.androidPhotos) {
+              tree = await _photos.invokeMethod<String>('enable');
+              if (tree == null || !mounted || !b.isReminderSession(generation, owner)) return;
+              try {
+                await _photos.invokeMethod<bool>('grant', {'tree': tree});
+              } on PlatformException {
+                throw 'Hãy chọn thư mục Screenshots trên bộ nhớ trong của máy.';
+              }
+            } else if (await _photos.invokeMethod<bool>('enable') != true) {
               throw 'Hãy cho phép đọc ảnh trong Cài đặt iPhone.';
             }
           } finally {
             requestingPhotos = false;
           }
+        } else if (b.androidPhotos && receipts['tree'] != null) {
+          await _photos.invokeMethod<void>('disable', photoArgs());
         }
         if (!b.isReminderSession(generation, owner)) return;
         final now = DateTime.now().millisecondsSinceEpoch / 1000;
         await saveQueue({
           ...receipts,
+          if (b.androidPhotos) ...{'tree': tree, 'reviewToday': enable},
           'cursor': enable ? now : null,
           'enabledAt': enable ? now : null,
           'retryFrom': null,
@@ -647,11 +673,11 @@ extension Receipts on Home {
         reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
-    if (savedPhotos.isNotEmpty)
+    if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
       action('Dọn ${savedPhotos.length} ảnh đã ghi', Icons.delete_outline,
           () => run(() => cleanSavedPhotos()), 'Đối chiếu lại với sổ trước khi hỏi xóa.'),
     if (photoStatus == null && receipts['report'] is String) txt(receipts['report'], 13, muted),
-    action(
+    if (!b.androidPhotos || receipts['tree'] != null) action(
       'Dọn ảnh chụp màn hình',
       Icons.cleaning_services_outlined,
       () => run(cleanScreens),
@@ -662,11 +688,11 @@ extension Receipts on Home {
   Future<void> cleanScreens() async {
     if (scanning) throw 'Cú đang đọc ảnh. Hãy đợi quét xong rồi dọn.';
     final owner = b.userId, generation = b.sessionGeneration;
-    final items = await _photos.invokeListMethod('cleanup');
+    final items = await _photos.invokeListMethod('cleanup', photoArgs());
     if (!mounted || !b.isReminderSession(generation, owner) || deviceLocked) {
       return;
     }
-    if (items == null) throw 'Hãy cho phép dùng Ảnh trong Cài đặt iPhone.';
+    if (items == null) throw 'Hãy cấp lại quyền đọc ảnh.';
     final protected = {
       ...?receipts['unavailable'] as List?,
       for (final e in pendingPhotos) e['asset'],
@@ -680,6 +706,7 @@ extension Receipts on Home {
       txt(
         rows.isEmpty
             ? 'Không có ảnh màn hình cần dọn.'
+            : b.androidPhotos ? 'Có thể gồm ảnh yêu thích. Bỏ chọn ảnh cần giữ trước khi chuyển vào thùng rác.'
             : 'Đã chọn cả ảnh mới và ảnh yêu thích. Bỏ chọn ảnh cần giữ. Xóa sẽ đồng bộ nếu dùng Ảnh iCloud.',
         14,
         muted,
@@ -766,7 +793,7 @@ extension Receipts on Home {
                             SnackBar(
                               content: Text(
                                 ok == true
-                                    ? 'Đã chuyển ảnh vào Đã xóa gần đây.'
+                                    ? b.androidPhotos ? 'Đã chuyển ảnh vào thùng rác.' : 'Đã chuyển ảnh vào Đã xóa gần đây.'
                                     : 'Chưa xóa ảnh.',
                               ),
                             ),
@@ -808,6 +835,7 @@ extension Receipts on Home {
     bool current() => mounted && active && !deviceLocked && !obscured &&
         b.isReminderSession(generation, owner);
     if (!current()) return;
+    if (b.androidPhotos && receipts['tree'] == null) return;
     if (refresh) await b.reload();
     if (!current()) return;
     final saved = savedPhotos;
@@ -839,7 +867,7 @@ extension Receipts on Home {
   }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
-    future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
+    future: _photos.invokeMethod<Uint8List>('thumbnail', photoArgs(asset)),
     builder:
         (_, snapshot) =>
             snapshot.data == null
@@ -988,7 +1016,7 @@ extension Receipts on Home {
           ),
         ),
         if (index == count - 1) ...[
-          if (savedPhotos.isNotEmpty)
+          if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
             TextButton(
               onPressed: busy || aiBusy || scanning ? null : () => run(() => cleanSavedPhotos()),
               child: Text('Dọn ${savedPhotos.length} ảnh đã ghi'),
@@ -1008,7 +1036,7 @@ extension Receipts on Home {
           ]),
           txt(
             '${count > 1 ? "Nhắn “ăn trưa” cho ảnh 1 hoặc “ảnh 2 ăn trưa” cho ảnh 2." : "Trả lời ngay, ví dụ “ăn trưa”."} Cú tự ghi chi rồi hỏi tiếp. '
-            'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết.',
+            'Ảnh ở lại trên máy. AI nhận ngày, số tiền và lời bạn viết.',
             12,
             chatMuted,
           ),

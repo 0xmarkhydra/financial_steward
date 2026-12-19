@@ -42,7 +42,7 @@ part 'receipt_cards.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Book.detectNotifications();
+  await Future.wait([Book.detectNotifications(), Book.detectPhotos()]);
   runApp(const Steward());
 }
 
@@ -3205,7 +3205,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             photoBar(),
           if (scanning)
             const LinearProgressIndicator(
-              semanticsLabel: 'Đang kiểm tra ảnh trên iPhone',
+              semanticsLabel: 'Đang kiểm tra ảnh trên máy',
               minHeight: 2,
             ),
           Expanded(
@@ -4029,7 +4029,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
         content: Text(revoke
             ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
-            : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên iPhone.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
+            : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên máy.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
           FilledButton(onPressed: () => Navigator.pop(context, true),

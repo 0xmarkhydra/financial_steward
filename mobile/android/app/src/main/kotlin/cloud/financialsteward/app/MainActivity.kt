@@ -1,6 +1,12 @@
 package cloud.financialsteward.app
 
 import android.content.ClipboardManager
+import android.content.Intent
+import android.content.ContentUris
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -18,6 +24,30 @@ class MainActivity : FlutterFragmentActivity() {
         val callback = permissionResult
         permissionResult = null
         callback?.invoke(granted)
+    }
+
+    private var photoResult: MethodChannel.Result? = null
+    private val chooseFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val response = photoResult ?: return@registerForActivityResult
+        photoResult = null
+        response.success(if (it.resultCode == RESULT_OK) it.data?.data?.toString() else null)
+    }
+    private val trash = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        val response = photoResult ?: return@registerForActivityResult
+        photoResult = null
+        response.success(it.resultCode == RESULT_OK)
+    }
+
+    private fun launchPhotos(result: MethodChannel.Result, launch: () -> Unit) = runOnUiThread {
+        if (photoResult != null || isFinishing || isDestroyed) {
+            result.error("busy", "Chưa mở được thư viện.", null)
+            return@runOnUiThread
+        }
+        photoResult = result
+        try { launch() } catch (_: Exception) {
+            photoResult = null
+            result.error("photos", "Không mở được thư viện.", null)
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -49,6 +79,41 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "supported" -> result.success(Build.VERSION.SDK_INT >= 30)
+                        "enable" -> launchPhotos(result) {
+                            chooseFolder.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                            })
+                        }
+                        "grant", "disable", "scan", "retryScan", "thumbnail", "cleanup", "delete" -> {
+                            val tree = Uri.parse(requireNotNull(call.argument<String>("tree")))
+                            val folder = ScreenshotFolder(contentResolver, tree)
+                            val value = call.argument<Any>("value")
+                            when {
+                                call.method == "grant" -> { folder.grant(); result.success(true) }
+                                call.method == "disable" -> { folder.revoke(); result.success(null) }
+                                !folder.granted() -> result.success(null)
+                                call.method == "scan" -> result.success(folder.scan((value as Number).toDouble(), null))
+                                call.method == "retryScan" -> result.success(folder.scan(0.0, (value as List<*>).filterIsInstance<String>().toSet()))
+                                call.method == "thumbnail" -> result.success(folder.thumbnail(value as String))
+                                call.method == "cleanup" -> result.success(folder.cleanup())
+                                call.method == "delete" && Build.VERSION.SDK_INT >= 30 -> {
+                                    val ids = (value as List<*>).map { it as String }.toSet()
+                                    val media = folder.selected(ids).map {
+                                        // SAF returns a Files URI; trash requests require the typed collection.
+                                        val file = requireNotNull(MediaStore.getMediaUri(this, it))
+                                        val images = MediaStore.Images.Media.getContentUri(MediaStore.getVolumeName(file))
+                                        ContentUris.withAppendedId(images, ContentUris.parseId(file))
+                                    }
+                                    val request = MediaStore.createTrashRequest(contentResolver, media, true)
+                                    launchPhotos(result) {
+                                        trash.launch(IntentSenderRequest.Builder(request).build())
+                                    }
+                                }
+                                else -> result.notImplemented()
+                            }
+                        }
                         "pasteImage" -> result.success(pasteImage())
                         "pdf" -> result.success(pdfText(call.arguments as ByteArray))
                         else -> result.notImplemented()

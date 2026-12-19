@@ -41,6 +41,11 @@ android {
     }
 }
 
+dependencies {
+    // Bundled Latin OCR: no model download or network fallback.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+}
+
 flutter {
     source = "../.."
 }

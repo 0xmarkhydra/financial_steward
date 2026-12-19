@@ -2,6 +2,14 @@
 
 ## Rà soát 19/12/2026
 
+### Android · Quét thư mục ảnh (cần bản native sau 34)
+
+- Android 11+, người dùng chọn Screenshots trên bộ nhớ trong. Chỉ đọc các tệp ảnh trực tiếp trong thư mục có tên bắt đầu bằng Screen, Chụp màn hình hoặc Ảnh chụp màn hình. Không đọc thư mục con hay dịch vụ đám mây. Ngày sửa tệp là mốc quét và ngày dự phòng khi biên lai không có ngày. Dùng mô hình Latin ML Kit đóng gói trong ứng dụng; ảnh chỉ tạo nháp, cần người dùng nêu mục đích trong chat. Đánh giá lại Data safety của SDK và kiểm tra trên máy thật trước khi phát hành.
+- Kiểm thử trên máy ảo Android 15 ARM64 dùng riêng ở chế độ máy bay: đặt `Screenshot_Cu.png` có chữ “Payment successful”, “250,000 VND” và “15/12/2026” trong Pictures/Screenshots. Thêm 22 bản sao Screenshot_Cu_0.png đến Screenshot_Cu_21.png (20 ảnh cùng mốc) và Unrelated.png. Trong mobile chạy `flutter run -t test/android_receipts_device.dart`, chọn Screenshots, từ chối chuyển ảnh mẫu vào thùng rác. Ngày 19/12: đọc 21 + 2, không lặp, nhận đúng tiền, thử lại theo ID và xem ảnh thu nhỏ thành công, 24 tệp vẫn còn, sau khi tắt không đọc được nữa (CU_ANDROID_OCR_OK). Chưa thử đồng ý chuyển ảnh vào thùng rác. Không dùng điểm vào kiểm thử khi đóng gói.
+- Không cần quyền bao quát bộ nhớ hoặc ảnh. Manifest debug không có các quyền này. Chạy lại check-android-bundle.py với gói ký mới trước khi tải lên.
+
+### Hạn mức
+
 - Migration 029: hạn mức AI 500 lượt/tài khoản đặt lại lúc 00:00 giờ Việt Nam. Giữ số lượt đã dùng và trần chung 1.000 lượt/24 giờ. Lỗi nhà cung cấp hoàn lượt cá nhân. Khi hết cả hai hạn mức, Retry-After theo thời điểm muộn hơn.
 
 Ứng dụng chính là Flutter trong `mobile/`. Chạy `flutter pub get` rồi `flutter test` tại đây. Web dùng Dockerfile ở thư mục gốc.

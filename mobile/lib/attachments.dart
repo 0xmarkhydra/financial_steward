@@ -41,7 +41,7 @@ extension Attachments on Home {
               : 'Quét lại ảnh hôm nay',
           Icons.document_scanner_outlined,
           receipts['cursor'] == null ? photoSettings : reviewToday,
-          'Đọc ảnh chụp màn hình ngay trên iPhone',
+          'Đọc ảnh chụp màn hình ngay trên máy',
         ),
       action('Thêm giao dịch', Icons.add, () => startEntry(b.today)),
     ]).then((_) async {

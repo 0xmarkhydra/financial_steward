@@ -790,7 +790,7 @@ extension Panels on Home {
       ),
     if (b.supportsPhotoScan && !b.demo)
       action(
-        'Ảnh trên iPhone',
+        b.androidPhotos ? 'Ảnh trên Android' : 'Ảnh trên iPhone',
         Icons.photo_library_outlined,
         photoSettings,
         'Nhận diện chuyển khoản và dọn ảnh',
@@ -1045,7 +1045,15 @@ extension Panels on Home {
         if (owner.isNotEmpty) {
           if (b.supportsPhotoScan) {
             try {
-              await _vault.delete(key: receiptKey(owner));
+              try {
+                if (b.androidPhotos) {
+                  final raw = await _vault.read(key: receiptKey(owner));
+                  final tree = raw == null ? null : jsonDecode(raw)['tree'];
+                  if (tree != null) await _photos.invokeMethod<void>('disable', {'tree': tree});
+                }
+              } finally {
+                await _vault.delete(key: receiptKey(owner));
+              }
             } catch (_) {
               failures.add('Không thể xóa dữ liệu quét ảnh trên thiết bị.');
             }

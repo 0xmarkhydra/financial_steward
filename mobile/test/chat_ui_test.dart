@@ -267,6 +267,48 @@ void main() {
     expect(calls,1);
   });
 
+  testWidgets('Android: quét đúng thư mục đã cấp và dừng khi mất quyền', (t) async {
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    const tree = 'content://com.android.externalstorage.documents/tree/primary%3APictures%2FScreenshots';
+    final messenger = t.binding.defaultBinaryMessenger;
+    var granted = true;
+    var scans = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'supported') return true;
+      expect(call.arguments['tree'], tree);
+      if (call.method == 'thumbnail') return null;
+      expect(call.method, 'scan');
+      scans++;
+      if (!granted) return null;
+      return {'more':false,'cursor':2.0,'scanned':1,'unavailable':[], 'texts':[
+        {'asset':'a','created':1.5,'text':'Payment successful 250,000 VND','clear':false},
+      ]};
+    });
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      await Book.detectPhotos();
+      messenger.setMockMethodCallHandler(channel,null);
+    });
+    await Book.detectPhotos();
+    final book = Book(web:false, apiUrl:'https://api.example.test',deviceSession:ChatDevice());
+    expect(book.androidPhotos, isTrue);
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {home.active=true;book.userId='owner';book.token='token';});
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):jsonEncode({'tree':tree,'cursor':1.0})});
+    await home.scanPhotos();
+    expect(home.pendingPhotos.single['amount'],250000);
+    expect(home.pendingPhotos.single.containsKey('text'),isFalse);
+    granted=false;
+    await home.scanPhotos();
+    await home.scanPhotos();
+    expect(scans,2);
+    expect(home.receipts['cursor'],isNull);
+    expect(home.receipts['tree'],isNull);
+    expect(home.pendingPhotos,hasLength(1));
+  });
+
   testWidgets('một lần mở quét 50 ảnh qua ba đợt và giữ ngày chụp', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));

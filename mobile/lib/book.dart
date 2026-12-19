@@ -237,25 +237,35 @@ class Book {
   bool get canRestore =>
       (web || nativeSession) && apiUrl.startsWith('https://');
   static bool _androidReminders = false;
-  static Future<void> detectNotifications() async {
-    _androidReminders = false;
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  static bool _androidPhotos = false;
+  bool get androidPhotos => _androidPhotos && !kIsWeb && defaultTargetPlatform == TargetPlatform.android && nativeSession;
+  static Future<bool> _supported(MethodChannel channel) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
     try {
-      _androidReminders = await _notifications.invokeMethod<bool>('supported')
+      return await channel.invokeMethod<bool>('supported')
           .timeout(const Duration(seconds: 2)) == true;
     } on MissingPluginException {
-      // ponytail: Android build 34 lacks the native scheduler. Drop probe after retirement.
+      // Build 34 lacks Android scheduling and folder scanning.
+      return false;
     } on PlatformException {
-      // Notification failure must not prevent login.
+      return false;
     } on TimeoutException {
-      // Retry on next launch.
+      return false;
     }
+  }
+
+  static Future<void> detectNotifications() async {
+    _androidReminders = await _supported(_notifications);
+  }
+
+  static Future<void> detectPhotos() async {
+    _androidPhotos = await _supported(const MethodChannel('cloud.financialsteward.app/receipts'));
   }
 
   bool get supportsNotifications => nativeSession && !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS || _androidReminders);
   String get notificationDevice => _androidReminders ? 'Android' : 'iPhone';
-  bool get supportsPhotoScan =>
+  bool get supportsPhotoScan => androidPhotos ||
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && nativeSession;
 
   String get notificationLease {

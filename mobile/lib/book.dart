@@ -1518,7 +1518,8 @@ class Book {
 
   int? cash(DateTime date, List<Event> events, {bool forecast = false}) {
     final opening = data['cashOpening'];
-    if (opening == null || iso(date).compareTo(opening['date']) < 0) {
+    final end = iso(date);
+    if (opening == null || end.compareTo(opening['date']) < 0) {
       return null;
     }
     final start = opening['date'] as String;
@@ -1531,7 +1532,7 @@ class Book {
                     (forecast || x.done) &&
                     (x.day.compareTo(start) >= 0 ||
                         (!x.done && x.value < 0 && x.day.startsWith(month))) &&
-                    x.day.compareTo(iso(date)) <= 0,
+                    x.day.compareTo(end) <= 0,
               )
               .map((x) => x.cashValue),
         );

@@ -4,6 +4,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Tuần giao năm có hạn kỳ sau; ảnh mới và tải lại sổ không để lại số cũ', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final b = h.b;
+    final december = DateTime(2026, 12, 31), january = DateTime(2027, 1, 1);
+    b.data = {
+      'debts': [{'id':'d','name':'Khoản vay','dueDay':1,'minimum':200000,
+        'balance':1000000,'createdAt':'2026-12-15'}],
+      'transactions': <J>[],
+    };
+    h.select(december);
+    await t.pumpAndSettle();
+    expect(h.on(january).single.value, -200000);
+    expect(h.month, isEmpty);
+    expect(find.bySemanticsLabel(RegExp('1/1, .*chi 200.000')), findsOneWidget);
+    h.update(() {
+      b.items('transactions').add({'date':'2026-12-31','amount':70000,'type':'expense','category':'Ăn'});
+      b.revision++;
+    });
+    await t.pumpAndSettle();
+    expect(h.on(december).single.value, -70000);
+    h.select(january);
+    await t.pumpAndSettle();
+    expect(h.month.single.value, -200000);
+    expect(h.on(december).single.value, -70000);
+    h.update(() => b.data = {});
+    await t.pumpAndSettle();
+    expect(h.month, isEmpty);
+    expect(h.on(december), isEmpty);
+  });
   testWidgets('Đổi nhóm chi đồng bộ hai lần hoàn, chặn hoàn vượt tiền mua', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();

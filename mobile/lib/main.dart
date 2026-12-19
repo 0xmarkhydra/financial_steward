@@ -483,9 +483,37 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ? 'Chưa thiết lập'
           : money(n);
   String signed(int n) => hide ? '••••' : '${n > 0 ? "+" : ""}${money(n)}';
-  List<Event> get month =>
-      events.where((x) => x.day.startsWith(iso(day).substring(0, 7))).toList();
-  List<Event> on(DateTime t) => events.where((x) => x.day == iso(t)).toList();
+  Object? _calendarKey;
+  late List<Event> month;
+  final _byDay = <String, List<Event>>{};
+  final _indexedMonths = <String>{};
+
+  void _refreshCalendar() {
+    // Reloads replace data; local photo imports append rows and advance revision.
+    final key = (b.sessionGeneration, b.userId, b.data, b.revision, day.year, day.month);
+    if (_calendarKey == key) return;
+    events = b.events(day);
+    _byDay.clear();
+    _indexedMonths.clear();
+    month = _indexMonth(iso(day).substring(0, 7), events);
+    _calendarKey = key;
+  }
+
+  List<Event> _indexMonth(String prefix, List<Event> rows) {
+    final selected = rows.where((e) => e.day.startsWith(prefix)).toList();
+    for (final e in selected) {
+      (_byDay[e.day] ??= []).add(e);
+    }
+    _indexedMonths.add(prefix);
+    return selected;
+  }
+
+  List<Event> on(DateTime t) {
+    final date = iso(t), prefix = date.substring(0, 7);
+    // A week may include debt and phường projections generated for another month.
+    if (!_indexedMonths.contains(prefix)) _indexMonth(prefix, b.events(t));
+    return _byDay[date] ?? const [];
+  }
   int sum(Iterable<Event> a, [int s = 0]) {
     var result = 0;
     for (final e in a) {
@@ -684,7 +712,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (active && b.lockEnabled && !deviceLocked && !obscured && lockAt == null) trackActivity();
-    events = b.events(day);
+    _refreshCalendar();
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cú Quản Gia Thu Chi',
@@ -1421,7 +1449,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final today = DateUtils.isSameDay(b.today, d);
     final past = DateUtils.dateOnly(d).isBefore(DateUtils.dateOnly(b.today));
     final ghost = !week && d.month != day.month;
-    final a = on(d);
+    final a = ghost ? const <Event>[] : on(d);
     final dateColor =
         selected
             ? Colors.white
@@ -1887,19 +1915,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget ledger() {
-    final a =
-        month
-            .where(
-              (x) =>
-                  [
-                    true,
-                    !x.done && x.value > 0,
-                    !x.done && x.value < 0,
-                    x.done,
-                  ][filter] &&
-                  '${x.name} ${x.raw['wallet'] ?? ''}'.toLowerCase().contains(query.toLowerCase()),
-            )
-            .toList();
+    final term = query.toLowerCase();
+    final a = month.where((x) {
+      final matches = switch (filter) {
+        1 => !x.done && x.value > 0,
+        2 => !x.done && x.value < 0,
+        3 => x.done,
+        _ => true,
+      };
+      return matches && (term.isEmpty ||
+          '${x.name} ${x.raw['wallet'] ?? ''}'.toLowerCase().contains(term));
+    }).toList();
     final groups = <String, List<Event>>{};
     for (final event in a) {
       (groups[event.day] ??= []).add(event);
@@ -2031,7 +2057,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ],
             ),
           ),
-          for (final group in groups.entries) ledgerDay(group.key, group.value),
+          for (final group in groups.entries)
+            Builder(builder: (_) => ledgerDay(group.key, group.value)),
         ],
       ],
     );
@@ -2154,8 +2181,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget assistantWelcome() {
     final today = b.today;
-    final daily = (DateUtils.isSameMonth(day, today) ? events : b.events(today))
-        .where((e) => e.day == iso(today) && (e.value < 0 || e.raw['refundOf'] != null));
+    final daily = on(today).where((e) => e.value < 0 || e.raw['refundOf'] != null);
     final due = daily.where((e) => !e.done);
     final spent = -sum(daily.where((e) => e.done));
     final amount = due.isNotEmpty ? -sum(due) : spent;

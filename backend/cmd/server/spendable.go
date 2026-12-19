@@ -81,7 +81,12 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		return c
 	}
 	c.Amount = r.Spendable
-	c.Rows = []cardRow{{"Số dư hiện tại", *r.Cash, ""}, {"Còn phải trả", r.Due, ""}}
+	c.Rows = []cardRow{{"Số dư hiện tại", *r.Cash, ""}}
+	if !r.Incomplete {
+		c.Rows = append(c.Rows, cardRow{"Còn phải trả", r.Due, ""})
+	} else if r.Due > 0 {
+		c.Rows = append(c.Rows, cardRow{"Phải trả theo lịch đã biết", r.Due, ""})
+	}
 	if r.Overdue > 0 {
 		c.Rows = append(c.Rows, cardRow{"Trong đó đã quá hạn", r.Overdue, ""})
 	}
@@ -106,15 +111,16 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	if r.Incoming > 0 {
 		c.Rows = append(c.Rows, cardRow{"Dự thu", r.Incoming, "Chưa nhận"})
 	}
-	if !forecast {
+	if !forecast && !r.Incomplete {
 		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})
 	}
 	if r.Incomplete {
 		c.Status = "Thiếu thông tin"
-		if !forecast {
-			c.Title, c.Amount = "Còn lại sau các khoản đã biết", r.Left
-		}
+		c.Title, c.Amount = "Cần kiểm tra lịch trả", nil
 		c.Detail = "Chưa đủ lịch trả để chốt số tiền có thể chi."
+		if forecast {
+			c.Detail = "Chưa đủ lịch trả để dự tính số dư cuối tháng."
+		}
 	}
 	return c
 }
@@ -132,7 +138,10 @@ func roomReply(d finance.Data, now time.Time, q string) aiProposal {
 }
 
 func reportReply(c financeCard) aiProposal {
-	text := c.Title + ": **" + vnd(*c.Amount) + "**"
+	text := c.Title
+	if c.Amount != nil {
+		text += ": **" + vnd(*c.Amount) + "**"
+	}
 	for _, row := range c.Rows {
 		text += "\n- " + row.Label + ": " + vnd(row.Amount)
 		if row.Detail != "" {

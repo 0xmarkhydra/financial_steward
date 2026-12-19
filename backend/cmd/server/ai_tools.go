@@ -420,7 +420,10 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	p := message.NewPrinter(language.Vietnamese)
 	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
 	if question := missingPaymentQuestion(d, now); question != "" {
-		return "Các khoản đã có lịch còn **" + vnd(total) + "**. Chưa đủ dữ liệu để chốt tổng tháng này.\n\n" + question
+		if total == 0 {
+			return question
+		}
+		return question + "\n\nRiêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**."
 	}
 	if cash != nil {
 		diff := *cash - total

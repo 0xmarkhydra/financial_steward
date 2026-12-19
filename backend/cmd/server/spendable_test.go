@@ -114,6 +114,15 @@ func TestUnreconciledLastInstallment(t *testing.T) {
 	if r := calculateRoom(d, now.AddDate(0, 0, -1)); r.Spendable == nil || *r.Spendable != 3e6 {
 		t.Fatal(r)
 	}
+	for _, q := range []string{"còn bao nhiêu tiền tiêu được", "cuối tháng"} {
+		reply := roomReply(d, now, q)
+		if reply.report == nil || reply.report.Amount != nil || !strings.Contains(reply.Message, "lịch trả mới") || strings.Contains(reply.Message, "Còn phải trả: 0") {
+			t.Fatal(reply)
+		}
+	}
+	if strings.Contains(monthlyReply(d, now, nil), "**0 ₫**") {
+		t.Fatal("missing schedule shown as zero")
+	}
 	if r := calculateRoom(d, now); r.Spendable != nil || !strings.Contains(r.question, "lịch trả mới") {
 		t.Fatal(r)
 	}

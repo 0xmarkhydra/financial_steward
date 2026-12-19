@@ -706,6 +706,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.Owner != "" && in.Owner != s.user.ID && in.PhotoExpenses == nil {
+		fail(w, 409, "Tài khoản đã thay đổi. Hãy tải lại sổ.")
+		return
+	}
 	if in.Revision < 0 {
 		fail(w, 400, "Phiên bản dữ liệu không hợp lệ.")
 		return

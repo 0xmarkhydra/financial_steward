@@ -19,7 +19,7 @@
 - [x] Đổi mật khẩu khi đã đăng nhập: giới hạn chung với xác nhận xóa, thu hồi phiên web, di động và quyền OAuth. Kiểm tra bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go test ./cmd/server -run TestMobileRotation` trong `backend/`.
 - [x] Xác thực email, quên mật khẩu, giới hạn gửi và nhập mã: kiểm thử PostgreSQL với hộp thư giả lập (`TestEmailRecovery`). Mã một lần, hết hạn sau 10 phút hoặc 5 lần sai. Gửi lại sau 60 giây. Chỉ email đã xác minh mới có thể đặt lại.
 - [ ] Tại dịch vụ API cấu hình bí mật `SMTP_HOST` (chỉ hostname, TLS trực tiếp cổng 465), `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` (AUTH PLAIN qua TLS). Kiểm tra `GET /api/v1/auth/email-status` trả `emailEnabled: true`, sau đó thử nhận thư thật, kiểm tra mã và đăng nhập lại. Cờ chỉ phản ánh cấu hình, không đảm bảo thư đã tới.
-- [ ] Thử riêng tư giữa 2 tài khoản: API không trả dữ liệu tài khoản khác.
+- [x] PostgreSQL tách hai tài khoản: sổ, nhật ký, kiểm tra tiết kiệm và lịch sử chat (`TestBookAccountIsolation`, `TestChatOwnerAndDeletion`). Kiểm tra cả yêu cầu ghi sổ có mã chủ khác phiên.
 - [ ] Kiểm tra nhập dữ liệu, đối chiếu gốc-lãi-phí, xung đột đồng bộ và khôi phục backup.
 - [ ] Thiết kế quy trình xóa tài khoản và xóa dữ liệu lưu trong backup theo chính sách lưu trữ.
 - [ ] Công bố privacy policy có thể truy cập công khai. Bản nháp ở `docs/PRIVACY_POLICY_TEMPLATE.md` không được công bố khi chưa điền thông tin thật.

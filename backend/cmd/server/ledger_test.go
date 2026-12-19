@@ -295,3 +295,39 @@ func TestBookBackfill(t *testing.T) {
 		t.Fatal("unreconciled book published", count, err)
 	}
 }
+
+func TestBookAccountIsolation(t *testing.T) {
+	base, _ := reminderTestServer(t)
+	call := func(method, path, token, body string, want int) map[string]json.RawMessage {
+		t.Helper()
+		status, r := reminderRequest(t, base, method, "/api/v1/"+path, token, body)
+		if status != want {
+			t.Fatalf("%s %s: got %d want %d", method, path, status, want)
+		}
+		return r
+	}
+	register := func(name string) (string, string) {
+		auth := call("POST", "auth/register", "", `{"email":"`+name+`@example.invalid","password":"test-only-password-123!"}`, 201)
+		var u user
+		var token string
+		if json.Unmarshal(auth["user"], &u) != nil || json.Unmarshal(auth["token"], &token) != nil || u.ID == "" {
+			t.Fatal("invalid registration")
+		}
+		return u.ID, token
+	}
+	owner, one := register("one")
+	_, two := register("two")
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{ID: "item-private", Type: "expense", Amount: 43210, Date: "2026-01-01", Category: "Private"}}
+	body, _ := json.Marshal(map[string]any{"owner": owner, "revision": 0, "data": d})
+	call("PUT", "state", one, string(body), 200)
+	call("PUT", "state", two, string(body), 409)
+	call("GET", "state?view=savings-check-in&owner="+owner, two, "", 409)
+	for _, path := range []string{"state", "journal"} {
+		first, _ := json.Marshal(call("GET", path, one, "", 200))
+		second, _ := json.Marshal(call("GET", path, two, "", 200))
+		if !strings.Contains(string(first), "43210") || strings.Contains(string(second), "43210") {
+			t.Fatal(path, "unexpected account data")
+		}
+	}
+}

@@ -598,7 +598,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	})}
 	got.Proposal = aiProposal{}
 	query := strings.NewReplacer(`"mode":"mcp"`, `"mode":"chat","agent":true`, "Ăn trưa 85k", "Xóa khoản Lunch đã nhập sai").Replace(input)
-	if json.Unmarshal(post("chat", query, 200), &got) != nil || got.Proposal.Action == nil || len(got.Proposal.Action.Preview) != 1 {
+	if json.Unmarshal(post("chat", query, 200), &got) != nil || got.Proposal.Action == nil || len(got.Proposal.Action.Preview) != 1 || !strings.Contains(got.Proposal.Action.Preview[0], "Xóa Lunch · ") {
 		t.Fatal("missing delete preview")
 	}
 	count(1)

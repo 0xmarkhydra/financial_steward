@@ -1004,6 +1004,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "update_debt" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
 			d.Debts = slices.Clone(d.Debts)
 		}
+		label := deletionLabel(d, call.Name, args)
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
 		if call.Name == "manage_category" {
 			if err != nil {
@@ -1055,18 +1056,21 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				}
 			}
 		}
-		if bill, ok := record.(sharedBill); ok {
-			if call.Name == "void_financial_record" {
-				action.Preview = []string{bill.deletionSummary()}
-			} else if !bill.namedIn(messages) {
+		if call.Name == "void_financial_record" {
+			summary, err := deletionSummary(d, record, label, today)
+			if err != nil {
+				return aiProposal{}, err
+			}
+			id := []rune(args["recordId"].(string))
+			action.Preview = []string{summary + " · #" + string(id[max(0, len(id)-6):])}
+		} else if bill, ok := record.(sharedBill); ok {
+			if !bill.namedIn(messages) {
 				return aiProposal{Message: "Ai cần gửi lại tiền cho bạn? Cho Cú tên từng người để theo dõi riêng nhé."}, nil
 			}
-			if call.Name != "void_financial_record" {
-				action.Preview = []string{bill.summary()}
-			}
+			action.Preview = []string{bill.summary()}
 		}
 		if call.Name == "correct_transaction" {
-			action.Preview = []string{correctionPreview(before, d, record.(finance.Transaction))}
+			action.Preview = []string{correctionPreview(before, d, record.(finance.Transaction), today)}
 		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
@@ -1105,7 +1109,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "record_card_purchase" {
 			for _, v := range d.Debts {
 				if v.ID == args["debtId"] {
-					action.Preview = []string{"Dư nợ " + v.Name + " sau khi mua: " + vnd(v.Balance) + " · Tiền mặt không đổi"}
+					action.Preview = []string{"Dư nợ " + v.Name + " sau khi mua: " + vnd(debtBalanceAt(d, v, today)) + " · Tiền mặt không đổi"}
 				}
 			}
 		}

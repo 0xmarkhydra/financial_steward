@@ -1120,7 +1120,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if extended && proposal.Action != nil {
 				act := proposal.Action
 				targets, _ := agentTargets(act.Args, seen)
-				if act.Name != "correct_transaction" && act.Name != "record_debt_payment" {
+				if act.Name != "correct_transaction" && act.Name != "record_debt_payment" && act.Name != "void_financial_record" {
 					act.Preview = append(targets, act.Preview...)
 				}
 				if act.Name == "record_debt" && act.Args["minimumDue"] != nil {

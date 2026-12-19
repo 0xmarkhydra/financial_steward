@@ -1241,14 +1241,14 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	return output, nil
 }
 
-func correctionPreview(before, after finance.Data, v finance.Transaction) string {
+func correctionPreview(before, after finance.Data, v finance.Transaction, today string) string {
 	var old finance.Transaction
 	var refunded, shares float64
 	for _, row := range before.Transactions {
 		if row.ID == v.ID {
 			old = row
 		}
-		if row.RefundOf == v.ID {
+		if row.RefundOf == v.ID && row.Date <= today {
 			refunded += row.Amount
 		}
 	}
@@ -1278,7 +1278,7 @@ func correctionPreview(before, after finance.Data, v finance.Transaction) string
 	if v.CardID != "" {
 		for _, card := range after.Debts {
 			if card.ID == v.CardID {
-				lines = append(lines, "Dư nợ thẻ "+card.Name+" sau sửa "+vnd(card.Balance)+" · Tiền mặt không đổi")
+				lines = append(lines, "Dư nợ thẻ "+card.Name+" sau sửa "+vnd(debtBalanceAt(after, card, today))+" · Tiền mặt không đổi")
 				break
 			}
 		}
@@ -1290,36 +1290,45 @@ func correctionPreview(before, after finance.Data, v finance.Transaction) string
 func deletionPreview(d finance.Data, name string, args map[string]any) (string, error) {
 	fields := maps.Clone(args)
 	fields["confirmed"] = true
-	var label string
+	label := deletionLabel(d, name, args)
+	today := time.Now().In(spendZone).Format(time.DateOnly)
+	record, err := applyMCPWrite(&d, name, fields, "preview", today)
+	if err != nil {
+		return "", err
+	}
+	return deletionSummary(d, record, label, today)
+}
+
+func deletionLabel(d finance.Data, name string, args map[string]any) string {
 	if name == "remove_duplicate_debt" {
 		for _, v := range d.Debts {
 			if v.ID == args["duplicateDebtId"] {
-				label = v.Name
+				return v.Name
 			}
 		}
 	} else if args["kind"] == "loan_receipt" {
 		for _, l := range d.Receivables {
 			for _, r := range l.Receipts {
 				if r.ID == args["recordId"] {
-					label = l.Borrower
+					return l.Borrower
 				}
 			}
 		}
 	}
-	record, err := applyMCPWrite(&d, name, fields, "preview", time.Now().In(spendZone).Format(time.DateOnly))
-	if err != nil {
-		return "", err
-	}
+	return ""
+}
+
+func deletionSummary(d finance.Data, record any, label, today string) (string, error) {
 	switch v := record.(type) {
 	case sharedBill:
 		return v.deletionSummary(), nil
 	case finance.Transaction:
-		c := transactionReceipt(v, name, 0)
+		c := transactionReceipt(v, "void_financial_record", 0)
 		text := fmt.Sprintf("Xóa %s · %s · %s", c.Title, v.Date, vnd(*c.Amount))
 		if v.CardID != "" {
 			for _, debt := range d.Debts {
 				if debt.ID == v.CardID {
-					text += fmt.Sprintf(" · Dư nợ thẻ %s sau xóa %s", debt.Name, vnd(debt.Balance))
+					text += fmt.Sprintf(" · Dư nợ thẻ %s sau xóa %s", debt.Name, vnd(debtBalanceAt(d, debt, today)))
 					break
 				}
 			}
@@ -1332,7 +1341,7 @@ func deletionPreview(d finance.Data, name string, args map[string]any) (string, 
 	case finance.Payment:
 		for _, debt := range d.Debts {
 			if debt.ID == v.DebtID {
-				return fmt.Sprintf("Xóa lần trả %s · %s · Gốc %s · Lãi %s · Phí %s · Dư gốc sau xóa %s", debt.Name, v.Date, vnd(v.Principal), vnd(v.Interest), vnd(v.Fee), vnd(debt.Balance)), nil
+				return fmt.Sprintf("Xóa lần trả %s · %s · Gốc %s · Lãi %s · Phí %s · Dư gốc sau xóa %s", debt.Name, v.Date, vnd(v.Principal), vnd(v.Interest), vnd(v.Fee), vnd(debtBalanceAt(d, debt, today))), nil
 			}
 		}
 	case finance.LoanReceipt:
@@ -1400,14 +1409,15 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 				d.Transactions = slices.Clone(d.Transactions)
 				fields := maps.Clone(args)
 				fields["confirmed"] = true
-				record, e := applyMCPWrite(&d, name, fields, "preview", time.Now().In(spendZone).Format(time.DateOnly))
+				today := time.Now().In(spendZone).Format(time.DateOnly)
+				record, e := applyMCPWrite(&d, name, fields, "preview", today)
 				if e != nil {
 					return nil, e
 				}
 				if e = checkArchived(before, d); e != nil {
 					return nil, e
 				}
-				preview = correctionPreview(before, d, record.(finance.Transaction))
+				preview = correctionPreview(before, d, record.(finance.Transaction), today)
 			} else {
 				preview, err = deletionPreview(d, name, args)
 			}
@@ -1635,7 +1645,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		if transaction.CardID != "" {
 			for _, v := range next.Debts {
 				if v.ID == transaction.CardID {
-					card.Detail = fmt.Sprintf("Thẻ %s · Dư nợ %s · Tiền mặt không đổi", v.Name, vnd(v.Balance))
+					card.Detail = fmt.Sprintf("Thẻ %s · Dư nợ %s · Tiền mặt không đổi", v.Name, vnd(debtBalanceAt(next, v, today)))
 					if label := transaction.OriginalLabel(); label != "" {
 						card.Detail += " · " + label
 					}
@@ -1660,6 +1670,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			quote, _ = installmentQuote(planArgs(debt, args))
 			quote += "\nKỳ đầu dự kiến: " + debt.FixedPlan.FirstDueDate
 		}
+		debt.Balance = debtBalanceAt(next, debt, today)
 		detail := strings.TrimSpace(debtReceiptTerms(debt, quote))
 		result["debtReceipt"] = "Đã ghi sổ · " + debt.Name + "\nDư gốc: " + vnd(debt.Balance) + "\n" + detail
 		if args["minimumDue"] == nil {
@@ -1731,10 +1742,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		result["debtReceipt"] = "Đã chia hóa đơn · " + bill.Personal.Category + " · " + vnd(args["amount"].(float64)) + "\n" + bill.summary()
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
-		left := l.Amount
-		for _, r := range l.Receipts {
-			left -= r.Amount
-		}
+		left := loanProgress(l, today).Remaining
 		text := "Đã ghi cho " + l.Borrower + " vay " + vnd(l.Amount) + " · " + l.Date
 		if name == "record_loan_repayment" {
 			r := l.Receipts[len(l.Receipts)-1]

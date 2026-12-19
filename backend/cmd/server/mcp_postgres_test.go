@@ -408,6 +408,35 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		send("record_transaction", map[string]any{"requestKey": "other-expense", "type": "expense", "category": "Taxi", "amount": 50000})
 		reject(token, undo)
 	})
+	t.Run("receipt cutoff", func(t *testing.T) {
+		owner, token := seed("cutoff@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		today, later := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
+		book := finance.Empty()
+		book.Debts = []finance.Debt{{ID: "visa", Kind: "card", Name: "Visa", Original: 100000, Balance: 140000, DueDay: 25, CreatedAt: today}}
+		book.Transactions = []finance.Transaction{{ID: "future", Type: "expense", Category: "Sách", CardID: "visa", Date: later, Amount: 40000}}
+		book.Receivables = []finance.Receivable{{ID: "loan", Borrower: "An", Date: today, Amount: 500000, Receipts: []finance.LoanReceipt{{ID: "later", Amount: 100000, Date: later}}}}
+		data, err := json.Marshal(book)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec("UPDATE financial_states SET data=$2 WHERE user_id=$1", owner, data); err != nil {
+			t.Fatal(err)
+		}
+		check := func(tool string, args map[string]any, want string) map[string]any {
+			t.Helper()
+			out, err := call(token, tool, args)
+			if err != nil || !strings.Contains(fmt.Sprint(out), want) {
+				t.Fatal(tool, err, out)
+			}
+			return out
+		}
+		out := check("record_card_purchase", map[string]any{"requestKey": "purchase-now", "debtId": "visa", "amount": 20000, "category": "Ăn"}, "Dư nợ 120.000 ₫")
+		id := out["record"].(map[string]any)["id"]
+		check("correct_transaction", map[string]any{"transactionId": id, "amount": 30000, "requestKey": "correct-now", "reason": "sửa", "confirmed": false}, "sau sửa 130.000 ₫")
+		check("void_financial_record", map[string]any{"kind": "transaction", "recordId": id, "requestKey": "delete-now", "reason": "xóa", "confirmed": false}, "sau xóa 100.000 ₫")
+		check("record_loan_repayment", map[string]any{"loanId": "loan", "amount": 50000, "requestKey": "collect-now"}, "Còn phải thu 450.000 ₫")
+	})
 	t.Run("credit expense, repayment and refund", func(t *testing.T) {
 		_, token := seed("purchase@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		send := func(tool string, args map[string]any) map[string]any {

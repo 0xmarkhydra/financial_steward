@@ -33,6 +33,14 @@ func futureAdjustments(d finance.Data, today string) map[string]float64 {
 	return future
 }
 
+// Single-record receipts use the same cutoff as account totals.
+func debtBalanceAt(d finance.Data, v finance.Debt, today string) float64 {
+	if v.CreatedAt > today {
+		return 0
+	}
+	return v.Balance + futureAdjustments(d, today)[v.ID]
+}
+
 func balancesAt(d finance.Data, today string) (loans, cards, due float64, future map[string]float64) {
 	future = futureAdjustments(d, today)
 	for _, l := range d.Receivables {

@@ -16,6 +16,8 @@ Web `f973fdf` và bản vá stable 115 cho iOS/Android 1.0.0+34 (`36a2c92`), 19/
 - Tiền giải ngân vào dòng tiền từ ngày nhận, không cộng vào thu nhập. Kỳ trả dự kiến vẫn hiện trước ngày giải ngân.
 - Dòng trả nợ trên lịch Flutter hiển thị %/năm hiện tại. Ví dụ: 50 triệu, trả đều 2 triệu trong 30 tháng, không phí, kỳ đầu sau một tháng: tổng lãi 10 triệu, ≈ 14,63%/năm trên dư nợ giảm dần. Nếu chỉ biết tối thiểu 2 triệu ngày 25, cần hỏi mức trả cố định, số kỳ, kỳ cuối và phí.
 
+Biên nhận và bản xem trước sửa, xóa cũng tính theo ngày Việt Nam. Kiểm thử `TestMCPPostgresIntegration/receipt_cutoff`: thẻ dư 100.000 ₫, mua 20.000 ₫ hôm nay, có sẵn 40.000 ₫ ngày mai. Biên nhận hiện 120.000 ₫, sửa thành 30.000 ₫ dự kiến 130.000 ₫, xóa giao dịch hôm nay dự kiến 100.000 ₫. Cho vay 500.000 ₫, thu 50.000 ₫ hôm nay và có 100.000 ₫ ghi trước ngày: còn phải thu 450.000 ₫.
+
 ### Số có thể chi trong chat và MCP
 
 - “Còn phải trả bao nhiêu” gồm khoản chi có lịch từ tháng trước vẫn chưa ghi trả. `priorUnpaidCashPlans` đã nằm trong `calendarRemainingPayable`; không cộng lần hai.

@@ -2847,13 +2847,13 @@ extension Panels on Home {
 
   num apr(J x) {
     final rate = (x['apr'] as num? ?? 0);
-    if (rate > 0 || numOf(x['original']) <= 0) return rate;
+    if (rate > 0 || x['kind'] == 'card' || numOf(x['original']) <= 0) return rate;
     final plan = x['fixedPlan'];
     if (plan is J && plan['estimatedAnnualRate'] is num) return plan['estimatedAnnualRate'];
     if (list(x, 'installments').isNotEmpty) return scheduleRate(x) ?? 0;
     return monthlyInterest(x) * 1200 / numOf(x['original']);
   }
-  bool needsRate(J x) => x['repaymentType'] == 'installment' &&
+  bool needsRate(J x) => x['kind'] != 'card' && x['repaymentType'] == 'installment' &&
       x['fixedPlan'] == null && list(x, 'installments').isEmpty &&
       x['interestFree'] != true && apr(x) == 0 && numOf(x['balance']) > 0;
 

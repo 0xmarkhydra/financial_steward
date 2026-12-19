@@ -17,6 +17,9 @@ import (
 //go:embed restore_cleanup.sql
 var restoreCleanup string
 
+//go:embed restore_accounts.sql
+var restoreAccounts string
+
 func TestBackupRestore(t *testing.T) {
 	base, source := reminderTestServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -64,6 +67,16 @@ func TestBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Delete a second account after the snapshot, including its chat and ledger.
+	status, old := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"deleted@example.invalid","password":"Test-Only-Password-002"}`)
+	var removed user
+	var oldToken string
+	if status != 201 || json.Unmarshal(old["user"], &removed) != nil || json.Unmarshal(old["token"], &oldToken) != nil {
+		t.Fatal("seed deleted account", status)
+	}
+	if _, err := db.Exec("INSERT INTO ai_chats(id,user_id,messages) VALUES ($1,$1,'[]')", removed.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Use the same PostgreSQL major version as the isolated server, never a linked database.
 	postgres, err := exec.LookPath("postgres")
 	if err != nil {
@@ -81,6 +94,9 @@ func TestBackupRestore(t *testing.T) {
 	}
 	archive := filepath.Join(t.TempDir(), "book.dump")
 	run("pg_dump", "--format=custom", "--file", archive, source)
+	if status, _ = reminderRequest(t, base, "DELETE", "/api/v1/account", oldToken, `{"password":"Test-Only-Password-002"}`); status != 200 {
+		t.Fatal("delete after snapshot", status)
+	}
 	if _, err = db.Exec("CREATE DATABASE restored"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +113,77 @@ func TestBackupRestore(t *testing.T) {
 	if _, err = db.ExecContext(ctx, restoreCleanup); err == nil {
 		t.Fatal("unguarded cleanup")
 	}
-	if _, err = restored.ExecContext(ctx, "SET LOCAL cu.restore_target='restored';"+restoreCleanup); err != nil {
+	manifest := func() (string, string) {
+		t.Helper()
+		tx, e := db.BeginTx(ctx, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback()
+		if _, e = tx.ExecContext(ctx, restoreAccounts); e != nil {
+			t.Fatal(e)
+		}
+		var active, fingerprint string
+		if e = tx.QueryRowContext(ctx, "SELECT id, fingerprint FROM restored_accounts").Scan(&active, &fingerprint); e != nil || active != u.ID {
+			t.Fatal("source manifest", e)
+		}
+		return active, fingerprint
+	}
+	active, fingerprint := manifest()
+	cleanup := func(deleted, digest string) error {
+		tx, e := restored.BeginTx(ctx, nil)
+		if e != nil {
+			return e
+		}
+		defer tx.Rollback()
+		if _, e = tx.ExecContext(ctx, `SET LOCAL cu.restore_target='restored';
+			CREATE TEMP TABLE confirmed_deletions(id uuid PRIMARY KEY) ON COMMIT DROP;
+			CREATE TEMP TABLE active_accounts(id uuid PRIMARY KEY, fingerprint text NOT NULL) ON COMMIT DROP;
+			`+restoreAccounts); e != nil {
+			return e
+		}
+		if deleted != "" {
+			if _, e = tx.ExecContext(ctx, "INSERT INTO confirmed_deletions VALUES ($1)", deleted); e != nil {
+				return e
+			}
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT INTO active_accounts VALUES ($1,$2)", active, digest); e != nil {
+			return e
+		}
+		if _, e = tx.ExecContext(ctx, restoreCleanup); e != nil {
+			return e
+		}
+		return tx.Commit()
+	}
+	if cleanup("", fingerprint) == nil || cleanup(u.ID, fingerprint) == nil {
+		t.Fatal("unverified restore accepted")
+	}
+	if status, _ = reminderRequest(t, base, "POST", "/api/v1/auth/password", token, `{"password":"Test-Only-Password-001","newPassword":"Test-Only-Password-003"}`); status != 200 {
+		t.Fatal("rotate after snapshot", status)
+	}
+	_, fingerprint = manifest()
+	if cleanup(removed.ID, fingerprint) == nil {
+		t.Fatal("stale password accepted")
+	}
+	var n int
+	if err = restored.QueryRow("SELECT count(*) FROM users").Scan(&n); err != nil || n != 2 {
+		t.Fatal("failed cleanup did not roll back", err)
+	}
+	// Replay the verified rotation on the isolated copy before retrying.
+	var currentHash string
+	if err = db.QueryRow("SELECT password_hash FROM users WHERE id=$1", u.ID).Scan(&currentHash); err != nil {
 		t.Fatal(err)
+	}
+	if _, err = restored.Exec("UPDATE users SET password_hash=$1 WHERE id=$2", currentHash, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = cleanup(removed.ID, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"financial_states", "ai_chats", "sessions"} {
+		if err = restored.QueryRow("SELECT count(*) FROM "+table+" WHERE user_id=$1", removed.ID).Scan(&n); err != nil || n != 0 {
+			t.Fatal(table, err)
+		}
 	}
 	for _, table := range []string{"financial_states", "financial_journal", "ledger_pairs", "ledger_checkpoint", "ai_chats", "mcp_write_receipts", "reminders", "reminder_requests"} {
 		query := "SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t))::text FROM " + table + " t WHERE user_id=$1"

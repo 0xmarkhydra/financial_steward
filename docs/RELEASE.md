@@ -23,24 +23,43 @@
 - [x] PostgreSQL tách hai tài khoản: sổ, nhật ký, kiểm tra tiết kiệm và lịch sử chat (`TestBookAccountIsolation`, `TestChatOwnerAndDeletion`). Kiểm tra cả yêu cầu ghi sổ có mã chủ khác phiên.
 - [x] Thử PostgreSQL cục bộ: ghi khoản vay, thanh toán, ảnh, chat, lời nhắc, đối chiếu sổ và thử lại yêu cầu đã lưu sau khôi phục. Chạy trong `backend/`: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./... -count=1`. Cần `postgres`, `pg_dump` và `pg_restore` cùng phiên bản. `TestBackupRestore` chỉ dùng dữ liệu giả, không kết nối Railway.
 - [ ] Thử khôi phục bản sao Railway vào môi trường cô lập, kiểm tra lịch lưu, độ trễ và chứng cứ xóa. Ngày 19/12/2026 kiểm tra thấy một bản ngày 12/12/2026, hết hạn 11/01/2027, không có lịch tự động.
-- [ ] Thiết kế quy trình xóa tài khoản và xóa dữ liệu lưu trong backup theo chính sách lưu trữ.
-- [ ] Công bố privacy policy có thể truy cập công khai. Bản nháp ở `docs/PRIVACY_POLICY_TEMPLATE.md` không được công bố khi chưa điền thông tin thật.
-- [ ] Quy trình khắc phục sự cố, kiểm toán và ứng phó rò rỉ dữ liệu.
+- [x] Xử lý yêu cầu xóa và chặn khôi phục tài khoản đã xóa, mật khẩu cũ: xem bên dưới. Đã thử trên PostgreSQL cô lập, chưa thử với bản sao Railway.
+- [x] Chính sách và [hướng dẫn xóa tài khoản](https://quan-gia.codelocal.cloud/help.html#delete) truy cập công khai; [quyền riêng tư](https://quan-gia.codelocal.cloud/help.html#privacy) cùng trang.
+- [x] Quy trình ứng phó, đối chiếu và khôi phục bên dưới. Cần diễn tập với người vận hành trước khi mở rộng.
 - [ ] Đánh giá pháp lý về bảo vệ dữ liệu cá nhân tại Việt Nam trước khi tiếp nhận dữ liệu thật.
+
+### Xóa tài khoản và xử lý sự cố
+
+1. Xóa trong app yêu cầu phiên hợp lệ và xác thực lại. Nếu nhận yêu cầu qua hỗ trợ, không xóa chỉ dựa trên địa chỉ gửi thư; hướng dẫn đăng nhập và xác nhận trong Cài đặt. Trường hợp mất quyền truy cập chuyển cho người chịu trách nhiệm xác minh. Không nhận mật khẩu, OTP hay chứng từ ngân hàng qua email.
+2. Sau khi xóa, kiểm tra mất truy cập phiên và không còn tài khoản, sổ, chat, lời nhắc hoặc liên kết thiết bị theo UUID cũ. Không dùng email để nhận diện tài khoản cần loại khi phục hồi: người dùng có thể đăng ký lại. Ghi thời điểm UTC, người xử lý, số lượng và kết quả trong biên bản hạn chế quyền; không ghi nội dung sổ, thông tin đăng nhập hay dữ liệu liên hệ.
+3. Kiểm kê từng bản sao cũ, bản xuất tạm và bản sao phục hồi. Ghi mã bản sao và ngày hết hạn thực tế của nhà cung cấp; cô lập, không đưa lại vào sử dụng trước bước đối chiếu. Xác minh bản cũ đã hết hạn, dọn bản tạm và lưu kết quả. Nếu không xác định được hạn hoặc vẫn còn sau hạn, chuyển người quản trị xử lý, không xác nhận đã xóa khỏi mọi bản sao.
+4. Nếu nghi rò rỉ: cô lập đường truy cập, dừng tác vụ phát thông báo, thu hồi các phiên và khóa bị ảnh hưởng; giữ chứng cứ tối thiểu trong kho hạn chế quyền. Xác định phạm vi, thời điểm, loại dữ liệu và số người bị ảnh hưởng. Chuyển người phụ trách pháp lý đánh giá nghĩa vụ và hạn thông báo. Chỉ mở lại sau khi vá nguyên nhân, kiểm thử phân quyền, kiểm tra phiên cũ bị từ chối và đối chiếu dữ liệu. Ghi người chịu trách nhiệm, mốc rà soát tiếp theo và hạn hủy chứng cứ.
 
 ### Phục hồi PostgreSQL khi có sự cố
 
 1. Dừng ghi, cô lập bản phục hồi khỏi API công khai, dịch vụ gửi thư và thông báo. Ghi nhận mốc sao lưu UTC, phiên bản PostgreSQL, bản phát hành và các giao dịch phát sinh sau mốc. Không ghi đè nguồn. Với tệp dump định dạng custom, dùng `pg_restore --single-transaction --no-owner --no-privileges` vào DB mới trống. Với bản sao volume, chỉ khôi phục sang volume khác.
-2. Chạy migration trên bản cô lập. Trước khi mở API, dùng psql với `ON_ERROR_STOP=1` tại thư mục gốc, xác minh máy chủ và tên DB. Chỉ đặt `cu.restore_target` bằng tên đích đã đối chiếu độc lập. Ví dụ cho DB thử tên `restored`:
+2. Chạy migration trên bản cô lập. Dùng `psql -X -v ON_ERROR_STOP=1` từ gốc dự án, thư mục làm việc bảo mật với `umask 077`, không đưa tệp xuất vào Git hay log. Trên **nguồn hiện hành đã dừng ghi**, xuất UUID và dấu đối chiếu (không xuất email hay mật khẩu). Nếu nguồn không còn tin cậy, không lấy danh sách từ chính bản sao cũ; giữ đích cô lập đến khi có chứng cứ độc lập.
+
+   ```sql
+   \i backend/cmd/server/restore_accounts.sql
+   \copy (SELECT * FROM pg_temp.restored_accounts) TO '/secure/active.csv' CSV
+   ```
+
+3. Xác minh riêng các UUID đã bị xóa sau mốc sao lưu, tạo `/secure/deleted.csv` một UUID mỗi dòng, không tiêu đề, tệp rỗng nếu không có. Đối chiếu số dòng với nguồn. Áp dụng lại đăng ký mới và thay đổi đăng nhập đã xác minh bằng quy trình chuyển dữ liệu bảo mật. Trên **đích cô lập**, kiểm tra máy chủ và tên DB độc lập; ví dụ tên `restored`. Không dùng lệnh dưới đây trên nguồn đang hoạt động.
 
    ```sql
    BEGIN;
    SET LOCAL cu.restore_target = 'restored';
+   CREATE TEMP TABLE confirmed_deletions(id uuid PRIMARY KEY) ON COMMIT DROP;
+   CREATE TEMP TABLE active_accounts(id uuid PRIMARY KEY, fingerprint text NOT NULL) ON COMMIT DROP;
+   \copy pg_temp.active_accounts FROM '/secure/active.csv' CSV
+   \copy pg_temp.confirmed_deletions FROM '/secure/deleted.csv' CSV
+   \i backend/cmd/server/restore_accounts.sql
    \i backend/cmd/server/restore_cleanup.sql
    COMMIT;
    ```
 
-3. Script thu hồi phiên, quyền OAuth, mã email và đăng ký push. Không khôi phục mật khẩu cũ hay tài khoản đã xóa: đối chiếu thay đổi sau bản sao với nguồn tin cậy độc lập, áp dụng lại các thao tác xóa và thay đổi thông tin đăng nhập. Nếu không xác định được, giữ bản phục hồi cô lập. Không gửi lại thông báo đã phát.
+   Chỉ UUID trong danh sách xóa đã xác minh bị loại. Nếu thiếu/thừa người dùng hoặc lệch mật khẩu, email, trạng thái xác minh hay định danh Apple/Google, giao dịch bị hủy. Khi khớp, script thu hồi phiên, quyền OAuth, mã email, bộ đếm và đăng ký push. Đóng phiên psql, hủy hai tệp tạm sau đối chiếu. Không gửi lại thông báo đã phát.
 4. Đối chiếu revision, số dư, gốc/lãi/phí, nhật ký, chat, lịch nhắc và biên nhận chống ghi trùng với nguồn. Chỉ chuyển kết nối khi khớp, đã xử lý giao dịch sau mốc và kiểm tra đăng nhập lại. Ghi thời gian phục hồi, dữ liệu thiếu nếu có và hạn xóa bản tạm; không chép dữ liệu cá nhân vào biên bản.
 
 ## Code Push cho Cú (từ 1.0.0+33)

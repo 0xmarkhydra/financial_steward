@@ -266,7 +266,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 		}
 		var ready bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM financial_states s
- JOIN spend_index i USING(user_id) WHERE s.user_id=$1 AND i.revision=s.revision AND i.path_version=1)`, owner).Scan(&ready)
+ JOIN spend_index i USING(user_id) WHERE s.user_id=$1 AND i.revision=s.revision AND i.path_version=2)`, owner).Scan(&ready)
 		if err != nil || !ready {
 			tx.Rollback()
 			if err != nil {

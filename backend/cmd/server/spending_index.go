@@ -53,6 +53,22 @@ func spendPath(category string) []string {
 			continue
 		}
 		branch := []string{node}
+		// Older flat labels can include a purpose after a known category.
+		// Keep the original leaf searchable; explicit paths take precedence.
+		if !strings.Contains(category, ">") && spendParents[node] == "" {
+			for prefix := node; ; {
+				i := strings.LastIndexByte(prefix, ' ')
+				if i < 0 {
+					break
+				}
+				prefix = prefix[:i]
+				if key := categoryKey(prefix); spendParents[key] != "" {
+					node = key
+					branch = []string{node, branch[0]}
+					break
+				}
+			}
+		}
 		for parent := spendParents[node]; parent != ""; parent = spendParents[parent] {
 			branch = append([]string{parent}, branch...)
 		}
@@ -92,8 +108,8 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision,path_version) VALUES($1,$2,1)
- ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,path_version=1`, owner, rev); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision,path_version) VALUES($1,$2,2)
+ ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,path_version=2`, owner, rev); err != nil {
 		return err
 	}
 	var up []spendItem
@@ -141,7 +157,7 @@ func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	if err := tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1 FOR UPDATE", owner).Scan(&rev); err != nil {
 		return err
 	}
-	err := tx.QueryRowContext(ctx, "SELECT (SELECT revision FROM spend_index WHERE user_id=$1 AND path_version=1)", owner).Scan(&indexed)
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT revision FROM spend_index WHERE user_id=$1 AND path_version=2)", owner).Scan(&indexed)
 	if err != nil || indexed.Valid && indexed.Int64 == rev {
 		return err
 	}
@@ -270,7 +286,7 @@ func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, err
 // total immediately without re-arming an already delivered warning.
 func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time, added []finance.Transaction) ([]cardRow, error) {
 	var indexed int64
-	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=1 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
+	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=2 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The compact append path requires a current index. A missing index
 		// therefore always has the complete after image available.

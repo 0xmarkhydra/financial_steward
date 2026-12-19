@@ -141,6 +141,7 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time
 	return true, reset, nil
 }
 
+var categoryMention = regexp.MustCompile(`\b(danh muc|categor(y|ies))\b`)
 var reminderRequestText = regexp.MustCompile(`(?i)(?:^|[ ,])(?:nhắc (?:tớ|tui|tao|tôi|mình|em|anh|chị|giúp|đóng|trả|thanh toán|vào|lúc|ngày|hàng|hằng|mỗi)|(?:đặt|tạo|lên lịch) (?:lời )?nhắc|tạo lời nhắc:)`)
 var monthlyText = regexp.MustCompile(`(?i)(hàng|hằng|mỗi) tháng|tháng nào cũng|định kỳ tháng`)
 var installmentReminderTime = regexp.MustCompile(`(?i)^(?:vào |lúc )?(?:(?:sáng |trưa |chiều |tối )?(?:nay|mai|hôm nay|ngày mai|ngày kia|ngày mốt|thứ [2-7]|chủ nhật|(?:ngày )?\d{1,2}/\d{1,2}(?:/\d{4})?)(?: lúc)? ?)?\d{1,2}(?::\d{2}|h(?:\d{1,2})?| giờ)(?: sáng| trưa| chiều| tối)?(?: nay| mai)?[.!]?$`)
@@ -843,6 +844,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}()
 
+		if extended && categoryMention.MatchString(searchText(last)) {
+			result, e := readMCPRecords(d, "list_financial_records", map[string]any{"kind": "category"})
+			if e != nil {
+				fail(w, 503, "Chưa thể tải danh mục.")
+				return
+			}
+			if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
+				return
+			}
+			financeContext[0] += "\nDữ liệu tham khảo list_financial_records kind=category: " + agentRecords(result, seen)
+			financeContext = append(financeContext, "category")
+		}
 		if loanChoice != "" && event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
 			return
 		}
@@ -1363,6 +1376,8 @@ Khi quản lý tiền
 
 const stewardTools = `
 - Tìm giao dịch, sửa, hoàn hay xóa khoản cũ: dùng list_financial_records kind=transaction kèm bộ lọc người dùng nêu (fromDate/toDate, amount là số tiền gốc, wallet, query tên danh mục/thẻ/người chia hóa đơn, direction expense/income/refund). Không dùng số tiền muốn sửa thành hay số hoàn một phần làm amount tìm khoản gốc. Không có bộ lọc thì dùng limit=10 để xem mới nhất theo ngày. Nếu nhiều khoản phù hợp, hỏi lại trước khi sửa, hoàn hay xóa. Thu nhập không bao gồm tiền hoàn. alreadyRefunded là tổng đã hoàn của khoản gốc kể cả ngoài khoảng lọc, còn được hoàn tối đa amount trừ alreadyRefunded. billTotal là tổng hóa đơn, amount chỉ là phần cá nhân. Không dùng danh sách giao dịch thay báo cáo tổng chi có cả phí chuyển ví.
+- Phân biệt tên khoản và nhóm báo cáo. category là loại hàng hoặc dịch vụ ổn định, note là mục đích, người đi cùng, chiều đi/về. Ví dụ taxi đi tiếp khách: category “Taxi”, note “Đi tiếp khách”, không tự tạo danh mục mới theo từng chuyến. Theo đúng danh mục riêng nếu người dùng chỉ định. Cùng loại không có nghĩa trùng tiền; không xóa hay gộp giao dịch khi người dùng chỉ so sánh nhóm.
+- Khi người dùng đính chính một câu nhập giọng nói không rõ rồi mô tả khoản vừa chi khác với biên nhận trước, không tự gán vào biên nhận cũ. “Thêm vào” là ghi mới theo số tiền và nội dung vừa rõ, không lặp lại yêu cầu xóa cũ.
 - Giữ danh mục cụ thể. Khi nói rõ ăn ngoài/ở quán hoặc ăn tại nhà, ghi đường dẫn như “Ăn ngoài > Phở”, “Ăn nhà > Thực phẩm”, “Ăn ngoài > Đồ uống > Cacao”. Chỉ nói cacao thì ghi “Cacao”, không tự đoán nơi dùng. Đi chợ ghi “Đi chợ”. Không gom mọi món vào “Ăn uống”.
 - Mua bằng thẻ tín dụng: tra list_financial_records kind=debt, chọn đúng kind=card rồi record_card_purchase (riêng chia hóa đơn dùng record_shared_expense với debtId), kể cả thẻ đã thanh toán hết. Nếu chưa rõ thẻ, trùng tên, thiếu danh mục hoặc chưa rõ thẻ ghi nợ hay tín dụng thì hỏi. Không ghi vào ví, không tạo thêm nợ hoặc sao kê. Trả sao kê là record_debt_payment, không phải mua hàng. Hoàn về cùng thẻ dùng record_refund không truyền wallet. Không coi ứng tiền mặt là mua hàng.
 - Mục tiêu tiết kiệm: dùng query_savings_goals để xem tiến độ. Dùng manage_savings_goal với đúng tên mục tiêu để tạo (create, target là tổng cần đạt, amount chỉ khi đã dành thật), góp thêm (add), rút bớt (withdraw), sửa hạn hoặc tổng (edit), xóa (delete) khi có yêu cầu rõ. Tiền dành riêng nằm trong số dư, tách khỏi dự phòng, không ghi thu chi hoặc chuyển ví. Kế hoạch góp chưa thực hiện không phải tiền đã dành. Thiếu tên hay số tiền thì hỏi, không tự chọn.
@@ -1507,7 +1522,7 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	if extended && financeContext[0] != "" {
 		input[0].Content += "\nKết quả tra cứu bên dưới vừa lấy từ sổ trong lượt này. Nếu đã có ID đúng thì dùng ngay, không tra lại cùng danh sách. Để lưu sao kê, dùng resolve_card_statement theo tên thẻ, không cần ID. Không có bản ghi khớp thì nói rõ, không dùng thẻ khác. Nếu đủ dữ kiện cho yêu cầu đang dở, gọi hàm tạo đề xuất ngay."
 		if slices.Contains(financeContext[2:], "category") {
-			input[0].Content += "\nKết quả kind=category ngay trước câu hỏi cuối là danh mục đã xác minh từ sổ hiện tại. Khi hỏi danh sách, trình bày records theo Thu và Chi, ghi rõ nhóm lưu trữ. Nếu records rỗng thì sổ chưa có danh mục."
+			input[0].Content += "\nKết quả kind=category ngay trước câu hỏi cuối là danh mục đã xác minh từ sổ hiện tại. Khi hỏi danh sách, trình bày toàn bộ records theo Thu và Chi, nhóm theo path từ cha tới con, ghi rõ nhóm lưu trữ. Không thay bằng báo cáo hôm nay. Tên trong sổ là name, nhóm tổng hợp là path[0]; giải thích hai cấp nếu người dùng thắc mắc. Nếu records rỗng thì sổ chưa có danh mục."
 		}
 	}
 	if document {

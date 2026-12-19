@@ -469,6 +469,30 @@ func TestFullTransactionSearch(t *testing.T) {
 	}
 }
 
+func TestCategoryReportKeepsTripsSeparate(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "expense", Category: "Taxi tiếp khách", Amount: 250000},
+		{Type: "expense", Category: "Taxi", Amount: 130000},
+		{Type: "expense", Category: "Trà sữa", Amount: 60000},
+	}
+	totals := map[string]float64{}
+	for _, row := range d.Transactions {
+		totals[spendPath(row.Category)[0]] += row.Amount
+	}
+	if totals["đi lại"] != 380000 || totals["ăn uống"] != 60000 || len(categoryCatalog(d)) != 3 {
+		t.Fatal(totals, categoryCatalog(d))
+	}
+	for _, row := range categoryCatalog(d) {
+		if row.Name == "Taxi tiếp khách" && strings.Join(row.Path, "/") != "Đi lại/Taxi/Taxi tiếp khách" {
+			t.Fatal(row)
+		}
+	}
+	if spendPath("Công việc > Taxi tiếp khách")[0] != "công việc" {
+		t.Fatal("overrode explicit parent")
+	}
+}
+
 func TestCategoryCreation(t *testing.T) {
 	d := finance.Empty()
 	args := map[string]any{"operation": "create", "kind": "expense", "fromCategory": "Gia đình > Học đàn"}

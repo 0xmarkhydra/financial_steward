@@ -53,7 +53,7 @@ func installmentQuote(args map[string]any) (summary, question string) {
 		return "", "Mỗi kỳ bạn trả cố định bao nhiêu, gồm cả gốc và lãi? Mức tối thiểu có thể khác số thực trả."
 	}
 	if count < 1 || count > 600 || count != float64(int(count)) {
-		return "", "Để tính lãi suất (%/năm), bạn còn bao nhiêu kỳ phải trả, tính cả kỳ cuối?"
+		return "", countPrompt
 	}
 	if !different {
 		last = payment
@@ -539,7 +539,10 @@ func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessag
 const feeInclusionPrompt = "đã nằm trong số tiền bạn vừa nêu hay phải trả thêm? Nhắn “đã gồm” hoặc “trả thêm”."
 const feePrompt = "Để tách riêng lãi suất (%/năm), tổng phí và bảo hiểm trong các kỳ này là bao nhiêu? Nếu không có, bạn nói “không phí” nhé."
 const quotePrompt = "Bạn còn mấy kỳ, trả cố định bao nhiêu mỗi kỳ và có phí hay bảo hiểm không?"
+const countPrompt = "Để tính lãi suất (%/năm), bạn còn bao nhiêu kỳ phải trả, tính cả kỳ cuối?"
 
+var bareCount = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
+var quoteWords = strings.NewReplacer("thang", "tháng", "ky", "kỳ", "trieu", "triệu", "moi ", "mỗi ", "tra ", "trả ", "khong ", "không ", "phi", "phí", "cuoi ", "cuối ", "tong ", "tổng ")
 var quoteCount = regexp.MustCompile(`^(?:còn )?([0-9]{1,3}) (?:kỳ|tháng)(?: bằng nhau)?$`)
 var quotePayment = regexp.MustCompile(`^(?:mỗi (?:kỳ|tháng) |trả đều |(?:trả )?cố định )?(.+?)(?:/(?:tháng|kỳ)| mỗi (?:tháng|kỳ)| cả gốc và lãi)?$`)
 
@@ -577,7 +580,7 @@ func quoteField(part string, askingFees bool) (string, float64, bool) {
 // The mobile debt card pre-fills this request. Its name is a lookup key,
 // never a source of principal or permission to update a debt.
 var savedQuote = regexp.MustCompile(`^tính lãi và %/năm cho khoản (.{1,100}) đã lưu[.] còn(?: (.*))?$`)
-var monthlyTerms = regexp.MustCompile(`^([0-9]{1,3} (?:tháng|kỳ))[,;]? mỗi (?:tháng|kỳ) (?:trả )?(.+?)(?:[,;]? (không phí|không có phí))?$`)
+var monthlyTerms = regexp.MustCompile(`^([0-9]{1,3} (?:tháng|kỳ)),? mỗi (?:tháng|kỳ) (?:trả )?(.+?)(?:,? (ko phí|không phí|không có phí))?$`)
 
 func cardQuote(d finance.Data, match []string, selection, rest []aiMessage) string {
 	rows := namedDebts(currentDebts(d, time.Now().In(spendZone).Format(time.DateOnly)), spendKey(match[1]), false)
@@ -644,6 +647,9 @@ func quoteFollowUp(d finance.Data, turns []aiMessage) string {
 }
 
 func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string) string {
+	if len(turns)%2 != 0 {
+		return ""
+	}
 	for i := 0; i < len(turns); i += 2 {
 		if turns[i].Role != "assistant" || turns[i].Content != reply || turns[i+1].Role != "user" || strings.ContainsAny(turns[i+1].Content, "?？") {
 			return ""
@@ -660,6 +666,10 @@ func continueQuote(turns []aiMessage, args map[string]any, prefix, reply string)
 			}
 		} else {
 			askingFees := strings.HasSuffix(reply, feePrompt)
+			answer = quoteWords.Replace(strings.ReplaceAll(answer, "; ", ", "))
+			if strings.HasSuffix(reply, countPrompt) && bareCount.MatchString(answer) {
+				answer += " kỳ"
+			}
 			if m := monthlyTerms.FindStringSubmatch(answer); !askingFees && m != nil {
 				answer = m[1] + ", " + m[2]
 				if m[3] != "" {

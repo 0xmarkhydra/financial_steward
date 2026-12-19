@@ -59,6 +59,22 @@ func TestQuoteFollowUp(t *testing.T) {
 		t.Fatal(got)
 	}
 	ask := func(text string) string { return quoteFollowUp(d, append(begin, aiMessage{"user", text})) }
+	countQuestion := ask("2tr/tháng")
+	for _, answer := range []string{"30", "30 kỳ", "30 thang"} {
+		next := []aiMessage{begin[0], begin[1], {"user", "2tr/tháng"}, {"assistant", countQuestion}, {"user", answer}}
+		got := quoteFollowUp(d, next)
+		if !strings.HasSuffix(got, feePrompt) || !strings.Contains(got, "14,63%/năm") {
+			t.Fatal(answer, got)
+		}
+	}
+	for _, answer := range []string{"30 ky, 2 trieu/thang, khong phi", "30 tháng; mỗi tháng 2 triệu; không phí", "30 ky moi ky tra 2tr ko phi"} {
+		if got := ask(answer); !strings.Contains(got, "Lãi suất ≈ 14,63%/năm") {
+			t.Fatal(answer, got)
+		}
+	}
+	if got := ask("30 kỳ, 2,5tr/tháng, không phí"); !strings.Contains(got, "Lãi còn lại: 25.000.000 ₫") {
+		t.Fatal(got)
+	}
 	if got := ask("Cố định 2 triệu cả gốc và lãi, còn 30 kỳ bằng nhau, tổng phí 1 triệu"); !strings.Contains(got, "Lãi còn lại: 9.000.000 ₫") {
 		t.Fatal(got)
 	}

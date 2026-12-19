@@ -1942,6 +1942,18 @@ extension Panels on Home {
     }
     final owed = total(shares.map((r) => numOf(r['amount'])));
     sheet('Xác nhận xóa', [
+      if (e.debt case final debt?) ...[
+        box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          txt(e.name, 16, ink, FontWeight.w600),
+          gap(6),
+          row(txt(localDate(e.day), 14, muted), fit(cash(-e.value), 19)),
+          gap(4),
+          txt(paymentParts(e), 13, muted),
+        ]), color: bg),
+        gap(),
+        txt('Dư nợ sau khi xóa: ${cash(numOf(debt["balance"]) + numOf(e.raw["principal"]))}', 15, ink, FontWeight.w600),
+        txt('Chỉ xóa lần trả trong sổ. Không hoàn tác giao dịch ngân hàng.', 13, muted),
+      ],
       if (e.loan case final loan?) ...[
         box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           txt('Lần thu từ ${loan["borrower"]}', 16, ink, FontWeight.w600),
@@ -1965,7 +1977,7 @@ extension Panels on Home {
         gap(8),
         txt('Phần của bạn', 13, muted),
       ],
-      if (e.loan == null) box(
+      if (e.loan == null && e.debt == null) box(
         Row(
           children: [
             transactionIcon(e),
@@ -2022,6 +2034,10 @@ extension Panels on Home {
                       throw 'Giao dịch đã thay đổi.';
                     if (shares.isNotEmpty) {
                       (data['receivables'] as List).removeWhere((r) => r['billId'] == e.raw['id']);
+                    }
+                    if (e.debt case final debt?) {
+                      final current = paymentOwner(data, debt);
+                      current['balance'] = numOf(current['balance']) + numOf(e.raw['principal']);
                     }
                     if (e.onCard) adjustPurchase(data, e.raw, e.value - owed);
                     rows.removeAt(index);
@@ -2080,6 +2096,11 @@ extension Panels on Home {
                 fit(signed(e.value), 30, e.value > 0 ? incomeColor : red),
               if (e.onCard)
                 txt('${paymentSource(e.raw)} · Tiền mặt không đổi', 13, muted),
+              if (e.debt case final debt?) ...[
+                txt(paymentParts(e), 14, muted),
+                gap(6),
+                rateBadge(debt),
+              ],
               if (e.kind == 'receipts' && numOf(e.raw['interest']) > 0)
                 fit('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 14, muted),
               gap(6),
@@ -2133,6 +2154,9 @@ extension Panels on Home {
         }),
       if (e.kind == 'transactions' && e.raw['type'] == 'expense' && !b.demo)
         refundAction(e),
+      if (e.debt case final debt?)
+        action('Sửa lần trả', Icons.edit_outlined, () => debtPayment(debt, old: e.raw),
+            'Dư nợ hiện tại ${cash(numOf(debt["balance"]))}'),
       if (e.loan case final loan?)
         action('Sửa lần thu', Icons.edit_outlined, () => loanReceipt(loan, old: e.raw),
             'Khoản ngày ${localDate(loan["date"])}'),
@@ -2168,9 +2192,9 @@ extension Panels on Home {
             }
           }));
         }),
-      if (editable || e.transfer || e.loan != null)
+      if (editable || e.transfer || e.loan != null || e.debt != null)
         action(
-          e.loan != null ? 'Xóa lần thu' : shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
+          e.debt != null ? 'Xóa lần trả' : e.loan != null ? 'Xóa lần thu' : shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
           Icons.delete_outline,
           () => confirmDeletion(e),
         ),
@@ -2599,17 +2623,17 @@ extension Panels on Home {
       for (final x in ordered) ...[
         tap(debtTile(x, next[x['id']]), () {
           close();
-          if (b.demo || x['kind'] == 'card') {
+          if (x['kind'] == 'card') {
             manage('debts', x);
             return;
           }
-          sheet(x['name'], [
+          sheet('Chi tiết khoản nợ', [
             debtTile(x, next[x['id']], detail: true),
-            if (needsRate(x))
+            if (!b.demo && needsRate(x))
               action('Tính lãi và %/năm', Icons.chat_bubble_outline,
                   () => askRate(x),
                   'Cho Cú biết số kỳ, tiền trả cố định và phí.'),
-            action(
+            if (!b.demo && numOf(x['balance']) > 0) action(
               'Ghi trả nợ với Cú',
               Icons.auto_awesome,
               () => startTool('record_debt_payment', x),
@@ -2619,6 +2643,7 @@ extension Panels on Home {
               Icons.edit_outlined,
               () => manage('debts', x),
             ),
+            ...paymentHistory(x),
           ]);
         }),
         gap(10),
@@ -3155,43 +3180,57 @@ extension Panels on Home {
     );
   }
 
-  void recordCardPayment(J x, J statement, {required bool rollover}) {
+  J paymentOwner(J data, J debt) {
+    final current = list(data, 'debts').where((x) => x['id'] == debt['id']).firstOrNull;
+    if (current == null || jsonEncode(current) != jsonEncode(debt)) {
+      throw 'Khoản nợ đã thay đổi. Bạn chọn lại nhé.';
+    }
+    return current;
+  }
+
+  void debtPayment(J debt, {J? old, J? statement, bool rollover = false}) {
+    final generation = b.sessionGeneration, revision = b.revision;
+    final feeOnly = old == null ? rollover : old['cardMethod'] == 'rollover';
+    final card = debt['kind'] == 'card';
+    final label = old != null ? 'Sửa lần trả' : feeOnly ? 'Ghi phí đáo' : card ? 'Nạp thẻ' : 'Thanh toán';
     form(
-      rollover ? 'Ghi phí đáo · ${x["name"]}' : 'Nạp thẻ · ${x["name"]}',
-      rollover
-          ? {'fee': 'Phí dịch vụ đã trả'}
-          : {
-            'principal': 'Gốc theo phân bổ',
-            'interest': 'Lãi theo phân bổ',
-            'fee': 'Phí ngân hàng',
-          },
-      (v, t, d) {
-        if (iso(t).compareTo(iso(b.today)) > 0) {
-          throw 'Ngày thực trả không được ở tương lai.';
-        }
-        final debt = list(d, 'debts').firstWhere((y) => y['id'] == x['id']);
-        final principal = rollover ? 0 : numOf(v['principal']);
-        final interest = rollover ? 0 : numOf(v['interest']);
-        final fee = numOf(v['fee']);
-        if (principal > numOf(debt['balance']) ||
-            principal + interest + fee <= 0) {
-          throw 'Kiểm tra số tiền và phân bổ.';
-        }
-        debt['balance'] = numOf(debt['balance']) - principal;
-        (d['payments'] ??= []).add({
-          'id': id(),
-          'debtId': x['id'],
-          'date': iso(t),
-          'period': statement['period'],
-          'cardMethod': rollover ? 'rollover' : 'minimum',
-          'principal': principal,
-          'interest': interest,
-          'fee': fee,
-          'note': '',
-        });
+      '$label · ${debt["name"]}',
+      {
+        if (!feeOnly) 'principal': card ? 'Gốc theo phân bổ' : 'Gốc',
+        if (!feeOnly && (debt['interestFree'] != true || numOf(old?['interest']) > 0))
+          'interest': card ? 'Lãi theo phân bổ' : 'Lãi',
+        'fee': feeOnly ? 'Phí dịch vụ đã trả' : 'Phí',
       },
-      initial: {'principal': 0, 'interest': 0, 'fee': 0},
-      start: b.today,
+      (v, t, data) {
+        if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Bạn chọn lại nhé.';
+        final current = paymentOwner(data, debt);
+        final date = iso(t);
+        if (date.compareTo(iso(b.today)) > 0 || date.compareTo(current['createdAt'] ?? '') < 0) {
+          throw 'Ngày trả phải từ ngày bắt đầu khoản nợ đến hôm nay.';
+        }
+        final principal = numOf(v['principal']), interest = numOf(v['interest']), fee = numOf(v['fee']);
+        final balance = numOf(current['balance']) + numOf(old?['principal']) - principal;
+        if (balance < 0 || principal + interest + fee == 0) throw 'Kiểm tra gốc, lãi và phí.';
+        if (current['interestFree'] == true && interest > 0) throw 'Khoản này không tính lãi.';
+        final values = {'date': date, 'principal': principal, 'interest': interest, 'fee': fee};
+        if (old == null) {
+          (data['payments'] ??= []).add({
+            ...values, 'id': id(), 'debtId': debt['id'], 'note': '',
+            if (statement != null) ...{
+              'period': statement['period'], 'cardMethod': feeOnly ? 'rollover' : 'minimum',
+            },
+          });
+        } else {
+          final row = list(data, 'payments').where((p) => p['id'] == old['id']).firstOrNull;
+          if (row == null || row['debtId'] != debt['id'] || jsonEncode(row) != jsonEncode(old)) {
+            throw 'Lần trả đã thay đổi. Bạn chọn lại nhé.';
+          }
+          row.addAll(values);
+        }
+        current['balance'] = balance;
+      },
+      initial: {'principal': old?['principal'] ?? (card ? 0 : ''), 'interest': old?['interest'] ?? 0, 'fee': old?['fee'] ?? 0},
+      start: old == null ? b.today : DateTime.parse(old['date']),
     );
   }
 
@@ -3307,11 +3346,11 @@ extension Panels on Home {
           editCardStatement(x, s);
         }),
         action('Ghi nạp thực tế vào ngân hàng', Icons.payment, () {
-          recordCardPayment(x, s, rollover: false);
+          debtPayment(x, statement: s);
         }),
         if (s['method'] == 'rollover')
           action('Ghi phí đáo đã trả', Icons.credit_card, () {
-            recordCardPayment(x, s, rollover: true);
+            debtPayment(x, statement: s, rollover: true);
           }),
       ],
       gap(),
@@ -3325,12 +3364,12 @@ extension Panels on Home {
         close();
         editCardStatement(x);
       }),
+      ...paymentHistory(x),
     ]);
   }
 
   void loanHistory(J loan) {
-    final receipts = list(loan, 'receipts').reversed.toList()
-      ..sort((a, b) => (b['date'] as String).compareTo(a['date']));
+    final receipts = list(loan, 'receipts').reversed;
     final remaining = left(loan);
     final shared = loan['billId'] != null;
     final interest = total(receipts.map((r) => numOf(r['interest'])));
@@ -3353,30 +3392,48 @@ extension Panels on Home {
         if (!b.demo) action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_loan_repayment', loan)),
         action('Nhập thủ công', Icons.edit_outlined, () => loanReceipt(loan)),
       ],
-      if (receipts.isNotEmpty) ...[
-        gap(8),
-        title('Lịch sử thu · ${receipts.length} lần'),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .4),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: receipts.length,
-            itemBuilder: (_, i) {
-              final e = loanReceiptEvent(loan, receipts[i]);
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: row(txt(localDate(e.day), 14), fit(signed(e.value), 15, incomeColor)),
-                subtitle: numOf(e.raw['interest']) > 0
-                    ? txt('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 12, muted)
-                    : null,
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showEvent(e),
-              );
-            },
-          ),
-        ),
-      ],
+      ...moneyHistory('thu', receipts.map((r) => loanReceiptEvent(loan, r)).toList()),
     ]);
+  }
+
+  String paymentParts(Event e) => [
+    if (e.raw['cardMethod'] == 'rollover') 'Phí đáo thẻ',
+    if (numOf(e.raw['principal']) > 0) 'Gốc ${cash(numOf(e.raw["principal"]))}',
+    if (numOf(e.raw['interest']) > 0) 'Lãi ${cash(numOf(e.raw["interest"]))}',
+    if (numOf(e.raw['fee']) > 0) 'Phí ${cash(numOf(e.raw["fee"]))}',
+    if ((e.raw['period'] ?? '') != '') 'Kỳ ${e.raw["period"].split("-").reversed.join("/")}',
+  ].join(' · ');
+
+  List<Widget> paymentHistory(J debt) => moneyHistory('trả', b.items('payments')
+      .where((p) => p['debtId'] == debt['id']).map((p) => debtPaymentEvent(debt, p)).toList());
+
+  List<Widget> moneyHistory(String kind, List<Event> rows) {
+    if (rows.isEmpty) return [];
+    rows.sort((a, b) => b.day.compareTo(a.day));
+    return [
+      gap(8),
+      title('Lịch sử $kind · ${rows.length} lần'),
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .4),
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: rows.length,
+          itemBuilder: (_, i) {
+            final e = rows[i];
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: row(txt(localDate(e.day), 14), fit(signed(e.value), 15, e.value < 0 ? red : incomeColor)),
+              subtitle: e.debt != null ? txt(paymentParts(e), 12, muted)
+                  : numOf(e.raw['interest']) > 0
+                      ? txt('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 12, muted)
+                      : null,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showEvent(e),
+            );
+          },
+        ),
+      ),
+    ];
   }
 
   J receiptOwner(J data, J loan) {
@@ -3425,26 +3482,7 @@ extension Panels on Home {
           manageCard(x);
           return;
         }
-        form(
-          'Thanh toán · ${x["name"]}',
-          {'principal': 'Gốc', 'interest': 'Lãi', 'fee': 'Phí'},
-          (v, t, d) {
-            final debt = item(d);
-            if (v['principal'] > debt['balance'] ||
-                v['principal'] + v['interest'] + v['fee'] == 0) {
-              throw 'Kiểm tra gốc, lãi và phí.';
-            }
-            debt['balance'] -= v['principal'];
-            (d['payments'] ??= []).add({
-              ...v,
-              'date': iso(t),
-              'id': id(),
-              'debtId': x['id'],
-              'note': '',
-            });
-          },
-          initial: {'interest': 0, 'fee': 0},
-        );
+        debtPayment(x);
       case 'receivables':
         loanReceipt(x);
       case 'phuongGroups':

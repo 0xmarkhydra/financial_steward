@@ -158,6 +158,94 @@ void main() {
     expect(total(events.map((e) => e.value)), -60000);
   });
 
+  testWidgets('Vay miễn lãi: giữ phí riêng, không cho sửa vượt dư gốc', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final b = h.b;
+    b.data['debts'] = [
+      {'id':'a','name':'An','kind':'personal','createdAt':iso(b.today),'dueDay':0,
+       'balance':100000,'original':500000,'interestFree':true,'repaymentType':'flexible'},
+    ];
+    b.data['payments'] = [
+      {'id':'p','debtId':'a','principal':400000,'fee':5000,'date':iso(b.today)},
+    ];
+    for (final principal in ['600000','500000']) {
+      h.showEvent(b.events(b.today).singleWhere((e) => e.kind=='payments'));
+      await t.pumpAndSettle();
+      expect(find.text('Không tính lãi · 0%/năm'),findsOneWidget);
+      await t.tap(find.text('Sửa lần trả'));
+      await t.pumpAndSettle();
+      expect(find.byType(TextFormField),findsNWidgets(2));
+      await t.enterText(find.byType(TextFormField).first,principal);
+      await t.ensureVisible(find.text('Lưu'));
+      await t.tap(find.text('Lưu'));
+      await t.pumpAndSettle();
+      expect(b.items('debts').single['balance'],principal=='600000'?100000:0);
+      expect(b.items('payments').single['fee'],5000);
+    }
+  });
+
+  testWidgets('Trả thẻ: sửa gốc, giữ kỳ và ví, xác nhận xóa chỉ hoàn gốc', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final button = find.text(label).last;
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+    }
+    await tap('Khám phá bằng dữ liệu mẫu');
+    final h = t.state<Home>(find.byType(Steward));
+    final b = h.b;
+    final date = iso(b.today);
+    b.data['debts'] = [
+      for (final id in ['a','b'])
+        {'id':id, 'name':'VPBank', 'kind':'card','dueDay':25,'createdAt':'2026-01-01','balance':4000000,'original':5000000,'apr':24},
+    ];
+    b.data['payments'] = [
+      for (final id in ['a','b'])
+        {'id':'p$id','debtId':id,'principal':1000000,'interest':50000,'fee':10000,'date':date,
+          'period':'2026-02','cardMethod':'minimum','wallet':'VCB','note':'Kỳ cũ'},
+      {'id':'fee','debtId':'b','principal':0,'interest':0,'fee':70000,'date':date,
+        'period':'2026-03','cardMethod':'rollover'},
+    ];
+    Event payment(String id) => b.events(b.today).singleWhere((e) => e.raw['id']==id);
+    h.showEvent(payment('pb'));
+    await t.pumpAndSettle();
+    expect(find.text('Trả thẻ · VPBank'), findsOneWidget);
+    expect(find.textContaining('Kỳ 02/2026'), findsOneWidget);
+    await tap('Sửa lần trả');
+    await t.enterText(find.byType(TextFormField).first, '1500000');
+    await tap('Lưu');
+    expect(b.items('debts').map((x) => x['balance']),[4000000,3500000]);
+    expect(payment('pb').value,-1560000);
+    expect(payment('pb').ledgerValue,-60000);
+    expect(payment('pb').raw,containsPair('period','2026-02'));
+    expect(payment('pb').raw,containsPair('wallet','VCB'));
+    expect(payment('pb').raw,containsPair('note','Kỳ cũ'));
+    for (final choice in ['Hủy','Xóa']) {
+      h.showEvent(payment('pb'));
+      await t.pumpAndSettle();
+      await tap('Xóa lần trả');
+      expect(find.textContaining('Dư nợ sau khi xóa: 5.000.000'), findsOneWidget);
+      expect(b.items('payments').length,3);
+      await tap(choice);
+    }
+    expect(b.items('debts').map((x) => x['balance']),[4000000,5000000]);
+    expect(b.items('payments').map((x) => x['id']),['pa','fee']);
+    h.showEvent(payment('fee'));
+    await t.pumpAndSettle();
+    await tap('Sửa lần trả');
+    expect(find.byType(TextFormField),findsOneWidget);
+    await t.enterText(find.byType(TextFormField), '85000');
+    await tap('Lưu');
+    expect(payment('fee').value,-85000);
+    expect(b.items('debts').last['balance'],5000000);
+  });
+
   testWidgets('Sửa lần thu đúng khoản, giữ ví và chỉ xóa khi xác nhận', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();

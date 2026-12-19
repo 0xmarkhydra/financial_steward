@@ -1609,7 +1609,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     e.transfer
                         ? e.value == 0 ? 'Chuyển nội bộ' : 'Phí ${cash(-e.value)}'
                         : e.done
-                        ? e.cardPayment ? 'Trả thẻ · Không tính lại gốc vào chi' : paymentSource(e.raw) ?? 'Đã xong'
+                        ? e.cardPayment
+                            ? e.raw['cardMethod'] == 'rollover' ? 'Không giảm dư nợ' : 'Không tính lại gốc vào chi'
+                            : paymentSource(e.raw) ?? 'Đã xong'
                         : positive
                         ? 'Chờ thu'
                         : 'Cần trả',

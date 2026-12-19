@@ -133,8 +133,16 @@ Event loanReceiptEvent(J loan, J r) => Event(
     r['date'], '${loan["borrower"]} trả', numOf(r['amount']) + numOf(r['interest']),
     true, 'receipts', r, loan: loan);
 
+Event debtPaymentEvent(J? debt, J payment) {
+  final type = payment['cardMethod'] == 'rollover' ? 'Phí đáo thẻ'
+      : debt?['kind'] == 'card' ? 'Trả thẻ' : 'Trả nợ';
+  return Event(payment['date'], debt?['name'] == null ? type : '$type · ${debt!["name"]}',
+      -numOf(payment['principal']) - numOf(payment['interest']) - numOf(payment['fee']),
+      true, 'payments', payment, debt: debt);
+}
+
 class Event {
-  final J? loan;
+  final J? loan, debt;
   final String day, name, kind;
   final int value;
   final bool done;
@@ -142,7 +150,7 @@ class Event {
   bool get transfer => kind == 'transfers';
   bool get onCard => done && (kind == 'transactions' || kind == 'receivables') && raw['cardId'] != null;
   int get cashValue => onCard ? 0 : value;
-  final bool cardPayment;
+  bool get cardPayment => debt?['kind'] == 'card';
   int get ledgerValue {
     if (done && kind == 'receivables') return 0;
     if (kind == 'receipts') return numOf(raw['interest']);
@@ -151,7 +159,7 @@ class Event {
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
   int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
   String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.cardPayment = false, this.loan});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan});
 }
 
 class SessionApiError implements Exception {
@@ -1101,7 +1109,7 @@ class Book {
 
   List<Event> events(DateTime month) {
     final out = <Event>[];
-    final cards = items('debts').where((d) => d['kind'] == 'card').map((d) => d['id']).toSet();
+    final debts = {for (final d in items('debts')) d['id']: d};
     void add(
       J x,
       String type,
@@ -1110,8 +1118,7 @@ class Book {
       int value, [
       bool done = true,
     ]) {
-      if (value != 0) out.add(Event(day, name, value, done, type, x,
-          cardPayment: type == 'payments' && cards.contains(x['debtId'])));
+      if (value != 0) out.add(Event(day, name, value, done, type, x));
     }
 
     for (final x in items('transfers')) {
@@ -1137,13 +1144,7 @@ class Book {
       );
     }
     for (final x in items('payments')) {
-      add(
-        x,
-        'payments',
-        'Trả nợ',
-        x['date'],
-        -numOf(x['principal']) - numOf(x['interest']) - numOf(x['fee']),
-      );
+      out.add(debtPaymentEvent(debts[x['debtId']], x));
     }
     for (final x in items('phuongEntries')) {
       final payout = x['kind'] == 'payout';

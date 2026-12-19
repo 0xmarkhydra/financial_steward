@@ -4,6 +4,12 @@
 
 Tab **Lịch tài chính** trong sidebar, thanh điều hướng điện thoại và liên kết nhanh từ màn Tổng quan. Lịch tháng hiển thị theo **ngày lịch tại thiết bị**, bắt đầu từ thứ Hai; khi bấm một ngày, bảng bên phải (hoặc phía dưới trên mobile) hiển thị nghĩa vụ, dự kiến thu và các giao dịch thực tế.
 
+### Lần trả nợ và thẻ trên Flutter
+
+- Lịch hiển thị tên nợ, phân biệt trả nợ, trả thẻ và phí đáo thẻ. Mở từng lần từ lịch hoặc mục Nợ. Hiện lãi suất năm của khoản nợ, ngày thực trả, kỳ đã chọn, phần gốc, lãi và phí.
+- Khi sửa: dư mới bằng dư hiện tại cộng gốc cũ trừ gốc mới; giữ ID, ví, kỳ, phương thức thẻ và ghi chú. Xóa phải xác nhận và chỉ cộng lại gốc. Phí đáo không trừ gốc hoặc mức tối thiểu. Khoản miễn lãi vẫn có thể có phí.
+- Kiểm thử: `flutter test --no-pub test/widget_test.dart`, gồm hai thẻ trùng tên, sửa phí đáo, hủy xóa, xác nhận xóa và tất toán khoản miễn lãi.
+
 ### Lần thu khoản cho vay trên Flutter
 
 - Mở từ lịch hoặc mục Cho vay. Lịch sử theo ngày mới nhất, hiện gốc còn lại, gốc đã thu, lãi đã thu và hạn. Chỉ lãi là thu nhập; tiền về ví gồm gốc và lãi.

@@ -290,15 +290,23 @@ func selectedDebt(rows []finance.Debt, messages []aiMessage, question string) *f
 	if len(rows) < 2 || len(rows) > 8 || n < 2 || messages[n-2].Role != "assistant" || messages[n-2].Content != debtChoices(rows, question) {
 		return nil
 	}
-	match := debtChoiceNumber.FindStringSubmatch(normalizedQuestion(messages[n-1].Content))
-	if match == nil {
+	index := choiceIndex(messages[n-1].Content, len(rows))
+	if index < 0 {
 		return nil
+	}
+	return &rows[index]
+}
+
+func choiceIndex(text string, count int) int {
+	match := debtChoiceNumber.FindStringSubmatch(normalizedQuestion(text))
+	if match == nil {
+		return -1
 	}
 	index, _ := strconv.Atoi(match[1])
-	if index < 1 || index > len(rows) {
-		return nil
+	if index < 1 || index > count {
+		return -1
 	}
-	return &rows[index-1]
+	return index - 1
 }
 
 func interestReply(d finance.Data, name string, rateOnly bool, turns ...aiMessage) string {

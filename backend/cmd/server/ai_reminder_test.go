@@ -358,6 +358,47 @@ func TestNamedRepaymentChat(t *testing.T) {
 		}
 	}
 }
+func TestIncomingLoanChoice(t *testing.T) {
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{
+		{ID: "a", Borrower: "Tú", Date: "2026-01-01", Amount: 3e6, Receipts: []finance.LoanReceipt{{ID: "prior", Date: "2026-01-03", Amount: 1e6, Interest: 5e4}}},
+		{ID: "b", Borrower: "Tú", Date: "2026-02-05", Amount: 4e6},
+		{ID: "later", Borrower: "Tú", Date: "2099-01-01", Amount: 6e6},
+	}
+	const today = "2026-12-19"
+	messages := []aiMessage{{"user", "Tú vừa trả cho tôi 1 triệu gốc và 50k lãi"}}
+	l, prompt := repaymentSelection(d, messages, today)
+	if l != nil || !strings.Contains(prompt, "2. Cho vay") || !strings.Contains(prompt, "Còn 2.000.000 ₫") || !strings.Contains(prompt, "Lãi đã thu 50.000 ₫") || strings.Contains(prompt, "2099") {
+		t.Fatal(prompt)
+	}
+	messages = append(messages, aiMessage{"assistant", prompt}, aiMessage{"user", "khoản 3"})
+	if l, q := repaymentSelection(d, messages, today); l != nil || q != prompt {
+		t.Fatal(l, q)
+	}
+	messages[2].Content = "khoản 2"
+	if l, q := repaymentSelection(d, messages, today); l == nil || l.ID != "b" || q != "" {
+		t.Fatal(l, q)
+	}
+	rev := int64(1)
+	call := aiCall{Name: "record_loan_repayment", target: "b", revision: &rev, Arguments: `{"amount":1000000,"interest":50000}`}
+	a := server{aiKey: "test"}
+	d.Receivables = d.Receivables[:2]
+	result, err := a.runAITool(nil, session{}, d, messages, nil, call, nil, "")
+	if err != nil || result.Action == nil || result.Action.Args["loanId"] != "b" || !strings.Contains(strings.Join(result.Action.Preview, " "), "3.000.000 ₫") || len(d.Receivables[1].Receipts) != 0 {
+		t.Fatal(result, err)
+	}
+	call.target = ""
+	call.Arguments = `{"loanId":"a","amount":1000000,"interest":50000}`
+	if reply, err := a.runAITool(nil, session{}, d, messages, nil, call, nil, ""); err != nil || reply.Action != nil || reply.Message != prompt {
+		t.Fatal(reply, err)
+	}
+	messages[2].Content = "2"
+	d.Receivables[1].Amount = 5e6
+	if l, q := repaymentSelection(d, messages, today); l != nil || !strings.Contains(q, "thay đổi") {
+		t.Fatal(l, q)
+	}
+}
+
 func TestChatMCPConfirm(t *testing.T) {
 	base, url := reminderTestServer(t)
 	status, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"mcp-chat@example.invalid","password":"test-only-password-123!"}`)

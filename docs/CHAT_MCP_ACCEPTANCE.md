@@ -57,7 +57,7 @@ Test thêm/sửa/xóa/undo bằng tiếng Việt nhiều lượt; hai giao dịc
 
 ### Tra khoản phải thu
 
-- “Ai còn nợ mình?” liệt kê các khoản còn gốc, gồm cả phần chia hóa đơn chưa hoàn lại. “An còn nợ tôi bao nhiêu?” cộng các khoản cùng tên chính xác, tách theo ngày, hiện gốc đã thu và lãi riêng. Tối đa 12 dòng, tổng tính đủ các khoản. Không dùng tên trùng để tự chọn khoản khi ghi.
+- “Ai còn nợ mình?” liệt kê các khoản còn gốc, gồm cả phần chia hóa đơn chưa hoàn lại. “An còn nợ tôi bao nhiêu?” cộng các khoản cùng tên chính xác, tách theo ngày, hiện gốc đã thu và lãi riêng. Tối đa 12 dòng, tổng tính đủ các khoản. Không dùng tên trùng để tự chọn khoản khi ghi. “Tú trả tôi 1 triệu gốc và 50k lãi” cho chọn tối đa 10 khoản theo ngày, gốc ban đầu, số còn lại, lãi đã thu và loại (cho vay hoặc chia hóa đơn). “Khoản 2” chỉ có hiệu lực với danh sách vừa hiển thị. Không tách khoản thu thành giao dịch thu thứ hai. Nếu trùng thông tin hoặc sổ đã thay đổi, yêu cầu chọn lại trong Cho vay.
 - `list_financial_records(kind=receivable)`: `principalRemaining`, `principalReceived`, `interestReceived` tính đến `asOf`. Tổng quan tháng tính từ ngày 1 đến hôm nay theo giờ Việt Nam, không cộng giao dịch trong tương lai. Ngày hẹn không phải ngày thu tiền.
 
 ### Kiểm tra lần trả nợ

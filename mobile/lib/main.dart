@@ -2696,7 +2696,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         clearEntry();
         entryScope = (
           tool: tool,
-          paymentRevision: tool == 'record_debt_payment' ? b.revision : null,
+          paymentRevision: tool == 'record_debt_payment' || tool == 'record_loan_repayment' ? b.revision : null,
           id: target?['id'] as String?,
           name: (target?['name'] ?? target?['borrower']) as String?,
         );
@@ -4305,9 +4305,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {
               entryScope = scope;
             } else if (scope == null && file == null && photo == null && result['continueEntry'] == true) {
-              if (result['paymentChoice'] case {'id': String id, 'label': String label, 'revision': int revision}
+              final incoming = result['loanChoice'] != null;
+              if (result[incoming ? 'loanChoice' : 'paymentChoice'] case {'id': String id, 'label': String label, 'revision': int revision}
                   when id.isNotEmpty && label.isNotEmpty && revision >= 0) {
-                entryScope = (tool: 'record_debt_payment', id: id, name: label, paymentRevision: revision);
+                entryScope = (
+                  tool: incoming ? 'record_loan_repayment' : 'record_debt_payment',
+                  id: id, name: label, paymentRevision: revision,
+                );
               }
             }
             if (photo != null) {

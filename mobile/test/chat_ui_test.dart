@@ -783,8 +783,9 @@ void main() {
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client: MockClient((r) async {
         requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
-        if (requests.length == 1 || requests.length == 3) {
+        if (requests.length == 1 || requests.length == 3 || requests.length == 5) {
           return http.Response(jsonEncode({'continueEntry':true,
+            if (requests.length == 5) 'loanChoice': {'id':'loan','label':'Tú · 2026-01-01','revision':8},
             if (requests.length == 3) 'paymentChoice': {'id':'abc','label':'Shinhan · Khoản 2','revision':7},
             'proposal':{
               'message':'Cho Cú biết phần lãi và phí nhé.','title':'','dueAt':'','timeZone':'',
@@ -848,6 +849,20 @@ void main() {
     expect(requests.last['entryTool'],'record_debt_payment');
     await t.tap(find.text('Hủy'));
     await t.pumpAndSettle();
+
+    home.message.text='Tú trả mình 1 triệu tiền vay';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(home.entryScope?.tool,'record_loan_repayment');
+    expect(home.entryScope?.id,'loan');
+    expect(home.entryScope?.paymentRevision,8);
+    home.message.text='Hủy đi';
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(home.entryScope,isNull);
+    expect(requests,hasLength(5));
   });
   testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

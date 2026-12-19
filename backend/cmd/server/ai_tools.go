@@ -235,26 +235,82 @@ var debtSettlement = regexp.MustCompile(`(?:^| )(?:trả (?:tiền )?(?:nợ|g�
 
 var unclearSplit = regexp.MustCompile(`(?:chưa|không|ko) (?:biết|rõ|nhớ|tách|phân biệt)(?: [^ ,.!?]+){0,5} (?:gốc|lãi|phí)(?: |$|[,.:])`)
 
-var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:tôi|mình|tớ|em) [0-9]`)
+var namedRepayment = regexp.MustCompile(`^(?:(?:hôm nay|hôm qua|nay) )?([\p{L}\p{M} ]{1,80}?) (?:(?:vừa|đã|mới) )?trả (?:lại )?(?:cho )?(?:tôi|mình|tớ|em) [0-9]`)
 
-// Resolve only explicit incoming repayments. The model still parses the split
-// and the user reviews the proposed receipt before any money moves.
-func repaymentCandidates(d finance.Data, text string) []finance.Receivable {
-	if strings.Contains(text, "?") {
-		return nil
-	}
-	q := normalizedQuestion(text)
-	match := namedRepayment.FindStringSubmatch(q)
-	if match == nil || (!strings.Contains(q, "gốc") && !strings.Contains(q, "lãi") && !strings.Contains(q, "vay")) {
-		return nil
-	}
+const collectLoan = "Bạn đang thu khoản nào của "
+
+func loansFor(d finance.Data, name, today string) []finance.Receivable {
 	var loans []finance.Receivable
+	name = spendKey(name)
 	for _, l := range d.Receivables {
-		if normalizedQuestion(l.Borrower) == match[1] {
+		if l.Date <= today && spendKey(l.Borrower) == name {
 			loans = append(loans, l)
 		}
 	}
 	return loans
+}
+
+func loanChoices(loans []finance.Receivable, today string) string {
+	if len(loans) > 10 {
+		return "Có hơn 10 khoản cùng tên. Bạn mở mục Cho vay và chọn đúng khoản cần thu nhé."
+	}
+	lines := []string{collectLoan + loans[0].Borrower + "?"}
+	shown := map[string]bool{}
+	for i, l := range loans {
+		progress := loanProgress(l, today)
+		kind := "Cho vay"
+		if l.BillID != "" {
+			kind = "Chia hóa đơn"
+		}
+		line := fmt.Sprintf("%s · %s · Gốc %s · Còn %s", kind, l.Date, vnd(l.Amount), vnd(progress.Remaining))
+		if l.DueDate != "" {
+			line += " · Hạn " + l.DueDate
+		}
+		if progress.Interest > 0 {
+			line += " · Lãi đã thu " + vnd(progress.Interest)
+		}
+		if shown[line] {
+			return "Chưa phân biệt được bạn đang thu khoản nào. Bạn mở mục Cho vay để đối chiếu lịch sử và chọn đúng khoản nhé."
+		}
+		shown[line] = true
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, line))
+	}
+	return strings.Join(lines, "\n\n") + "\n\nNhắn số thứ tự, ví dụ “khoản 2”."
+}
+
+// Bind a number only to the unchanged list on the preceding turn.
+func repaymentSelection(d finance.Data, messages []aiMessage, today string) (*finance.Receivable, string) {
+	n := len(messages)
+	last := messages[n-1].Content
+	if strings.ContainsAny(last, "?？") {
+		return nil, ""
+	}
+	if n >= 3 && messages[n-2].Role == "assistant" && strings.HasPrefix(messages[n-2].Content, collectLoan) && debtChoiceNumber.MatchString(normalizedQuestion(last)) {
+		prompt := messages[n-2].Content
+		name, _, _ := strings.Cut(strings.TrimPrefix(prompt, collectLoan), "?")
+		rows := loansFor(d, name, today)
+		if len(rows) < 2 || loanChoices(rows, today) != prompt {
+			return nil, "Danh sách khoản phải thu đã thay đổi. Bạn kiểm tra lại trong mục Cho vay nhé."
+		}
+		i := choiceIndex(last, len(rows))
+		if i < 0 {
+			return nil, prompt
+		}
+		return &rows[i], ""
+	}
+	q := normalizedQuestion(last)
+	match := namedRepayment.FindStringSubmatch(q)
+	if match == nil || (!strings.Contains(q, "gốc") && !strings.Contains(q, "lãi") && !strings.Contains(q, "vay") && !strings.Contains(q, "nợ")) {
+		return nil, ""
+	}
+	rows := loansFor(d, match[1], today)
+	if len(rows) > 1 {
+		return nil, loanChoices(rows, today)
+	}
+	if len(rows) == 1 {
+		return &rows[0], ""
+	}
+	return nil, ""
 }
 
 func normalizedQuestion(s string) string {
@@ -730,6 +786,9 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 				left -= r.Amount
 			}
 			interest, _ := args["interest"].(float64)
+			if tool == "record_loan_repayment" && l.BillID != "" && interest > 0 {
+				return "Đây là phần chia hóa đơn. Bạn muốn thu lại tiền hóa đơn hay ghi tiền lãi của khoản cho vay khác?"
+			}
 			if left == 0 && !(tool == "record_loan_repayment" && amount == 0 && interest > 0) {
 				return l.Borrower + " đã trả hết gốc khoản này. Bạn đang nói đến khoản khác hay tiền lãi?"
 			}
@@ -879,6 +938,16 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		args = withExpenseDefaults(prefs, call.Name, args, today)
+		if call.Name == "record_loan_repayment" && call.target == "" {
+			for _, l := range d.Receivables {
+				if l.ID == args["loanId"] {
+					if rows := loansFor(d, l.Borrower, today); len(rows) > 1 {
+						return aiProposal{Message: loanChoices(rows, today)}, nil
+					}
+					break
+				}
+			}
+		}
 		if call.Name == "record_debt_payment" && call.target == "" {
 			for _, debt := range d.Debts {
 				if debt.ID == args["debtId"] {
@@ -902,6 +971,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		before := d
 		if call.Name == "correct_transaction" {
 			d.Transactions = slices.Clone(d.Transactions)
+		}
+		if call.Name == "correct_transaction" || call.Name == "record_loan_repayment" {
 			d.Receivables = slices.Clone(d.Receivables)
 		}
 		if call.Name == "update_debt" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
@@ -928,6 +999,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if loan, ok := record.(finance.Receivable); ok && call.Name == "record_loan_repayment" {
+			args["date"] = loan.Receipts[len(loan.Receipts)-1].Date
+			if call.target != "" {
+				action.Preview = append(action.Preview, loan.Borrower+" · "+loan.Date+" · Gốc ban đầu "+vnd(loan.Amount))
+			}
+			action.Preview = append(action.Preview, "Gốc còn phải thu sau lần này: "+vnd(loanProgress(loan, today).Remaining))
+		}
 		if payment, ok := record.(finance.Payment); ok && call.Name == "record_debt_payment" {
 			args["principal"], args["interest"], args["fee"] = payment.Principal, payment.Interest, payment.Fee
 			args["date"] = payment.Date

@@ -314,6 +314,47 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			financeContext[0] = "Khoản đã chọn không tính lãi. Trừ phí được nêu rõ, còn lại là gốc."
 		}
 	}
+	var loanChoice string
+	if input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat" && input.Agent && input.EntryTool == "" && !document && (namedRepayment.MatchString(normalizedQuestion(last)) || debtChoiceNumber.MatchString(normalizedQuestion(last))) {
+		if !loadBook() {
+			return
+		}
+		l, prompt := repaymentSelection(d, input.Messages, sentAt.In(spendZone).Format(time.DateOnly))
+		if prompt != "" {
+			finish(aiProposal{Message: prompt}, false)
+			return
+		}
+		if l != nil {
+			input.EntryTool, input.Target = "record_loan_repayment", l.ID
+			financeContext = []string{"", "mcp", input.EntryTool}
+			loanChoice = l.Borrower + " · " + l.Date
+			// Only send the original receipt request to the model, never amounts from the choice list.
+			for n := len(input.Messages); n >= 3 && strings.HasPrefix(input.Messages[n-2].Content, collectLoan) && debtChoiceNumber.MatchString(normalizedQuestion(input.Messages[n-1].Content)); n -= 2 {
+				input.Messages = input.Messages[:n-2]
+			}
+		}
+	}
+	if input.EntryTool == "record_loan_repayment" {
+		if !loadBook() {
+			return
+		}
+		if input.Revision != nil && *input.Revision != revision {
+			finish(aiProposal{Message: "Sổ đã thay đổi. Bạn kiểm tra lại trong mục Cho vay trước khi ghi tiếp nhé."}, false)
+			return
+		}
+		found := false
+		for _, l := range d.Receivables {
+			if l.ID == input.Target {
+				financeContext[0] = "Còn phải thu gốc: " + vnd(loanProgress(l, sentAt.In(spendZone).Format(time.DateOnly)).Remaining)
+				found = true
+				break
+			}
+		}
+		if !found {
+			finish(aiProposal{Message: "Không còn khoản này trong sổ. Bạn chọn lại trong mục Cho vay nhé."}, false)
+			return
+		}
+	}
 	if input.EntryTool == "record_refund" {
 		if !loadBook() {
 			return
@@ -635,26 +676,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					memory += "\n" + string(raw)
 				}
 			}
-			loans := repaymentCandidates(d, last)
-			if len(loans) > 0 {
-				if len(loans) > 1 {
-					message := "Có nhiều khoản cho " + loans[0].Borrower + " vay. Bạn đang thu khoản nào?"
-					for _, l := range loans[:min(4, len(loans))] {
-						message += "\n- " + l.Date + " · " + vnd(l.Amount)
-					}
-					finish(aiProposal{Message: message}, false)
-					return
-				}
-				l := loans[0]
-				input.EntryTool, input.Target = "record_loan_repayment", l.ID
-				financeContext = []string{"Còn phải thu gốc: ", "mcp", input.EntryTool}
-				left := l.Amount
-				for _, p := range l.Receipts {
-					left -= p.Amount
-				}
-				seen[l.ID] = l.Borrower + " · " + l.Date + " · Còn phải thu " + vnd(left)
-				financeContext[0] += vnd(left)
-			}
 			var debts []map[string]any
 			paid := paymentsByDebt(d.Payments)
 			for _, v := range d.Debts {
@@ -713,7 +734,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}()
 
-		if extended && input.EntryTool == "record_loan_repayment" && event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
+		if loanChoice != "" && event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
 			return
 		}
 		proposal, err = aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, memory, input.Images, financeContext...)
@@ -763,7 +784,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		proposal.call.target = input.Target
-		if input.EntryTool == "record_debt_payment" || input.EntryTool == "record_refund" || input.EntryTool == "record_card_purchase" || input.EntryTool == "record_shared_expense" {
+		if input.EntryTool == "record_debt_payment" || input.EntryTool == "record_loan_repayment" || input.EntryTool == "record_refund" || input.EntryTool == "record_card_purchase" || input.EntryTool == "record_shared_expense" {
 			proposal.call.revision = &revision
 		}
 		if input.EntryTool == "correct_transaction" || input.EntryTool == "set_wallet_balance" {
@@ -1015,6 +1036,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if input.EntryTool != "" && proposal.Action == nil && proposal.Title == "" {
 		// A selected form stays open across clarification turns, even without punctuation.
 		result["continueEntry"] = true
+		if loanChoice != "" {
+			result["loanChoice"] = map[string]any{"id": input.Target, "label": loanChoice, "revision": revision}
+		}
 		if paymentChoice != "" {
 			result["paymentChoice"] = map[string]any{"id": input.Target, "label": paymentChoice, "revision": revision}
 		}

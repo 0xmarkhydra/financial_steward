@@ -174,22 +174,24 @@ func reminderThread(messages []aiMessage) (active, monthly bool) {
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
 	sentAt := time.Now()
 	var input struct {
-		MonthlyReminders bool        `json:"monthlyReminders"`
-		LastReceiptID    string      `json:"lastReceiptId"`
-		CheckIn          string      `json:"checkIn"`
-		Agent            bool        `json:"agent"`
-		Images           [][]byte    `json:"images"`
-		Document         string      `json:"document"`
-		Revision         *int64      `json:"revision"`
-		EntryTool        string      `json:"entryTool"`
-		Target           string      `json:"targetId"`
-		ToolEvents       bool        `json:"toolEvents"`
-		Conversation     *string     `json:"conversationId"`
-		Consent          bool        `json:"consent"`
-		Provider         *string     `json:"provider"`
-		Messages         []aiMessage `json:"messages"`
-		Owner            string      `json:"owner"`
-		Mode             string      `json:"mode"`
+		Photo            *pendingPhoto `json:"pendingPhoto"`
+		Batch            *pendingBatch `json:"pendingBatch"`
+		MonthlyReminders bool          `json:"monthlyReminders"`
+		LastReceiptID    string        `json:"lastReceiptId"`
+		CheckIn          string        `json:"checkIn"`
+		Agent            bool          `json:"agent"`
+		Images           [][]byte      `json:"images"`
+		Document         string        `json:"document"`
+		Revision         *int64        `json:"revision"`
+		EntryTool        string        `json:"entryTool"`
+		Target           string        `json:"targetId"`
+		ToolEvents       bool          `json:"toolEvents"`
+		Conversation     *string       `json:"conversationId"`
+		Consent          bool          `json:"consent"`
+		Provider         *string       `json:"provider"`
+		Messages         []aiMessage   `json:"messages"`
+		Owner            string        `json:"owner"`
+		Mode             string        `json:"mode"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -224,6 +226,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		return
 	}
 	document := input.Document != ""
+	if input.Photo != nil || input.Batch != nil {
+		if !input.Agent || input.Mode != "chat" || document || input.EntryTool != "" || input.Revision == nil ||
+			input.Photo != nil && (input.Batch != nil || !validDraftDate(input.Photo.Date) || input.Photo.Amount <= 0 || input.Photo.Amount > 9e15) ||
+			input.Batch != nil && !input.Batch.valid() {
+			fail(w, 400, "Khoản đang chờ không hợp lệ.")
+			return
+		}
+	}
 	if len(input.Images) > 0 && (!document || !validChatImages(input.Images)) {
 		fail(w, 400, "Ảnh không hợp lệ hoặc quá lớn.")
 		return
@@ -652,6 +662,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var err error
 	completed := false
 	var proposal aiProposal
+	resolved := ""
 	var report *financeCard
 	var memory string
 	seen := map[string]string{}
@@ -712,6 +723,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if extended {
 			if !loadBook() {
 				return
+			}
+			if input.Photo != nil {
+				financeContext = append(financeContext, "pendingPhoto")
+				if input.Photo.Outgoing {
+					memory += "\n" + `{"pendingPhoto":"outgoing"}`
+				} else {
+					memory += "\n" + `{"pendingPhoto":"unknown"}`
+				}
+			}
+			if input.Batch != nil {
+				financeContext = append(financeContext, "pendingBatch")
+				row := input.Batch.Missing
+				raw, _ := json.Marshal(map[string]any{"pendingBatch": map[string]any{"category": row.Category, "suggestedVND": row.Amount}})
+				memory += "\n" + string(raw)
 			}
 			if card := latest.Card; card != nil && input.CheckIn == "" && input.LastReceiptID != "" &&
 				card.ID == input.LastReceiptID && card.Version == 1 && card.Type == "transaction" && card.Amount != nil &&
@@ -840,6 +865,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			if proposal.call.Name == "get_financial_summary" {
 				financeContext[0] += "\n" + aiFinanceSummary(d, time.Now())
+			}
+		}
+		if strings.HasPrefix(proposal.call.Name, "photo_") || proposal.call.Name == "complete_expenses" {
+			name := proposal.call.Name
+			if !extended || input.Revision == nil || *input.Revision != revision || !resolvePending(proposal.call, input.Photo, input.Batch, last) {
+				proposal = aiProposal{Message: "Thông tin chưa khớp với khoản đang chờ. Cú chưa ghi sổ. Bạn kiểm tra lại giúp nhé."}
+				break
+			}
+			if name == "complete_expenses" {
+				resolved = "batch"
+			} else {
+				resolved = "photo"
 			}
 		}
 		if extended && (save || proposal.call.Name == "set_current_balance") {
@@ -1225,6 +1262,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	completed = err == nil
 	result := map[string]any{"proposal": proposal}
+	if resolved != "" && proposal.Action != nil {
+		result["resolvedPending"] = resolved
+	}
 	if input.EntryTool != "" && proposal.Action == nil && proposal.Title == "" {
 		// A selected form stays open across clarification turns, even without punctuation.
 		result["continueEntry"] = true
@@ -1429,6 +1469,12 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	prompt += "\nGiờ Việt Nam hiện tại: " + time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.RFC3339)
 	if emit == nil {
 		prompt += "\nNếu không gọi hàm, chỉ trả JSON gồm bốn chuỗi message, title, dueAt, timeZone. Chỉ điền ba trường cuối cho lần nhắc đầu tiên khi đủ nội dung, ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh); còn lại để rỗng."
+	}
+	if extended && slices.Contains(financeContext[2:], "pendingPhoto") {
+		prompt += "\nẢnh chờ chỉ là ngữ cảnh tùy chọn. Cú vừa hỏi khoản trên ảnh dùng vào việc gì. Nếu người dùng trả lời mục đích, bắt buộc gọi photo_record_transaction, photo_record_transfer hoặc photo_record_shared_expense; máy chủ tự điền ngày và tiền. Nếu chưa rõ thì hỏi lại. Không dùng ảnh cho câu hỏi, lời chào, lệnh sửa, khoản chi mới có số tiền riêng hay chủ đề khác. Khi đổi chủ đề dùng công cụ thường."
+	}
+	if extended && slices.Contains(financeContext[2:], "pendingBatch") {
+		prompt += "\nCú vừa hỏi số tiền cho danh mục pendingBatch.category trong nhóm chi đang chờ. Khi trả lời câu đó, chỉ gọi complete_expenses. suggestedVND=0 nghĩa là chưa biết, phải hỏi số tiền. Khi đổi chủ đề, bỏ qua nhóm chờ."
 	}
 	if extended && slices.Contains(financeContext[2:], "paymentCheck") {
 		prompt += "\nCâu hỏi thanh toán vừa hiện có ưu tiên cao hơn lịch sử trước đó. Nếu đang trả lời câu này, gọi list_upcoming_payments với paymentStatus: paid (đã trả), partial (mới trả một phần), unpaid (chưa trả), unsure (không nhớ) hoặc amount_only (chỉ nêu con số). Với paid hoặc partial, dùng question hỏi đúng phần thiếu (ngày chuyển, số thực trả, lãi và phí nếu áp dụng); không hỏi lại dữ kiện đã nói, không hỏi lãi khi miễn lãi. Không ghi giao dịch, đổi số dư hay tự lấy tiền theo lịch làm số thực trả. Nếu người dùng đưa đầy đủ chi tiết thanh toán thực tế hoặc chuyển chủ đề, xử lý đúng yêu cầu mới."

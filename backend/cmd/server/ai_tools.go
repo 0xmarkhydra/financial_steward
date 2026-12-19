@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -76,6 +77,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				}}},
 			map[string]any{"name": "query_balance", "description": "Read the current total cash balance from the ledger, not a wallet, income, net worth or spending allowance.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "set_current_balance", "description": "Set total cash only when the user explicitly declares the present total across all wallets and bank accounts. Never a wallet, expense, or remaining debt.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "minimum": 0}}, "required": []string{"amount"}, "additionalProperties": false}})
+	}
+	if extended && slices.Contains(lookedUp, "pendingBatch") {
+		available = append(available, map[string]any{"name": "complete_expenses", "description": "Only when the user answers the pending batch. Supply amount in VND for the missing expense OR acceptSuggested=true only on explicit agreement to the suggested amount. Never both. Never use for a new expense, refusal, question or complaint.", "inputSchema": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"amount": map[string]any{"type": "integer", "minimum": 1}, "acceptSuggested": map[string]any{"type": "boolean"}}}})
 	}
 	for _, raw := range available {
 		tool := raw.(map[string]any)
@@ -181,6 +185,19 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			} else {
 				batch["type"] = "function"
 				tools = append(tools, batch)
+			}
+		}
+		if extended && slices.Contains(lookedUp, "pendingPhoto") && (name == "record_transaction" || name == "record_transfer" || name == "record_shared_expense") {
+			fields := maps.Clone(schema["properties"].(map[string]any))
+			delete(fields, "date")
+			delete(fields, "amount")
+			required := slices.DeleteFunc(slices.Clone(schema["required"].([]string)), func(k string) bool { return k == "date" || k == "amount" })
+			photo := map[string]any{"name": "photo_" + name, "description": "Only if replying to the pending screenshot. Date and amount supplied by server. " + tool["description"].(string), "parameters": map[string]any{"type": "object", "properties": fields, "required": required, "additionalProperties": false}, "strict": false}
+			if chat {
+				tools = append(tools, map[string]any{"type": "function", "function": photo})
+			} else {
+				photo["type"] = "function"
+				tools = append(tools, photo)
 			}
 		}
 		f := map[string]any{"name": name, "description": tool["description"], "parameters": schema, "strict": false}

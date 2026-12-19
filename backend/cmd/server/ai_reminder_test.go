@@ -784,6 +784,12 @@ func TestChatMCPConfirm(t *testing.T) {
 		last := body.Input[len(body.Input)-1].Content
 		tool, args := "list_upcoming_payments", "{}"
 		switch last {
+		case "tiền sửa xe cho mẹ":
+			tool, args = "photo_record_transaction", `{"type":"expense","category":"Sửa xe"}`
+		case "vé đó hết 25k", "vé đó hết 50k":
+			tool, args = "complete_expenses", `{"amount":25000}`
+		case "chuẩn luôn":
+			tool, args = "complete_expenses", `{"acceptSuggested":true}`
 		case "tiền vẫn nằm trong túi chưa chuyển được bác ơi", "rồi", "chưa":
 			args = `{"paymentStatus":"unpaid"}`
 		case "2tr":
@@ -808,6 +814,28 @@ func TestChatMCPConfirm(t *testing.T) {
 	var rev int64
 	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
 		t.Fatal(err)
+	}
+	pending := func(text string, photo, batch any, version int64) string {
+		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": version, "consent": true, "pendingPhoto": photo, "pendingBatch": batch, "messages": []aiMessage{{"user", text}}})
+		return string(post("chat", string(msg), 200))
+	}
+	day := time.Now().In(spendZone).Format(time.DateOnly)
+	photo := pendingPhoto{87500, day, true}
+	if raw := pending("tiền sửa xe cho mẹ", photo, nil, rev); !strings.Contains(raw, `"resolvedPending":"photo"`) || !strings.Contains(raw, `"amount":87500`) || !strings.Contains(raw, day) {
+		t.Fatal(raw)
+	}
+	batch := pendingBatch{Known: []draftExpense{{Category: "Cơm", Amount: 35000, Date: day}}, Missing: draftExpense{Category: "Vé", Date: day}}
+	if raw := pending("vé đó hết 25k", nil, batch, rev); !strings.Contains(raw, `"resolvedPending":"batch"`) || !strings.Contains(raw, `"amount":25000`) || !strings.Contains(raw, `"amount":35000`) {
+		t.Fatal(raw)
+	}
+	for _, raw := range []string{pending("vé đó hết 50k", nil, batch, rev), pending("chuẩn luôn", nil, batch, rev), pending("tiền sửa xe cho mẹ", photo, nil, rev-1), pending("hôm nay chi bao nhiêu", photo, nil, rev)} {
+		if strings.Contains(raw, `"action":`) || strings.Contains(raw, "resolvedPending") {
+			t.Fatal(raw)
+		}
+	}
+	batch.Missing.Amount = 20000
+	if raw := pending("chuẩn luôn", nil, batch, rev); !strings.Contains(raw, `"amount":20000`) {
+		t.Fatal(raw)
 	}
 	// The app displayed a local reminder after an older balance question.
 	// A short payment reply must never replace the account balance.

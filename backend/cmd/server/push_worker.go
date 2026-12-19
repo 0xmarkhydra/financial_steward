@@ -117,7 +117,8 @@ func (a *server) remotePush(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		_, err := tx.ExecContext(ctx, `WITH pending AS (UPDATE push_challenges SET proof_hash='' WHERE session_hash=$1)
+		_, err := tx.ExecContext(ctx, `WITH pending AS (UPDATE push_challenges SET proof_hash='' WHERE session_hash=$1),
+    revoked AS (DELETE FROM push_recovery WHERE session_hash=$1)
     DELETE FROM push_devices WHERE session_hash=$1 AND user_id=$2 AND remote_since IS NOT NULL`, s.hash, s.user.ID)
 		if err != nil || tx.Commit() != nil {
 			fail(w, 503, "Chưa tắt được thông báo từ máy chủ.")
@@ -135,6 +136,7 @@ func (a *server) remotePush(w http.ResponseWriter, r *http.Request, s session) {
 		Environment   string `json:"environment"`
 		Proof         string `json:"proof"`
 		LocalDisabled bool   `json:"localDisabled"`
+		Renew         bool   `json:"renew"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -143,6 +145,25 @@ func (a *server) remotePush(w http.ResponseWriter, r *http.Request, s session) {
 	if _, err := hex.DecodeString(in.Token); err != nil || len(in.Token) < 32 || len(in.Token) > 512 || in.Environment != a.push.environment {
 		fail(w, 400, "Thiết bị không hợp lệ.")
 		return
+	}
+	if in.Renew {
+		var current, allowed bool
+		err = tx.QueryRowContext(ctx, `SELECT
+			EXISTS(SELECT 1 FROM push_devices WHERE session_hash=$1 AND remote_since IS NOT NULL AND token=$2 AND environment=$3),
+			EXISTS(SELECT 1 FROM push_devices WHERE session_hash=$1 AND remote_since IS NOT NULL)
+			OR EXISTS(SELECT 1 FROM push_recovery WHERE session_hash=$1)`, s.hash, in.Token, in.Environment).Scan(&current, &allowed)
+		if err != nil {
+			fail(w, 503, "Chưa kiểm tra được thiết bị.")
+			return
+		}
+		if !allowed {
+			fail(w, 409, "Thông báo đã ngắt. Hãy chọn lại nguồn nhắc trên iPhone.")
+			return
+		}
+		if current && in.Proof == "" {
+			response(w, 200, map[string]bool{"enabled": true})
+			return
+		}
 	}
 	if in.Proof == "" {
 		proof, hash, err := token()
@@ -195,7 +216,8 @@ func (a *server) remotePush(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 409, "Xác minh không hợp lệ hoặc đã hết hạn.")
 		return
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM push_devices WHERE session_hash=$1 OR (token=$2 AND environment=$3)`, s.hash, in.Token, in.Environment)
+	_, err = tx.ExecContext(ctx, `WITH restored AS (DELETE FROM push_recovery WHERE session_hash=$1)
+		DELETE FROM push_devices WHERE session_hash=$1 OR (token=$2 AND environment=$3)`, s.hash, in.Token, in.Environment)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `INSERT INTO push_devices(session_hash,token,environment,user_id,remote_since)
    VALUES($1,$2,$3,$4,clock_timestamp())`, s.hash, in.Token, in.Environment, s.user.ID)

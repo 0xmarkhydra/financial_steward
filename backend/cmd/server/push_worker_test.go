@@ -66,6 +66,7 @@ func TestVerifiedRemotePush(t *testing.T) {
 	a := server{db: db, push: p}
 	proof := ""
 	sends := 0
+	status, renew := 200, false
 	p.client = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "api.sandbox.push.apple.com" || r.URL.Path != "/3/device/"+device {
 			t.Fatal("wrong recipient or environment")
@@ -83,10 +84,10 @@ func TestVerifiedRemotePush(t *testing.T) {
 		} else {
 			sends++
 		}
-		return &http.Response{StatusCode: 200, ProtoMajor: 2, Body: io.NopCloser(strings.NewReader(""))}, nil
+		return &http.Response{StatusCode: status, ProtoMajor: 2, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
 	call := func(sessionID, method, answer string, localOff bool, want int) string {
-		data, _ := json.Marshal(map[string]any{"token": device, "environment": "sandbox", "proof": answer, "localDisabled": localOff})
+		data, _ := json.Marshal(map[string]any{"token": device, "environment": "sandbox", "proof": answer, "localDisabled": localOff, "renew": renew})
 		w := httptest.NewRecorder()
 		a.remotePush(w, httptest.NewRequest(method, "/api/v1/push/remote", strings.NewReader(string(data))), session{user: user{ID: owner}, hash: sessionID})
 		if w.Code != want {
@@ -116,7 +117,21 @@ func TestVerifiedRemotePush(t *testing.T) {
 			t.Fatal(err, sends)
 		}
 	}
+	renew = true
+	call("one", "POST", "", false, 200)
+	call("two", "POST", "", false, 409)
+	status = 410
+	exec(`INSERT INTO reminders(id,user_id,title,due_at,time_zone) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','private',now(),'Asia/Ho_Chi_Minh')`)
+	if err := p.drain(ctx, db); err != nil || sends != 2 {
+		t.Fatal(err, sends)
+	}
+	status = 200
+	exec(`UPDATE push_challenges SET issued_at=now()-interval '2 minutes'`)
+	call("one", "POST", "", false, 202)
+	call("one", "POST", proof, true, 200)
 	call("one", "DELETE", "", false, 200)
+	call("one", "POST", "", false, 409)
+	renew = false
 	if !strings.Contains(call("one", "GET", "", false, 200), `"enabled":false`) {
 		t.Fatal("still registered")
 	}

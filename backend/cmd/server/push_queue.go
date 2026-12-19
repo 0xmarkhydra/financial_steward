@@ -142,8 +142,9 @@ func sendClaim(ctx context.Context, db *sql.DB, client *http.Client, providerTok
 	// removal so a concurrent re-registration cannot be deleted by a late reply.
 	var releaseErr error
 	if status == http.StatusGone && sendErr == nil {
-		_, releaseErr = tx.ExecContext(ctx, `DELETE FROM push_devices
-			WHERE token=$1 AND environment=$2 AND session_hash=$3`, claim.token, claim.environment, claim.sessionHash)
+		_, releaseErr = tx.ExecContext(ctx, `WITH retired AS (DELETE FROM push_devices
+			WHERE token=$1 AND environment=$2 AND session_hash=$3 AND remote_since IS NOT NULL RETURNING session_hash)
+			INSERT INTO push_recovery SELECT session_hash FROM retired ON CONFLICT DO NOTHING`, claim.token, claim.environment, claim.sessionHash)
 		if releaseErr == nil {
 			releaseErr = tx.Commit()
 		} else {

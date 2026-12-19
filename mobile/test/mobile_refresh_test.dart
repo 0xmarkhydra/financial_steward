@@ -15,6 +15,7 @@ void main() {
         'email': 'test@example.invalid',
       };
       var count = 0, expired = false, offline = false;
+      String? lostKey;
       String access() => 'a' * 42 + '$count';
       String refresh() => 'r' * 42 + '$count';
       Book open() => Book(
@@ -26,7 +27,14 @@ void main() {
           if (path == 'login' || path == 'refresh') {
             expect(r.headers['Authorization'], isNull);
             if (path == 'refresh') {
-              expect(jsonDecode(r.body)['refreshToken'], refresh());
+              final args = jsonDecode(r.body);
+              expect(args['retryKey'], jsonDecode(device.saved!)['retryKey']);
+              expect(args['refreshToken'], refresh());
+              if (count == 1 && !offline && lostKey == null) {
+                lostKey = args['retryKey'];
+                throw http.ClientException('lost rotation response');
+              }
+              if (count == 1 && !offline) expect(args['retryKey'], lostKey);
               if (offline) return http.Response('{}', 503);
               count++;
               expired = false;
@@ -89,6 +97,8 @@ void main() {
       final restored = open();
       expect(await restored.restoreSession(), true);
       expect(count, 2);
+      expect(lostKey, isNotEmpty);
+      expect(jsonDecode(device.saved!)['retryKey'], isNot(lostKey));
       expect(restored.notificationLease, lease);
       expect(restored.lockEnabled, isTrue);
       expect(await restored.setDeviceLock(false), isTrue);

@@ -3088,18 +3088,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  bool get showPendingPhotos => pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
+      decision == null && streaming == null && pendingExpenses == null &&
+      !scanning && entryDay == null && entryScope == null && chatFiles.isEmpty && !aiBusy;
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
       final compact = constraints.maxHeight < 420 || keyboard;
       final hasReply = streaming != null || decision != null;
-      final showPhoto =
-          pendingPhotos.isNotEmpty &&
-          !scanning &&
-          entryDay == null &&
-          entryScope == null &&
-          chatFiles.isEmpty &&
-          !aiBusy;
+      final showPhoto = showPendingPhotos;
       return Column(
         children: [
           Padding(
@@ -3172,6 +3170,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
           if (!b.demo && b.supportsPhotoScan && !compact && !dictating &&
+              !viewingHistory && !hasReply && pendingExpenses == null &&
               entryScope == null && entryDay == null && chatFiles.isEmpty && !aiBusy)
             photoBar(),
           if (scanning)
@@ -3183,7 +3182,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child:
                 chat.isEmpty && chatFiles.isNotEmpty
                     ? documentWelcome()
-                    : chat.isEmpty && pendingPhotos.isEmpty
+                    : chat.isEmpty && !showPhoto && !hasReply
                     ? assistantWelcome()
                     : chatFeed(showPhoto: showPhoto, hasReply: hasReply),
           ),
@@ -3237,7 +3236,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           else if (entryPhoto != null)
             InputChip(
               label: Text(
-                '${money(entryPhoto!['amount'])} · ${dm(entryDay!)} ${entryPhoto!['time'] ?? ''} · Đã chọn',
+                '${cash(entryPhoto!['amount'])} · ${dm(entryDay!)} ${entryPhoto!['time'] ?? ''} · Đã chọn',
                 overflow: TextOverflow.ellipsis,
               ),
               onDeleted: () => update(clearEntry),
@@ -3990,9 +3989,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final scope = entryScope;
     final typed = voice || raw == message.text;
     voice = voice || (typed && raw == dictatedText);
-    final replyToPhoto = pendingExpenses == null && typed && file == null && scope == null &&
-        entryDay == null && pendingPhotos.isNotEmpty && !scanning && !busy &&
-        isReceiptAnswer(raw);
+    final replyToPhoto = showPendingPhotos && typed && file == null && !busy && isReceiptAnswer(raw);
     final J? photo =
         replyToPhoto
             ? pendingPhotos.first

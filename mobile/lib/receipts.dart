@@ -160,10 +160,13 @@ extension Receipts on Home {
         cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
       }
       final recordedAssets = savedPhotos.map((e) => e['asset']).whereType<String>().toSet();
+      final unavailable = Set<String>.from(state['unavailable'] ?? []);
+      final backlog = todayOnly || retry ? <String>[] : unavailable.take(20).toList();
+      var recovering = false;
       while (current() && cursor != null) {
         final batch = await _photos.invokeMapMethod<String, dynamic>(
-          'scan',
-          cursor.toDouble(),
+          recovering ? 'retryScan' : 'scan',
+          recovering ? backlog : cursor.toDouble(),
         );
         if (!current() || receipts != state) return;
         if (batch == null) {
@@ -176,6 +179,19 @@ extension Receipts on Home {
         final queue = [...pendingPhotos],
             seen = List<String>.from(state['seen'] ?? []);
         final texts = batch['texts'] as List;
+        final failed = List<String>.from(batch['unavailable'] ?? []);
+        if (recovering) {
+          unavailable.removeAll(backlog);
+          // Limited access cannot distinguish a hidden asset from a deleted one.
+          if (batch['limited'] == true) unavailable.addAll(backlog);
+        } else {
+          backlog.removeWhere(failed.contains);
+        }
+        unavailable.addAll(failed);
+        for (final image in texts) {
+          unavailable.remove(image['asset']);
+          if (!recovering) backlog.remove(image['asset']);
+        }
         final count = batch['scanned'] as int? ?? texts.length;
         scanned += count;
         unreadable += count - texts.length;
@@ -206,6 +222,7 @@ extension Receipts on Home {
           draft['time'] =
               '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
           if (!todayOnly &&
+              (!recovering || image['created'] > (state['enabledAt'] ?? oldCursor)) &&
               image['clear'] == true &&
               draft['outgoing'] == true) {
             String? label;
@@ -232,10 +249,12 @@ extension Receipts on Home {
           seen.add(draft['key']);
           queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
         }
-        if (batch['cursor'] <= cursor && batch['more'] == true) {
-          throw StateError('cursor');
+        if (!recovering) {
+          if (batch['cursor'] <= cursor && batch['more'] == true) {
+            throw StateError('cursor');
+          }
+          cursor = batch['cursor'] as num;
         }
-        cursor = batch['cursor'] as num;
         queue.sort((a, b) {
           final day = (a['date'] as String).compareTo(b['date'] as String);
           if (day != 0) return day;
@@ -246,6 +265,7 @@ extension Receipts on Home {
         state = {
           ...state,
           'pending': queue,
+          'unavailable': unavailable.toList(),
           'cursor': todayOnly ? oldCursor : cursor,
           'enabledAt': state['enabledAt'] ?? oldCursor,
           'limited': batch['limited'] == true,
@@ -261,7 +281,11 @@ extension Receipts on Home {
         };
         await saveQueue(state);
         if (receipts != state) return;
-        if (batch['more'] != true) break;
+        if (recovering) break;
+        if (batch['more'] != true) {
+          if (backlog.isEmpty) break;
+          recovering = true;
+        }
       }
       if (current() && state['cursor'] != null) {
         if (!todayOnly) await recordPhotos();
@@ -419,6 +443,7 @@ extension Receipts on Home {
         !deviceLocked &&
         !obscured &&
         b.isReminderSession(generation, owner) &&
+        !(receipts['unavailable'] as List? ?? []).any(ids.contains) &&
         !pendingPhotos.any((e) => ids.contains(e['asset']));
     if (ids.isEmpty || !safe()) return false;
     final ok = await showDialog<bool>(
@@ -487,6 +512,7 @@ extension Receipts on Home {
     final enabled = receipts['cursor'] != null;
     final label = scanning ? 'Đang đọc ảnh trên iPhone…'
         : !enabled ? 'Nhận diện ảnh thanh toán đang tắt'
+        : pendingPhotos.isNotEmpty && hide ? '${pendingPhotos.length} ảnh chờ · Bật hiện số tiền để phân loại'
         : pendingPhotos.isNotEmpty ? '${pendingPhotos.length} ảnh chờ phân loại'
         : photoStatus ?? 'Ảnh thanh toán · Tự quét khi mở app';
     return Material(
@@ -523,6 +549,8 @@ extension Receipts on Home {
       14,
       muted,
     ),
+    if (receipts['cursor'] != null && (receipts['unavailable'] as List? ?? []).isNotEmpty)
+      txt('${receipts['unavailable'].length} ảnh chưa đọc được. Cú giữ lại và thử lại khi mở app. Nếu ảnh ở iCloud, hãy mở ảnh trong thư viện trước.', 13, muted),
     if (receipts['cursor'] != null && photoStatus != null) ...[
       gap(),
       txt(photoStatus!, 13, ink),
@@ -596,6 +624,7 @@ extension Receipts on Home {
     }
     if (items == null) throw 'Hãy cho phép dùng Ảnh trong Cài đặt iPhone.';
     final protected = {
+      ...?receipts['unavailable'] as List?,
       for (final e in pendingPhotos) e['asset'],
       for (final e in savedPhotos) e['asset'],
     };

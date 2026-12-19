@@ -362,6 +362,13 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
         PHPhotoLibrary.shared().performChanges({
           PHAssetChangeRequest.deleteAssets(assets)
         }) { ok, _ in DispatchQueue.main.async { result(ok) } }
+      } else if call.method == "retryScan", let ids = call.arguments as? [String], (1...20).contains(ids.count) {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { result(nil); return }
+        DispatchQueue.global(qos: .utility).async {
+          let batch = Self.receipts(after: 0, limited: status == .limited, retry: ids)
+          DispatchQueue.main.async { result(batch) }
+        }
       } else if call.method == "scan", let since = call.arguments as? Double {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { result(nil); return }
@@ -687,7 +694,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
 }
 
 extension AppDelegate {
-  private static func receipts(after since: Double, limited: Bool) -> [String: Any] {
+  private static func receipts(after since: Double, limited: Bool, retry: [String]? = nil) -> [String: Any] {
     let options = PHFetchOptions()
     let end = Date()
     options.predicate = NSPredicate(format:
@@ -695,12 +702,14 @@ extension AppDelegate {
       Date(timeIntervalSince1970: since) as NSDate, end as NSDate,
       PHAssetMediaSubtype.photoScreenshot.rawValue)
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-    let assets = PHAsset.fetchAssets(with: .image, options: options)
+    let assets = retry.map { PHAsset.fetchAssets(withLocalIdentifiers: $0, options: options) }
+      ?? PHAsset.fetchAssets(with: .image, options: options)
     let request = PHImageRequestOptions()
     request.isSynchronous = true
     request.isNetworkAccessAllowed = false
     request.deliveryMode = .highQualityFormat
     var texts = [[String: Any]]()
+    var unavailable = [String]()
     var scanned = 0
     var cursor = since
     var more = false
@@ -715,6 +724,7 @@ extension AppDelegate {
       autoreleasepool {
         scanned += 1
         cursor = created
+        let before = texts.count
         PHImageManager.default().requestImageDataAndOrientation(for: asset, options: request) {
           data, _, orientation, _ in
           guard let data else { return }
@@ -730,9 +740,10 @@ extension AppDelegate {
                           "clear": !amounts.isEmpty && amounts.allSatisfy { $0.confidence >= 0.9 }])
           } catch { return }
         }
+        if texts.count == before { unavailable.append(asset.localIdentifier) }
       }
     }
-    return ["cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts, "scanned": scanned,
+    return ["unavailable": unavailable, "cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts, "scanned": scanned,
             "limited": limited]
   }
 }

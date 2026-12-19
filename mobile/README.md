@@ -13,6 +13,14 @@ flutter build web --no-web-resources-cdn
 
 Chọn **Khám phá bằng dữ liệu mẫu**. Ngày mẫu là 12/12/2026. Dữ liệu mẫu nằm trong bộ nhớ và mất khi tải lại. Chạm tên Quản gia để đổi giao diện. Chọn ngày để xem chi tiết. Vào Thu chi để mở các phân hệ.
 
+## Kiểm tra ảnh thanh toán trên iPhone sau bản 34
+
+Chạy `flutter test test/chat_ui_test.dart` để kiểm tra hàng chờ với kênh ảnh giả lập. Trên iPhone thật, dùng ảnh biên nhận giả, bật nhận diện rồi thử:
+
+1. Chụp 10 ảnh cùng số tiền, mã khác nhau. Kiểm tra số ảnh đã quét, đã ghi và đang chờ. Quét lại không thêm bản sao.
+2. Để một ảnh chỉ có trên iCloud, tắt mạng. Cú không tự tải; ảnh chưa đọc được phải bị loại khỏi danh sách dọn. Thu hẹp quyền rồi cấp lại, mở ảnh trong Ảnh và mở lại Cú. Kiểm tra ảnh này xuất hiện một lần. Mỗi lượt mở tự thử lại tối đa 20 ảnh cũ sau khi quét ảnh mới.
+3. Khi đang có ảnh chờ, mở đề xuất thêm nợ: thẻ xác nhận phải hiện đủ. Ẩn số tiền hoặc mở lịch sử chat: không hiện ảnh chờ, không gắn câu trả lời vào ảnh ẩn.
+
 ## Kết nối máy chủ thử nghiệm
 
 Truyền --dart-define=API_URL=https://your-staging-host khi chạy hoặc build. Thay địa chỉ bằng máy chủ Go của môi trường thử nghiệm, bỏ dấu / cuối và không thêm /api/v1. Mặc định không có địa chỉ máy chủ. Khi đăng nhập, thao tác lưu sẽ ghi vào tài khoản trên máy chủ đã cấu hình. Flutter Web dùng cookie HttpOnly/Secure/SameSite=Strict do API quản lý, tự khôi phục khi mở app. API phải cùng site HTTPS và CORS phải cho phép đúng origin web. Phiên có cửa sổ 30 ngày kể từ lần sử dụng, tối đa 90 ngày kể từ lần đăng nhập. iOS/Android tự lưu phiên vào Keychain/Keystore. Access token có hạn 15 phút; refresh token được thay mới và gia hạn 90 ngày mỗi lần dùng. Khóa ứng dụng bằng Face ID, vân tay hoặc mã thiết bị là tùy chọn riêng khi khởi động lại hoặc sau 5 phút không hoạt động. Phiên cũ vẫn yêu cầu xác thực. Không lưu bí mật vào localStorage trên PWA. Cần kiểm thử thiết bị thật trước phát hành. Khi gặp xung đột phiên bản, tải lại dữ liệu từ menu Quản gia trước khi thử lại.

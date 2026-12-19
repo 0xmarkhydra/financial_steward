@@ -305,6 +305,48 @@ void main() {
     expect(find.textContaining('Quyền Ảnh giới hạn'), findsOneWidget);
     expect(find.text('Quét lại'), findsOneWidget);
   });
+  testWidgets('ảnh chưa có dữ liệu trên máy được thử lại mà không lùi mốc quét', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var scans = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'retryScan') {
+        if (scans == 3) {
+          expectSync(call.arguments, ['offline']);
+          return {'cursor':106.0,'texts':[
+            {'asset':'offline','created':106.0,'text':'Đã thanh toán 70.000 đồng'},
+          ]};
+        }
+        expectSync(call.arguments, ['old', 'offline']);
+        return {'cursor':105.0,'scanned':1,'limited':true,'unavailable':[],'texts':[
+          {'asset':'old','created':105.0,'text':'Đã thanh toán 80.000 đồng'},
+        ]};
+      }
+      expectSync(call.method, 'scan');
+      if (++scans == 1) return {'cursor':200.0,'scanned':2,'unavailable':['old','offline'],'texts':[]};
+      return {'cursor':300.0,'texts':[
+        {'asset':'new','created':250.0,'text':'Đã thanh toán 90.000 đồng'},
+      ]};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    expect(home.receipts['unavailable'], ['old','offline']);
+    expect(await home.confirmPhotoDeletion(['old']), isFalse);
+    await home.scanPhotos();
+    expect(home.receipts['cursor'],300.0);
+    expect(home.receipts['unavailable'],['offline']);
+    expect(home.pendingPhotos.map((e) => e['asset']),['old','new']);
+    await home.scanPhotos();
+    expect(home.receipts['unavailable'],isEmpty);
+    expect(home.pendingPhotos.map((e) => e['asset']),unorderedEquals(['old','offline','new']));
+    home.photoRetry?.cancel();
+  });
   testWidgets('ảnh lưu chậm vẫn được nhận sau khi vào app', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));
@@ -380,6 +422,15 @@ void main() {
     expect(home.receipts['report'],contains('1 không đọc được'));
     expect(home.receipts['report'],contains('1 chưa nhận ra'));
     expect(find.text('Phân loại'), findsWidgets);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.text('Phân loại'), findsNothing);
+    expect(find.textContaining('20.000'), findsNothing);
+    home.update(() { home.hide = false; home.viewingHistory = true; });
+    await t.pumpAndSettle();
+    expect(find.text('Phân loại'), findsNothing);
+    home.update(() => home.viewingHistory = false);
+    await t.pumpAndSettle();
     final row = find.byKey(ValueKey("classify-${home.pendingPhotos[8]['id']}"));
     await t.ensureVisible(row);
     await t.pumpAndSettle();
@@ -829,6 +880,11 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
+      home.update(() => home.receipts = {'pending': [
+        {'id':'waiting','amount':123456,'date':'2026-12-18'}
+      ]});
+      await t.pumpAndSettle();
+      expect(find.text('Đang hỏi'), findsNothing);
       expect(find.text('Thêm khoản nợ · Shinhan'), findsOneWidget);
       expect(find.textContaining('Shinhan'), findsOneWidget);
       expect(find.text('50.000.000 ₫'), hidden ? findsNothing : findsOneWidget);

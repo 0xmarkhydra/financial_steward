@@ -159,14 +159,23 @@ extension Receipts on Home {
       if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
         cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
       }
+      // Build 34 reports only a count. Replay at most the last day on reopen;
+      // newer PhotoKit bridges retry the exact asset IDs instead.
+      final previousRetry = state['retryFrom'] as num?;
+      num? retryFrom = todayOnly || retry ? previousRetry : null;
+      if (!todayOnly && !retry && previousRetry != null && cursor != null) {
+        cursor = math.max(state['enabledAt'] as num? ?? cursor,
+            math.min(cursor, math.max(previousRetry, oldCursor! - 86400)));
+      }
       final recordedAssets = savedPhotos.map((e) => e['asset']).whereType<String>().toSet();
       final unavailable = Set<String>.from(state['unavailable'] ?? []);
-      final backlog = todayOnly || retry ? <String>[] : unavailable.take(20).toList();
+      final backlog = todayOnly || retry ? <String>{} : {...unavailable};
       var recovering = false;
       while (current() && cursor != null) {
+        final ids = recovering ? backlog.take(20).toList() : const <String>[];
         final batch = await _photos.invokeMapMethod<String, dynamic>(
           recovering ? 'retryScan' : 'scan',
-          recovering ? backlog : cursor.toDouble(),
+          recovering ? ids : cursor.toDouble(),
         );
         if (!current() || receipts != state) return;
         if (batch == null) {
@@ -181,11 +190,12 @@ extension Receipts on Home {
         final texts = batch['texts'] as List;
         final failed = List<String>.from(batch['unavailable'] ?? []);
         if (recovering) {
-          unavailable.removeAll(backlog);
+          backlog.removeAll(ids);
+          unavailable.removeAll(ids);
           // Limited access cannot distinguish a hidden asset from a deleted one.
-          if (batch['limited'] == true) unavailable.addAll(backlog);
+          if (batch['limited'] == true) unavailable.addAll(ids);
         } else {
-          backlog.removeWhere(failed.contains);
+          backlog.removeAll(failed);
         }
         unavailable.addAll(failed);
         for (final image in texts) {
@@ -193,6 +203,9 @@ extension Receipts on Home {
           if (!recovering) backlog.remove(image['asset']);
         }
         final count = batch['scanned'] as int? ?? texts.length;
+        if (!todayOnly && !recovering && batch['unavailable'] == null && count > texts.length) {
+          retryFrom ??= cursor;
+        }
         scanned += count;
         unreadable += count - texts.length;
         for (final image in texts) {
@@ -266,7 +279,9 @@ extension Receipts on Home {
           ...state,
           'pending': queue,
           'unavailable': unavailable.toList(),
-          'cursor': todayOnly ? oldCursor : cursor,
+          'cursor': todayOnly ? oldCursor : math.max(oldCursor!, cursor),
+          if (!todayOnly) 'retryFrom': batch['more'] == true && !recovering
+              ? retryFrom ?? previousRetry : retryFrom,
           'enabledAt': state['enabledAt'] ?? oldCursor,
           'limited': batch['limited'] == true,
           if (todayOnly || scanned > 0 && (!retry || scanned > duplicate))
@@ -281,8 +296,7 @@ extension Receipts on Home {
         };
         await saveQueue(state);
         if (receipts != state) return;
-        if (recovering) break;
-        if (batch['more'] != true) {
+        if (recovering || batch['more'] != true) {
           if (backlog.isEmpty) break;
           recovering = true;
         }
@@ -580,6 +594,7 @@ extension Receipts on Home {
           ...receipts,
           'cursor': enable ? now : null,
           'enabledAt': enable ? now : null,
+          'retryFrom': null,
         });
         if (enable && mounted && b.isReminderSession(generation, owner)) {
           await scanPhotos(todayOnly: true);

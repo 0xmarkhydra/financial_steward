@@ -353,6 +353,63 @@ void main() {
     expect(home.pendingPhotos.map((e) => e['asset']),unorderedEquals(['old','offline','new']));
     home.photoRetry?.cancel();
   });
+  testWidgets('thử đủ 45 ảnh cũ, không lặp ảnh lỗi hoặc bỏ ảnh sau đợt 20', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='user'; });
+    final ids = List.generate(45, (i) => 'old-$i');
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):
+        jsonEncode({'cursor':100.0, 'unavailable':ids})});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final batches = <int>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'scan') return {'cursor':200.0,'unavailable':[],'texts':[]};
+      expectSync(call.method, 'retryScan');
+      final page = List<String>.from(call.arguments);
+      batches.add(page.length);
+      return {'cursor':20.0, 'scanned':page.length, 'unavailable':page.where((v)=>v==ids.first).toList(),
+        'texts':[for(final asset in page.skipWhile((v)=>v==ids.first))
+          {'asset':asset,'created':50.0,'text':'Đã thanh toán 70.000 đồng'}]};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    home.photoRetry?.cancel();
+    expect(batches,[20,20,5]);
+    expect(home.receipts['cursor'],200.0);
+    expect(home.receipts['unavailable'],[ids.first]);
+    expect(home.pendingPhotos.map((e)=>e['asset']),unorderedEquals(ids.skip(1)));
+  });
+  testWidgets('bản 34 đọc bù ảnh bị thiếu ở lần mở sau, không ghi trùng', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final cursors = <double>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expectSync(call.method,'scan');
+      cursors.add(call.arguments);
+      return {'cursor':500.0,'scanned':2,'texts':[
+        {'asset':'first','created':120.0,'text':'Đã thanh toán 80.000 đồng'},
+        if (cursors.length>1 && call.arguments < 150)
+          {'asset':'late','created':150.0,'text':'Đã thanh toán 90.000 đồng'},
+      ]};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    expect(home.receipts['retryFrom'],100.0);
+    await home.scanPhotos();
+    home.photoRetry?.cancel();
+    expect(cursors,[100.0,100.0]);
+    expect(home.receipts['retryFrom'],isNull);
+    expect(home.pendingPhotos.map((e)=>e['amount']),[80000,90000]);
+  });
   testWidgets('ảnh lưu chậm vẫn được nhận sau khi vào app', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));

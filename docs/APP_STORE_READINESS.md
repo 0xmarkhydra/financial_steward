@@ -1,7 +1,7 @@
 # Quản Gia Tài Chính — Commercial Ready / TestFlight
 
 ## Release scope
-Personal financial recordkeeping, debt tracking, plans and reminders. No lending, payment transmission, brokerage or custody. Current local assistant is rules-based, not a connected generative AI service; store copy must not imply otherwise. Keep the free MVP functional before testing subscription demand. Proposed price 99,000 VND/month is unvalidated; do not activate charges or purchase services without owner approval.
+Personal financial recordkeeping, debt tracking, plans and reminders. No lending, payment transmission, brokerage or custody. Online chat uses a generative AI provider and financial tools. Automatic iPhone screenshot recognition runs locally; sending an attachment in chat shares it with the online service. Keep the free MVP functional before testing subscription demand. Proposed price 99,000 VND/month is unvalidated; do not activate charges or purchase services without owner approval.
 
 ## Release gates
 - [x] Flutter web and native shared UI, Go API, PostgreSQL, MCP.
@@ -11,7 +11,8 @@ Personal financial recordkeeping, debt tracking, plans and reminders. No lending
 - [ ] Android: SDK, signed release, Keystore and biometrics on device.
 - [ ] Verify financial totals against API for multiple months, debts, loans, phuong and rollover. Resolve remaining React/Flutter parity gaps; native must not depend on legacy web for advertised features.
 - [ ] Native reminders and notification permissions; do not imply background notifications before delivery is tested.
-- [ ] Verify account deletion end-to-end, backup retention and support workflow with disposable account.
+- [x] 2026-12-19, public staging API: disposable email account with chat and payments, DELETE account succeeded; old bearer GET state and fresh password login both returned 401.
+- [ ] Verify deletion from app UI, linked provider accounts, backup retention and support workflow.
 - [ ] Verify privacy manifest and required-reason API declarations for all SDKs in final archive; review encryption export compliance.
 - [ ] Publish accurate privacy policy and support URL, identify legal operator/contact, complete App Privacy and age rating declarations; verify data handling/retention before publishing. Obtain explicit consent before sharing financial data with any third-party AI provider.
 - [ ] App Store Connect record, bundle identifier ownership, signing team, distribution certificate/profile, signed archive, screenshots, review instructions/demo account.

@@ -18,7 +18,17 @@ jobs:
         with:
           go-version: '1.26'
           cache-dependency-path: backend/go.sum
-      - name: Go tests
+      - name: Locate PostgreSQL server and backup tools
+        run: |
+          pg_bin=$(pg_config --bindir)
+          for tool in postgres pg_ctl initdb pg_dump pg_restore; do
+            test -x "$pg_bin/$tool"
+          done
+          echo "$pg_bin" >> "$GITHUB_PATH"
+      - name: Go tests including isolated database recovery
+        env:
+          REMINDER_TEST_LOCAL_POSTGRES: '1'
+          MCP_TEST_LOCAL_POSTGRES: '1'
         run: go test ./...
         working-directory: backend
       - name: Go vet

@@ -20,11 +20,27 @@
 - [x] Xác thực email, quên mật khẩu, giới hạn gửi và nhập mã: kiểm thử PostgreSQL với hộp thư giả lập (`TestEmailRecovery`). Mã một lần, hết hạn sau 10 phút hoặc 5 lần sai. Gửi lại sau 60 giây. Chỉ email đã xác minh mới có thể đặt lại.
 - [ ] Tại dịch vụ API cấu hình bí mật `SMTP_HOST` (chỉ hostname, TLS trực tiếp cổng 465), `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` (AUTH PLAIN qua TLS). Kiểm tra `GET /api/v1/auth/email-status` trả `emailEnabled: true`, sau đó thử nhận thư thật, kiểm tra mã và đăng nhập lại. Cờ chỉ phản ánh cấu hình, không đảm bảo thư đã tới.
 - [x] PostgreSQL tách hai tài khoản: sổ, nhật ký, kiểm tra tiết kiệm và lịch sử chat (`TestBookAccountIsolation`, `TestChatOwnerAndDeletion`). Kiểm tra cả yêu cầu ghi sổ có mã chủ khác phiên.
-- [ ] Kiểm tra nhập dữ liệu, đối chiếu gốc-lãi-phí, xung đột đồng bộ và khôi phục backup.
+- [x] Thử PostgreSQL cục bộ: ghi khoản vay, thanh toán, ảnh, chat, lời nhắc, đối chiếu sổ và thử lại yêu cầu đã lưu sau khôi phục. Chạy trong `backend/`: `REMINDER_TEST_LOCAL_POSTGRES=1 MCP_TEST_LOCAL_POSTGRES=1 go test ./... -count=1`. Cần `postgres`, `pg_dump` và `pg_restore` cùng phiên bản. `TestBackupRestore` chỉ dùng dữ liệu giả, không kết nối Railway.
+- [ ] Thử khôi phục bản sao Railway vào môi trường cô lập, kiểm tra lịch lưu, độ trễ và chứng cứ xóa. Ngày 19/12/2026 kiểm tra thấy một bản ngày 12/12/2026, hết hạn 11/01/2027, không có lịch tự động.
 - [ ] Thiết kế quy trình xóa tài khoản và xóa dữ liệu lưu trong backup theo chính sách lưu trữ.
 - [ ] Công bố privacy policy có thể truy cập công khai. Bản nháp ở `docs/PRIVACY_POLICY_TEMPLATE.md` không được công bố khi chưa điền thông tin thật.
 - [ ] Quy trình khắc phục sự cố, kiểm toán và ứng phó rò rỉ dữ liệu.
 - [ ] Đánh giá pháp lý về bảo vệ dữ liệu cá nhân tại Việt Nam trước khi tiếp nhận dữ liệu thật.
+
+### Phục hồi PostgreSQL khi có sự cố
+
+1. Dừng ghi, cô lập bản phục hồi khỏi API công khai, dịch vụ gửi thư và thông báo. Ghi nhận mốc sao lưu UTC, phiên bản PostgreSQL, bản phát hành và các giao dịch phát sinh sau mốc. Không ghi đè nguồn. Với tệp dump định dạng custom, dùng `pg_restore --single-transaction --no-owner --no-privileges` vào DB mới trống. Với bản sao volume, chỉ khôi phục sang volume khác.
+2. Chạy migration trên bản cô lập. Trước khi mở API, dùng psql với `ON_ERROR_STOP=1` tại thư mục gốc, xác minh máy chủ và tên DB. Chỉ đặt `cu.restore_target` bằng tên đích đã đối chiếu độc lập. Ví dụ cho DB thử tên `restored`:
+
+   ```sql
+   BEGIN;
+   SET LOCAL cu.restore_target = 'restored';
+   \i backend/cmd/server/restore_cleanup.sql
+   COMMIT;
+   ```
+
+3. Script thu hồi phiên, quyền OAuth, mã email và đăng ký push. Không khôi phục mật khẩu cũ hay tài khoản đã xóa: đối chiếu thay đổi sau bản sao với nguồn tin cậy độc lập, áp dụng lại các thao tác xóa và thay đổi thông tin đăng nhập. Nếu không xác định được, giữ bản phục hồi cô lập. Không gửi lại thông báo đã phát.
+4. Đối chiếu revision, số dư, gốc/lãi/phí, nhật ký, chat, lịch nhắc và biên nhận chống ghi trùng với nguồn. Chỉ chuyển kết nối khi khớp, đã xử lý giao dịch sau mốc và kiểm tra đăng nhập lại. Ghi thời gian phục hồi, dữ liệu thiếu nếu có và hạn xóa bản tạm; không chép dữ liệu cá nhân vào biên bản.
 
 ## Code Push cho Cú (từ 1.0.0+33)
 

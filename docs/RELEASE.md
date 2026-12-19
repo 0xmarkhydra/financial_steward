@@ -67,9 +67,17 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 
 ## 3. Build Android
 
-- [ ] Android Studio 2025.2.1+ và Android SDK 36; dùng JDK 21 do Android Studio cung cấp (máy hiện đang có Java 17 ngoài terminal).
+- [x] Máy phát hành 19/12: Android Studio 2025.3, SDK 36, JDK 21 trong Android Studio; terminal mặc định Java 17.
 - [ ] `shorebird release android --dart-define="API_URL=$API_URL"` với API HTTPS thật.
-- [ ] Cấu hình namespace/package ID không trùng, icon adaptive 512 px, splash.
+- [ ] Kiểm tra icon và splash trên thiết bị. Package `cloud.financialsteward.app`. Build 34 dùng PNG; bản native tiếp theo có icon hai lớp từ API 26, PNG dự phòng API 24–25. Ảnh 512 px trên Play Store là tệp riêng.
+- [x] AAB 34 cục bộ: target 36, min 24, tắt backup, xác minh chữ ký với SHA-256 cục bộ và căn chỉnh trang 16 KB cho 8 thư viện 64-bit. Chưa xác nhận khóa upload trên Play Console. Dùng SHA-256 của **Upload key certificate**, không dùng App signing key, khi chạy lại:
+
+```sh
+python3 scripts/check-android-bundle.py mobile/build/app/outputs/bundle/release/app-release.aab "$BUNDLETOOL_JAR" "$LLVM_READELF" 34 "$PLAY_UPLOAD_SHA256"
+```
+
+Dùng bundletool 1.18.3, llvm-readelf trong NDK, keytool và jarsigner. Chỉ đọc AAB và tạo kho chứng thư công khai tạm thời.
+
 - [ ] Release keystore an toàn; Android App Bundle AAB ký phát hành.
 - [ ] Test máy thật: Internet HTTPS, bàn phím, safe area, nút back, lifecycle.
 - [ ] Play Console: Data safety, quyền riêng tư, content rating, tài khoản dùng thử cho reviewer nếu cần, thử nghiệm và điều kiện phát hành theo loại tài khoản.

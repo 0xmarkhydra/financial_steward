@@ -35,6 +35,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
 - `confirmTransaction` cho ca `undo` trên sổ thử có một giao dịch: `true` xác nhận sửa số tiền, xóa hoặc hoàn tác; `false` gửi từ chối và kiểm tra API không thay đổi sổ. Bỏ trường này để chỉ xem đề xuất. Kiểm tra mã giao dịch, toàn bộ sổ trước và sau, gửi lại cùng yêu cầu khi có `retry`.
+- `tool: "record_refund"` với `refund: [150000,40000]`: tìm duy nhất khoản chi gốc 150.000 đồng, xác nhận hoàn 40.000 đồng, đối chiếu liên kết và danh mục, chi ròng trên biên nhận và toàn bộ sổ. Ca `refund` gồm hoàn nhiều lần, vượt số còn lại, hạn mức và thu nhập.
 - savedRecord: thêm vào tool + args để xác nhận và kiểm tra bản ghi mới trong debts, receivables hoặc transfers; mọi bản ghi khác phải giữ nguyên.
 - payDebt / collectLoan: [gốc, lãi] trả nợ hoặc thu hồi khoản cho vay hôm nay trên tài khoản có đúng một khoản tương ứng. Kiểm tra toàn bộ sổ, kể cả dư gốc, phí bằng 0 và không ghi trùng thu chi. Dùng thêm report loại balance để kiểm tra số dư sau đó.
 - rows: xác nhận thu/chi, đọc lại loại, tiền và danh mục tuỳ chọn. retry gửi lại cùng đề xuất, kiểm tra số dòng và phiên bản sổ.

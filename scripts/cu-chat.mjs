@@ -11,6 +11,8 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
+      t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
     if (t.confirmTransaction != null) {
       assert.equal(typeof t.confirmTransaction,'boolean');
       assert(['correct_transaction','void_financial_record','restore_transaction'].includes(t.tool),id);
@@ -162,6 +164,16 @@ async function run(id, owner, provider) {
     else if (t.payDebt) write = 'record_debt_payment';
     else if (t.collectLoan) write = 'record_loan_repayment';
     else if (t.savedRecord) write = t.tool;
+    let original;
+    if (t.refund) {
+      const [paid,returned] = t.refund;
+      const expenses = before.data.transactions.filter(row=>row.type==='expense' && row.amount===paid);
+      assert.equal(expenses.length,1,'ambiguous original expense');
+      [original] = expenses;
+      write = 'record_refund';
+      assert.equal(args?.transactionId,original.id);
+      assert.equal(args.amount,returned);
+    }
     let expectedBook;
     if (t.confirmTransaction != null) {
       assert.equal(tool,t.tool);
@@ -228,6 +240,18 @@ async function run(id, owner, provider) {
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
+    if (t.refund) {
+      const [row] = after.data.transactions.filter(x=>x.id===receipt?.id);
+      assert(row?.id && !before.data.transactions.some(x=>x.id===row.id));
+      assert.equal(receipt.status,'Đã hoàn');
+      assert.equal(receipt.amount,t.refund[1]);
+      const net = after.data.transactions.filter(x=>x.refundOf===original.id).reduce((n,x)=>n-x.amount,original.amount);
+      assert(receipt.detail.includes('Chi ròng '+net.toLocaleString('vi-VN')+' ₫'));
+      if (!net) assert(receipt.detail.includes('Đã hoàn đủ'));
+      assert.deepEqual([row.type,row.refundOf,row.category,row.date,row.amount],
+        ['income',original.id,original.category,today,t.refund[1]]);
+      assert.deepEqual(after.data,{...before.data,transactions:[...before.data.transactions,row]});
+    }
     if (t.payDebt || t.collectLoan) {
       const expected = structuredClone(before.data);
       const paying = Boolean(t.payDebt);

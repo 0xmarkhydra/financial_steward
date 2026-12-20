@@ -1773,6 +1773,17 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 				}
 			}
 		}
+		if name == "record_refund" {
+			original, net := refundBalance(next, transaction.RefundOf)
+			detail := "Chi gốc " + vnd(original.Amount) + " · Chi ròng " + vnd(net)
+			if net == 0 {
+				detail = "Đã hoàn đủ " + vnd(original.Amount) + " · Chi ròng " + vnd(0)
+			}
+			if card.Detail != "" {
+				detail += " · " + card.Detail
+			}
+			card.Detail = detail
+		}
 		card.Rows = alerts
 		result["card"] = card
 		if name == "restore_transaction" {

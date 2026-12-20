@@ -2716,7 +2716,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           if (!b.demo && !hide)
                             TextButton.icon(
                               onPressed: () => sendProductFeedback(through: index),
-                              icon: const Icon(Icons.feedback_outlined, size: 16),
+                              icon: const Icon(Icons.chat_bubble_outline, size: 16),
                               label: Text(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв')),
                             ),
                         ],

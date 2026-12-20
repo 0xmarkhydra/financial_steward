@@ -1126,3 +1126,34 @@ func TestQuickExpenseRechecksWrongAmount(t *testing.T) {
 		t.Fatal(p, err, calls)
 	}
 }
+
+func TestAIStreamConnectionReuse(t *testing.T) {
+	peers := make(chan string, 3)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peers <- r.RemoteAddr
+		io.Copy(io.Discard, r.Body)
+		io.WriteString(w, "data: "+`{"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}`+"\n\n")
+		w.(http.Flusher).Flush()
+		if r.URL.Query().Has("stall") {
+			<-r.Context().Done()
+			return
+		}
+		time.Sleep(3 * time.Millisecond)
+		io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	ask := func(path string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		got, err := aiConversation(ctx, upstream.Client(), upstream.URL+path, "test", "test", []aiMessage{{"user", "Xin chào"}}, func(string) error { return nil }, "", nil)
+		if err != nil || got.Message != "OK" || ctx.Err() != nil {
+			t.Fatal(got, err, ctx.Err())
+		}
+	}
+	ask("/chat/completions")
+	ask("/chat/completions")
+	if <-peers != <-peers {
+		t.Error("stream tail forced a new connection")
+	}
+	ask("/chat/completions?stall")
+}

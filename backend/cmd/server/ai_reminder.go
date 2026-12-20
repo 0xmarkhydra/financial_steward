@@ -1732,9 +1732,11 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	requestCtx, stopRequest := context.WithCancel(ctx)
+	defer stopRequest()
 	var res *http.Response
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
 			return result, invalid
 		}
@@ -1761,11 +1763,22 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		return result, invalid
 	}
 	if emit != nil {
+		send := emit
 		if quick {
-			reply, e := readAIStream(res.Body, func(string) error { return nil }, true)
-			if e != nil {
-				return result, e
-			}
+			send = func(string) error { return nil }
+		}
+		reply, streamErr := readAIStream(res.Body, send, useTools)
+		if streamErr != nil {
+			return result, streamErr
+		}
+		// A completion can precede the usage and DONE frames. Reach EOF for
+		// HTTP/1 keep-alive, without letting a stalled tail hold up the reply.
+		if res.ProtoMajor == 1 && !res.Close {
+			timer := time.AfterFunc(40*time.Millisecond, stopRequest)
+			io.Copy(io.Discard, io.LimitReader(res.Body, 8192))
+			timer.Stop()
+		}
+		if quick {
 			if reply.call != nil && reply.call.Name == "record_transaction" {
 				var args map[string]any
 				if json.Unmarshal([]byte(reply.call.Arguments), &args) == nil && args["type"] == "expense" && args["amount"] == expenseAmount && args["wallet"] == nil && args["date"] == nil {
@@ -1774,9 +1787,8 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 			}
 			return aiConversation(ctx, client, endpoint, key, model, messages, emit, memory, images, append(financeContext, "fullAgent")...)
 		}
-		reply, err := readAIStream(res.Body, emit, useTools)
-		if err != nil || reply.call == nil || reply.call.Name != "propose_reminder" {
-			return reply, err
+		if reply.call == nil || reply.call.Name != "propose_reminder" {
+			return reply, nil
 		}
 		return decodeAIProposal(reply.call.Arguments)
 	}

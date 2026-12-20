@@ -190,10 +190,11 @@ func cardResult(name string, output any, data *finance.Data) any {
 	return result
 }
 
+const flowTitle = "Dòng tiền ròng tháng "
 const incomeTitle = "Thu nhập theo sổ tháng "
 const borrowedTitle = "Tổng gốc vay mới bằng tiền tháng "
 
-func monthSummaryReply(d finance.Data, now time.Time, income, previous bool) aiProposal {
+func monthSummaryReply(d finance.Data, now time.Time, title string, previous bool) aiProposal {
 	now = now.In(spendZone)
 	period := "này"
 	if previous {
@@ -201,7 +202,36 @@ func monthSummaryReply(d finance.Data, now time.Time, income, previous bool) aiP
 		period = "trước"
 	}
 	out := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
-	if !income {
+	if title == flowTitle {
+		net := out["monthNetRecorded"].(float64)
+		c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: out["asOf"].(string), Title: title + period, Status: "Theo sổ", Amount: &net, Detail: "Dòng tiền ròng là mức thay đổi tiền mặt và tiền trong ví, không phải số dư hay số có thể chi."}
+		c.Rows = []cardRow{
+			{"Thu nhập", out["monthIncomeRecorded"].(float64), "Gồm lãi cho vay đã nhận"},
+			{"Chi tiêu", out["monthExpenseRecorded"].(float64), "Đã trừ hoàn tiền"},
+			{"Thu trừ chi", out["monthIncomeLessSpending"].(float64), "Trước điều chỉnh dòng tiền"},
+		}
+		for _, item := range []struct {
+			key, label string
+			sign       float64
+		}{
+			{"monthCardSpendingNet", "Điều chỉnh chi qua thẻ tín dụng", 1},
+			{"monthBorrowedCash", "Tiền vay thực nhận", 1},
+			{"monthDebtPaid", "Trả nợ và thẻ", -1},
+			{"monthLoanDisbursed", "Cho vay bằng tiền", -1},
+			{"monthLoanRepaid", "Gốc cho vay thu hồi", 1},
+			{"phuongCashReceived", "Lĩnh phường", 1},
+			{"phuongCashPaid", "Đóng phường", -1},
+		} {
+			if n := out[item.key].(float64); n != 0 {
+				c.Rows = append(c.Rows, cardRow{item.label, n * item.sign, ""})
+			}
+		}
+		if out["monthCardSpendingNet"].(float64) != 0 {
+			c.Detail += " Chi qua thẻ đã tính vào chi tiêu nhưng chỉ trừ tiền khi trả thẻ."
+		}
+		return reportReply(c)
+	}
+	if title == borrowedTitle {
 		principal := out["monthBorrowedPrincipal"].(float64)
 		c := financeCard{Version: 1, Type: "spendable", Title: borrowedTitle + period, Currency: "VND", Date: out["asOf"].(string), Amount: &principal, Status: "Theo ngày giải ngân", Detail: "Tiền vay không phải thu nhập. Không tính nợ cũ và mua chịu.", Rows: []cardRow{{"Thực nhận", out["monthBorrowedCash"].(float64), "Chỉ phần này làm tăng tiền mặt"}}}
 		if diff := out["monthDisbursementDifference"].(float64); diff > 0 {

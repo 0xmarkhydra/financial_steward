@@ -116,3 +116,7 @@ Khi học thói quen và đề xuất hạn mức, gộp nhãn theo đường d�
 ### Cân đối khi hết ngân sách
 
 Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “Nên giảm khoản nào?” để xem tối đa ba nhóm linh hoạt lặp ít nhất hai lần trong 30 ngày, xếp theo tổng chi sau hoàn. `repeatedFlexible30d` loại khoản chưa phân loại, thiết yếu và đã hoàn hết. Trung bình một lần chỉ minh họa chi phí có thể tránh nếu phát sinh lần mua tương tự, không làm tăng số dư và không sửa hạn mức. Kiểm tra: `cutReads`.
+
+### Dòng tiền theo tháng
+
+“Tổng kết thu chi tháng này” hoặc “Dòng tiền tháng trước thế nào?” dùng `get_financial_summary`. Từ `monthIncomeLessSpending`, cộng lại chi thẻ ròng, cộng tiền vay thực nhận, gốc thu hồi và tiền lĩnh phường, trừ tiền trả nợ, cho vay bằng tiền và đóng phường. Kết quả phải khớp `monthNetRecorded` được tính độc lập từ các biến động tiền. Chuyển nội bộ chỉ tính phí. Không coi dòng tiền dương là tiền dư có thể chi. Các ca API: `incomeReads`, `loanProceedsReads`, `cardRoomReads`.

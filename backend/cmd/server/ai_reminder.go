@@ -148,6 +148,7 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string, evaluation 
 
 var incomeQuestion = regexp.MustCompile(`^(vậy |còn )?((tổng )?thu nhập( thực tế| thật| đã nhận)?( của (tôi|mình))? tháng (này|trước)( là)?( bao nhiêu( tiền)?)?|tháng (này|trước) (tôi |mình )?(kiếm được|đã kiếm được|thu nhập( thực tế)?( là)?) bao nhiêu( tiền)?)$`)
 
+var flowQuestion = regexp.MustCompile(`^(xem |tổng kết |tổng hợp |báo cáo )?(dòng tiền|thu chi|thu và chi) tháng (này|trước)( thế nào| ra sao| tăng hay giảm)?$`)
 var borrowedQuestion = regexp.MustCompile(`^tháng (này|trước) ((tôi |mình )?(đã )?vay bao nhiêu( tiền)?|thực nhận bao nhiêu tiền vay)$`)
 var monthFollowup = regexp.MustCompile(`^(còn |thế )?tháng (trước|này)( thì sao)?$`)
 
@@ -708,23 +709,30 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			cuts = true
 		}
 	}
-	summaryQuestion := question
-	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && monthFollowup.MatchString(question) {
-		previous := input.Messages[n-2].Content
+	summary := ""
+	if extended {
 		switch {
-		case strings.HasPrefix(previous, incomeTitle):
-			summaryQuestion = "thu nhập tháng này"
-		case strings.HasPrefix(previous, borrowedTitle):
-			summaryQuestion = "tháng này vay bao nhiêu"
+		case incomeQuestion.MatchString(question):
+			summary = incomeTitle
+		case borrowedQuestion.MatchString(question):
+			summary = borrowedTitle
+		case flowQuestion.MatchString(question):
+			summary = flowTitle
+		case len(input.Messages) >= 3 && input.Photo == nil && monthFollowup.MatchString(question):
+			previous := input.Messages[len(input.Messages)-2].Content
+			for _, title := range []string{incomeTitle, borrowedTitle, flowTitle} {
+				if strings.HasPrefix(previous, title) {
+					summary = title
+					break
+				}
+			}
 		}
 	}
-	income := extended && incomeQuestion.MatchString(summaryQuestion)
-	borrowed := extended && borrowedQuestion.MatchString(summaryQuestion)
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (income || borrowed || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -754,7 +762,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if income || borrowed {
+		if summary != "" {
 			proposal.call.Name = "get_financial_summary"
 		} else if cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
@@ -1316,8 +1324,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && (income || borrowed) {
-			proposal = monthSummaryReply(d, sentAt, income, strings.Contains(question, "tháng trước"))
+		if direct && summary != "" {
+			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && cuts {
 			proposal = cutReply(d, sentAt)

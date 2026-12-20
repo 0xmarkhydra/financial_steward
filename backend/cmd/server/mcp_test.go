@@ -83,9 +83,28 @@ func TestPreviousIncomeAtMonthBoundary(t *testing.T) {
 	}
 	for _, day := range []int{1, 31} {
 		now := time.Date(2024, 3, day, 0, 0, 0, 0, spendZone)
-		c := monthSummaryReply(d, now, true, true).report
+		c := monthSummaryReply(d, now, incomeTitle, true).report
 		if c.Date != "2024-02-29" || *c.Amount != 7e6 {
 			t.Fatal(c)
 		}
+	}
+}
+
+func TestFlowBridge(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "income", Date: "2026-12-01", Amount: 1e6},
+		{Type: "expense", Date: "2026-12-02", Amount: 500000, CardID: "card", ID: "order"},
+		{Type: "income", Date: "2026-12-03", Amount: 200000, CardID: "card", RefundOf: "order"},
+	}
+	d.Transfers = []finance.Transfer{{Date: "2026-12-04", Amount: 1e6, Fee: 5000}}
+	d.Payments = []finance.Payment{{Date: "2026-12-05", DebtID: "card", Principal: 300000, Interest: 10000, Fee: 5000}}
+	c := monthSummaryReply(d, time.Date(2026, 12, 21, 0, 0, 0, 0, spendZone), flowTitle, false).report
+	var total float64
+	for _, row := range c.Rows[2:] {
+		total += row.Amount
+	}
+	if *c.Amount != 680000 || c.Rows[2].Amount != 695000 || total != *c.Amount {
+		t.Fatal(c)
 	}
 }

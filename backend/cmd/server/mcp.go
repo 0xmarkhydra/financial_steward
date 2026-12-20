@@ -372,7 +372,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		return spendingBehaviorMCP(d, now, minTotal, focus...)
 	}
 	if tool == "get_financial_summary" {
-		income, expense, paid, refunds := 0.0, 0.0, 0.0, 0.0
+		var income, expense, paid, refunds, cardSpend float64
 		month := now.Format("2006-01")
 		for _, v := range d.CashTransactions() {
 			if v.Date > today || len(v.Date) < 7 || v.Date[:7] != month {
@@ -382,6 +382,9 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 				income += v.Amount
 			} else {
 				expense += v.Spending()
+				if v.CardID != "" {
+					cardSpend += v.Spending()
+				}
 				if v.RefundOf != "" {
 					refunds += v.Amount
 				}
@@ -437,8 +440,8 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"monthRefundsReceived": refunds, "monthExpenseRecorded": expense, "monthDebtPaid": paid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
-			"monthNetRecorded": movement.Net,
-			"note":             "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",
+			"monthNetRecorded": movement.Net, "monthCardSpendingNet": cardSpend, "monthIncomeLessSpending": income - expense,
+			"note": "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",
 		}
 	}
 	if tool == "suggest_spending_budget" {

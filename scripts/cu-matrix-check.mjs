@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -23,4 +27,28 @@ for (const [id,[turn]] of Object.entries(cases)) {
   if (months[0]!==months[1])
     assert.doesNotMatch(answer([months[1],months[0],months[2]],buffer),pattern,id);
   if (buffer>0 && balance>=0) assert.doesNotMatch(answer(months,0),pattern,id);
+}
+
+// A completed journal must not open a new account, even after waiting.
+const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
+try {
+  const path = join(dir,'journal.jsonl');
+  const origin = 'http://127.0.0.1:1';
+  const sample = {test:[{q:'2+2?',match:['4']}]};
+  const suite = createHash('sha256').update(JSON.stringify({origin,cases:sample})).digest('hex');
+  const retryAt = new Date(Date.now()+2000).toISOString();
+  const events = [{origin,suite,total:1},{id:'test',pass:true},{interrupted:true,retryAt},{cleanup:true}];
+  writeFileSync(path,events.map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const cli = name=>fileURLToPath(new URL(name,import.meta.url));
+  const report = ()=>JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),path]));
+  assert.equal(report().waitingUntil,retryAt);
+  execFileSync(process.execPath,[cli('cu-chat.mjs'),origin,'--stdin','--resume',path,'1','--wait'],
+    {input:JSON.stringify(sample),timeout:10000});
+  assert(Date.now()>=Date.parse(retryAt));
+  const result = report();
+  assert.equal(result.waitingUntil,null);
+  assert.equal(result.remaining,0);
+  assert.equal(result.cleaned,1);
+} finally {
+  rmSync(dir,{recursive:true});
 }

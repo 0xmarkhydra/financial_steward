@@ -9,10 +9,15 @@ assert.equal(lines.pop(),'','Incomplete log line; retry after the write finishes
 const [header,...events] = lines.map(line=>JSON.parse(line));
 assert(header.suite && Number.isSafeInteger(header.total),'Expected a --resume journal');
 const replies = new Map(), results = new Map();
-let interruptions = 0;
+let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
 for (const row of events) {
   if (row.expected) replies.set(row.id,row);
-  if (row.interrupted) interruptions++;
+  if (row.cleanup===true) cleaned++;
+  if (row.cleanup===false) cleanupFailures++;
+  if (row.interrupted) {
+    interruptions++;
+    if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
+  }
   else if (typeof row.pass==='boolean') {
     assert(!results.has(row.id),'Duplicate score: '+row.id);
     results.set(row.id,row);
@@ -40,5 +45,6 @@ if (mode==='--failed') {
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
   console.log(JSON.stringify({origin:header.origin,total:header.total,completed:results.size,
-    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,byGroup,failures},null,2));
+    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,cleaned,cleanupFailures,
+    waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failures},null,2));
 }

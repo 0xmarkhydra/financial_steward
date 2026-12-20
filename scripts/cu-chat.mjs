@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
@@ -54,7 +55,8 @@ assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
   const limit = Number(ids[3]);
-  assert(journal && ids.length===4 && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500)');
+  const wait = ids.length===5 && ids[4]==='--wait';
+  assert(journal && (ids.length===4 || wait) && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500) [--wait]');
   assert(names.every(id=>cases[id].length===1 && Object.keys(cases[id][0]).every(k=>['q','match'].includes(k))),
     'Resume requires independent read-only questions');
   const suite = createHash('sha256').update(JSON.stringify({origin,cases})).digest('hex');
@@ -63,11 +65,18 @@ if (ids[0]==='--stdin' && ids.length>1) {
     const lines = history.split('\n');
     assert.equal(lines.pop(),'','Incomplete journal line; inspect before resuming');
     if (lines.length) assert.equal(JSON.parse(lines.shift()).suite,suite,'Different API or questions; use a new journal');
+    let retryAt = 0;
     for (const line of lines) {
       const row = JSON.parse(line);
-      if (row.interrupted && Date.parse(row.retryAt)>Date.now())
-        throw Error('Retry after '+row.retryAt);
+      if (row.interrupted && Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
       if (typeof row.pass==='boolean' && !row.interrupted) done.set(row.id,row.pass);
+    }
+    if (retryAt>Date.now()) {
+      const until = new Date(retryAt).toISOString();
+      if (!wait || retryAt-Date.now()>86400000) throw Error('Retry after '+until);
+      console.error(JSON.stringify({waitingUntil:until,completed:done.size}));
+      while (Date.now()<retryAt) await delay(Math.min(60000,retryAt-Date.now()));
+      assert(readFileSync(journal,'utf8')===history,'Journal changed while waiting; restart to resume');
     }
   }
   if (!history) log({suite,origin,total:names.length});
@@ -523,6 +532,7 @@ async function evaluate() {
           assert.equal((await request('account',{password},'DELETE')).deleted,true);
           log({cleanup:true});
         } catch (e) {
+          log({cleanup:false});
           console.error('Cleanup failed:',email,e.message);
           process.exitCode = 1;
         }

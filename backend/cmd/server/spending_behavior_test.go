@@ -405,7 +405,7 @@ func TestNoIncomeScenario(t *testing.T) {
 	card := finance.Debt{ID: "card", Kind: "card", Balance: 3e6, DueDay: 15, CreatedAt: "2027-02-01"}
 	d.Debts = append(d.Debts, card)
 	r = scenario()
-	if reply := stressProjection(d, now, 0, false); !strings.Contains(reply.Message, "Chưa đủ dữ liệu") || strings.Contains(reply.Message, "Tổng cần bù") {
+	if reply := stressProjection(d, now, stressTrial{}, false); !strings.Contains(reply.Message, "Chưa đủ dữ liệu") || strings.Contains(reply.Message, "Tổng cần bù") {
 		t.Fatal(reply.Message)
 	}
 	if r["incompleteFrom"] != "2027-02" || r["firstShortfall"] != 1e6 || r["gapForThreeMoreMonths"] != nil {
@@ -622,10 +622,10 @@ func TestStressTrial(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2028, 1, 31, 23, 59, 0, 0, spendZone)
 	d.CashOpening = &finance.CashOpening{Date: "2028-01-31", Amount: 32e6}
-	if stressProjection(d, now, 0, false).Message != stressEssentials {
+	if stressProjection(d, now, stressTrial{}, false).Message != stressEssentials {
 		t.Fatal("missing essentials")
 	}
-	reply := stressProjection(d, now, 8e6, false)
+	reply := stressProjection(d, now, stressTrial{current: 8e6}, false)
 	if !strings.Contains(reply.Message, "ít nhất 3 tháng") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
 		t.Fatal(reply.Message)
 	}
@@ -719,7 +719,7 @@ func TestStressMinimumCardPayment(t *testing.T) {
 	d.Preferences.Essentials = 4e6
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 10e6}
 	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
-	reply := stressProjection(d, now, 0, false)
+	reply := stressProjection(d, now, stressTrial{}, false)
 	if reply.report == nil || *reply.report.Amount != 5.5e6 || !strings.HasSuffix(reply.Message, "Theo sao kê tháng 01/2027, mức trả tối thiểu của thẻ là bao nhiêu?") || strings.Count(reply.Message, "?") != 1 || !strings.Contains(reply.Message, "phát sinh lãi") || !strings.Contains(reply.Message, "Chưa đủ dữ liệu") {
 		t.Fatal(reply.Message)
 	}
@@ -737,20 +737,44 @@ func TestStressTrialCardHistory(t *testing.T) {
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 10e6}
 	d.Debts = []finance.Debt{{ID: "card", Name: "Visa", Kind: "card", Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
 	history := []aiMessage{{Role: "user", Content: "Nếu mất việc, mình trụ được bao lâu?"}}
-	reply := stressProjection(d, now, 0, false)
+	reply := stressProjection(d, now, stressTrial{}, false)
 	for i, answer := range []string{"4 triệu", "500k", "400k", "300k", "Mỗi tháng cần bù bao nhiêu?"} {
 		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: answer})
-		cost, minimums, ok := stressAnswers(history)
-		if !ok || cost != 4e6 || len(minimums) != min(i, 3) {
-			t.Fatal(answer, cost, minimums, reply.Message)
+		trial, ok := stressAnswers(history)
+		if !ok || trial.current != 4e6 || len(trial.minimums) != min(i, 3) {
+			t.Fatal(answer, trial, reply.Message)
 		}
-		reply = stressWithMinimums(d, now, cost, i == 4, minimums)
+		reply = stressProjection(d, now, trial, i == 4)
 	}
 	if reply.report == nil || *reply.report.Amount != 2566667 || d.Preferences.Essentials != 0 || d.Debts[0].ID != "card" || len(d.Debts[0].CardStatements) != 1 {
 		t.Fatal(reply.Message, d)
 	}
 	history[len(history)-1].Content = "500k?"
-	if _, _, ok := stressAnswers(history); ok {
+	if _, ok := stressAnswers(history); ok {
 		t.Fatal("question applied as a minimum")
+	}
+}
+
+func TestFutureLivingPreservesCurrentDeficit(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2028, 1, 31, 23, 0, 0, 0, spendZone)
+	d.CashOpening = &finance.CashOpening{Date: "2028-01-31", Amount: 7e6}
+	d.Preferences.Essentials = 8e6
+	reply := stressProjection(d, now, stressTrial{}, false)
+	history := []aiMessage{{Role: "user", Content: "Nếu mất việc, mình trụ được bao lâu?"}}
+	for _, answer := range []string{"Nếu từ tháng sau giảm còn 6 triệu thì sao?", "Giảm chi còn 5 triệu từ tháng sau", "Mỗi tháng cần bù bao nhiêu?"} {
+		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: answer})
+		trial, ok := stressAnswers(history)
+		if !ok {
+			t.Fatal(answer)
+		}
+		adjustment := stressAdjustment.MatchString(normalizedQuestion(answer))
+		reply = stressProjection(d, now, trial, adjustment)
+		if !adjustment && *reply.report.Amount != -1e6 {
+			t.Fatal(reply.Message)
+		}
+	}
+	if *reply.report.Amount != 5e6 || !strings.Contains(reply.Message, "Cần bù riêng tháng này: 1.000.000") || d.Preferences.Essentials != 8e6 {
+		t.Fatal(reply.Message)
 	}
 }

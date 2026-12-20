@@ -669,7 +669,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if input.Messages[n-2].Content == askWorthCash {
 				report = worthReply(d, date)
 			} else if stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
-				report = stressProjection(d, now, 0, false)
+				report = stressProjection(d, now, stressTrial{}, false)
 			} else if dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 				report = dailyReply(d, now)
 			} else {
@@ -751,11 +751,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if extended && input.Photo == nil {
 		assumptions = irregularAnswers(input.Messages)
 	}
-	var stressCost float64
-	var minimums map[string]float64
+	var trial stressTrial
 	stress := extended && stressQuestion.MatchString(question)
 	if extended && input.Photo == nil && !stress {
-		stressCost, minimums, stress = stressAnswers(input.Messages)
+		trial, stress = stressAnswers(input.Messages)
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	daily := extended && dailyQuestion.MatchString(question)
@@ -1368,7 +1367,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && stress {
-			proposal = stressWithMinimums(d, sentAt, stressCost, stressAdjustment.MatchString(question), minimums)
+			proposal = stressProjection(d, sentAt, trial, stressAdjustment.MatchString(question))
 			report = proposal.report
 		} else if direct && irregular {
 			proposal = irregularReply(d, sentAt, assumptions)

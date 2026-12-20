@@ -272,8 +272,15 @@ const stressEssentials = "Nếu không còn thu nhập, mỗi tháng bạn vẫn
 
 var minimumPrompt = regexp.MustCompile(`Theo sao kê tháng [0-9]{2}/[0-9]{4}, mức trả tối thiểu của .+ là bao nhiêu[?]$`)
 
-func stressAnswers(messages []aiMessage) (float64, map[string]float64, bool) {
-	var minimums map[string]float64
+var futureLiving = regexp.MustCompile(`^(?:nếu )?(?:từ tháng sau )?(?:mình |tôi )?(?:giảm (?:chi |sinh hoạt |chi thiết yếu )?|chi |sinh hoạt |chi thiết yếu )còn (.+?)(?: mỗi tháng)?(?: từ tháng sau)?(?: thì sao)?$`)
+
+type stressTrial struct {
+	current, future float64
+	minimums        map[string]float64
+}
+
+func stressAnswers(messages []aiMessage) (stressTrial, bool) {
+	var trial stressTrial
 	active := false
 	for i := len(messages) - 1; i >= 2; i -= 2 {
 		prompt, reply := messages[i-1], messages[i]
@@ -285,7 +292,8 @@ func stressAnswers(messages []aiMessage) (float64, map[string]float64, bool) {
 		ok = ok && !strings.ContainsAny(reply.Content, "?？")
 		if strings.HasSuffix(prompt.Content, stressEssentials) {
 			if ok && amount > 0 {
-				return amount, minimums, true
+				trial.current = amount
+				return trial, true
 			}
 			break
 		}
@@ -296,29 +304,36 @@ func stressAnswers(messages []aiMessage) (float64, map[string]float64, bool) {
 			active = true
 			continue
 		}
+		if m := futureLiving.FindStringSubmatch(answer); m != nil {
+			value, valid := chatVND(m[1], true)
+			if !valid || value <= 0 {
+				break
+			}
+			if trial.future == 0 {
+				trial.future = value
+			}
+			active = true
+			continue
+		}
 		key := minimumPrompt.FindString(prompt.Content)
 		if key == "" || !ok {
 			break
 		}
-		if minimums == nil {
-			minimums = map[string]float64{}
+		if trial.minimums == nil {
+			trial.minimums = map[string]float64{}
 		}
-		if _, exists := minimums[key]; !exists {
-			minimums[key] = amount
+		if _, exists := trial.minimums[key]; !exists {
+			trial.minimums[key] = amount
 		}
 		active = true
 	}
-	return 0, minimums, active
+	return trial, active
 }
 
-func stressProjection(d finance.Data, now time.Time, trial float64, adjustment bool) aiProposal {
-	return stressWithMinimums(d, now, trial, adjustment, nil)
-}
-
-func stressWithMinimums(d finance.Data, now time.Time, trial float64, adjustment bool, minimums map[string]float64) aiProposal {
+func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustment bool) aiProposal {
 	now = now.In(spendZone)
-	if trial > 0 {
-		d.Preferences.Essentials = trial
+	if trial.current > 0 {
+		d.Preferences.Essentials = trial.current
 	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
@@ -335,8 +350,12 @@ func stressWithMinimums(d finance.Data, now time.Time, trial float64, adjustment
 	net := plan["monthEndNetIncludingReserve"].(float64)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: stressTitle, Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
 	first := now.AddDate(0, 0, 1-now.Day())
-	if len(minimums) > 0 {
-		plan = incomeStress(d, first, now.Format(time.DateOnly), net, d.Preferences.Essentials, minimums)
+	// Freeze this month's net before applying a future-only living allowance.
+	if trial.future > 0 {
+		d.Preferences.Essentials = trial.future
+	}
+	if len(trial.minimums) > 0 || trial.future > 0 {
+		plan = incomeStress(d, first, now.Format(time.DateOnly), net, d.Preferences.Essentials, trial.minimums)
 	}
 	costs := plan["costsByMonth"].(map[string]float64)
 	for i := 1; i <= 3; i++ {
@@ -394,7 +413,10 @@ func stressWithMinimums(d finance.Data, now time.Time, trial float64, adjustment
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
 		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
 	}
-	if len(minimums) > 0 {
+	if trial.future > 0 {
+		c.Detail += " Tính thử từ tháng sau với " + vnd(trial.future) + "/tháng cho sinh hoạt. Giữ nguyên tháng này và ngân sách đã lưu."
+	}
+	if len(trial.minimums) > 0 {
 		c.Detail += " Các mức tối thiểu bạn vừa nêu chỉ dùng để tính thử, chưa ghi vào sổ."
 	}
 	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. " + question

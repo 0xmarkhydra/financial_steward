@@ -168,12 +168,18 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		noIncome = incomeStress(d, first, today, net, essentials)
 	}
 	goalPlan := room.GoalPlan
-	var daily, afterGoals, gap, flexible *float64
+	var daily, afterGoals, gap, flexible, fullDaily, fullFlexible *float64
 	if room.Spendable != nil && income > 0 {
 		available := min(remaining, *room.Spendable)
 		n := math.Floor(available / float64(daysLeft))
 		left := max(0, available-goalPlan)
 		flexible = &left
+		if room.StatementRoom != nil {
+			// Apply the additional payment to cash, not to the category cap.
+			full := max(0, min(remaining, *room.StatementRoom)-goalPlan)
+			perDay := math.Floor(full / float64(daysLeft))
+			fullFlexible, fullDaily = &full, &perDay
+		}
 		after := math.Floor(left / float64(daysLeft))
 		short := max(0, goalPlan-available)
 		afterGoals, gap = &after, &short
@@ -229,7 +235,12 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				*cap = min(*cap, caps[k])
 			}
 		}
-		purchase = map[string]any{"oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
+		var fullCap *float64
+		if cap != nil && fullFlexible != nil {
+			n := min(*cap, *fullFlexible)
+			fullCap = &n
+		}
+		purchase = map[string]any{"capIfStatementsPaid": fullCap, "oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
 	}
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
@@ -314,9 +325,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		top = []category{}
 	}
 	return map[string]any{
-		"purchaseAdvice":     purchase,
-		"noIncomeScenario":   noIncome,
-		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
+		"dailyLimitAfterStatementsAndGoals": fullDaily,
+		"purchaseAdvice":                    purchase,
+		"noIncomeScenario":                  noIncome,
+		"categoryLimitTotal":                ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":       compareMonthSpend(d, now),

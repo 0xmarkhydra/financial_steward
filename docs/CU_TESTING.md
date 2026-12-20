@@ -145,3 +145,5 @@ Hai ca `iOSRefreshReads`, `AndroidRefreshReads` đăng nhập một lần bằng
 `incomeReads` đối chiếu thu nhập tháng theo ngày Việt Nam. Lương và lãi cho vay đã nhận được tính vào thu nhập. Tiền vay, gốc thu hồi, hoàn mua hàng và tiền lĩnh phường hiển thị riêng nếu có. `loanProceedsReads` hỏi tiếp thu nhập khi sổ mới chỉ có tiền vay, không sử dụng thu nhập dự kiến thay cho số đã ghi.
 
 Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn bộ tháng trước theo giờ Việt Nam, kể cả ngày cuối. `incomeReads` mở lại cuộc trò chuyện sau từng câu để kiểm tra chuyển kỳ chỉ bằng lịch sử máy chủ. `loanProceedsReads` đổi kỳ rồi đổi chủ đề để kiểm tra không lẫn tiền vay và thu nhập.
+
+`duplicatePhotoReads`: với ảnh chờ sau OCR, hỏi “Ảnh này có trùng không?” để đối chiếu ngày và số tiền với các dòng tiền trên sổ. Có kết quả chỉ là dấu hiệu trùng, không xác định cùng giao dịch. “Trùng rồi” không tạo giao dịch hay xóa ảnh. Với khoản khác, gửi “Khoản mới, ăn trưa” khi ảnh đó đang chờ. Kiểm tra này dùng dữ liệu giả, không kiểm tra chất lượng OCR thiết bị.

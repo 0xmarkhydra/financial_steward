@@ -93,3 +93,20 @@ func TestPhotoOverlapGroupsEveryCollision(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestPendingPhotoAgainstManualLedger(t *testing.T) {
+	d := finance.Empty()
+	const day = "2026-12-21"
+	d.Transactions = []finance.Transaction{{ID: "manual", Date: day, Type: "expense", Amount: 50000}, {ID: "card", Date: day, Type: "expense", CardID: "visa", Amount: 30000}}
+	d.Transfers = []finance.Transfer{{Date: day, Amount: 60000, Fee: 5000}}
+	for _, n := range []int64{50000, 30000, 60000, 65000} {
+		if pendingPhotoWarning(d, pendingPhoto{Amount: n, Date: day}) == "" || pendingPhotoWarning(d, pendingPhoto{Amount: n, Date: "2026-12-20"}) != "" {
+			t.Fatal(n)
+		}
+	}
+	for _, text := range []string{"không phải khoản mới, ăn sáng", "Khoản mới, đừng ghi", "Khoản mới, ăn sáng?"} {
+		if explicitNewPhoto(text, "Khoản mới") {
+			t.Fatal(text)
+		}
+	}
+}

@@ -358,6 +358,23 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		response(w, 200, result)
 	}
+	if input.Photo != nil {
+		switch normalizedQuestion(last) {
+		case "ảnh này trùng không", "ảnh này có trùng không", "khoản này trùng không", "ảnh này đã ghi chưa", "khoản này đã ghi chưa":
+			if !loadBook() {
+				return
+			}
+			msg := pendingPhotoWarning(d, *input.Photo)
+			if msg == "" {
+				msg = "Không thấy giao dịch cùng ngày và số tiền trong sổ. Cú chưa ghi thêm. Khoản này dùng cho việc gì?"
+			}
+			finish(aiProposal{Message: msg}, false)
+			return
+		case "ảnh trùng", "ảnh này trùng rồi", "trùng rồi", "không phải khoản mới", "đừng ghi ảnh này":
+			finish(aiProposal{Message: "Cú chưa ghi thêm. Bạn có thể bỏ qua ảnh này trong danh sách chờ."}, false)
+			return
+		}
+	}
 	var paymentChoice string
 	if n := len(input.Messages); input.Mode == "chat" && input.EntryTool == "" && input.Agent && !document && n >= 3 &&
 		debtChoiceNumber.MatchString(normalizedQuestion(last)) && strings.HasPrefix(input.Messages[n-2].Content, debtChoiceIntro) &&
@@ -1011,6 +1028,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if name == "complete_expenses" {
 				resolved = "batch"
 			} else {
+				if !explicitNewPhoto(last, "Khoản mới") {
+					if msg := pendingPhotoWarning(d, *input.Photo); msg != "" {
+						proposal = aiProposal{Message: msg}
+						break
+					}
+				}
 				resolved = "photo"
 			}
 		}

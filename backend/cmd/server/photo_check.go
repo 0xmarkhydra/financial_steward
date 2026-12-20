@@ -71,6 +71,19 @@ func photoImportProblem(last string, call *aiCall) string {
 	return ""
 }
 
+func pendingPhotoWarning(d finance.Data, photo pendingPhoto) string {
+	seen := cashCandidates(d, true)
+	if seen[movement{photo.Date, -photo.Amount}] <= 0 && seen[movement{photo.Date, photo.Amount}] <= 0 {
+		return ""
+	}
+	return "Sổ có giao dịch cùng ngày " + photo.Date + " và số tiền " + vnd(float64(photo.Amount)) + ". Chưa thể khẳng định trùng. Cú chưa ghi thêm. Nếu là lần khác, nhắn “Khoản mới,” kèm mục đích, ví dụ “Khoản mới, ăn trưa”, không cần nhập lại số tiền. Nếu trùng, bỏ qua ảnh này nhé."
+}
+
+func explicitNewPhoto(text, prefix string) bool {
+	purpose, ok := strings.CutPrefix(spendKey(text), spendKey(prefix)+", ")
+	return ok && !strings.ContainsAny(text, "?？") && !strings.HasPrefix(purpose, "không ghi") && !strings.HasPrefix(purpose, "đừng ghi")
+}
+
 // A device import may already be in the book even in a different chat.
 func photoOverlap(old, proposed []finance.Transaction, text string) string {
 	if len(old) == 0 || len(proposed) == 0 {
@@ -80,7 +93,7 @@ func photoOverlap(old, proposed []finance.Transaction, text string) string {
 	if len(proposed) > 1 {
 		prefix = "Các khoản mới"
 	}
-	if !strings.ContainsAny(text, "?？") && strings.HasPrefix(spendKey(text), spendKey(prefix)+", ") {
+	if explicitNewPhoto(text, prefix) {
 		return ""
 	}
 	type match struct {

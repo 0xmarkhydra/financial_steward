@@ -51,6 +51,8 @@ if (ids[0]==='--stdin' && ids.length>1) {
     if (lines.length) assert.equal(JSON.parse(lines.shift()).suite,suite,'Different API or questions; use a new journal');
     for (const line of lines) {
       const row = JSON.parse(line);
+      if (row.interrupted && Date.parse(row.retryAt)>Date.now())
+        throw Error('Retry after '+row.retryAt);
       if (typeof row.pass==='boolean' && !row.interrupted) done.set(row.id,row.pass);
     }
   }
@@ -63,11 +65,15 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   const start = performance.now();
   const res = await fetch(origin + '/api/v1/' + path, {
     method, redirect:'error', signal:AbortSignal.timeout(50000),
-    headers:{'Content-Type':'application/json', Accept:path==='ai/chat'?'application/x-ndjson':'application/json',
+    headers:{'Content-Type':'application/json', 'X-Cu-Evaluation':'1', Accept:path==='ai/chat'?'application/x-ndjson':'application/json',
       ...(auth ? {Authorization:'Bearer '+auth} : {})},
     body:JSON.stringify(body)
   });
-  if (!res.ok) throw Error(path+' HTTP '+res.status);
+  if (!res.ok) {
+    const seconds = Number(res.headers.get('Retry-After'));
+    const retryAt = seconds>0 && seconds<=86400 ? new Date(Date.now()+seconds*1000).toISOString() : undefined;
+    throw Object.assign(Error(path+' HTTP '+res.status),{retryAt});
+  }
   if (path !== 'ai/chat') {
     const data = await res.json();
     if (data.error) throw Error(path+' incomplete');
@@ -421,11 +427,15 @@ async function evaluate() {
           done.set(id,true);
           log({id,pass:true});
         } catch (e) {
+          if (e.code!=='ERR_ASSERTION') {
+            log({id,pass:false,interrupted:true,error:e.message,retryAt:e.retryAt});
+            process.exitCode = 1;
+            return;
+          }
           failures.push(id);
-          if (e.code==='ERR_ASSERTION') done.set(id,false);
-          log({id,pass:false,interrupted:e.code !== 'ERR_ASSERTION',error:e.message});
+          done.set(id,false);
+          log({id,pass:false,error:e.message});
           process.exitCode = 1;
-          if (e.code !== 'ERR_ASSERTION') return;
         }
       }
     } finally {

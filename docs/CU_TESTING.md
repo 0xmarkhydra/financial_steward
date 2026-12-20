@@ -24,6 +24,8 @@ Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh d�
 node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-eval.jsonl 12
 ```
 
+CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm.
+
 Chỉ dùng `--resume` cho câu độc lập gồm `q` và `match`. Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
 Đọc tiến độ và các lỗi theo nhóm từ nhật ký, không gọi API. `p95ms` tính trên các lượt đã chấm, `firstTextP95ms` chỉ tính lượt có chữ qua stream. Câu sai có nguyên văn câu hỏi và phản hồi để kiểm tra cách viết số. Dùng `--failed` khi có lỗi để xuất lại riêng các câu sai; chạy lại trên một tài khoản tạm mới, không ghi đè kết quả cũ.

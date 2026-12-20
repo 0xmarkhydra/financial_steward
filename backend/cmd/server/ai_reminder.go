@@ -98,7 +98,12 @@ func (a *server) showAIProvider(w http.ResponseWriter, r *http.Request, s sessio
 const dailyAIRequests = 500
 const nextQuotaDay = chatMidnight + ` + interval '24 hours'`
 
-func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time.Time, error) {
+func reserveAIRequest(ctx context.Context, db *sql.DB, owner string, evaluation bool) (bool, time.Time, error) {
+	globalLimit := 1000
+	if evaluation {
+		// Automated evaluations may only use the first half of the shared window.
+		globalLimit /= 2
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, time.Time{}, err
@@ -110,8 +115,8 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time
 		ON CONFLICT (id) DO UPDATE SET
 		requests = CASE WHEN ai_global_quota.reset_at <= now() THEN 1 ELSE ai_global_quota.requests + 1 END,
 		reset_at = CASE WHEN ai_global_quota.reset_at <= now() THEN now() + interval '24 hours' ELSE ai_global_quota.reset_at END
-		WHERE ai_global_quota.reset_at <= now() OR ai_global_quota.requests < 1000
-		RETURNING reset_at`).Scan(&reset)
+		WHERE ai_global_quota.reset_at <= now() OR ai_global_quota.requests < $1
+		RETURNING reset_at`, globalLimit).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `SELECT greatest(reset_at,
 			(SELECT reset_at FROM ai_request_quota WHERE user_id=$1 AND requests >= $2))
@@ -836,7 +841,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				memory += "\n" + string(raw)
 			}
 		}
-		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID)
+		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID, r.Header.Get("X-Cu-Evaluation") == "1")
 		if errQuota != nil {
 			fail(w, 503, "Không thể kiểm tra giới hạn AI.")
 			return

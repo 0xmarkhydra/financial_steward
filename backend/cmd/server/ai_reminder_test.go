@@ -62,7 +62,7 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ok, _, err := reserveAIRequest(context.Background(), db, account.ID)
+			ok, _, err := reserveAIRequest(context.Background(), db, account.ID, false)
 			if err != nil {
 				t.Error(err)
 			}
@@ -88,7 +88,7 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	if _, err := db.Exec("UPDATE ai_global_quota SET requests=1000, reset_at=$1", midnight.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); ok || err != nil || !retry.Equal(midnight) {
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID, false); ok || err != nil || !retry.Equal(midnight) {
 		t.Fatal("wrong retry time when both quotas are full", ok, retry, err)
 	}
 	if _, err := db.Exec("UPDATE ai_request_quota SET reset_at=now()-interval '1 second'"); err != nil {
@@ -97,11 +97,20 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	if _, err := db.Exec("UPDATE ai_global_quota SET reset_at=now()-interval '1 second'"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); !ok || err != nil || !retry.Equal(midnight) {
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID, false); !ok || err != nil || !retry.Equal(midnight) {
 		t.Fatal("new day", ok, retry, err)
 	}
+	if _, err := db.Exec("UPDATE ai_global_quota SET requests=500"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, err := reserveAIRequest(ctx, db, account.ID, true); err != nil || ok {
+		t.Fatal("evaluation used reserved quota", ok, err)
+	}
+	if ok, _, err := reserveAIRequest(ctx, db, account.ID, false); err != nil || !ok {
+		t.Fatal("regular chat blocked", ok, err)
+	}
 	var used int
-	if err := db.QueryRow("SELECT requests FROM ai_request_quota WHERE user_id=$1", account.ID).Scan(&used); err != nil || used != 1 {
+	if err := db.QueryRow("SELECT requests FROM ai_request_quota WHERE user_id=$1", account.ID).Scan(&used); err != nil || used != 2 {
 		t.Fatal(used, err)
 	}
 }
@@ -124,12 +133,12 @@ func TestAIQuotaLimitsTotalAcrossAccounts(t *testing.T) {
 		}
 	}
 	for i := 0; i < 1000; i++ {
-		ok, _, err := reserveAIRequest(context.Background(), db, owners[i/20])
+		ok, _, err := reserveAIRequest(context.Background(), db, owners[i/20], false)
 		if err != nil || !ok {
 			t.Fatalf("request %d: allowed=%v error=%v", i, ok, err)
 		}
 	}
-	if ok, _, err := reserveAIRequest(context.Background(), db, owners[50]); err != nil || ok {
+	if ok, _, err := reserveAIRequest(context.Background(), db, owners[50], false); err != nil || ok {
 		t.Fatalf("request beyond total: allowed=%v error=%v", ok, err)
 	}
 }

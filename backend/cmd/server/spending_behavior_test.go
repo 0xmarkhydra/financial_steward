@@ -150,6 +150,17 @@ func TestBudgetCeiling(t *testing.T) {
 	if *r["categoryLimitTotal"].(*float64) != 10e6 || *r["categoryLimitsAboveIncome"].(*float64) != 3e6 || r["moreBudgets"] != 2 {
 		t.Fatal(r)
 	}
+	if msg := budgetPlanWarning(d); !strings.Contains(msg, "3.000.000 ₫") {
+		t.Fatal(msg)
+	}
+	d.Preferences.MonthlyIncome = 10e6
+	if msg := budgetPlanWarning(d); msg != "" {
+		t.Fatal(msg)
+	}
+	d.Preferences.MonthlyIncome = 0
+	if msg := budgetPlanWarning(d); !strings.Contains(msg, "bao nhiêu") {
+		t.Fatal(msg)
+	}
 	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
 	if monthlyBudgetCeiling(d) != nil {
 		t.Fatal("ambiguous fuel budget")

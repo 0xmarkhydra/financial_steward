@@ -63,6 +63,7 @@ async function run(id, owner, provider) {
       for (const [label,amount] of Object.entries(t.report.rows ?? {}))
         assert.equal(r.report.rows?.find(row=>row.label===label)?.amount,amount,label);
     }
+    let reply = message;
     let write;
     if (t.goal) write = 'manage_savings_goal';
     else if (t.preferences) write = 'update_financial_preferences';
@@ -72,7 +73,16 @@ async function run(id, owner, provider) {
     if (write) {
       assert.equal(tool,write);
       const payload = {confirmed:true,action};
-      assert.equal((await request('ai/confirm',payload)).saved,true);
+      const result = await request('ai/confirm',payload);
+      assert.equal(result.saved,true);
+      reply = result.debtReceipt ?? message;
+      if (t.warning) {
+        log({id,preview:action.preview,receipt:result.debtReceipt});
+        assert(action.preview?.some(line=>line.includes(t.warning)),'missing preview warning');
+        assert(result.debtReceipt?.includes(t.warning),'missing receipt warning');
+        const history = await request('ai/chats/'+r.conversationId+'?owner='+owner);
+        assert.equal(history.messages.at(-1)?.content,reply,'warning missing from chat history');
+      }
       if (t.retry) assert.equal((await request('ai/confirm',payload)).saved,true);
     } else assert.equal(tool,t.tool ?? null);
     const after = await request('state');
@@ -107,7 +117,7 @@ async function run(id, owner, provider) {
     if (cases[id].length>1) {
       assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');
       conversationId = r.conversationId;
-      messages.push({role:'assistant',content:message});
+      messages.push({role:'assistant',content:reply});
     }
   }
 }

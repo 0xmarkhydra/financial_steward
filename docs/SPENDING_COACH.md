@@ -40,3 +40,5 @@ Trong `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần 
 ## Đối chiếu hạn mức với thu nhập
 
 `categoryLimitTotal` tính toàn bộ hạn mức tháng đã lưu, kể cả nhóm ngoài 10 dòng đầu. Nếu có trần cha thì các trần con nằm trong đó. Nhãn trùng nhiều nhánh hoặc hai hạn mức cùng đường dẫn khiến tổng chưa xác định. `categoryLimitsAboveIncome` so tổng trần với thu nhập dự kiến, để trống khi chưa rõ thu nhập hoặc tổng trần. Đây là giả định dùng hết các hạn mức, không phải số đã chi hay tiền có thể tiêu. Không cộng thêm chi thiết yếu vốn có thể nằm trong các nhóm này.
+
+Khi đặt hoặc sửa hạn mức trong chat, Cú đối chiếu kế hoạch ngay trên đề xuất và tính lại trên sổ khi lưu. Nếu tổng vượt thu nhập dự kiến, biên nhận nêu phần vượt giả định và hỏi có cần gợi ý điều chỉnh không. Đổi thu nhập cũng kiểm tra lại. Khi thiếu thu nhập, Cú hỏi thay vì mặc định bằng 0. Không tự sửa nhóm khác.

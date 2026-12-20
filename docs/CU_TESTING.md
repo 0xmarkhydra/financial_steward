@@ -25,6 +25,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 - goal: tạo mục tiêu hạn cuối tháng theo giờ Việt Nam, kiểm tra số đã dành và bảo đảm không tạo thu chi.
 - report: kiểm tra loại thẻ hiển thị, tiền VND, số tổng và từng dòng theo nhãn.
 - preferences: xác nhận thiết lập thu nhập, dự phòng hoặc thiết yếu; so toàn bộ sổ để phát hiện thay đổi ngoài yêu cầu.
+- warning: kiểm tra cảnh báo trong đề xuất, biên nhận đã xác nhận và lịch sử chat tải lại.
 - budget: xác nhận rồi kiểm tra danh mục và hạn mức. balance: kiểm tra số dư đầu sổ. document: nội dung chữ giả lập sau trích xuất, không kiểm tra OCR.
 
 Đọc từng dòng JSON: câu hỏi và kỳ vọng, phản hồi, công cụ, thời gian chat (ms), kết quả, cleanup. Exit khác 0 khi sai hoặc lỗi API. Không chạy lại tự động để che lỗi. Nếu mất mạng hoặc bị ngắt, kiểm tra tài khoản tạm chưa xoá. Không chia sẻ log có dữ liệu riêng.

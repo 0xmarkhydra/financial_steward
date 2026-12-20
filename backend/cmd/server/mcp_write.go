@@ -1735,6 +1735,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	switch name {
+	case "set_budget":
+		v := record.(finance.Budget)
+		result["debtReceipt"] = strings.TrimSpace("Đã đặt ngân sách " + v.Category + " · " + vnd(v.Limit) + "/tháng\n" + budgetPlanWarning(next))
 	case "manage_savings_goal":
 		g := record.(finance.SavingsGoal)
 		if args["operation"] == "delete" {
@@ -1751,7 +1754,11 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	case "manage_category":
 		result["debtReceipt"] = "Đã lưu · " + record.(string)
 	case "update_financial_preferences":
-		if args["expenseAlias"] != nil {
+		if args["monthlyIncome"] != nil {
+			if warning := budgetPlanWarning(next); warning != "" {
+				result["debtReceipt"] = "Đã cập nhật thiết lập tài chính.\n" + warning
+			}
+		} else if args["expenseAlias"] != nil {
 			result["debtReceipt"] = "Đã lưu · " + aliasSummary(args)
 		} else if args["clearDefaultWallet"] == true {
 			result["debtReceipt"] = "Đã bỏ ví mặc định. Giao dịch cũ giữ nguyên."

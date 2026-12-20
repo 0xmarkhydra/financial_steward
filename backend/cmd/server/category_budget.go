@@ -131,6 +131,24 @@ outer:
 	return &sum
 }
 
+func budgetPlanWarning(d finance.Data) string {
+	if len(d.Budgets) == 0 {
+		return ""
+	}
+	total := monthlyBudgetCeiling(d)
+	if total == nil {
+		return "Có hạn mức trùng hoặc chưa rõ nhóm cha. Bạn muốn kiểm tra lại các nhóm không?"
+	}
+	income := d.Preferences.MonthlyIncome
+	if income <= 0 {
+		return "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú kiểm tra kế hoạch?"
+	}
+	if *total <= income {
+		return ""
+	}
+	return fmt.Sprintf("Nếu dùng hết %s hạn mức mỗi tháng, bạn sẽ vượt thu nhập dự kiến %s. Bạn muốn Cú gợi ý nhóm có thể giảm không?", vnd(*total), vnd(*total-income))
+}
+
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {

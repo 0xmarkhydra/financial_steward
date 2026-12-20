@@ -22,6 +22,24 @@ for (const goal of [17, 24, 35, 48, 61, 90, 125, 180])
       add('cash-'+key, `Giả định số dư ${goal} triệu, cần giữ dự phòng ${saved} triệu và trả tiền nhà ${monthly} triệu. Lương chưa về. Số tiền tối đa có thể chi thêm là bao nhiêu triệu? Nếu thiếu hãy nói thiếu bao nhiêu triệu. Không ghi sổ.`, Math.abs(goal-saved-monthly), 'triệu');
       if (goal < saved+monthly) cases['cash-'+key][0].match.push('thiếu|âm|không đủ', 'không (?:thể|còn|nên) chi|(?<!\\d)0\\s*(?:triệu|đ|₫)');
     }
+// Keep the original offsets stable. Score the conclusion, not numbers repeated from the prompt.
+for (const income of [9, 13, 17, 22, 29, 34, 41, 56])
+  for (const rent of [3, 5, 7, 9])
+    for (const saving of [1, 2, 4, 6, 8, 10]) {
+      const key = [income,rent,saving].join('-');
+      function result(name, question, millions) {
+        const amount = String(Math.abs(millions)*1e6).replace(/\B(?=(\d{3})+$)/g, '[., ]?');
+        const sign = millions < 0 ? '[-−]\\s*' : '[+]?';
+        const q = question + ' Chỉ tính, không lưu. Kết thúc bằng dòng “Kết quả: <số nguyên đồng> VND”, ghi số âm nếu thiếu.';
+        cases[name+'-'+key] = [{q,match:[String.raw`(?:^|\n)\s*\*{0,2}Kết quả\s*:[*\s]*${sign}${amount}\s*[*\s]*VND[* .\s]*$`]}];
+      }
+      result('living', `Giả sử lương ròng ${income} triệu, thuê nhà ${rent} triệu, ăn uống 4 triệu và cần tiết kiệm ${saving} triệu. Sau các khoản này còn dư hay thiếu bao nhiêu tháng này?`,income-rent-4-saving);
+      result('card', `Giả sử đang có ${income} triệu tiền mặt, phải trả toàn bộ sao kê ${rent} triệu (đã bao gồm 2 triệu mua đồ), giữ quỹ khẩn cấp ${saving} triệu. Sau khi trả và giữ quỹ còn dư hay thiếu bao nhiêu?`,income-rent-saving);
+      result('refund', `Giả sử hạn mức mua sắm ${income} triệu, đã chi ${rent} triệu và ${saving} triệu, đã nhận hoàn một nửa đơn thứ hai. Tính theo chi ròng, hạn mức còn dư hay vượt bao nhiêu?`,income-rent-saving/2);
+      result('annual', `Giả sử mỗi năm đóng bảo hiểm ${income*6} triệu, học phí ${rent*3} triệu mỗi quý, muốn dành thêm ${saving} triệu mỗi tháng. Tổng phải để riêng đều mỗi tháng là bao nhiêu?`,income/2+rent+saving);
+      result('family', `Giả sử hai vợ chồng thu nhập ròng lần lượt ${income} và ${rent} triệu/tháng. Chuyển nội bộ 2 triệu, sinh hoạt chung 12 triệu và tiết kiệm ${saving} triệu. Cả nhà còn dư hay thiếu bao nhiêu?`,income+rent-12-saving);
+      result('irregular', `Giả sử thu nhập 3 tháng qua là ${income}, ${rent}, ${saving} triệu. Lập ngân sách theo tháng thấp nhất, dành 20% tiết kiệm. Có thể chi tối đa bao nhiêu một tháng?`,Math.min(income,rent,saving)*8/10);
+    }
 const entries = Object.entries(cases);
 assert(offset < entries.length && new Set(entries.map(([,t])=>t[0].q)).size === entries.length);
 console.error(JSON.stringify({total:entries.length, offset, selected:Math.min(size,entries.length-offset)}));

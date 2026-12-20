@@ -11,10 +11,11 @@ node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
 
-Kiểm tra số học: 1.152 biến thể từ 6 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi). Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
+Kiểm tra số học: 2.304 biến thể từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
 
 ```sh
 node scripts/cu-matrix.mjs 90 6 | node scripts/cu-chat.mjs "$API" --stdin
+node scripts/cu-matrix.mjs 1254 6 | node scripts/cu-chat.mjs "$API" --stdin
 ```
 
 Dòng cuối ghi ID lỗi, số phản hồi, trung vị và phân vị 95 thời gian nhận trọn phản hồi chat (ms), không gồm xác nhận và đọc sổ. Kiểm tra cả cleanup và mã thoát. Khi sai, đọc câu trả lời để phân biệt lỗi tính toán và khác cách viết đơn vị.

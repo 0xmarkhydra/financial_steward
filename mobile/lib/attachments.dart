@@ -5,8 +5,13 @@ typedef ChatFile = ({String name, String text, Uint8List? image});
 extension Attachments on Home {
   void fileMenu() {
     composerFocus.unfocus();
+    final generation = b.sessionGeneration, epoch = aiEpoch;
+    bool current() =>
+        mounted && active && tab == 2 && !deviceLocked && !obscured &&
+        generation == b.sessionGeneration && epoch == aiEpoch;
     VoidCallback? pending;
     void pick(VoidCallback open) {
+      if (!current()) return;
       if (kIsWeb) {
         open();
       } else {
@@ -47,7 +52,7 @@ extension Attachments on Home {
     ]).then((_) async {
       if (pending == null) return;
       await WidgetsBinding.instance.endOfFrame;
-      if (mounted && active && tab == 2) pending!();
+      if (current()) pending!();
     });
   }
 
@@ -379,49 +384,63 @@ extension Attachments on Home {
 
   bool get photosOnly => chatFiles.isNotEmpty && chatFiles.every((f) => f.image != null);
 
+  String get recordPhoto => tr('Ghi sổ giao dịch trong ảnh.', 'Record these transactions', '保存这些交易', 'Запиши расходы');
+
   Widget photoStrip() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-    child: Row(children: [
-      Expanded(child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (final (i, file) in chatFiles.indexed)
-            SizedBox(width: 74, height: 72, child: Stack(children: [
-              Positioned(left: 0, bottom: 0, child: Semantics(
-                button: true,
-                label: '${tr("Ảnh", "Photo", "图片", "Фото")} ${i + 1}',
-                child: GestureDetector(
-                  onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
-                    InteractiveViewer(child: Image.memory(file.image!)),
-                  ]),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.memory(file.image!, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
-                  ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final (i, file) in chatFiles.indexed)
+              Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  border: Border.all(color: chatLine),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              )),
-              Positioned(right: 0, top: 0, child: IconButton(
-                tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
-                alignment: Alignment.topRight,
-                padding: EdgeInsets.zero,
-                onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
-                icon: const CircleAvatar(radius: 12, backgroundColor: Color(0xdd252333),
-                  child: Icon(Icons.close_rounded, size: 16, color: Colors.white)),
-              )),
-            ])),
-        ]),
-      )),
-      const SizedBox(width: 8),
-      ValueListenableBuilder<TextEditingValue>(
-        valueListenable: message,
-        builder: (_, value, _) => value.text.trim().isNotEmpty || aiBusy || fileMessages.isEmpty
-            ? const SizedBox.shrink()
-            : TextButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: Text(tr('Ghi sổ', 'Record', '记账', 'Записать')),
-                onPressed: () => ask('Ghi sổ các giao dịch trong ảnh.'),
+                child: Row(children: [
+                  Semantics(
+                    button: true,
+                    label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
+                    child: InkWell(
+                      onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
+                        InteractiveViewer(child: Image.memory(file.image!)),
+                      ]),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(file.image!, width: 52, height: 52, fit: BoxFit.cover, cacheWidth: 192),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
+                    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+                    onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
+                    icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+                  ),
+                ]),
               ),
-      ),
+          ]),
+        )),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: message,
+          builder: (_, value, _) => value.text.trim().isNotEmpty || aiBusy || fileMessages.isEmpty
+              ? const SizedBox.shrink()
+              : TextButton.icon(
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(tr('Ghi sổ', 'Record', '记账', 'Записать')),
+                  onPressed: () => ask(recordPhoto),
+                ),
+        ),
+      ]),
+      if (fileMessages.isNotEmpty && !aiBusy) ...[
+        gap(4),
+        txt(tr('Tin tiếp theo sẽ gửi lại ảnh cho AI.', 'The next message will resend photos to AI.',
+            '下一条消息会再次将图片发送给 AI。', 'Следующее сообщение снова отправит фото ИИ.'), 12, chatMuted),
+      ],
     ]),
   );
 

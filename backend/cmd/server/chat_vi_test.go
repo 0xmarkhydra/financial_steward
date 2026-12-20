@@ -111,6 +111,20 @@ import|[Ảnh] đúng rồi lưu đi
 import|[Ảnh] oke lưu đi
 import|[Ảnh] thì lưu lại ngày 20 đi
 import|[Ảnh] Đúng rồi, lưu cả 2 nhé
+import|[Ảnh] Save it!
+import|[Tài liệu] Please save it
+import|[Ảnh] 帮我记账。
+import|[Tài liệu] 保存这些交易！
+import|[Ảnh] Сохрани
+import|[Tài liệu] Запиши расходы.
+ignore|[Ảnh] Save it?
+ignore|[Ảnh] Do not save it
+ignore|[Ảnh] Save it if correct
+ignore|[Ảnh] 不要记账
+ignore|[Ảnh] 记账？
+ignore|[Ảnh] Не сохраняй
+ignore|[Ảnh] Сохрани?
+ignore|[Ảnh] ghi sổ được ko
 ignore|[Ảnh] lưu đi?
 ignore|[Ảnh] lưu ảnh vào máy
 ignore|[Ảnh] chưa lưu nhé

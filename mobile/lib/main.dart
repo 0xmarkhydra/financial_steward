@@ -192,7 +192,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (chatDay != null && today != chatDay && !aiBusy) {
       update(() {
         chat.clear();
-        clearEntry();
+        if (!photosOnly) clearEntry();
         resetAiConversation();
       });
     }
@@ -3035,6 +3035,27 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (current() && conversationId == choice.id) newChat();
   });
 
+  Widget savedBatch(List<String> ids) {
+    if (ids.length == 1) return savedTransaction(ids.single);
+    final keys = ids.toSet();
+    final rows = b.items('transactions').where((row) => keys.contains(row['id'])).toList();
+    final count = rows.length;
+    int amount(String type) => total(rows.where((r) => r['type'] == type).map((r) => numOf(r['amount'])));
+    final income = amount('income'), expense = amount('expense');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (count == ids.length)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: txt([
+            tr('Đã ghi $count khoản', 'Recorded $count entries', '已记 $count 笔', 'Записано операций: $count'),
+            if (income > 0) signed(income),
+            if (expense > 0) income > 0 ? signed(-expense) : cash(expense),
+          ].join(' · '), 14, chatInk, FontWeight.w600),
+        ),
+      for (final id in ids) savedTransaction(id),
+    ]);
+  }
+
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
     final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? pendingPhotos.length : 0);
     final still = MediaQuery.disableAnimationsOf(page);
@@ -3082,7 +3103,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return withSpendWarnings(i, receiptView(card));
                   }
                   if (transactionCards[i] case final ids?) {
-                    return withSpendWarnings(i, Column(children: [for (final id in ids) savedTransaction(id)]));
+                    return withSpendWarnings(i, savedBatch(ids));
                   }
                   if (financeCards.containsKey(i)) return financeCard(i);
                   if (i == chat.length) {
@@ -4040,6 +4061,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           () => chat.add(
             saved
                 ? 'Đã ghi sổ. Hãy tải lại để cập nhật số liệu.'
+                : e is SessionApiError && (e.status == 400 || e.status == 409) && e.message.isNotEmpty
+                ? e.message
                 : 'Chưa xác nhận được kết quả. Kiểm tra sổ trước khi thử lại.',
           ),
         );
@@ -4145,7 +4168,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     };
     final input =
         photosOnly && bankEmail == null && raw.trim().isEmpty
-            ? '[Ảnh] Ghi sổ giao dịch trong ảnh.'
+            ? '[Ảnh] $recordPhoto'
             : bankEmail != null
             ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
             : file != null

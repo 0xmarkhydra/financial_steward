@@ -986,6 +986,11 @@ func TestDocumentIsDataOnly(t *testing.T) {
 }
 
 func TestChatImages(t *testing.T) {
+	for _, caption := range []string{"ko ghi, mua nước 15k", "mai mua nước 15k", "ví dụ mua nước 15k", "mua trả góp 15k"} {
+		if photoExpenseCaption("[Ảnh] " + caption) {
+			t.Fatal("unsafe import:", caption)
+		}
+	}
 	if !photoExpenseCaption("[Ảnh] ăn tối và mua bò húc 15k") || photoExpenseCaption("[Ảnh] phân tích mua đồ 15k") || photoExpenseCaption("[Ảnh] mua nước 15k?") || photoExpenseCaption("[Ảnh] không ghi mua nước 15k") {
 		t.Fatal("photo expense routing")
 	}

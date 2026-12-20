@@ -26,6 +26,13 @@ node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --re
 
 Chỉ dùng `--resume` cho câu độc lập gồm `q` và `match`. Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
+Đọc tiến độ và các lỗi theo nhóm từ nhật ký, không gọi API. `p95ms` tính trên các lượt đã chấm, `firstTextP95ms` chỉ tính lượt có chữ qua stream. Câu sai có nguyên văn câu hỏi và phản hồi để kiểm tra cách viết số. Dùng `--failed` khi có lỗi để xuất lại riêng các câu sai; chạy lại trên một tài khoản tạm mới, không ghi đè kết quả cũ.
+
+```sh
+node scripts/cu-report.mjs /tmp/cu-eval.jsonl
+node scripts/cu-report.mjs /tmp/cu-eval.jsonl --failed | node scripts/cu-chat.mjs "$API" --stdin
+```
+
 Dòng cuối ghi ID lỗi, số phản hồi, trung vị và phân vị 95 thời gian nhận trọn phản hồi chat (ms), không gồm xác nhận và đọc sổ. Kiểm tra cả cleanup và mã thoát. Khi sai, đọc câu trả lời để phân biệt lỗi tính toán và khác cách viết đơn vị.
 
 Agent tự đặt tình huống, không cần sửa code:

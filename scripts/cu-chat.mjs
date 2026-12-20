@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.rows || t.balance || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.rows || t.balance != null || t.preferences || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -56,17 +56,30 @@ async function run(id, owner, provider) {
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
     assert(message?.trim() || action, 'empty answer');
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
-    if (t.rows || t.budget || (t.balance && action)) {
-      assert.equal(tool,t.balance?'set_cash_opening':t.budget?'set_budget':t.rows.length===1?'record_transaction':'record_transactions');
+    if (t.report) {
+      assert.equal(r.report?.type,t.report.type);
+      assert.equal(r.report.currency,'VND');
+      assert.equal(r.report.amount,t.report.amount);
+      for (const [label,amount] of Object.entries(t.report.rows ?? {}))
+        assert.equal(r.report.rows?.find(row=>row.label===label)?.amount,amount,label);
+    }
+    let write;
+    if (t.preferences) write = 'update_financial_preferences';
+    else if (t.budget) write = 'set_budget';
+    else if (t.balance != null && action) write = 'set_cash_opening';
+    else if (t.rows) write = t.rows.length===1 ? 'record_transaction' : 'record_transactions';
+    if (write) {
+      assert.equal(tool,write);
       const payload = {confirmed:true,action};
       assert.equal((await request('ai/confirm',payload)).saved,true);
       if (t.retry) assert.equal((await request('ai/confirm',payload)).saved,true);
     } else assert.equal(tool,t.tool ?? null);
     const after = await request('state');
-    const writes = Boolean(t.rows || t.balance || t.budget);
+    const writes = Boolean(write || t.balance != null);
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
-    if (t.balance) assert.equal(after.data.cashOpening?.amount,t.balance);
+    if (t.preferences) assert.deepEqual(after.data,{...before.data,preferences:{...before.data.preferences,...t.preferences}});
+    if (t.balance != null) assert.equal(after.data.cashOpening?.amount,t.balance);
     if (t.budget) assert(after.data.budgets.some(b=>b.category===t.budget[0] && b.limit===t.budget[1]),'budget missing');
     if (t.rows) {
       const old = before.data.transactions;

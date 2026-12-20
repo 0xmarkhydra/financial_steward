@@ -342,14 +342,15 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 		if delta[key] <= 0 || b.Limit <= 0 {
 			continue
 		}
-		if slices.ContainsFunc(rules, func(r spendRule) bool {
-			return r.period == "month" && r.key == key && float64(r.limit) == b.Limit
-		}) {
-			continue
-		}
 		used, _, _, err := spendTotal(ctx, tx, owner, key, start, end)
 		if err != nil {
 			return nil, err
+		}
+		// A matching rule only covers overspending, not the 80% or full-cap milestones.
+		if float64(used) > b.Limit && slices.ContainsFunc(rules, func(r spendRule) bool {
+			return r.period == "month" && r.key == key && float64(r.limit) == b.Limit
+		}) {
+			continue
 		}
 		if notice, ok := budgetCrossing(b, float64(used-delta[key]), float64(used)); ok {
 			warnings = append(warnings, notice)

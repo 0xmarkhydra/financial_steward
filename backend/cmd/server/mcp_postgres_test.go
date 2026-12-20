@@ -741,7 +741,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 	})
 	t.Run("monthly budget crossing on compact writes", func(t *testing.T) {
-		_, token := seed("budget-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		owner, token := seed("budget-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		if _, err := call(token, "set_budget", map[string]any{"requestKey": "monthly-budget", "category": "Ăn uống", "amount": 100000}); err != nil {
 			t.Fatal(err)
 		}
@@ -759,6 +759,29 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			}
 			raw, _ := json.Marshal(out["spendingAlerts"])
 			if tc.notice == "" && string(raw) != "null" || tc.notice != "" && !strings.Contains(string(raw), tc.notice) {
+				t.Fatal(tc.key, string(raw))
+			}
+		}
+		if _, err := call(token, "set_budget", map[string]any{"requestKey": "travel-budget", "category": "Đi lại", "amount": 100000}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.db.ExecContext(ctx, "INSERT INTO spend_rules(user_id,period,group_key,limit_vnd) VALUES($1,'month',$2,100000)", owner, budgetKey("Đi lại")); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			key        string
+			cost, want int
+			label      string
+		}{
+			{"near-travel", 80000, 20000, "còn"}, {"full-travel", 20000, 100000, "Đã dùng hết"}, {"over-travel", 10000, 10000, "vượt"},
+		} {
+			out, err := call(token, "record_transaction", map[string]any{"requestKey": tc.key, "category": "Đi lại", "type": "expense", "amount": tc.cost})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(out["spendingAlerts"])
+			var alerts []cardRow
+			if json.Unmarshal(raw, &alerts) != nil || len(alerts) != 1 || !strings.Contains(alerts[0].Label, tc.label) || alerts[0].Amount != float64(tc.want) {
 				t.Fatal(tc.key, string(raw))
 			}
 		}

@@ -120,6 +120,13 @@ async function run(id, owner, provider) {
           assert(result.debtReceipt?.includes(line),'missing receipt: '+line);
         }
       }
+      if (t.alert) {
+        const [label,amount] = t.alert;
+        const rows = result.spendingAlerts ?? [];
+        assert.deepEqual(rows.map(row=>[row.label,row.amount]),[[label,amount]],'budget alert');
+        const history = await request('ai/chats/'+r.conversationId+'?owner='+owner);
+        assert.deepEqual(history.messages.at(-1)?.spendingAlerts,rows,'budget alerts missing from history');
+      }
       if (t.warning) {
         log({id,preview:action.preview,receipt:result.debtReceipt});
         assert(action.preview?.some(line=>line.includes(t.warning)),'missing preview warning');

@@ -178,6 +178,7 @@ async function run(id, owner, provider) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');
       assert.equal(r.report.amount,t.report.amount);
+      if (t.report.category) assert.equal(r.report.category,t.report.category);
       for (const [label,amount] of Object.entries(t.report.rows ?? {}))
         assert.equal(r.report.rows?.find(row=>row.label===label)?.amount,amount,label);
     }

@@ -189,7 +189,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	if err := json.Unmarshal(registered["user"], &owner); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"Số dư hiện tại theo sổ là bao nhiêu?", "Mình còn chi được bao nhiêu?", "Tháng này mình cần trả bao nhiêu?", "Số dư hiện tại bao nhiêu và nên mua gì?"} {
+	for _, q := range []string{"Số dư hiện tại theo sổ là bao nhiêu?", "Mình còn chi được bao nhiêu?", "Tháng này mình cần trả bao nhiêu?", "Hôm nay chi bao nhiêu?", "Xem ngân sách tháng này", "Số dư hiện tại bao nhiêu và nên mua gì?"} {
 		raw, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "owner": owner.ID, "consent": true, "messages": []aiMessage{{"user", q}}})
 		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -917,7 +917,11 @@ func TestChatMCPConfirm(t *testing.T) {
 		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "agent": true, "revision": rev + 2, "consent": true, "messages": []aiMessage{{"user", text}}})
 		before := calls
 		raw := post("chat", string(msg), 200)
-		if calls != before+1 || !bytes.Contains(raw, []byte(want)) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
+		expectedCalls := before + 1
+		if text == "hôm nay chi bao nhiêu" {
+			expectedCalls = before
+		}
+		if calls != expectedCalls || !bytes.Contains(raw, []byte(want)) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
 			t.Fatal(text, string(raw))
 		}
 	}

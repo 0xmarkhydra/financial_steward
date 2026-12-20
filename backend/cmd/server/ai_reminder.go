@@ -696,6 +696,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.CheckIn == "" && input.Batch == nil && input.Photo == nil && !save
 	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	var spendRead spendCommand
+	if extended && standalone && !direct {
+		if cmd, ok := spendThread(input.Messages); ok && (cmd.op == "query" || cmd.op == "budgets") {
+			spendRead, direct = cmd, true
+		}
+	}
 	amount, bare := chatVND(question, true)
 	previous := ""
 	if extended && len(input.Messages) >= 3 && input.CheckIn == "" {
@@ -705,7 +711,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if balance {
+		if spendRead.op != "" {
+			proposal.call.Name = "query_spending"
+		} else if balance {
 			proposal.call.Name = "query_balance"
 		} else if checkBook {
 			proposal.call.Name = "reconcile_ledger"
@@ -1125,7 +1133,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 				case "query_spending":
-					cmd, valid := spendingQuery(params)
+					cmd, valid := spendRead, spendRead.op != ""
+					if !valid {
+						cmd, valid = spendingQuery(params)
+					}
 					if !valid {
 						proposal.Message = "Bạn muốn xem chi tiêu trong khoảng thời gian nào?"
 						break

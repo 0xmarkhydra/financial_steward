@@ -84,3 +84,5 @@ Dùng `"stream":true` khi cần kiểm tra có phát chữ, `"stream":false` cho
 Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá khứ và tư vấn theo thu nhập thấp nhất. Trong câu hỏi và ngày ở phần tử thứ tư của mỗi hàng `rows`, dùng `{month-1}` tới `{month-3}` cho ba tháng trước theo giờ Việt Nam (YYYY-MM). Ví dụ `["income",8000000,null,"{month-2}-05"]` kiểm tra cả ngày ghi sổ.
 
 `ledgerReads` kiểm tra các câu tra cứu sổ độc lập khi đã hết lượt mô hình: số dư, mức còn chi, nghĩa vụ tháng và mục tiêu tiết kiệm. Công cụ đọc vẫn kiểm tra chủ tài khoản và lấy dữ liệu từ sổ hiện tại. Không áp dụng cho câu hỏi ghép, tệp, yêu cầu ghi hoặc trả lời nhắc việc.
+
+`spendingReads` ghi dữ liệu ảnh giả, kiểm tra tổng chi, thay nhóm và đổi kỳ qua câu hỏi tiếp nối. `report.category` đối chiếu bộ lọc trên thẻ, kể cả khi số tiền bằng 0.

@@ -3,6 +3,7 @@ import 'google_button.dart' if (dart.library.js_interop) 'package:google_sign_in
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
 import 'language.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker;
 import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';
@@ -29,12 +30,13 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, compute, defaultTargetPlatform, listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode, compute, defaultTargetPlatform, listEquals;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'book.dart';
 import 'design.dart';
 part 'forms.dart';
+part 'patch_notice.dart';
 part 'chat_sharing.dart';
 part 'attachments.dart';
 part 'bank_email.dart';
@@ -207,6 +209,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (delay > Duration.zero) midnight = Timer(delay, checkChatDay);
   }
 
+  ShorebirdUpdater? updater;
+  Timer? patchCheck, patchFade;
+  int? runningPatch, readyPatch;
+  bool checkingPatch = false, downloadingPatch = false, showPatch = false;
+  DateTime? lastPatchCheck;
+
   int? aiGeneration;
   final aiMessages = <J>[];
 
@@ -271,6 +279,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     });
     loadSounds();
     WidgetsBinding.instance.addObserver(this);
+    if (kReleaseMode && !kIsWeb && const {TargetPlatform.iOS, TargetPlatform.android}.contains(defaultTargetPlatform)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        updater = ShorebirdUpdater();
+        unawaited(refreshPatch());
+      });
+    }
     b.sample();
     day = b.today;
     if (!active && b.canRestore) {
@@ -319,6 +334,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void dispose() {
     idleLock?.cancel();
+    patchCheck?.cancel();
+    patchFade?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     midnight?.cancel();
     fileReturn?.complete();
@@ -345,6 +362,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     lifecycle = state;
+    if (state == AppLifecycleState.resumed) unawaited(refreshPatch());
     if (state != AppLifecycleState.resumed) _foregroundEpoch++;
     if (state != AppLifecycleState.resumed) hush();
     if ((state == AppLifecycleState.hidden ||
@@ -811,6 +829,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       absorbing: busy,
                       child: Column(
                         children: [
+                          if (showPatch && !deviceLocked && !obscured) patchNotice(),
                           if (busy) const LinearProgressIndicator(),
                           if (error.isNotEmpty)
                             box(

@@ -745,6 +745,8 @@ extension Panels on Home {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (runningPatch != null || readyPatch != null)
+                  txt(readyPatch != null ? patchText : tr('Bản cập nhật #$runningPatch', 'Update #$runningPatch', '更新 #$runningPatch', 'Обновление №$runningPatch'), 12, muted),
                 txt(tr('Tài khoản của bạn', 'Your account', '你的账号', 'Ваш профиль'), 14, ink, FontWeight.w700),
                 gap(4),
                 Text(

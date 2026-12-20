@@ -120,3 +120,7 @@ Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “N
 ### Dòng tiền theo tháng
 
 “Tổng kết thu chi tháng này” hoặc “Dòng tiền tháng trước thế nào?” dùng `get_financial_summary`. Từ `monthIncomeLessSpending`, cộng lại chi thẻ ròng, cộng tiền vay thực nhận, gốc thu hồi và tiền lĩnh phường, trừ tiền trả nợ, cho vay bằng tiền và đóng phường. Kết quả phải khớp `monthNetRecorded` được tính độc lập từ các biến động tiền. Chuyển nội bộ chỉ tính phí. Không coi dòng tiền dương là tiền dư có thể chi. Các ca API: `incomeReads`, `loanProceedsReads`, `cardRoomReads`.
+
+### Ngân sách khi thu nhập thất thường
+
+“Thu nhập thất thường, nên lập ngân sách thế nào?” dùng 3 tháng dương lịch đã kết thúc. Nếu có tháng chưa ghi thu, hỏi lại thay vì coi như thu nhập bằng 0. Khi đã có thu cả 3 tháng, có thiết lập thiết yếu và lịch nợ đủ thông tin, `lowIncomePlanNet` là mức thu thấp nhất trừ thiết yếu, dự phòng, trả nợ theo kế hoạch và đóng phường. Số âm là thiếu hụt theo kịch bản. Đây là mốc lập kế hoạch trước các hóa đơn khác và mục tiêu, không thay đổi thiết lập hay số dư. Kiểm tra `irregular2Reads`, `irregular3Reads`.

@@ -328,7 +328,7 @@ func TestIrregularIncome(t *testing.T) {
 		return spendingBehaviorMCP(d, time.Date(2027, 1, 3, 12, 0, 0, 0, spendZone), 0).(map[string]any)
 	}
 	r := get()
-	if r["lowestRecordedMonthlyIncome"].(*float64) != nil {
+	if r["lowestRecordedMonthlyIncome"].(*float64) != nil || r["lowIncomePlanNet"].(*float64) != nil {
 		t.Fatal(r)
 	}
 	d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Date: "2026-12-31", Amount: 16e6})
@@ -337,6 +337,16 @@ func TestIrregularIncome(t *testing.T) {
 	if len(months) != 3 || months["2026-10"] != 12e6 || months["2026-11"] != 8e6 || months["2026-12"] != 16e6 || *r["lowestRecordedMonthlyIncome"].(*float64) != 8e6 || r["configuredIncome"] != false {
 		t.Fatal(r)
 	}
+	d.Preferences.Essentials = 7e6
+	d.Preferences.Reserve = 2e6
+	if *get()["lowIncomePlanNet"].(*float64) != -1e6 {
+		t.Fatal("expected low-month shortfall")
+	}
+	c := irregularReply(d, time.Date(2027, 1, 31, 0, 0, 0, 0, spendZone)).report
+	if c == nil || c.Rows[4].Label != "Thiếu theo kế hoạch" || c.Rows[4].Amount != 1e6 {
+		t.Fatal(c)
+	}
+
 }
 
 func TestMonthComparison(t *testing.T) {

@@ -50,6 +50,51 @@ func cutReply(d finance.Data, now time.Time) aiProposal {
 	return reportReply(c)
 }
 
+var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mình) )?ngân sách (cho (người có )?thu nhập (thất thường|không ổn định)|theo tháng thu (nhập )?thấp nhất)|(thu nhập|lương) (thất thường|không ổn định),? (mình |tôi )?(nên )?lập ngân sách (thế nào|ra sao))$`)
+
+func irregularReply(d finance.Data, now time.Time) aiProposal {
+	now = now.In(spendZone)
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	months := r["recordedIncomeByMonth"].(map[string]float64)
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Thu nhập 3 tháng đã kết thúc", Status: "Kịch bản thu nhập thấp"}
+	first := now.AddDate(0, 0, 1-now.Day())
+	missing := ""
+	for i := 3; i >= 1; i-- {
+		m := first.AddDate(0, -i, 0)
+		total := months[m.Format("2006-01")]
+		if total == 0 {
+			if missing == "" {
+				missing = m.Format("01/2006")
+			}
+			continue
+		}
+		c.Rows = append(c.Rows, cardRow{m.Format("01/2006"), total, ""})
+	}
+	room := r["cashRoom"].(cashRoom)
+	switch {
+	case missing != "":
+		c.Detail = "Tháng " + missing + " chưa có khoản thu trong sổ. Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?"
+	case room.Incomplete:
+		c.Detail = room.question
+	case d.Preferences.Essentials == 0:
+		c.Detail = "Mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản đã lên lịch?"
+	default:
+		low := *r["lowestRecordedMonthlyIncome"].(*float64)
+		c.Title = "Mức thu tham chiếu mỗi tháng"
+		c.Amount = &low
+		net := *r["lowIncomePlanNet"].(*float64)
+		c.Rows = append(c.Rows, cardRow{"Tổng dự trù cơ bản", low - net, ""})
+		if net < 0 {
+			c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
+		} else {
+			c.Rows = append(c.Rows, cardRow{"Còn trước các khoản khác", net, ""})
+		}
+		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Chưa trừ các hóa đơn ngoài nhóm này và mục tiêu tiết kiệm. Đây không phải số tiền có thể tiêu ngay."
+
+	}
+	return reportReply(c)
+}
+
 func dailyReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
@@ -341,6 +386,11 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		dayLimit = 0
 	}
 	room := calculateRoom(d, now)
+	var lowNet *float64
+	if lowIncome != nil && essentials > 0 && !room.Incomplete {
+		net := *lowIncome - reserve - essentials - minimumDebt - phuongDue
+		lowNet = &net
+	}
 	var noIncome map[string]any
 	if room.Spendable != nil && essentials > 0 {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
@@ -514,7 +564,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":       compareMonthSpend(d, now),
-		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome,
+		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,

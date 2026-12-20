@@ -1057,6 +1057,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				}
 				v.Status = "cancelled"
 			} else {
+				if amount < v.Amount && args["partial"] == nil {
+					return nil, fmt.Errorf("schedule: Số thực tế thấp hơn dự kiến %s. Kỳ này đã xong hay mới một phần? Nếu còn, bạn cho Cú ngày dự kiến nhé. Chưa ghi sổ.", vnd(v.Amount-amount))
+				}
 				partial := args["partial"] == true
 				if !partial && args["remainingDueDate"] != nil {
 					return nil, fmt.Errorf("schedule: Đây là thanh toán một phần hay đã xong cả kỳ?")

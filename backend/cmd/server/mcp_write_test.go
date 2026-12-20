@@ -329,6 +329,8 @@ func TestRecurringPlans(t *testing.T) {
 		t.Fatal(got)
 	}
 	pay := map[string]any{"planId": "jan-3", "category": "Nhà", "amount": 2.9e6}
+	call("settle_cash_plan", "ambiguous", pay, false)
+	pay["partial"] = false
 	call("settle_cash_plan", "paid", pay, true)
 	call("settle_cash_plan", "again", pay, false)
 	stop := map[string]any{"planId": "jan-2", "following": true}
@@ -658,11 +660,11 @@ func TestPartialCashPlan(t *testing.T) {
 		d.CashOpening = &finance.CashOpening{Date: day, Amount: 20e6}
 		d.CashPlans = []finance.CashPlan{{ID: "salary", Title: "Test", SeriesID: "monthly", Direction: direction, Status: "planned", DueDate: day, Amount: 15e6}}
 		args := map[string]any{"requestKey": "partial-one", "category": "Test", "amount": 5e6, "planId": "salary"}
-		if paymentQuestion(d, "settle_cash_plan", args, day) == "" {
-			t.Fatal("ambiguous settlement")
+		write := func() error { _, err := applyMCPWrite(&d, "settle_cash_plan", args, "paid", day); return err }
+		if err := write(); err == nil || !strings.Contains(err.Error(), "10.000.000 ₫") || len(d.Transactions) != 0 || d.CashPlans[0].Status != "planned" {
+			t.Fatal("ambiguous settlement", err)
 		}
 		args["partial"] = true
-		write := func() error { _, err := applyMCPWrite(&d, "settle_cash_plan", args, "paid", day); return err }
 		if write() == nil || len(d.Transactions) != 0 || d.CashPlans[0].Status != "planned" {
 			t.Fatal("missing due date")
 		}

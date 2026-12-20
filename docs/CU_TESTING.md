@@ -22,6 +22,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
 - rows: xác nhận thu/chi, đọc lại loại, tiền và danh mục tuỳ chọn. retry gửi lại cùng đề xuất, kiểm tra số dòng và phiên bản sổ.
+- finalPlan: số thực tế thấp hơn dự kiến nhưng đã xong kỳ. Kiểm tra chỉ ghi số thực trả, không phát sinh lịch mới.
 - partialPlan: kiểm tra đúng kỳ, số đã nhận/trả, liên kết giao dịch, phần còn lại đến cuối tháng và chống ghi trùng.
 - cancelPlan: chỉ xác nhận hủy một lịch thử duy nhất khớp hướng và số tiền. So lại toàn bộ sổ, chỉ trạng thái lịch được đổi.
 - plan: kiểm tra hướng thu/chi, số tiền, hạn hôm nay hoặc cuối tháng Việt Nam và trạng thái dự kiến; cấm thay đổi số dư thật.

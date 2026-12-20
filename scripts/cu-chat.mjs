@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -69,7 +69,7 @@ async function run(id, owner, provider) {
     }
     let reply = message;
     let write;
-    const target = t.cancelPlan ?? t.partialPlan;
+    const target = t.cancelPlan ?? t.partialPlan ?? t.finalPlan;
     if (target) {
       const targets = before.data.cashPlans.filter(p=>p.status==='planned' && p.direction===target[0] && p.amount===target[1]);
       assert.equal(targets.length,1);
@@ -79,7 +79,7 @@ async function run(id, owner, provider) {
         assert(!args.following);
         write = 'cancel_cash_plan';
       } else {
-        assert.equal(args.partial,true);
+        assert.equal(args.partial,Boolean(t.partialPlan));
         assert.equal(args.amount,target[2]);
         write = 'settle_cash_plan';
       }
@@ -118,13 +118,13 @@ async function run(id, owner, provider) {
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
-    if (t.partialPlan) {
-      const [direction,planned,actual] = t.partialPlan;
+    if (t.partialPlan || t.finalPlan) {
+      const [direction,planned,actual] = target;
       const closed = after.data.cashPlans.find(p=>p.id===args.planId);
       assert.equal(closed.status,'completed');
-      assert.equal(closed.amount,actual);
+      assert.equal(closed.amount,t.partialPlan ? actual : planned);
       const rest = after.data.cashPlans.filter(p=>!before.data.cashPlans.some(x=>x.id===p.id));
-      assert.deepEqual(rest.map(p=>[p.direction,p.amount,p.status,p.dueDate]),[[direction,planned-actual,'planned',end]]);
+      assert.deepEqual(rest.map(p=>[p.direction,p.amount,p.status,p.dueDate]),t.partialPlan ? [[direction,planned-actual,'planned',end]] : []);
       const added = after.data.transactions.filter(p=>!before.data.transactions.some(x=>x.id===p.id));
       assert.deepEqual(added.map(x=>[x.id,x.type,x.amount]),[[closed.linkedTransactionId,direction==='in'?'income':'expense',actual]]);
     }

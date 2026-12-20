@@ -913,9 +913,6 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if plan.Status != "planned" {
 				return "Kế hoạch “" + plan.Title + "” đã đóng. Bạn muốn kiểm tra lại khoản này hay đang nói tới kỳ khác?"
 			}
-			if n, ok := args["amount"].(float64); tool == "settle_cash_plan" && ok && n < plan.Amount && args["partial"] == nil {
-				return "Số thực tế thấp hơn dự kiến " + vnd(plan.Amount-n) + ". Kỳ này đã xong hay còn một phần? Nếu còn, bạn cho Cú ngày dự kiến nhé."
-			}
 		}
 	}
 	return ""

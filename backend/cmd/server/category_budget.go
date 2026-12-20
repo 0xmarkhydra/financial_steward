@@ -65,6 +65,72 @@ func addBudgetSpend(spent map[string]int64, path []string, n int64) {
 	}
 }
 
+// Count outermost spending caps only. Bare labels can match multiple branches.
+func monthlyBudgetCeiling(d finance.Data) *float64 {
+	if len(d.Budgets) == 0 {
+		return nil
+	}
+	paths := map[string]string{}
+	index := func(label string) {
+		path := spendPath(label)
+		for i := 1; i < len(path); i++ {
+			key := strings.Join(path[:i+1], " > ")
+			if old, ok := paths[path[i]]; ok && old != key {
+				key = ""
+			}
+			paths[path[i]] = key
+		}
+	}
+	for _, group := range defaultGroups {
+		if group.Kind == "expense" {
+			for _, item := range group.Items {
+				index(group.Name + " > " + item)
+			}
+		}
+	}
+	for _, c := range d.Preferences.Categories {
+		if c.Kind == "expense" && c.MergedInto == "" {
+			index(c.Name)
+		}
+	}
+	seen := map[string]bool{}
+	for _, t := range d.Transactions {
+		if t.Type == "expense" && !seen[t.Category] && strings.Contains(t.Category, ">") {
+			seen[t.Category] = true
+			index(t.Category)
+		}
+	}
+	for _, b := range d.Budgets {
+		if strings.Contains(b.Category, ">") {
+			index(b.Category)
+		}
+	}
+	limits := map[string]float64{}
+	for _, b := range d.Budgets {
+		key := budgetKey(b.Category)
+		if path, ok := paths[key]; ok {
+			key = path
+		} else if !strings.Contains(key, ">") {
+			key = strings.Join(spendPath(key), " > ")
+		}
+		if _, exists := limits[key]; key == "" || exists {
+			return nil
+		}
+		limits[key] = b.Limit
+	}
+	var sum float64
+outer:
+	for key, limit := range limits {
+		for i, sep := range key {
+			if sep == '>' && limits[strings.TrimSpace(key[:i])] > 0 {
+				continue outer
+			}
+		}
+		sum += limit
+	}
+	return &sum
+}
+
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {

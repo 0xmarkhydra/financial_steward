@@ -36,3 +36,7 @@ Khi chi ròng của nhóm tăng qua 80%, chạm 100% hoặc vượt hạn mức 
 Trong `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần còn phải góp của các mục tiêu có hạn từ hôm nay. Hạn trong tháng: tính toàn bộ phần thiếu. Hạn xa hơn: phân bổ đều theo ngày đến hạn, làm tròn lên từng mục tiêu cho phần tháng này. Không tính lại phần đã dành. Mục tiêu quá hạn hoặc chưa có hạn được đếm riêng.
 
 `dailyLimitAfterDatedGoals` là mức chi linh hoạt mỗi ngày nếu ưu tiên tiến độ trên. `savingsPlanGap` là phần góp vượt khả năng theo tiền hiện có và kế hoạch. Cả hai để trống nếu thiếu thu nhập, số dư hoặc chưa đối soát nghĩa vụ. Đây là phương án tư vấn, không tự ghi khoản góp hay bảo đảm tiền về đúng hạn.
+
+## Đối chiếu hạn mức với thu nhập
+
+`categoryLimitTotal` tính toàn bộ hạn mức tháng đã lưu, kể cả nhóm ngoài 10 dòng đầu. Nếu có trần cha thì các trần con nằm trong đó. Nhãn trùng nhiều nhánh hoặc hai hạn mức cùng đường dẫn khiến tổng chưa xác định. `categoryLimitsAboveIncome` so tổng trần với thu nhập dự kiến, để trống khi chưa rõ thu nhập hoặc tổng trần. Đây là giả định dùng hết các hạn mức, không phải số đã chi hay tiền có thể tiêu. Không cộng thêm chi thiết yếu vốn có thể nằm trong các nhóm này.

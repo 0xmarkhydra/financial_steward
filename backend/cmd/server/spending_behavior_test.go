@@ -130,3 +130,28 @@ func TestDailyLimitAfterDatedGoals(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestBudgetCeiling(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 7e6
+	d.Budgets = []finance.Budget{
+		{Category: "Ăn uống > Cafe", Limit: 500000},
+		{Category: "Đồ uống", Limit: 1e6},
+		{Category: "Ăn uống", Limit: 5e6},
+		{Category: "Đi lại", Limit: 3e6},
+		{Category: "Xăng xe", Limit: 2e6},
+		{Category: "Học thêm > Anh văn", Limit: 1e6},
+		{Category: "Học thêm", Limit: 2e6},
+	}
+	for _, item := range defaultGroups[0].Items[1:6] {
+		d.Budgets = append(d.Budgets, finance.Budget{Category: "Ăn uống > " + item, Limit: 10000})
+	}
+	r := spendingBehaviorMCP(d, time.Now(), 0).(map[string]any)
+	if *r["categoryLimitTotal"].(*float64) != 10e6 || *r["categoryLimitsAboveIncome"].(*float64) != 3e6 || r["moreBudgets"] != 2 {
+		t.Fatal(r)
+	}
+	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
+	if monthlyBudgetCeiling(d) != nil {
+		t.Fatal("ambiguous fuel budget")
+	}
+}

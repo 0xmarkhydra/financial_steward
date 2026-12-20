@@ -120,6 +120,12 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		Limit     float64 `json:"monthlyLimit"`
 		Remaining float64 `json:"remaining"`
 	}
+	ceiling := monthlyBudgetCeiling(d)
+	var aboveIncome *float64
+	if ceiling != nil && income > 0 {
+		excess := max(0, *ceiling-income)
+		aboveIncome = &excess
+	}
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
 		if !secretChat.MatchString(b.Category) {
@@ -167,6 +173,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		top = []category{}
 	}
 	return map[string]any{
+		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,

@@ -190,11 +190,28 @@ func cardResult(name string, output any, data *finance.Data) any {
 	return result
 }
 
-func incomeReply(d finance.Data, now time.Time) aiProposal {
+const incomeTitle = "Thu nhập theo sổ tháng "
+const borrowedTitle = "Tổng gốc vay mới bằng tiền tháng "
+
+func monthSummaryReply(d finance.Data, now time.Time, income, previous bool) aiProposal {
+	now = now.In(spendZone)
+	period := "này"
+	if previous {
+		now = now.AddDate(0, 0, -now.Day())
+		period = "trước"
+	}
 	out := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	if !income {
+		principal := out["monthBorrowedPrincipal"].(float64)
+		c := financeCard{Version: 1, Type: "spendable", Title: borrowedTitle + period, Currency: "VND", Date: out["asOf"].(string), Amount: &principal, Status: "Theo ngày giải ngân", Detail: "Tiền vay không phải thu nhập. Không tính nợ cũ và mua chịu.", Rows: []cardRow{{"Thực nhận", out["monthBorrowedCash"].(float64), "Chỉ phần này làm tăng tiền mặt"}}}
+		if diff := out["monthDisbursementDifference"].(float64); diff > 0 {
+			c.Rows = append(c.Rows, cardRow{"Chênh lệch khi giải ngân", diff, "Chưa xác định là phí hay khoản khác"})
+		}
+		return reportReply(c)
+	}
 	total := out["monthIncomeRecorded"].(float64)
 	interest := out["monthLoanInterestReceived"].(float64)
-	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: out["asOf"].(string), Title: "Thu nhập đã ghi tháng này", Status: "Theo sổ", Amount: &total, Detail: "Chỉ tính khoản đã nhận, không cộng thu nhập dự kiến."}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: out["asOf"].(string), Title: incomeTitle + period, Status: "Theo sổ", Amount: &total, Detail: "Chỉ tính khoản đã nhận, không cộng thu nhập dự kiến."}
 	if interest > 0 {
 		c.Rows = append(c.Rows, cardRow{"Khoản thu khác", total - interest, ""}, cardRow{"Lãi cho vay đã nhận", interest, "Đã tính trong thu nhập"})
 	}
@@ -209,7 +226,7 @@ func incomeReply(d finance.Data, now time.Time) aiProposal {
 		}
 	}
 	if total == 0 {
-		c.Detail += " Chưa thấy khoản thu nào trong sổ. Tháng này bạn đã nhận lương hay khoản thu nào khác chưa?"
+		c.Detail += " Chưa thấy khoản thu trong kỳ. Tháng " + period + " bạn đã nhận lương hay khoản thu nào khác chưa?"
 	}
 	return reportReply(c)
 }

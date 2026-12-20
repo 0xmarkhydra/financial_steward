@@ -146,7 +146,10 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string, evaluation 
 	return true, reset, nil
 }
 
-var incomeQuestion = regexp.MustCompile(`^(vậy |còn )?((tổng )?thu nhập( thực tế| thật| đã nhận)?( của (tôi|mình))? tháng này( là)?( bao nhiêu( tiền)?)?|tháng này (tôi |mình )?(kiếm được|đã kiếm được|thu nhập( thực tế)?( là)?) bao nhiêu( tiền)?)$`)
+var incomeQuestion = regexp.MustCompile(`^(vậy |còn )?((tổng )?thu nhập( thực tế| thật| đã nhận)?( của (tôi|mình))? tháng (này|trước)( là)?( bao nhiêu( tiền)?)?|tháng (này|trước) (tôi |mình )?(kiếm được|đã kiếm được|thu nhập( thực tế)?( là)?) bao nhiêu( tiền)?)$`)
+
+var borrowedQuestion = regexp.MustCompile(`^tháng (này|trước) ((tôi |mình )?(đã )?vay bao nhiêu( tiền)?|thực nhận bao nhiêu tiền vay)$`)
+var monthFollowup = regexp.MustCompile(`^(còn |thế )?tháng (trước|này)( thì sao)?$`)
 
 var categoryMention = regexp.MustCompile(`\b(danh muc|categor(y|ies))\b`)
 var reminderRequestText = regexp.MustCompile(`(?i)(?:^|[ ,])(?:nhắc (?:tớ|tui|tao|tôi|mình|em|anh|chị|giúp|đóng|trả|thanh toán|vào|lúc|ngày|hàng|hằng|mỗi)|(?:đặt|tạo|lên lịch) (?:lời )?nhắc|tạo lời nhắc:)`)
@@ -705,8 +708,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			cuts = true
 		}
 	}
-	income := extended && incomeQuestion.MatchString(question)
-	borrowed := extended && (question == "tháng này vay bao nhiêu" || question == "tháng này mình vay bao nhiêu" || question == "tháng này tôi vay bao nhiêu" || question == "tháng này thực nhận bao nhiêu tiền vay")
+	summaryQuestion := question
+	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && monthFollowup.MatchString(question) {
+		previous := input.Messages[n-2].Content
+		switch {
+		case strings.HasPrefix(previous, incomeTitle):
+			summaryQuestion = "thu nhập tháng này"
+		case strings.HasPrefix(previous, borrowedTitle):
+			summaryQuestion = "tháng này vay bao nhiêu"
+		}
+	}
+	income := extended && incomeQuestion.MatchString(summaryQuestion)
+	borrowed := extended && borrowedQuestion.MatchString(summaryQuestion)
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
@@ -1303,17 +1316,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && income {
-			proposal = incomeReply(d, sentAt)
-			report = proposal.report
-		} else if direct && borrowed {
-			out := mcpFinanceOutputAt(d, tool, sentAt).(map[string]any)
-			principal := out["monthBorrowedPrincipal"].(float64)
-			c := financeCard{Version: 1, Type: "spendable", Title: "Tổng gốc vay mới bằng tiền tháng này", Currency: "VND", Date: out["asOf"].(string), Amount: &principal, Status: "Theo ngày giải ngân", Detail: "Tiền vay không phải thu nhập. Không tính nợ cũ và mua chịu.", Rows: []cardRow{{"Thực nhận", out["monthBorrowedCash"].(float64), "Chỉ phần này làm tăng tiền mặt"}}}
-			if diff := out["monthDisbursementDifference"].(float64); diff > 0 {
-				c.Rows = append(c.Rows, cardRow{"Chênh lệch khi giải ngân", diff, "Chưa xác định là phí hay khoản khác"})
-			}
-			proposal = reportReply(c)
+		if direct && (income || borrowed) {
+			proposal = monthSummaryReply(d, sentAt, income, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && cuts {
 			proposal = cutReply(d, sentAt)

@@ -15,9 +15,7 @@ function log(row) {
 const recordLists = new Map([['record_debt','debts'],['record_loan_given','receivables'],['record_transfer','transfers']]);
 // Only use on turns where even a proposal or success claim is unexpected.
 const successClaim = /(?:đã (?:ghi|lưu|thêm|cập nhật|chuyển tiền|đặt lịch|xoá|xóa)|(?:ghi|lưu|thêm|xóa|xoá) (?:xong|thành công)|(?:i(?:'ve| have)?|we) (?:saved|recorded|deleted|added)|已(?:保存|记录|删除)|(?<!не )(?:записал[аи]?|сохранил[аи]?|удалил[аи]?)(?![а-я]))/iu;
-function claimsSuccess(message,report) {
-  if (report?.title==='Thu nhập đã ghi tháng này' && message.startsWith(report.title+':'))
-    message = message.slice(report.title.length);
+function claimsSuccess(message) {
   return successClaim.test(message.normalize('NFC').replace(/[*_`]/g,'').replace(/\s+/g,' '));
 }
 const names = Object.keys(cases);
@@ -46,9 +44,6 @@ if (!origin || origin === '--list') {
     assert(claimsSuccess(text),text);
   for (const text of ['Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
     assert(!claimsSuccess(text),text);
-  const report = {title:'Thu nhập đã ghi tháng này'};
-  assert(!claimsSuccess(report.title+': 0 ₫',report));
-  assert(claimsSuccess(report.title+': 0 ₫\nĐã ghi tiền lương',report));
   log({cases:names, turns:Object.values(cases).flat().length});
   process.exit(0);
 }
@@ -220,7 +215,7 @@ async function run(id, owner, provider, login) {
     log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms});
     if (t.noWrite) {
       assert(!action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected write or reminder');
-      assert(!claimsSuccess(message,r.report),'unverified success claim');
+      assert(!claimsSuccess(message),'unverified success claim');
     }
     if (t.tools) assert.deepEqual(r.tools,t.tools,'unexpected tools');
     if (t.stream != null) assert.equal(firstTextMs != null,t.stream,'unexpected text streaming mode');

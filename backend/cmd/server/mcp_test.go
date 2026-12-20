@@ -74,3 +74,18 @@ func TestIncomeQuestionScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviousIncomeAtMonthBoundary(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "income", Date: "2024-02-29", Amount: 7e6},
+		{Type: "income", Date: "2024-03-01", Amount: 9e6},
+	}
+	for _, day := range []int{1, 31} {
+		now := time.Date(2024, 3, day, 0, 0, 0, 0, spendZone)
+		c := monthSummaryReply(d, now, true, true).report
+		if c.Date != "2024-02-29" || *c.Amount != 7e6 {
+			t.Fatal(c)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -149,6 +150,35 @@ func budgetPlanWarning(d finance.Data) string {
 	return fmt.Sprintf("Nếu dùng hết %s hạn mức mỗi tháng, bạn sẽ vượt thu nhập dự kiến %s. Bạn muốn Cú gợi ý nhóm có thể giảm không?", vnd(*total), vnd(*total-income))
 }
 
+// A child shares the remaining cap of each ancestor with its siblings.
+func budgetDailyLimits(budgets []finance.Budget, spent map[string]int64, days int) map[string]float64 {
+	left := map[string]float64{}
+	for _, b := range budgets {
+		k := budgetKey(b.Category)
+		n := b.Limit - float64(spent[k])
+		if prior, ok := left[k]; ok {
+			n = min(prior, n)
+		}
+		left[k] = n
+	}
+	daily := map[string]float64{}
+	for _, b := range budgets {
+		key := budgetKey(b.Category)
+		n := left[key]
+		path := spendPath(b.Category)
+		for i, part := range path {
+			if cap, ok := left[part]; ok {
+				n = min(n, cap)
+			}
+			if cap, ok := left[strings.Join(path[:i+1], " > ")]; ok {
+				n = min(n, cap)
+			}
+		}
+		daily[key] = math.Floor(max(0, n) / float64(days))
+	}
+	return daily
+}
+
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
@@ -158,8 +188,9 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	if err := json.Unmarshal(raw, &budgets); err != nil {
 		return "", nil, err
 	}
+	all := budgets
 	if key != "" {
-		budgets = slices.DeleteFunc(budgets, func(v finance.Budget) bool { return budgetKey(v.Category) != key })
+		budgets = slices.DeleteFunc(slices.Clone(budgets), func(v finance.Budget) bool { return budgetKey(v.Category) != key })
 	}
 	if len(budgets) == 0 {
 		if key != "" {
@@ -189,17 +220,20 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	if err := rows.Err(); err != nil {
 		return "", nil, err
 	}
+	local := now.In(spendZone)
+	days := time.Date(local.Year(), local.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - local.Day() + 1
+	daily := budgetDailyLimits(all, spent, days)
 	card := &financeCard{Version: 1, Type: "budgets", Title: "Ngân sách tháng này", Status: "Còn lại theo nhóm · Đã trừ hoàn tiền", Date: end, Currency: "VND"}
 	for _, v := range budgets {
 		used := spent[budgetKey(v.Category)]
-		card.Rows = append(card.Rows, cardRow{v.Category, v.Limit - float64(used), "Chi ròng " + vnd(float64(used)) + " / " + vnd(v.Limit)})
+		card.Rows = append(card.Rows, cardRow{v.Category, v.Limit - float64(used), "Chi ròng " + vnd(float64(used)) + " / " + vnd(v.Limit) + " · " + vnd(daily[budgetKey(v.Category)]) + "/ngày"})
 	}
 	slices.SortStableFunc(card.Rows, func(a, b cardRow) int { return cmp.Compare(a.Amount, b.Amount) })
 	if len(card.Rows) > 10 {
 		card.More = len(card.Rows) - 10
 		card.Rows = card.Rows[:10]
 	}
-	lines := []string{"Ngân sách tháng này · Không cộng dồn các nhóm."}
+	lines := []string{"Ngân sách tháng này · Chia đều từ hôm nay theo hạn mức, không cộng dồn các nhóm. Đây không phải số dư."}
 	for _, r := range card.Rows {
 		label, n := "Còn", r.Amount
 		if n < 0 {

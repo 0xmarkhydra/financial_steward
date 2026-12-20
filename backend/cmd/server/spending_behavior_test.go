@@ -166,3 +166,21 @@ func TestBudgetCeiling(t *testing.T) {
 		t.Fatal("ambiguous fuel budget")
 	}
 }
+
+func TestDailyCategoryCapSharesParentRoom(t *testing.T) {
+	caps := []finance.Budget{{Category: "Ăn uống", Limit: 1000000}, {Category: "Ăn uống > Cà phê", Limit: 300000}, {Category: "Đi lại", Limit: 400000}}
+	spent := map[string]int64{}
+	addBudgetSpend(spent, spendPath("Ăn uống > Ăn sáng"), 889999)
+	coffee := budgetKey(caps[1].Category)
+	if got := budgetDailyLimits(caps, spent, 11); got[coffee] != 10000 || got[budgetKey("Đi lại")] != 36363 {
+		t.Fatal(got)
+	}
+	addBudgetSpend(spent, spendPath("Ăn uống > Ăn sáng"), 120001)
+	if got := budgetDailyLimits(caps, spent, 1); got[coffee] != 0 {
+		t.Fatal(got)
+	}
+	addBudgetSpend(spent, spendPath("Ăn uống > Ăn sáng"), -50000)
+	if got := budgetDailyLimits(caps, spent, 1); got[coffee] != 40000 {
+		t.Fatal(got)
+	}
+}

@@ -136,6 +136,12 @@ async function run(id, owner, provider) {
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
+    if (t.dailyRoom != null) {
+      const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
+      const cap = Math.floor(Math.max(0,t.dailyRoom)/days);
+      const amount = cap.toLocaleString('vi-VN').replaceAll('.', '[., ]?');
+      assert.match(message,new RegExp('(?<!\\d)'+amount+'\\s*(?:₫|đ|VND)','iu'));
+    }
     if (t.partialPlan || t.finalPlan) {
       const [direction,planned,actual] = target;
       const closed = after.data.cashPlans.find(p=>p.id===args.planId);

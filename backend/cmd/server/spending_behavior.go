@@ -115,7 +115,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		historySum = currentSum
 		source = "currentMonthToDate"
 	}
+	dailyCaps := budgetDailyLimits(d.Budgets, spent, daysLeft)
 	type budgetStatus struct {
+		Daily     float64 `json:"dailyCategoryCap"`
 		Category  string  `json:"category"`
 		Limit     float64 `json:"monthlyLimit"`
 		Remaining float64 `json:"remaining"`
@@ -129,7 +131,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
 		if !secretChat.MatchString(b.Category) {
-			limits = append(limits, budgetStatus{b.Category, b.Limit, b.Limit - float64(spent[budgetKey(b.Category)])})
+			limits = append(limits, budgetStatus{dailyCaps[budgetKey(b.Category)], b.Category, b.Limit, b.Limit - float64(spent[budgetKey(b.Category)])})
 		}
 	}
 	sort.SliceStable(limits, func(i, j int) bool { return limits[i].Remaining < limits[j].Remaining })

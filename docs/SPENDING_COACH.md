@@ -52,3 +52,7 @@ Khi tạo hoặc hủy lịch, đề xuất và biên nhận so ngày thiếu đ
 ## Nhận hoặc trả một phần
 
 Trong chat, nếu số thực tế thấp hơn lịch thì làm rõ đã xong kỳ chưa. Với `settle_cash_plan`, `partial=true` và `remainingDueDate` tách phần thực tế thành một kỳ đã hoàn thành và phần còn lại thành lịch mới cùng chiều. Không tự coi phần chênh lệch là thu chi. Nếu đây là số cuối cùng, dùng `partial=false`. Không dùng cho trả nợ hoặc phường.
+
+## Mức mỗi ngày theo danh mục
+
+`dailyCategoryCap` chia phần hạn mức còn lại cho số ngày đến cuối tháng, tính cả hôm nay, làm tròn xuống và không âm. Lấy mức thấp nhất của nhóm và các nhóm cha trên đường dẫn trước khi chia. Các nhóm con dùng chung phần còn lại của cha, không cộng các mức ngày với nhau. Đây là trần theo ngân sách; khi tư vấn khả năng mua còn phải xét tiền sẵn có, nghĩa vụ và mục tiêu.

@@ -89,11 +89,13 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	room := calculateRoom(d, now)
 	goalPlan := room.GoalPlan
-	var daily, afterGoals, gap *float64
+	var daily, afterGoals, gap, flexible *float64
 	if room.Spendable != nil && income > 0 {
 		available := min(remaining, *room.Spendable)
 		n := math.Floor(available / float64(daysLeft))
-		after := math.Floor(max(0, available-goalPlan) / float64(daysLeft))
+		left := max(0, available-goalPlan)
+		flexible = &left
+		after := math.Floor(left / float64(daysLeft))
 		short := max(0, goalPlan-available)
 		afterGoals, gap = &after, &short
 		daily = &n
@@ -112,13 +114,15 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			}
 		}
 	}
-	dailyCaps := budgetDailyLimits(d.Budgets, spent, daysLeft)
+	caps := budgetDailyLimits(d.Budgets, spent, 1)
 	type budgetStatus struct {
 		focused    bool
 		ActiveDays int      `json:"netSpendingDays"`
 		Projected  *float64 `json:"projectedMonthSpend"`
 		Excess     *float64 `json:"projectedOverBy"`
 		Daily      float64  `json:"dailyCategoryCap"`
+		Shared     float64  `json:"remainingWithinParents"`
+		Purchase   *float64 `json:"oneTimeFlexibleCap"`
 		Category   string   `json:"category"`
 		Limit      float64  `json:"monthlyLimit"`
 		Remaining  float64  `json:"remaining"`
@@ -134,7 +138,11 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		if !secretChat.MatchString(b.Category) {
 			key := budgetKey(b.Category)
 			used := float64(spent[key])
-			row := budgetStatus{focused: len(focus) > 0 && key == focus[0], Daily: dailyCaps[key], Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
+			row := budgetStatus{focused: len(focus) > 0 && key == focus[0], Shared: caps[key], Daily: math.Floor(caps[key] / float64(daysLeft)), Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
+			if flexible != nil {
+				limit := min(row.Shared, *flexible)
+				row.Purchase = &limit
+			}
 			// Avoid extrapolating a single bill or the first few days of a month.
 			if now.Day() >= 7 && now.Day() < lastDay && row.ActiveDays >= 3 && used > 0 {
 				projected := math.Round(used * float64(lastDay) / float64(now.Day()))

@@ -62,3 +62,9 @@ Trong chat, nếu số thực tế thấp hơn lịch thì làm rõ đã xong k�
 ## Ước tính cuối tháng theo từng hạn mức
 
 Trong `recurringCategoryBudgets`, `netSpendingDays` đếm ngày có chi ròng dương, không đếm số giao dịch. Từ ngày 7 đến trước ngày cuối tháng, khi có ít nhất 3 ngày chi ròng dương và tổng chi ròng dương, `projectedMonthSpend` bằng chi ròng từ đầu tháng chia số ngày đã qua (tính cả hôm nay) nhân số ngày của tháng, làm tròn tới đồng. `projectedOverBy` là phần dự kiến vượt hạn mức, tối thiểu 0. Ngoài điều kiện này cả hai là null. Không cộng nhóm cha với con. Đây là kịch bản giữ nguyên nhịp chi, không phải khoản nợ, số đã chi hoặc cam kết chi trong tương lai.
+
+## Cân nhắc một khoản mua linh hoạt
+
+Trong từng dòng `recurringCategoryBudgets`, `remainingWithinParents` là số còn chi được theo hạn mức nhóm và các nhóm cha, tối thiểu 0, tính trước khi rút gọn còn 10 dòng. Không nhân mức mỗi ngày với số ngày vì làm tròn xuống có thể làm mất vài đồng.
+
+`oneTimeFlexibleCap` lấy mức thấp hơn giữa trần này và tiền có thể chi sau khi giữ tiến độ các mục tiêu có hạn. Tiền có thể chi bị giới hạn bởi cả tiền thực có sau nghĩa vụ và kế hoạch chi linh hoạt tháng. Thiếu thu nhập, số dư hoặc chưa đủ lịch trả thì giá trị là null. Không áp dụng cho chi bắt buộc, không cộng các trần với nhau. Câu hỏi giả định không tạo giao dịch.

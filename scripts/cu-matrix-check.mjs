@@ -29,6 +29,36 @@ for (const [id,[turn]] of Object.entries(cases)) {
   if (buffer>0 && balance>=0) assert.doesNotMatch(answer(months,0),pattern,id);
 }
 
+const strict = JSON.parse(execFileSync(process.execPath,[source,'3456','2304'],{maxBuffer:2**22}));
+assert.equal(Object.keys(strict).length,2304);
+for (const [id,[turn]] of Object.entries(strict)) {
+  const [group,...fields] = id.split('-');
+  const [a,b,c,fee] = fields.map(Number);
+  let answer;
+  if (group==='loanfee') {
+    const cost = fee+b*c;
+    const payout = a*1000-fee;
+    answer = 'Nhận: '+payout+'; Trả: '+(payout+cost)+'; Phí và lãi: '+cost;
+  } else if (group==='exactcash') {
+    const required = b+c;
+    answer = a>=required ? 'Chi: '+(a-required)+'; Thiếu: 0' : 'Chi: 0; Thiếu: '+(required-a);
+  } else if (group==='exactrate') {
+    const annualVND = a*10000*c;
+    answer = 'Lãi nghìn đồng: '+Math.floor((annualVND*Math.max(1,b)+6000)/12000);
+  } else {
+    const label = {exactvi:'Số tháng',exacten:'Months',exactzh:'月数',exactru:'Месяцев'}[group];
+    let months = 0;
+    while (b+months*c<a) months++;
+    answer = label+': '+months;
+  }
+  const pattern = new RegExp(turn.match[0],'iu');
+  assert.match('**'+answer+'**',pattern,id);
+  for (const m of answer.matchAll(/\d+/g)) {
+    const wrong = answer.slice(0,m.index)+(Number(m[0])+1)+answer.slice(m.index+m[0].length);
+    assert.doesNotMatch(answer+'\n'+wrong,pattern,id);
+  }
+}
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {

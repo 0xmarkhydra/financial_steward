@@ -16,11 +16,18 @@ node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
 
-Kiểm tra số học: 3.456 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
+Kiểm tra số học: 5.760 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
 
 ```sh
 node scripts/cu-matrix.mjs 90 6 | node scripts/cu-chat.mjs "$API" --stdin
 node scripts/cu-matrix.mjs 1254 6 | node scripts/cu-chat.mjs "$API" --stdin
+```
+
+Các câu 0–1151 chỉ kiểm tra sự xuất hiện của số và đơn vị, có thể chấm nhầm nếu AI lặp dữ kiện. Dùng 3456–4607 để kiểm tra lại cùng bài toán bằng dòng kết luận bắt buộc, tách rõ mức được chi và số tiền thiếu. 4608–5759 kiểm tra vay có phí trừ khi giải ngân, gồm lãi 0 đồng. Chấm riêng tiền nhận, tiền trả sau giải ngân và tổng phí cộng lãi. Đây là chi phí tuyệt đối, không phải lãi suất hiệu dụng.
+
+```sh
+node scripts/cu-matrix.mjs 3456 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-exact.jsonl 12
+node scripts/cu-matrix.mjs 4608 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-loanfee.jsonl 12
 ```
 
 Từ vị trí 2304 có 1.152 câu dòng tiền ba tháng. Chấm dòng cuối theo nhãn T1, T2, T3 và Bù (triệu đồng). Bù là khoản tối thiểu để không âm cuối bất kỳ tháng nào, kể cả khi cuối quý đã dương. Sai định dạng cũng bị đánh trượt; đọc phản hồi để phân biệt lỗi trình bày với sai số. Kiểm tra bộ chấm ngoại tuyến, sau đó chạy API với nhật ký riêng:

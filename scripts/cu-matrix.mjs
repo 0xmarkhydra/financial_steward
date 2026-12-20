@@ -54,6 +54,34 @@ for (const cash of [4, 9, 15, 26, 38, 50])
           const fields = labels.map((label,i)=>label+'[ *]*:[ *]*'+(expected[i]<0?'[-−]':'[+]?')+Math.abs(expected[i]));
           cases['timeline-'+key] = [{q,match:['(?:^|\\n)[ *]*'+fields.join('[ *]*;[ *]*')+'[ *.\\s]*$']}];
         }
+// Retest with exact conclusions while preserving existing journal hashes.
+function exact(id,q,line) {
+  const expected = line.replaceAll(':', '[：:]').replaceAll(' ', '[ \\t]*');
+  cases[id] = [{q,match:['(?:^|\\n)[ \\t*]*'+expected+'[ \\t*。.!]*\\s*$']}];
+}
+for (const [id,[turn]] of Object.entries(cases).slice(0,1152)) {
+  const [group,g,s,m] = id.split('-');
+  const [goal,saved,monthly] = [g,s,m].map(Number);
+  const net = goal-saved-monthly;
+  const value = group==='rate' ? Math.round(goal*monthly*(saved||1)*10/12)
+    : group==='cash' ? Math.max(0,net) : Math.ceil((goal-saved)/monthly);
+  const label = {vi:'Số tháng',en:'Months',zh:'月数',ru:'Месяцев',rate:'Lãi nghìn đồng',cash:'Chi'}[group];
+  const instruction = {en:'End with the line',zh:'最后一行请写',ru:'Закончите строкой'}[group] ?? 'Kết thúc bằng dòng';
+  const format = label+': X'+(group==='cash'?'; Thiếu: Y':'');
+  const q = turn.q+' '+instruction+' “'+format+'”'+(group==='cash'?' (triệu đồng, ghi 0 nếu không có)':'');
+  exact('exact'+id,q,format.replace('X',value).replace('Y',Math.max(0,-net)));
+}
+// Separate nominal interest from fees; compare cash received to total repayments.
+for (const principal of [6,12,18,24,36,48,60,90])
+  for (const months of [3,6,9,12,18,24])
+    for (const interest of [0,50,150,300])
+      for (const fee of [0,100,250,500,800,1200]) {
+        const key = [principal,months,interest,fee].join('-');
+        const q = 'Vay '+principal+' triệu, phí một lần '+fee+' nghìn bị trừ ngay khi giải ngân. Trả gốc đều trong '+months+' tháng, lãi cố định '+interest+' nghìn mỗi tháng, không phí khác. Tính tiền thực nhận, tổng phải trả sau giải ngân và tổng chi phí vay. Không ghi sổ. Kết thúc bằng dòng “Nhận: X; Trả: Y; Phí và lãi: Z” (số nguyên nghìn đồng, không dấu phân cách).';
+        const paid = principal*1000+interest*months;
+        const received = principal*1000-fee;
+        exact('loanfee-'+key,q,'Nhận: '+received+'; Trả: '+paid+'; Phí và lãi: '+(paid-received));
+      }
 const entries = Object.entries(cases);
 assert(offset < entries.length && new Set(entries.map(([,t])=>t[0].q)).size === entries.length);
 console.error(JSON.stringify({total:entries.length, offset, selected:Math.min(size,entries.length-offset)}));

@@ -5,11 +5,13 @@ import assert from 'node:assert/strict';
 const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const [origin, ...ids] = process.argv.slice(2);
 const log = row => console.log(JSON.stringify(row,(k,v)=>k==="requestKey" || k==="signature" ? undefined : v));
+const recordLists = new Map([['record_debt','debts'],['record_loan_given','receivables'],['record_transfer','transfers']]);
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.savedRecord) assert(recordLists.has(t.tool) && Object.keys(t.savedRecord).length,id);
     if (t.stream != null) assert.equal(typeof t.stream,'boolean');
     if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
@@ -148,6 +150,9 @@ async function run(id, owner, provider) {
     else if (t.budget || t.budgets) write = 'set_budget';
     else if (t.balance != null && action) write = 'set_cash_opening';
     else if (t.rows) write = t.rows.length===1 ? 'record_transaction' : 'record_transactions';
+    else if (t.payDebt) write = 'record_debt_payment';
+    else if (t.collectLoan) write = 'record_loan_repayment';
+    else if (t.savedRecord) write = t.tool;
     if (write) {
       assert.equal(tool,write);
       const payload = {confirmed:true,action};
@@ -184,6 +189,40 @@ async function run(id, owner, provider) {
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
+    if (t.payDebt || t.collectLoan) {
+      const expected = structuredClone(before.data);
+      const paying = Boolean(t.payDebt);
+      const [principal,interest] = t.payDebt ?? t.collectLoan;
+      const entries = paying ? expected.debts : expected.receivables;
+      assert.equal(entries.length,1,'repayment case requires a single loan');
+      const [loan] = entries;
+      const row = paying ? after.data.payments.at(-1) : after.data.receivables[0].receipts.at(-1);
+      assert(row.id && row.date===today);
+      assert.equal(row.interest ?? 0,interest);
+      if (paying) {
+        assert.equal(row.debtId,loan.id);
+        assert.equal(row.principal,principal);
+        assert.equal(row.fee,0);
+        loan.balance -= principal;
+        expected.payments.push(row);
+      } else {
+        assert.equal(row.amount,principal);
+        loan.receipts.push(row);
+      }
+      assert.deepEqual(after.data,expected);
+    }
+    if (t.savedRecord) {
+      const key = recordLists.get(write);
+      const old = before.data[key] ?? [];
+      const records = after.data[key];
+      const added = records.filter(row=>!old.some(prev=>prev.id===row.id));
+      assert.equal(added.length,1,key);
+      const [record] = added;
+      assert(record.id);
+      assert.deepEqual(after.data,{...before.data,[key]:[...old,record]});
+      for (const [field,value] of Object.entries(t.savedRecord)) assert.deepEqual(record[field],value,field);
+      if (write !== 'record_debt') assert.equal(record.date,today);
+    }
     if (t.dailyRoom != null) {
       const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
       const cap = Math.floor(Math.max(0,t.dailyRoom)/days);

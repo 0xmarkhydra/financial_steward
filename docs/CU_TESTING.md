@@ -31,6 +31,8 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 - photos: mỗi dòng là [số tiền, danh mục, ngày YYYY-MM-DD tùy chọn]; mặc định hôm nay theo giờ Việt Nam. Dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
+- savedRecord: thêm vào tool + args để xác nhận và kiểm tra bản ghi mới trong debts, receivables hoặc transfers; mọi bản ghi khác phải giữ nguyên.
+- payDebt / collectLoan: [gốc, lãi] trả nợ hoặc thu hồi khoản cho vay hôm nay trên tài khoản có đúng một khoản tương ứng. Kiểm tra toàn bộ sổ, kể cả dư gốc, phí bằng 0 và không ghi trùng thu chi. Dùng thêm report loại balance để kiểm tra số dư sau đó.
 - rows: xác nhận thu/chi, đọc lại loại, tiền và danh mục tuỳ chọn. retry gửi lại cùng đề xuất, kiểm tra số dòng và phiên bản sổ.
 - finalPlan: số thực tế thấp hơn dự kiến nhưng đã xong kỳ. Kiểm tra chỉ ghi số thực trả, không phát sinh lịch mới.
 - partialPlan: kiểm tra đúng kỳ, số đã nhận/trả, liên kết giao dịch, phần còn lại đến cuối tháng và chống ghi trùng.

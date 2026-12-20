@@ -277,3 +277,27 @@ func TestOneTimeFlexibleCap(t *testing.T) {
 		}
 	}
 }
+
+func TestIrregularIncome(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "income", Date: "2026-10-01", Amount: 12e6},
+		{Type: "income", Date: "2026-11-11", Amount: 7e6},
+		{Type: "income", Date: "2026-11-12", Amount: 3e6, RefundOf: "expense"},
+		{Type: "income", Date: "2027-01-01", Amount: 1e6},
+	}
+	d.Receivables = []finance.Receivable{{Receipts: []finance.LoanReceipt{{Date: "2026-11-30", Amount: 5e6, Interest: 1e6}}}}
+	get := func() map[string]any {
+		return spendingBehaviorMCP(d, time.Date(2027, 1, 3, 12, 0, 0, 0, spendZone), 0).(map[string]any)
+	}
+	r := get()
+	if r["lowestRecordedMonthlyIncome"].(*float64) != nil {
+		t.Fatal(r)
+	}
+	d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Date: "2026-12-31", Amount: 16e6})
+	r = get()
+	months := r["recordedIncomeByMonth"].(map[string]float64)
+	if len(months) != 3 || months["2026-10"] != 12e6 || months["2026-11"] != 8e6 || months["2026-12"] != 16e6 || *r["lowestRecordedMonthlyIncome"].(*float64) != 8e6 || r["configuredIncome"] != false {
+		t.Fatal(r)
+	}
+}

@@ -72,7 +72,10 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
 async function run(id, owner, provider) {
   let conversationId = '';
   const messages = [];
-  for (const t of cases[id]) {
+  const [y,month] = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).split('-').map(Number);
+  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month-([123])\}/g,(_,n)=>
+    new Date(Date.UTC(y,month-1-n,1)).toISOString().slice(0,7)));
+  for (const t of turns) {
     let before = await request('state');
     if (t.photos) {
       const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
@@ -287,8 +290,9 @@ async function run(id, owner, provider) {
       log({id,saved:added.map(({type,amount,category})=>({type,amount,category}))});
       assert.equal(after.data.transactions.length,old.length+t.rows.length);
       assert.deepEqual(added.map(x=>[x.type,x.amount]).sort(),t.rows.map(x=>x.slice(0,2)).sort());
-      for (const [type,amount,category] of t.rows) if (category)
-        assert(added.some(x=>x.type===type && x.amount===amount && x.category.split(' > ').includes(category)),category);
+      for (const [type,amount,category,date] of t.rows) if (category || date)
+        assert(added.some(x=>x.type===type && x.amount===amount && (!date || x.date===date) &&
+          (!category || x.category.split(' > ').includes(category))),date ?? category);
     }
     if (cases[id].length>1) {
       assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');

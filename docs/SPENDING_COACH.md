@@ -68,3 +68,7 @@ Trong `recurringCategoryBudgets`, `netSpendingDays` đếm ngày có chi ròng d
 Trong từng dòng `recurringCategoryBudgets`, `remainingWithinParents` là số còn chi được theo hạn mức nhóm và các nhóm cha, tối thiểu 0, tính trước khi rút gọn còn 10 dòng. Không nhân mức mỗi ngày với số ngày vì làm tròn xuống có thể làm mất vài đồng.
 
 `oneTimeFlexibleCap` lấy mức thấp hơn giữa trần này và tiền có thể chi sau khi giữ tiến độ các mục tiêu có hạn. Tiền có thể chi bị giới hạn bởi cả tiền thực có sau nghĩa vụ và kế hoạch chi linh hoạt tháng. Thiếu thu nhập, số dư hoặc chưa đủ lịch trả thì giá trị là null. Không áp dụng cho chi bắt buộc, không cộng các trần với nhau. Câu hỏi giả định không tạo giao dịch.
+
+## Thu nhập không đều
+
+`recordedIncomeByMonth` trong `analyze_spending_behavior` tổng hợp ba tháng dương lịch đã kết thúc. Tính giao dịch thu và lãi cho vay đã nhận, loại khoản hoàn, tiền vay, gốc thu hồi và tiền dự kiến. Nếu tháng nào chưa ghi thu, `lowestRecordedMonthlyIncome` là null: hỏi người dùng trước khi coi đó là tháng không thu nhập. Nếu đủ ba tháng, dùng tháng thấp nhất để thử phương án thận trọng, không tự sửa thu nhập dự kiến hay coi đây là số dư.

@@ -61,3 +61,5 @@ Trong thư mục mobile, chạy `flutter test --no-pub test/receipt_vision_test.
 Mỗi lượt có `ms` (đến khi nhận đủ), `tools` và `toolMs` (tên và thời điểm nhận sự kiện tương ứng, không phải thời gian thực thi công cụ), `firstTextMs` (chữ đầu, null nếu chỉ trả thẻ hoặc JSON), `deltas` (số đoạn chữ). Đo từ lúc gửi yêu cầu chat. Agent so chữ ghép từ stream với nội dung cuối và báo lỗi nếu thiếu kết quả cuối. P50/P95 chữ đầu chỉ tính các lượt có chữ qua stream. Các số đo này không bao gồm thời gian vẽ giao diện.
 
 Dùng `"stream":true` khi cần kiểm tra có phát chữ, `"stream":false` cho thao tác chỉ trả đề xuất. Ca riêng có thể đặt `"maxFirstTextMs":5000` để báo lỗi khi thiếu chữ hoặc chờ quá 5 giây. Không áp ngưỡng tốc độ cho mọi ca nghiệp vụ.
+
+Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá khứ và tư vấn theo thu nhập thấp nhất. Trong câu hỏi và ngày ở phần tử thứ tư của mỗi hàng `rows`, dùng `{month-1}` tới `{month-3}` cho ba tháng trước theo giờ Việt Nam (YYYY-MM). Ví dụ `["income",8000000,null,"{month-2}-05"]` kiểm tra cả ngày ghi sổ.

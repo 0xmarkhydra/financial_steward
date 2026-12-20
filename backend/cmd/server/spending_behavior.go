@@ -22,9 +22,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	today := now.Format("2006-01-02")
 	_, m, _ := now.Date()
 	first := time.Date(now.Year(), m, 1, 0, 0, 0, 0, now.Location())
-	historyMonths := make(map[string]bool, 3)
+	incomeByMonth := make(map[string]float64, 3)
 	for i := 1; i <= 3; i++ {
-		historyMonths[first.AddDate(0, -i, 0).Format("2006-01")] = true
+		incomeByMonth[first.AddDate(0, -i, 0).Format("2006-01")] = 0
 	}
 	expenses := 0
 	tagged := 0
@@ -36,10 +36,17 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	byDay := map[string]map[string]int64{}
 	historyCount := make(map[string]bool)
 	for _, t := range d.CashTransactions() {
-		if t.Spending() == 0 || len(t.Date) < 7 {
+		if len(t.Date) < 7 {
 			continue
 		}
 		ym := t.Date[:7]
+		_, historical := incomeByMonth[ym]
+		if t.Spending() == 0 {
+			if historical && t.Type == "income" {
+				incomeByMonth[ym] += t.Amount
+			}
+			continue
+		}
 		if ym == month && t.Date <= today {
 			expenses++
 			if len(d.Budgets) > 0 {
@@ -61,11 +68,30 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				impulseSpent += t.Spending()
 			}
 		}
-		if historyMonths[ym] {
+		if historical {
 			historyCount[ym] = true
 			if t.Need != "essential" {
 				historySum[t.Category] += t.Spending()
 			}
+		}
+	}
+	for _, loan := range d.Receivables {
+		for _, receipt := range loan.Receipts {
+			if len(receipt.Date) >= 7 {
+				if _, ok := incomeByMonth[receipt.Date[:7]]; ok {
+					incomeByMonth[receipt.Date[:7]] += receipt.Interest
+				}
+			}
+		}
+	}
+	var lowIncome *float64
+	for _, total := range incomeByMonth {
+		if total <= 0 {
+			lowIncome = nil
+			break
+		}
+		if lowIncome == nil || total < *lowIncome {
+			lowIncome = &total
 		}
 	}
 	income := d.Preferences.MonthlyIncome
@@ -219,6 +245,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
+		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,

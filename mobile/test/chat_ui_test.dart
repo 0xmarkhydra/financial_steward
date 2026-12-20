@@ -1477,7 +1477,7 @@ void main() {
         expect(body, {'confirmed': true, 'action': action});
         writes++;
         return http.Response(jsonEncode({'saved':true, 'transactionIds':
-          action['name'] == 'record_transactions' ? ['Cơm','Cà phê','Xe'] : ['chosen'],
+          action['name'] == 'record_transactions' ? [for (final row in action['arguments']['items']) row['category']] : ['chosen'],
         }), 200, headers: {'content-type':'application/json; charset=utf-8'});
       }
       expect(body['mode'], 'chat');
@@ -1602,6 +1602,30 @@ void main() {
     expect(sent.last,'Đi xe hôm ấy hết 25k nha');
     expect(bodies.last['pendingBatch']['missing']['amount'],isNull);
     expect(writes, 4);
+
+    // Reopening chat removes the attachment; only the dated summary remains.
+    home.newChat();
+    home.chat.addAll([
+      'Bạn · [Ảnh] thì lưu lại ngày 20 đi',
+      'Không thể lưu hoặc ghi sổ. **20/12/2026:** Ăn tối 164.000đ; Bò Húc 15.000đ. Tổng **179.000đ**.',
+      'Bạn · lưu đi',
+      'Cú chưa ghi thêm khoản nào. Các khoản vừa nhắc: Ăn tối 164.000 ₫, Đồ uống 15.000 ₫.',
+    ]);
+    action['arguments']['items'] = [
+      for (final (category, amount) in [('Ăn tối', 164000), ('Đồ uống', 15000)])
+        {'type':'expense','date':'2026-12-20','amount':amount,'category':category},
+    ];
+    final rows = (action['arguments']['items'] as List).cast<J>();
+    home.chat.add('Bạn · thì lưu đi');
+    expect(home.matchesImageSummary('thì lưu đi', [...rows, {...rows.first, 'amount':179000}]), isFalse);
+    expect(home.matchesImageSummary('lưu đi', [{...rows.first, 'date':'2026-12-21'}, rows.last]), isFalse);
+    expect(home.matchesImageSummary('đừng lưu đi', rows), isFalse);
+    home.chat.removeLast();
+    await say('thì lưu đi');
+    expect(writes, 5);
+    expect(home.chat.last, contains('Đã ghi sổ'));
+    await say('lưu đi');
+    expect(writes, 5);
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

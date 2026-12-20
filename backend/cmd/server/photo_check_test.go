@@ -74,3 +74,22 @@ func TestPhotoOverlap(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoOverlapGroupsEveryCollision(t *testing.T) {
+	a := finance.Transaction{ID: "photo-a", Type: "expense", Date: "2026-12-21", Amount: 63000, Category: "Ăn sáng"}
+	b := a
+	b.ID, b.Amount, b.Category = "photo-b", 80000, "Xăng"
+	c := a
+	c.ID, c.Category = "photo-c", "Cafe"
+	other := a
+	other.Amount = 100000
+	msg := photoOverlap([]finance.Transaction{b, c, a}, []finance.Transaction{a, c, other, b}, "ghi cả bốn")
+	for _, part := range []string{"Chưa ghi khoản nào trong 4", "Đã ghi từ ảnh: Cafe, Ăn sáng", "Bạn vừa gửi: Ăn sáng, Cafe", "80.000 ₫", "Các khoản mới"} {
+		if !strings.Contains(msg, part) {
+			t.Fatal(msg)
+		}
+	}
+	if strings.Count(msg, "63.000 ₫") != 1 || strings.Contains(msg, "100.000") {
+		t.Fatal(msg)
+	}
+}

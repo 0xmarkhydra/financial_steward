@@ -83,15 +83,58 @@ func photoOverlap(old, proposed []finance.Transaction, text string) string {
 	if !strings.ContainsAny(text, "?？") && strings.HasPrefix(spendKey(text), spendKey(prefix)+", ") {
 		return ""
 	}
-	for _, saved := range old {
-		if saved.Type != "expense" || !strings.HasPrefix(saved.ID, "photo-") {
+	type match struct {
+		date   string
+		amount float64
+	}
+	type group struct {
+		proposed, saved []string
+	}
+	label := func(row finance.Transaction) string {
+		if row.Category == "" || secretChat.MatchString(row.Category) {
+			return "Khoản chi"
+		}
+		return strings.Join(strings.Fields(row.Category), " ")
+	}
+	groups := map[match]*group{}
+	var order []match
+	for _, row := range proposed {
+		if row.Type != "expense" {
 			continue
 		}
-		for _, row := range proposed {
-			if row.Type == "expense" && row.Date == saved.Date && row.Amount == saved.Amount {
-				return "Cú đã ghi " + vnd(saved.Amount) + " ngày " + saved.Date + " từ ảnh. Chưa ghi thêm để tránh trùng. Nếu là khoản khác, nhắn lại với “" + prefix + ", ” ở đầu nhé."
-			}
+		key := match{row.Date, row.Amount}
+		if groups[key] == nil {
+			groups[key] = &group{}
+			order = append(order, key)
+		}
+		groups[key].proposed = append(groups[key].proposed, label(row))
+	}
+	for _, row := range old {
+		if row.Type != "expense" || !strings.HasPrefix(row.ID, "photo-") {
+			continue
+		}
+		if g := groups[match{row.Date, row.Amount}]; g != nil {
+			g.saved = append(g.saved, label(row))
 		}
 	}
-	return ""
+	var lines []string
+	for _, key := range order {
+		g := groups[key]
+		if len(g.saved) == 0 {
+			continue
+		}
+		saved := strings.Join(g.saved[:min(3, len(g.saved))], ", ")
+		if len(g.saved) > 3 {
+			saved += " và " + strconv.Itoa(len(g.saved)-3) + " khoản khác"
+		}
+		lines = append(lines, "• "+vnd(key.amount)+" · "+key.date+"\nĐã ghi từ ảnh: "+saved+"\nBạn vừa gửi: "+strings.Join(g.proposed, ", "))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	status := "Chưa ghi thêm để tránh trùng."
+	if len(proposed) > 1 {
+		status = "Chưa ghi khoản nào trong " + strconv.Itoa(len(proposed)) + " khoản vừa gửi để tránh trùng."
+	}
+	return status + "\n\n" + strings.Join(lines, "\n\n") + "\n\nNếu trùng, bạn không cần ghi lại. Nếu tất cả đều là giao dịch khác, gửi lại với “" + prefix + ", ” ở đầu nhé."
 }

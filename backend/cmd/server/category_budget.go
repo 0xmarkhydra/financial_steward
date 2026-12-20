@@ -189,6 +189,7 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		return "", nil, err
 	}
 	all := budgets
+	shared := false
 	if key != "" {
 		budgets = slices.DeleteFunc(slices.Clone(budgets), func(v finance.Budget) bool { return budgetKey(v.Category) != key })
 		if len(budgets) == 0 && !strings.Contains(key, ">") {
@@ -197,6 +198,17 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 					budgets = append(budgets, b)
 				}
 			}
+		}
+		if len(budgets) == 0 {
+			// Select exactly the caps that would be affected by a purchase here.
+			applies := map[string]int64{}
+			addBudgetSpend(applies, spendPath(key), 1)
+			for _, b := range all {
+				if applies[budgetKey(b.Category)] != 0 {
+					budgets = append(budgets, b)
+				}
+			}
+			shared = len(budgets) > 0
 		}
 	}
 	if len(budgets) == 0 {
@@ -249,6 +261,10 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		card.Rows = card.Rows[:10]
 	}
 	lines := []string{"Ngân sách tháng này · Chia đều từ hôm nay theo hạn mức, không cộng dồn các nhóm. Đây không phải số dư."}
+	if shared {
+		card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Theo ngân sách dùng chung, còn tối đa " + vnd(max(0, card.Rows[0].Amount)) + " cho nhóm này."
+		lines = append([]string{card.Detail}, lines...)
+	}
 	for _, r := range card.Rows {
 		label, n := "Còn", r.Amount
 		if n < 0 {

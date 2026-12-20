@@ -257,6 +257,10 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if err != nil || budget == nil || len(budget.Rows) != 3 || budget.Rows[0].Amount != -190000 || budget.Rows[1].Label != "Cafe" || budget.Rows[1].Amount != -20000 || budget.Rows[2].Amount != 0 || !strings.Contains(budget.Rows[2].Detail, "Riêng nhóm còn 210.000") {
 		t.Fatal(budget, err)
 	}
+	msg, shared, err := a.spendReply(ctx, owner, spendCommand{op: "budgets", key: "trà sữa"}, now)
+	if err != nil || shared == nil || len(shared.Rows) != 1 || !strings.Contains(msg, "dùng chung, còn tối đa 0 ₫") || shared.Rows[0].Amount != -190000 {
+		t.Fatal(shared, msg, err)
+	}
 	if got := send(read, "query_spending", map[string]any{"period": "month", "view": "budgets"}); got["card"] != nil {
 		t.Fatal(got)
 	}

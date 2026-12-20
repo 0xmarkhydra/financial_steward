@@ -92,3 +92,5 @@ Ba tháng tiếp theo dùng chi thiết yếu ngoài lịch cộng nghĩa vụ t
 Với khoản vay xác nhận không lãi, có mức trả mỗi tháng nhưng không có bảng trả góp riêng, lịch dự kiến giảm dần gốc sau mỗi kỳ. Ví dụ còn 2,5 triệu, kỳ tháng này còn trả 1,5 triệu: tháng sau chỉ dự tính 1 triệu, các tháng sau nữa không trừ tiếp. Giả định trả đúng lịch, không ghi thanh toán thật. Không suy diễn miễn lãi khi chưa rõ lãi suất.
 
 Thẻ ngân sách hiển thị số còn dùng được theo cả nhóm cha và con. Khi hạn mức chung thấp hơn, chi tiết vẫn nêu số còn riêng của con. Số âm chỉ phản ánh mức vượt của chính nhóm đó. Hỏi tên ngắn khi không có hạn mức riêng trùng tên sẽ trả các nhánh có tên cuối khớp, không gộp tiền giữa các nhánh.
+
+Nếu chưa đặt hạn mức riêng cho nhóm con, tra các hạn mức áp dụng theo cùng đường dẫn dùng khi ghi chi. Ví dụ Cà phê dùng chung Đồ uống và Ăn uống: còn tối đa số nhỏ hơn giữa hai nhóm, không âm, không cộng dồn. Nếu không có hạn mức áp dụng thì báo chưa đặt, không suy ra từ số dư.

@@ -4,13 +4,18 @@ import assert from 'node:assert/strict';
 
 const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const [origin, ...ids] = process.argv.slice(2);
-const log = row => console.log(JSON.stringify(row,(k,v)=>k==="requestKey" || k==="signature" ? undefined : v));
+const log = row => console.log(JSON.stringify(row,(k,v)=>k==="requestKey" || k==="deletionKey" || k==="signature" ? undefined : v));
 const recordLists = new Map([['record_debt','debts'],['record_loan_given','receivables'],['record_transfer','transfers']]);
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.confirmTransaction != null) {
+      assert.equal(typeof t.confirmTransaction,'boolean');
+      assert(['correct_transaction','void_financial_record','restore_transaction'].includes(t.tool),id);
+      if (t.tool==='correct_transaction') assert(Number.isSafeInteger(t.args?.amount) && t.args.amount>0,id);
+    }
     if (t.savedRecord) assert(recordLists.has(t.tool) && Object.keys(t.savedRecord).length,id);
     if (t.stream != null) assert.equal(typeof t.stream,'boolean');
     if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
@@ -70,7 +75,7 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
 }
 
 async function run(id, owner, provider) {
-  let conversationId = '';
+  let conversationId = '', receipt, deleted;
   const messages = [];
   const [y,month] = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).split('-').map(Number);
   const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month-([123])\}/g,(_,n)=>
@@ -108,6 +113,7 @@ async function run(id, owner, provider) {
       messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
       messages.splice(0,2);
     const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
+      ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
@@ -156,6 +162,26 @@ async function run(id, owner, provider) {
     else if (t.payDebt) write = 'record_debt_payment';
     else if (t.collectLoan) write = 'record_loan_repayment';
     else if (t.savedRecord) write = t.tool;
+    let expectedBook;
+    if (t.confirmTransaction != null) {
+      assert.equal(tool,t.tool);
+      expectedBook = structuredClone(before.data);
+      const rows = expectedBook.transactions;
+      assert.equal(rows.length,tool==='restore_transaction'?0:1);
+      const target = tool==='restore_transaction' ? deleted : rows[0];
+      assert.equal(tool==='void_financial_record'?args.recordId:args.transactionId,target.id);
+      assert(action.preview?.length);
+      if (tool==='void_financial_record') assert.equal(args.kind,'transaction');
+      assert.deepEqual(await request('state'),before,'changed before confirmation');
+      if (!t.confirmTransaction) {
+        await assert.rejects(request('ai/confirm',{confirmed:false,action}),/ai\/confirm HTTP 400/);
+      } else {
+        write = tool;
+        if (tool==='correct_transaction') target.amount=t.args.amount;
+        if (tool==='void_financial_record') deleted=rows.pop();
+        if (tool==='restore_transaction') rows.push(deleted);
+      }
+    }
     let repayment;
     if (t.payDebt || t.collectLoan) {
       const entries = t.payDebt ? before.data.debts : before.data.receivables;
@@ -169,6 +195,7 @@ async function run(id, owner, provider) {
       const payload = {confirmed:true,action};
       const result = await request('ai/confirm',payload);
       assert.equal(result.saved,true);
+      receipt = result.card;
       reply = result.debtReceipt ?? message;
       if (t.budgets) {
         for (const [category,limit] of t.budgets) {
@@ -197,6 +224,7 @@ async function run(id, owner, provider) {
     const writes = Boolean(write || t.balance != null);
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
+    if (expectedBook) assert.deepEqual(after.data,expectedBook);
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);

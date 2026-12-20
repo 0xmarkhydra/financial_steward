@@ -82,3 +82,9 @@ Khi nhắc mục tiêu trong 7 ngày qua ranh giới tháng, trừ thêm các kh
 `analyze_spending_behavior.monthComparison` so chi ròng từ ngày 1 đến cùng ngày của hai tháng, theo lịch Việt Nam. Nếu tháng trước ngắn hơn, cả hai kỳ dừng ở ngày cuối của tháng ngắn hơn. Phí chuyển tiền được tính vào chi, khoản hoàn trừ theo ngày nhận. Mức tăng của nhóm cha tính cả các nhóm con; có thể lớn hơn mức tăng chung nếu nhóm khác giảm. Thiếu dữ liệu một kỳ thì hỏi lại. Ví dụ: “Tháng này mình tiêu nhiều hơn tháng trước bao nhiêu?”.
 
 Khi nhiều mục tiêu trong 7 ngày tới cùng cần tiền, Cú báo tổng thiếu và mốc đầu tiên không đủ tiền nếu ưu tiên hạn gần. Các mục tiêu trùng hạn được xét chung, hỏi người dùng chọn thứ tự thay vì tự ưu tiên theo thứ tự nhập. Không tự chuyển tiền.
+
+## Nếu thu nhập dừng hôm nay
+
+`analyze_spending_behavior.noIncomeScenario` giả định dùng được cả dự phòng trong số dư, giữ nguyên tiền đã dành, ngừng góp mới và không có khoản thu nào nữa. Cuối tháng còn số dư trừ tiền đã dành, khoản phải trả và chi thiết yếu ngoài lịch còn lại. Nếu âm, báo thiếu ngay tháng này. Thiếu số dư, chi thiết yếu hoặc lịch trả chưa rõ thì trả null.
+
+Từ tháng sau, giả định lặp lại mức thiết yếu, nghĩa vụ nợ tối thiểu và phường của tháng hiện tại. Số tháng trọn vẹn làm tròn xuống. Mức thiếu để đủ thêm ba tháng bao gồm cả thiếu hụt tháng này. Đây là kịch bản minh họa; cần hỏi thêm hóa đơn ngoài các nhóm trên và thay đổi lịch nợ trước khi dùng để quyết định.

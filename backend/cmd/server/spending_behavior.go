@@ -116,6 +116,19 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		dayLimit = 0
 	}
 	room := calculateRoom(d, now)
+	// Stress scenario, not a forecast: freeze this month's baseline for later months.
+	var noIncome map[string]any
+	if room.Spendable != nil && essentials > 0 {
+		monthly := essentials + minimumDebt + phuongDue
+		net := *room.Cash - room.Saved - room.Due - room.Essentials
+		noIncome = map[string]any{
+			"monthEndNetIncludingReserve": net,
+			"monthlyBaseline":             monthly,
+			"fullMonthsAfterThisMonth":    math.Floor(max(0, net) / monthly),
+			"gapForThreeMoreMonths":       max(0, 3*monthly-net),
+			"assumptions":                 "No inflows. Uses reserve, protects allocated savings, pauses new contributions. Repeats essentials, debt minimum and phuong only. Check other future bills before relying on this estimate.",
+		}
+	}
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible *float64
 	if room.Spendable != nil && income > 0 {
@@ -244,6 +257,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		top = []category{}
 	}
 	return map[string]any{
+		"noIncomeScenario":   noIncome,
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,

@@ -323,3 +323,35 @@ func TestMonthComparison(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNoIncomeScenario(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, spendZone)
+	scenario := func() map[string]any {
+		return spendingBehaviorMCP(d, now, 2e6).(map[string]any)["noIncomeScenario"].(map[string]any)
+	}
+	d.Preferences.Reserve = 50e6
+	d.Preferences.Essentials = 8e6
+	if scenario() != nil {
+		t.Fatal("reserve setting is not cash")
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 39e6}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "in", Amount: 100e6, DueDate: "2026-12-25", Status: "planned"},
+		{Direction: "out", Amount: 2e6, DueDate: "2026-12-25", Status: "planned"},
+	}
+	d.SavingsGoals = []finance.SavingsGoal{{Name: "Học phí", Target: 7e6, Saved: 4e6}}
+	r := scenario()
+	if r["monthEndNetIncludingReserve"] != 25e6 || r["fullMonthsAfterThisMonth"] != float64(2) || r["gapForThreeMoreMonths"] != 5e6 {
+		t.Fatal(r)
+	}
+	d.CashOpening.Amount = 13e6
+	r = scenario()
+	if r["monthEndNetIncludingReserve"] != -1e6 || r["fullMonthsAfterThisMonth"] != float64(0) || r["gapForThreeMoreMonths"] != 31e6 {
+		t.Fatal(r)
+	}
+	d.Preferences.Essentials = 0
+	if scenario() != nil {
+		t.Fatal("unknown living costs")
+	}
+}

@@ -124,3 +124,5 @@ Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “N
 ### Ngân sách khi thu nhập thất thường
 
 “Thu nhập thất thường, nên lập ngân sách thế nào?” dùng 3 tháng dương lịch đã kết thúc. Nếu có tháng chưa ghi thu, hỏi lại thay vì coi như thu nhập bằng 0. Khi đã có thu cả 3 tháng, có thiết lập thiết yếu và lịch nợ đủ thông tin, `lowIncomePlanNet` là mức thu thấp nhất trừ thiết yếu, dự phòng, trả nợ theo kế hoạch và đóng phường. Số âm là thiếu hụt theo kịch bản. Đây là mốc lập kế hoạch trước các hóa đơn khác và mục tiêu, không thay đổi thiết lập hay số dư. Kiểm tra `irregular2Reads`, `irregular3Reads`.
+
+Sau câu hỏi về tháng trống, trả lời “Tháng đó không có thu nhập” hoặc một số tiền. Cú lần lượt hỏi các tháng thiếu rồi hỏi mức thiết yếu nếu cần. Chỉ dùng các câu đáp liền nhau để tính thử. Không ghi giao dịch, không đổi cấu hình. `trialIncomeReads` kiểm tra mở lại chat giữa từng bước; `irregular2Reads` kiểm tra tháng thu bằng 0 sau khi người dùng nói rõ.

@@ -342,7 +342,7 @@ func TestIrregularIncome(t *testing.T) {
 	if *get()["lowIncomePlanNet"].(*float64) != -1e6 {
 		t.Fatal("expected low-month shortfall")
 	}
-	c := irregularReply(d, time.Date(2027, 1, 31, 0, 0, 0, 0, spendZone)).report
+	c := irregularReply(d, time.Date(2027, 1, 31, 0, 0, 0, 0, spendZone), nil).report
 	if c == nil || c.Rows[4].Label != "Thiếu theo kế hoạch" || c.Rows[4].Amount != 1e6 {
 		t.Fatal(c)
 	}
@@ -581,5 +581,18 @@ func TestCutOnlyRepeatFlexible(t *testing.T) {
 	d.Transactions[3].Date = "2026-11-22"
 	if c := cutReply(d, now).report; c == nil || len(c.Rows) != 1 || c.Rows[0].Amount != 130000 {
 		t.Fatal(c)
+	}
+}
+
+func TestPlanAnswersOnlyWhileClarifying(t *testing.T) {
+	m := []aiMessage{{"user", "Lương thất thường, lập ngân sách thế nào?"}, {"assistant", "Tháng 11/2026 chưa có khoản thu trong sổ. Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?"}, {"user", "Tháng đó không có thu nhập"}, {"assistant", essentialPrompt}, {"user", "3 triệu"}}
+	if a := irregularAnswers(m); len(a) != 2 || a["essentials"] != 3e6 || a["11/2026"] != 0 {
+		t.Fatal(a)
+	}
+	for _, text := range []string{"3 triệu?", "ghi chi 3 triệu", "không", "thu 5 triệu"} {
+		m[4].Content = text
+		if len(irregularAnswers(m)) != 0 {
+			t.Fatal(text)
+		}
 	}
 }

@@ -728,7 +728,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 	}
-	irregular := extended && irregularQuestion.MatchString(question)
+	var assumptions map[string]float64
+	if extended && input.Photo == nil {
+		assumptions = irregularAnswers(input.Messages)
+	}
+	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
@@ -1329,7 +1333,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && irregular {
-			proposal = irregularReply(d, sentAt)
+			proposal = irregularReply(d, sentAt, assumptions)
 			report = proposal.report
 		} else if direct && cuts {
 			proposal = cutReply(d, sentAt)

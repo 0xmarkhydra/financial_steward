@@ -52,37 +52,83 @@ func cutReply(d finance.Data, now time.Time) aiProposal {
 
 var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mình) )?ngân sách (cho (người có )?thu nhập (thất thường|không ổn định)|theo tháng thu (nhập )?thấp nhất)|(thu nhập|lương) (thất thường|không ổn định),? (mình |tôi )?(nên )?lập ngân sách (thế nào|ra sao))$`)
 
-func irregularReply(d finance.Data, now time.Time) aiProposal {
+const essentialPrompt = "Mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản đã lên lịch?"
+
+var missingIncomePrompt = regexp.MustCompile(`Tháng ([01][0-9]/[0-9]{4}) chưa có khoản thu trong sổ[.] Bạn không có thu nhập tháng đó hay còn khoản chưa ghi[?]$`)
+
+// Only consecutive replies to this plan can supply temporary assumptions.
+func irregularAnswers(messages []aiMessage) map[string]float64 {
+	answers := map[string]float64{}
+	for i := len(messages) - 1; i >= 2 && len(answers) < 4; i -= 2 {
+		prompt := messages[i-1].Content
+		answer := normalizedQuestion(messages[i].Content)
+		key := ""
+		if m := missingIncomePrompt.FindStringSubmatch(prompt); m != nil {
+			key = m[1]
+			switch answer {
+			case "tháng đó không có thu nhập", "không có thu nhập", "tháng đó không có khoản thu nào", "không có thu nhập tháng đó", "0", "0 đồng":
+				answer = "0 triệu"
+			}
+		} else if strings.HasSuffix(prompt, essentialPrompt) {
+			key = "essentials"
+		} else {
+			break
+		}
+		if strings.ContainsAny(messages[i].Content, "?？") {
+			break
+		}
+		n, ok := chatVND(answer, true)
+		if !ok {
+			break
+		}
+		if _, seen := answers[key]; !seen {
+			answers[key] = n
+		}
+	}
+	return answers
+}
+
+func irregularReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
 	now = now.In(spendZone)
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
 	months := r["recordedIncomeByMonth"].(map[string]float64)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Thu nhập 3 tháng đã kết thúc", Status: "Kịch bản thu nhập thấp"}
 	first := now.AddDate(0, 0, 1-now.Day())
 	missing := ""
+	low := math.Inf(1)
 	for i := 3; i >= 1; i-- {
 		m := first.AddDate(0, -i, 0)
 		total := months[m.Format("2006-01")]
+		label, detail := m.Format("01/2006"), ""
 		if total == 0 {
-			if missing == "" {
-				missing = m.Format("01/2006")
+			n, ok := answers[label]
+			if !ok {
+				if missing == "" {
+					missing = label
+				}
+				continue
 			}
-			continue
+			total, detail = n, "Theo câu trả lời, chỉ dùng để tính thử"
 		}
-		c.Rows = append(c.Rows, cardRow{m.Format("01/2006"), total, ""})
+		low = min(low, total)
+		c.Rows = append(c.Rows, cardRow{label, total, detail})
 	}
 	room := r["cashRoom"].(cashRoom)
+	essentials, provided := answers["essentials"]
+	if !provided {
+		essentials = d.Preferences.Essentials
+	}
 	switch {
 	case missing != "":
 		c.Detail = "Tháng " + missing + " chưa có khoản thu trong sổ. Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?"
 	case room.Incomplete:
 		c.Detail = room.question
-	case d.Preferences.Essentials == 0:
-		c.Detail = "Mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản đã lên lịch?"
+	case essentials == 0 && !provided:
+		c.Detail = essentialPrompt
 	default:
-		low := *r["lowestRecordedMonthlyIncome"].(*float64)
 		c.Title = "Mức thu tham chiếu mỗi tháng"
 		c.Amount = &low
-		net := *r["lowIncomePlanNet"].(*float64)
+		net := low - essentials - r["monthlyBaseExcludingEssentials"].(float64)
 		c.Rows = append(c.Rows, cardRow{"Tổng dự trù cơ bản", low - net, ""})
 		if net < 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
@@ -386,9 +432,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		dayLimit = 0
 	}
 	room := calculateRoom(d, now)
+	base := reserve + minimumDebt + phuongDue
 	var lowNet *float64
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
-		net := *lowIncome - reserve - essentials - minimumDebt - phuongDue
+		net := *lowIncome - essentials - base
 		lowNet = &net
 	}
 	var noIncome map[string]any
@@ -564,7 +611,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":       compareMonthSpend(d, now),
-		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet,
+		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,

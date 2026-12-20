@@ -1311,6 +1311,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			missing, _ := data["missingStatementCount"].(int)
 			proposal = aiProposal{Message: upcomingReply(data["deadlines"].([]mcpDeadline), missing, period)}
+			if data["assumesInterestFreePaymentsOnTime"] == true {
+				proposal.Message += "\n\nƯớc tính này giả định bạn trả đúng lịch các khoản vay không lãi tháng này."
+			}
 			// Omit income and private names; checks stay visible outside the cash total.
 			var outgoing []mcpDeadline
 			for _, row := range data["deadlines"].([]mcpDeadline) {

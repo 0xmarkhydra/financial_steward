@@ -88,3 +88,5 @@ Khi nhiều mục tiêu trong 7 ngày tới cùng cần tiền, Cú báo tổng 
 `analyze_spending_behavior.noIncomeScenario` giả định dùng được cả dự phòng trong số dư, giữ nguyên tiền đã dành, ngừng góp mới và không có khoản thu nào nữa. Cuối tháng còn số dư trừ tiền đã dành, khoản phải trả và chi thiết yếu ngoài lịch còn lại. Nếu âm, báo thiếu ngay tháng này. Thiếu số dư, chi thiết yếu hoặc lịch trả chưa rõ thì trả null.
 
 Ba tháng tiếp theo dùng chi thiết yếu ngoài lịch cộng nghĩa vụ từng tháng theo lịch đã ghi. Không cộng lại mức trả nợ tháng hiện tại. Báo tháng đầu thiếu và số tiền thiếu tại thời điểm đó, tách khỏi tổng thiếu để đủ ba tháng. Nếu đủ cả ba, không suy ra ngày hết tiền. Khi thiếu sao kê hoặc cần đối soát, chỉ báo phần đã biết trước `incompleteFrom`, hỏi theo `question`.
+
+Với khoản vay xác nhận không lãi, có mức trả mỗi tháng nhưng không có bảng trả góp riêng, lịch dự kiến giảm dần gốc sau mỗi kỳ. Ví dụ còn 2,5 triệu, kỳ tháng này còn trả 1,5 triệu: tháng sau chỉ dự tính 1 triệu, các tháng sau nữa không trừ tiếp. Giả định trả đúng lịch, không ghi thanh toán thật. Không suy diễn miễn lãi khi chưa rõ lãi suất.

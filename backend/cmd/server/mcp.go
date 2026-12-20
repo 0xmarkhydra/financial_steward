@@ -460,6 +460,10 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	}
 }
 
+func projectsPrincipal(v finance.Debt) bool {
+	return v.InterestFree && v.FixedPlan == nil && len(v.Installments) == 0 && v.Kind != "card" && v.Balance > 0 && v.Minimum > 0
+}
+
 func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 	now = now.In(spendZone)
 	start := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone)
@@ -480,7 +484,7 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingStatementCount": missing, "plannedOutflow": upcomingOutflows(due)[month], "note": "Estimates only. Exclude receivables, rollover markers and bank checks from planned outflow."}
+	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingStatementCount": missing, "plannedOutflow": upcomingOutflows(due)[month], "assumesInterestFreePaymentsOnTime": slices.ContainsFunc(d.Debts, projectsPrincipal), "note": "Estimates only. Assumes scheduled interest-free principal payments are made on time. Exclude receivables, rollover markers and bank checks from planned outflow."}
 }
 
 // The calendar includes unpaid items earlier this month. Upcoming queries
@@ -607,6 +611,7 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 		paidPrincipal[key] += p.Principal
 	}
 	// Anchoring on day 1 prevents Go AddDate from skipping February/short months.
+	anchor, _ := time.ParseInLocation(time.DateOnly, cutoff[:7]+"-01", now.Location())
 	for _, v := range d.Debts {
 		if v.Kind == "card" && len(v.CardStatements) > 0 {
 			for _, row := range v.CardStatements {
@@ -642,15 +647,17 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			}
 			continue
 		}
-		year, month, _ := now.Date()
-		for offset := 0; offset < 3; offset++ {
-			first := time.Date(year, month+time.Month(offset), 1, 0, 0, 0, 0, now.Location())
-			y, m, _ := first.Date()
-			last := time.Date(y, m+1, 0, 0, 0, 0, 0, now.Location()).Day()
+		// Only explicitly interest-free payments can be projected entirely as principal.
+		project := projectsPrincipal(v)
+		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		if project {
+			first = anchor
+		}
+		for ; v.Balance > 0; first = first.AddDate(0, 1, 0) {
 			if first.Format("2006-01-02") > end {
 				break
 			}
-			date := time.Date(y, m, min(v.DueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+			date := finance.DueInMonth(first, v.DueDay)
 			key := paymentKey{v.ID, date[:7]}
 			minimum := v.MonthlyDue(first, paidPrincipal[key])
 			if v.RepaymentType == "interest_only" {
@@ -660,11 +667,17 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			}
 			interest := v.InterestExpected - paidInterest[key]
 			if minimum <= 0 && v.InterestDueDay > 0 {
-				date = time.Date(y, m, min(v.InterestDueDay, last), 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+				date = finance.DueInMonth(first, v.InterestDueDay)
 				minimum = interest
 			}
-			if minimum > 0 && date >= start && date <= end && date >= v.CreatedAt {
+			if minimum <= 0 || date > end || date < v.CreatedAt {
+				continue
+			}
+			if date >= start {
 				upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: date, Amount: minimum, Kind: "recurring_estimate"})
+			}
+			if project && (calendar || date >= start) {
+				v.Balance -= minimum
 			}
 		}
 	}

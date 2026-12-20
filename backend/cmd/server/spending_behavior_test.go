@@ -373,3 +373,24 @@ func TestNoIncomeScenario(t *testing.T) {
 		t.Fatal("unknown living costs")
 	}
 }
+
+func TestInterestFreePayoffProjection(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Kind: "personal", Balance: 25e5, Original: 3e6, InterestFree: true, Minimum: 2e6, DueDay: 31, CreatedAt: "2026-12-01"}}
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-12", Principal: 5e5}}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 65e5}
+	d.Preferences.Essentials = 1e6
+	if due := nextMonthPayments(d, now)["plannedOutflow"]; due != 1e6 {
+		t.Fatal(due)
+	}
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)["noIncomeScenario"].(map[string]any)
+	costs := r["costsByMonth"].(map[string]float64)
+	if costs["2027-01"] != 2e6 || costs["2027-02"] != 1e6 || r["gapForThreeMoreMonths"] != float64(0) || d.Debts[0].Balance != 25e5 {
+		t.Fatal(r)
+	}
+	d.Debts[0].InterestFree = false
+	if due := nextMonthPayments(d, now)["plannedOutflow"]; due != 2e6 {
+		t.Fatal("unknown interest treated as principal", due)
+	}
+}

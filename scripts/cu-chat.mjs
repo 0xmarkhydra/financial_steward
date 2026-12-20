@@ -1,10 +1,15 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const [origin, ...ids] = process.argv.slice(2);
-const log = row => console.log(JSON.stringify(row,(k,v)=>k==="requestKey" || k==="deletionKey" || k==="signature" ? undefined : v));
+const journal = ids[0]==='--stdin' && ids[1]==='--resume' ? ids[2] : undefined;
+function log(row) {
+  const line = JSON.stringify(row,(k,v)=>k==="requestKey" || k==="deletionKey" || k==="signature" ? undefined : v);
+  if (journal) appendFileSync(journal,line+'\n',{mode:0o600});
+  console.log(line);
+}
 const recordLists = new Map([['record_debt','debts'],['record_loan_given','receivables'],['record_transfer','transfers']]);
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
@@ -30,8 +35,29 @@ if (!origin || origin === '--list') {
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
-const selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
+let selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
+const done = new Map();
+if (ids[0]==='--stdin' && ids.length>1) {
+  const limit = Number(ids[3]);
+  assert(journal && ids.length===4 && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500)');
+  assert(names.every(id=>cases[id].length===1 && Object.keys(cases[id][0]).every(k=>['q','match'].includes(k))),
+    'Resume requires independent read-only questions');
+  const suite = createHash('sha256').update(JSON.stringify({origin,cases})).digest('hex');
+  const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';
+  if (history) {
+    const lines = history.split('\n');
+    assert.equal(lines.pop(),'','Incomplete journal line; inspect before resuming');
+    if (lines.length) assert.equal(JSON.parse(lines.shift()).suite,suite,'Different API or questions; use a new journal');
+    for (const line of lines) {
+      const row = JSON.parse(line);
+      if (typeof row.pass==='boolean' && !row.interrupted) done.set(row.id,row.pass);
+    }
+  }
+  if (!history) log({suite,origin,total:names.length});
+  selected = names.filter(id=>!done.has(id)).slice(0,limit);
+  log({completed:done.size,remaining:names.length-done.size,selected:selected.length});
+}
 let token;
 async function request(path, body, method = body ? 'POST' : 'GET', auth = token) {
   const start = performance.now();
@@ -392,10 +418,12 @@ async function evaluate() {
         try {
           await run(id,owner,provider);
           passed++;
+          done.set(id,true);
           log({id,pass:true});
         } catch (e) {
           failures.push(id);
-          log({id,pass:false,error:e.message});
+          if (e.code==='ERR_ASSERTION') done.set(id,false);
+          log({id,pass:false,interrupted:e.code !== 'ERR_ASSERTION',error:e.message});
           process.exitCode = 1;
           if (e.code !== 'ERR_ASSERTION') return;
         }
@@ -417,6 +445,11 @@ async function evaluate() {
 try {
   await evaluate();
 } finally {
+  if (journal) {
+    const failedIds = [...done].filter(([,pass])=>!pass).map(([id])=>id);
+    log({completed:done.size,remaining:names.length-done.size,failedIds});
+    if (failedIds.length) process.exitCode = 1;
+  }
   latencies.sort((a,b)=>a-b);
   textTimes.sort((a,b)=>a-b);
   const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;

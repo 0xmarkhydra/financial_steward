@@ -18,6 +18,14 @@ node scripts/cu-matrix.mjs 90 6 | node scripts/cu-chat.mjs "$API" --stdin
 node scripts/cu-matrix.mjs 1254 6 | node scripts/cu-chat.mjs "$API" --stdin
 ```
 
+Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh dưới đây, mỗi lần tối đa 12 câu mới. Dùng một tệp riêng cho mỗi đợt đánh giá phiên bản, không chạy đồng thời trên cùng tệp, không chuyển hướng stdout vào tệp này.
+
+```sh
+node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-eval.jsonl 12
+```
+
+Chỉ dùng `--resume` cho câu độc lập gồm `q` và `match`. Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
+
 Dòng cuối ghi ID lỗi, số phản hồi, trung vị và phân vị 95 thời gian nhận trọn phản hồi chat (ms), không gồm xác nhận và đọc sổ. Kiểm tra cả cleanup và mã thoát. Khi sai, đọc câu trả lời để phân biệt lỗi tính toán và khác cách viết đơn vị.
 
 Agent tự đặt tình huống, không cần sửa code:

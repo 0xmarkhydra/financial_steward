@@ -368,3 +368,37 @@ func TestScheduleChangeNotice(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestCashPlanLookup(t *testing.T) {
+	d := finance.Empty()
+	row := finance.CashPlan{ID: "rent", Title: "Tiền thuê nhà", Direction: "out", Amount: 20e6, DueDate: "2026-12-21", Status: "planned"}
+	d.CashPlans = []finance.CashPlan{row}
+	for _, change := range []func(*finance.CashPlan){
+		func(p *finance.CashPlan) { p.Direction = "in" },
+		func(p *finance.CashPlan) { p.Amount = 2e6 },
+		func(p *finance.CashPlan) { p.DueDate = "2027-01-21" },
+		func(p *finance.CashPlan) { p.Title = "Tiền điện" },
+	} {
+		other := row
+		change(&other)
+		other.ID = "other"
+		d.CashPlans = append(d.CashPlans, other)
+	}
+	args := map[string]any{"kind": "cash_plan", "query": "thue nha", "amount": 20e6, "direction": "expense", "fromDate": row.DueDate, "toDate": row.DueDate}
+	const tool = "list_financial_records"
+	if err := validateExtra(tool, args); err != nil {
+		t.Fatal(err)
+	}
+	result, err := readMCPRecords(d, tool, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans := result.(map[string]any)["records"].([]finance.CashPlan)
+	if len(plans) != 1 || plans[0] != row {
+		t.Fatal(plans)
+	}
+	args["wallet"] = "cash"
+	if validateExtra(tool, args) == nil {
+		t.Fatal("unsupported filter ignored")
+	}
+}

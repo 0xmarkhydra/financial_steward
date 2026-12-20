@@ -61,7 +61,7 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List recorded data. Use kind=category for defaults (standard expense, income and debt groups), personal (configured categories) and records (historical labels including archived and unused). List defaults and personal, not historical descriptions. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. If requiresReconciliation, ask about payoff or a revised schedule before quoting totals. Only canReplaceExpiredPlan permits update_debt with replaceExpiredPlan=true. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
+	add("list_financial_records", "List recorded data. Use kind=category for defaults (standard expense, income and debt groups), personal (configured categories) and records (historical labels including archived and unused). List defaults and personal, not historical descriptions. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. If requiresReconciliation, ask about payoff or a revised schedule before quoting totals. Only canReplaceExpiredPlan permits update_debt with replaceExpiredPlan=true. For kind=cash_plan, optionally filter by query (part of title, accent-insensitive), amount (exact scheduled amount, not a partial payment), inclusive fromDate/toDate on due date, direction (expense for out, income for in). Check status and ask if several plans match. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
 		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget", "category"),
 		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
 		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
@@ -306,7 +306,14 @@ func validateExtra(name string, args map[string]any) error {
 			from, _ := args["fromDate"].(string)
 			to, _ := args["toDate"].(string)
 			limit, limited := args["limit"].(float64)
-			if args["kind"] != "transaction" || to != "" && from > to || limited && (limit < 1 || limit > 25) || args["amount"] == float64(0) {
+			if args["kind"] == "cash_plan" {
+				if args["wallet"] != nil || args["afterId"] != nil || limited || args["direction"] == "refund" {
+					return fmt.Errorf("invalid cash plan filters")
+				}
+			} else if args["kind"] != "transaction" {
+				return fmt.Errorf("invalid transaction filters")
+			}
+			if to != "" && from > to || limited && (limit < 1 || limit > 25) || args["amount"] == float64(0) {
 				return fmt.Errorf("invalid transaction filters")
 			}
 			for _, key := range []string{"query", "wallet", "afterId"} {
@@ -2042,7 +2049,23 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		}
 		records = transactionRows(d.Transactions[max(0, len(d.Transactions)-100):], d)
 	case "cash_plan":
-		records = d.CashPlans
+		from, _ := args["fromDate"].(string)
+		to, _ := args["toDate"].(string)
+		query, _ := args["query"].(string)
+		query = searchText(query)
+		kind, _ := args["direction"].(string)
+		direction := map[string]string{"expense": "out", "income": "in"}[kind]
+		plans := []finance.CashPlan{}
+		for _, p := range d.CashPlans {
+			if p.DueDate < from || to != "" && p.DueDate > to ||
+				args["amount"] != nil && args["amount"] != p.Amount ||
+				direction != "" && direction != p.Direction ||
+				query != "" && !strings.Contains(searchText(p.Title), query) {
+				continue
+			}
+			plans = append(plans, p)
+		}
+		records = plans
 	case "phuong_group":
 		records = d.PhuongGroups
 	case "rollover":

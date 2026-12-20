@@ -179,10 +179,12 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 	switch {
 	case r.Cash == nil:
 		c.Detail = "Chưa có số dư tổng để tính phần có thể dành thêm. Bạn muốn cập nhật số dư không?"
+	case r.StatementCheck:
+		c.Detail = "Cần đối chiếu số dư thẻ trước khi góp thêm. Sao kê tháng này còn phải trả bao nhiêu?"
 	case r.Spendable == nil:
 		c.Detail = "Cần kiểm tra lịch trả trước khi dành thêm tiền. " + r.question
 	default:
-		available := *r.Spendable
+		net := *r.Left
 		through := upcoming[len(upcoming)-1].DueDate
 		note := "Sau các khoản phải trả, thiết yếu và dự phòng"
 		if through[:7] != today[:7] {
@@ -211,13 +213,25 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 			}
 			if dueNext > 0 {
 				c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", dueNext, "Đã trừ trước khi tính tiền có thể dành"})
-				available = max(0, available-dueNext)
+				net -= dueNext
 			}
 			note = "Đã xét lịch trả đến " + through[8:] + "/" + through[5:7] + ". Chưa trừ sinh hoạt ngoài lịch tháng tới."
 		}
-		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", available, note})
+		if r.StatementExtra > 0 {
+			note += " · Chỉ trả tối thiểu thẻ"
+		}
+		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", max(0, net), note})
+		if r.StatementExtra > 0 {
+			net -= r.StatementExtra
+			c.Rows = append(c.Rows, cardRow{"Sau khi trả hết sao kê tháng này", max(0, net), "Đã trừ thêm " + vnd(r.StatementExtra)})
+			c.Detail = "Nếu trả hết sao kê tháng này, còn " + vnd(max(0, net)) + " để góp. Chỉ trả tối thiểu có thể phát sinh lãi. "
+		}
+		available := max(0, net)
 		if total > available {
-			c.Detail = "Tính chung, còn thiếu " + vnd(total-available) + " nếu chỉ dùng tiền có thể chi hiện tại. "
+			if net < 0 {
+				c.Detail += "Trước khi góp, đã thiếu " + vnd(-net) + " cho các khoản dự trù. "
+			}
+			c.Detail += "Tính cả mục tiêu, còn thiếu " + vnd(total-net) + ". "
 			// Group equal deadlines: order in the book is not a user preference.
 			var needed float64
 			for i, g := range upcoming {
@@ -240,7 +254,7 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 				break
 			}
 		} else {
-			c.Detail = "Bạn đã dành thêm cho " + first.Name + " chưa?"
+			c.Detail += "Bạn đã dành thêm cho " + first.Name + " chưa?"
 		}
 	}
 	return &c

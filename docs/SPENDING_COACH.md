@@ -100,3 +100,5 @@ Khi truyền `category`, `purchaseAdvice` trả trần chi một lần kể cả
 Với thẻ trả tối thiểu, `cashRoom.extraToPayStatements` chỉ tính phần cần thêm để trả hết sao kê tháng hiện tại sau khi trừ khoản đã trả và mức tối thiểu còn lại. `spendableIfStatementsPaid` chưa trừ đóng góp mới cho mục tiêu. Không dùng dư nợ hiện tại thay số trên sao kê. Khi cần đối soát, không chốt phương án trả hết.
 
 Khi còn dư sao kê sau mức tối thiểu và đủ dữ kiện, `purchaseAdvice.capIfStatementsPaid` là mức mua một lần sau trả hết sao kê và giữ tiến độ mục tiêu. Tính phần tiền mặt còn lại trước khi áp trần danh mục, không trừ khoản trả thẻ vào hạn mức mua sắm. `dailyLimitAfterStatementsAndGoals` là mức ngày toàn sổ, chưa áp hạn mức từng nhóm. Null là không có phương án so sánh; 0 là không còn dư để mua.
+
+Lời nhắc tiết kiệm 7 ngày so sánh tiền có thể dành sau mức trả tối thiểu và sau khi trả hết sao kê tháng này. Cảnh báo trễ dùng phương án trả hết. Nếu trước khi góp đã thiếu tiền, tổng thiếu bao gồm cả phần thiếu đó. Không tự đổi phương thức trả thẻ, hạn hay số tiền mục tiêu.

@@ -430,6 +430,23 @@ func TestSavingsAcrossMonth(t *testing.T) {
 	}
 }
 
+func TestSavingsNoticeWithCard(t *testing.T) {
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 8e6}
+	d.SavingsGoals = []finance.SavingsGoal{{Name: "Học phí", Target: 3e6, DueDate: "2027-01-02"}}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", DueDate: "2027-01-01", Amount: 2e6}}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", DueDay: 31, Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-31", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
+	c := savingsNotice(d, now)
+	if c.Rows[2].Amount != 55e5 || c.Rows[3].Amount != 0 || !strings.Contains(c.Detail, "đã thiếu 1.000.000") || !strings.Contains(c.Detail, "còn thiếu 4.000.000") {
+		t.Fatal(c)
+	}
+	d.Debts[0].Balance = 5e6
+	if c = savingsNotice(d, now); !strings.Contains(c.Detail, "đối chiếu") || len(c.Rows) != 1 {
+		t.Fatal(c)
+	}
+}
+
 func TestFullStatementRoom(t *testing.T) {
 	now := time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone)
 	d := finance.Empty()

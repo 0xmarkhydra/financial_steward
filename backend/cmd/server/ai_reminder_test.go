@@ -190,7 +190,12 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"Số dư hiện tại theo sổ là bao nhiêu?", "Mình còn chi được bao nhiêu?", "Tháng này mình cần trả bao nhiêu?", "Hôm nay chi bao nhiêu?", "Xem ngân sách tháng này", "Số dư hiện tại bao nhiêu và nên mua gì?"} {
-		raw, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "owner": owner.ID, "consent": true, "messages": []aiMessage{{"user", q}}})
+		payload := map[string]any{"mode": "chat", "agent": true, "owner": owner.ID, "consent": true, "messages": []aiMessage{{"user", q}}}
+		if q == "Hôm nay chi bao nhiêu?" {
+			payload["pendingPhoto"] = pendingPhoto{87500, time.Now().In(spendZone).Format(time.DateOnly), true}
+			payload["revision"] = 0
+		}
+		raw, _ := json.Marshal(payload)
 		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+token)
 		out := httptest.NewRecorder()

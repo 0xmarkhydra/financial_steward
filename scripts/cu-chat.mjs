@@ -126,9 +126,9 @@ async function run(id, owner, provider) {
       assert(notice.detail.includes('thiếu '+t.savingsNotice.gap.toLocaleString('vi-VN')+' ₫'));
       t.checkIn = 'Tiết kiệm · '+notice.title+' · '+notice.status+'. '+notice.detail;
     }
+    const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     if (t.photos) {
-      const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
-      const photoExpenses = t.photos.map(([amount,category,day=date])=>({id:'photo-'+randomUUID(),amount,category,date:day}));
+      const photoExpenses = t.photos.map(([amount,category,day=today])=>({id:'photo-'+randomUUID(),amount,category,date:day}));
       const receipt = await request('state',{owner,revision:before.revision,photoExpenses},'PUT');
       const saved = await request('state');
       assert.equal(saved.revision,before.revision+1);
@@ -159,8 +159,10 @@ async function run(id, owner, provider) {
     const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
+      ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
+    if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
     const {message,action} = r.proposal;
     const tool = action?.name ?? null;
     const args = action?.arguments;
@@ -280,7 +282,6 @@ async function run(id, owner, provider) {
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
     if (expectedBook) assert.deepEqual(after.data,expectedBook);
-    const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
     if (t.refund) {

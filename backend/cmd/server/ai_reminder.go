@@ -695,11 +695,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
-	standalone := !extended || input.CheckIn == "" && input.Batch == nil && input.Photo == nil && !save
+	standalone := !extended || input.CheckIn == "" && input.Batch == nil && !save
 	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
-		if cmd, ok := spendThread(input.Messages); ok && (cmd.op == "query" || cmd.op == "budgets") {
+		turns := input.Messages
+		if input.Photo != nil {
+			// A short category reply may describe the photo, not a previous report.
+			turns = turns[len(turns)-1:]
+		}
+		if cmd, ok := spendThread(turns); ok && (cmd.op == "query" || cmd.op == "budgets") {
 			spendRead, direct = cmd, true
 		}
 	}

@@ -139,3 +139,5 @@ Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `s
 `reopenReads` đổi phiên sau từng câu, thu hồi phiên cũ, kiểm tra phiên cũ bị từ chối và đối chiếu lịch sử hôm nay với lịch sử theo ID. `reopen:true` dành cho hội thoại riêng chỉ gồm câu hỏi và thẻ báo cáo, không kèm nhập ảnh. Từng lần tải lại phải khớp toàn bộ tin nhắn và thẻ từ đầu. Câu tiếp theo chỉ gửi ID và câu hỏi mới để kiểm tra bộ nhớ phía máy chủ. Đây là kiểm thử API, không mô phỏng lưu khóa đăng nhập trên điện thoại.
 
 Hai ca `iOSRefreshReads`, `AndroidRefreshReads` đăng nhập một lần bằng tài khoản tạm. Sau mỗi câu, agent gọi `auth/refresh`, thử lại cùng khóa để mô phỏng mất phản hồi, kiểm tra phiên cũ bị từ chối, đúng chủ sổ và tải lại cuộc trò chuyện. Chạy trong `--reads` hoặc gọi riêng với tên ca (ngoài `--reads` có thể dùng mô hình). Không chờ hết 15 phút, không kiểm tra bộ nhớ thiết bị.
+
+`loanProceedsReads` kiểm tra gốc vay tiền mới tháng này, tiền thực nhận, chênh lệch và số dư. Khoản chênh lệch chưa xác định nguyên nhân không được tính thêm vào chi phí. `cutReads` và `paceReads` dùng thẻ spendable để ứng dụng hiển thị lời khuyên, không gắn chữ “Còn” lên các khoản đã chi.

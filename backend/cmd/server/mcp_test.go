@@ -47,3 +47,17 @@ func TestMCPBudgetShortfall(t *testing.T) {
 		t.Fatalf("wrong budget computation: %#v", output)
 	}
 }
+
+func TestLoanProceedsAreNotIncome(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "a", Origin: "new_cash", CreatedAt: "2026-12-01", Original: 5e6, CashReceived: 4.8e6, InterestFree: true},
+		{ID: "b", Origin: "new_cash", CreatedAt: "2026-12-21", Original: 3e6, CashReceived: 3e6},
+		{ID: "c", Origin: "new_cash", CreatedAt: "2026-11-30", Original: 1e6, CashReceived: 1e6},
+		{ID: "d", Origin: "opening_spent", CreatedAt: "2026-12-01", Original: 4e6},
+	}
+	r := mcpFinanceOutputAt(d, "get_financial_summary", time.Date(2026, 12, 20, 17, 0, 0, 0, time.UTC)).(map[string]any)
+	if r["monthBorrowedPrincipal"] != 8e6 || r["monthBorrowedCash"] != 7.8e6 || r["monthDisbursementDifference"] != 2e5 || r["monthIncomeRecorded"] != 0.0 || r["monthNetRecorded"] != 7.8e6 {
+		t.Fatal(r)
+	}
+}

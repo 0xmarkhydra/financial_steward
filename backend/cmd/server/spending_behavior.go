@@ -41,7 +41,7 @@ func cutReply(d finance.Data, now time.Time) aiProposal {
 	if len(rows) == 0 {
 		return aiProposal{Message: "Trong 30 ngày qua, Cú chưa thấy nhóm chi linh hoạt nào lặp lại. Khoản nào bạn có thể hoãn mà không ảnh hưởng sinh hoạt?"}
 	}
-	c := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: r["asOf"].(string), Title: "Khoản có thể cân nhắc giảm", Status: "30 ngày qua"}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Khoản có thể cân nhắc giảm", Status: "30 ngày qua"}
 	for _, row := range rows {
 		c.Rows = append(c.Rows, cardRow{row.Category, row.Total, fmt.Sprintf("%d lần, đã trừ hoàn tiền", row.Count)})
 	}
@@ -103,7 +103,7 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		return aiProposal{Message: "Hạn mức đã thay đổi. Bạn muốn xem nhóm nào?"}
 	}
 	b := rows[0]
-	card := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: r["asOf"].(string), Title: "Cân đối " + b.Category, Status: "Từ hôm nay đến cuối tháng", Rows: []cardRow{
+	card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Cân đối " + b.Category, Status: "Từ hôm nay đến cuối tháng", Rows: []cardRow{
 		{"Còn theo hạn mức chung", b.Shared, "Đã xét cả nhóm cha"},
 		{"Trần mỗi ngày", b.Daily, fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay", r["daysLeft"])},
 	}}

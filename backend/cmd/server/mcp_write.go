@@ -1803,6 +1803,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 		debt.Balance = debtBalanceAt(next, debt, today)
 		detail := strings.TrimSpace(debtReceiptTerms(debt, quote))
+		if name == "record_debt" && debt.Origin == "new_cash" && debt.CashReceived < debt.Original {
+			detail = fmt.Sprintf("Thực nhận: %s · Chênh lệch: %s\n%s", vnd(debt.CashReceived), vnd(debt.Original-debt.CashReceived), detail)
+		}
 		result["debtReceipt"] = "Đã ghi sổ · " + debt.Name + "\nDư gốc: " + vnd(debt.Balance) + "\n" + detail
 		if args["minimumDue"] == nil {
 			status := "Đã thêm khoản nợ"

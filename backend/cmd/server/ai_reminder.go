@@ -703,11 +703,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			cuts = true
 		}
 	}
+	borrowed := extended && (question == "tháng này vay bao nhiêu" || question == "tháng này mình vay bao nhiêu" || question == "tháng này tôi vay bao nhiêu" || question == "tháng này thực nhận bao nhiêu tiền vay")
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (borrowed || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -737,7 +738,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if cuts || daily || comparison || spendRead.op == "pace" {
+		if borrowed {
+			proposal.call.Name = "get_financial_summary"
+		} else if cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -856,6 +859,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			for _, v := range snapshot.Debts {
 				if v.Balance > 0 {
 					debt := map[string]any{"name": v.Name, "balance": v.Balance, "minimum": v.Minimum, "dueDay": v.DueDay, "apr": v.APR, "interestFree": v.InterestFree, "interestExpected": v.InterestExpected, "interestDueDay": v.InterestDueDay, "repaymentType": v.RepaymentType, "createdAt": v.CreatedAt}
+					if v.Origin == "new_cash" {
+						debt["original"], debt["cashReceived"], debt["disbursementDifference"] = v.Original, v.CashReceived, v.Original-v.CashReceived
+					}
 					if rate := debtRate(v); rate != "" {
 						debt["annualRateLabel"] = rate
 					}
@@ -963,7 +969,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if step == 0 && !loadBook() {
 				return
 			}
-			if proposal.call.Name == "get_financial_summary" {
+			if !direct && proposal.call.Name == "get_financial_summary" {
 				financeContext[0] += "\n" + aiFinanceSummary(d, time.Now())
 			}
 		}
@@ -1294,7 +1300,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && cuts {
+		if direct && borrowed {
+			out := mcpFinanceOutputAt(d, tool, sentAt).(map[string]any)
+			principal := out["monthBorrowedPrincipal"].(float64)
+			c := financeCard{Version: 1, Type: "spendable", Title: "Tổng gốc vay mới bằng tiền tháng này", Currency: "VND", Date: out["asOf"].(string), Amount: &principal, Status: "Theo ngày giải ngân", Detail: "Tiền vay không phải thu nhập. Không tính nợ cũ và mua chịu.", Rows: []cardRow{{"Thực nhận", out["monthBorrowedCash"].(float64), "Chỉ phần này làm tăng tiền mặt"}}}
+			if diff := out["monthDisbursementDifference"].(float64); diff > 0 {
+				c.Rows = append(c.Rows, cardRow{"Chênh lệch khi giải ngân", diff, "Chưa xác định là phí hay khoản khác"})
+			}
+			proposal = reportReply(c)
+			report = proposal.report
+		} else if direct && cuts {
 			proposal = cutReply(d, sentAt)
 			report = proposal.report
 		} else if direct && daily {

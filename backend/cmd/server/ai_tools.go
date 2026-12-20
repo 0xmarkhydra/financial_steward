@@ -1304,7 +1304,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				result["priorUnpaidCashPlans"] = room.Carry
 				result["incompleteObligations"] = room.Incomplete
 			}
-			summary += "\ncalendarRemainingPayable là số còn phải trả theo lịch đến cuối tháng, đã trừ thanh toán và đã gồm priorUnpaidCashPlans từ tháng trước. Nếu incompleteObligations=true, chỉ nêu phần đã biết, hỏi đối soát và không chốt tiền dư hay dự báo. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
+			summary += "\nmonthBorrowedCash là tiền vay thực nhận, không phải thu nhập. Không mặc định chênh lệch giữa gốc và thực nhận là lãi hay phí, không trừ lần nữa. calendarRemainingPayable là số còn phải trả theo lịch đến cuối tháng, đã trừ thanh toán và đã gồm priorUnpaidCashPlans từ tháng trước. Nếu incompleteObligations=true, chỉ nêu phần đã biết, hỏi đối soát và không chốt tiền dư hay dự báo. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
 		}
 		delete(result, "cashOpening")
 		if call.Name == "analyze_spending_behavior" {

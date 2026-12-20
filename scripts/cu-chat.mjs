@@ -131,7 +131,9 @@ async function run(id, owner, provider) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:{category}}});
       assert(result && !result.isError,'MCP spending analysis unavailable');
-      const {purchaseAdvice} = JSON.parse(result.content[0].text);
+      const analysis = JSON.parse(result.content[0].text);
+      const {purchaseAdvice} = analysis;
+      if (t.analysis) assert.partialDeepStrictEqual(analysis,t.analysis);
       log({id,category,purchaseAdvice});
       assert.partialDeepStrictEqual(purchaseAdvice,expected);
     }

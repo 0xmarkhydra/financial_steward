@@ -335,12 +335,7 @@ func largestBudgetExpenses(d finance.Data, key string, now time.Time) aiProposal
 	}
 	start, end := spendRange(now, "month")
 	items := d.CashTransactions()
-	refunded := map[string]float64{}
-	for _, t := range items {
-		if t.RefundOf != "" && t.Date <= end {
-			refunded[t.RefundOf] += t.Amount
-		}
-	}
+	refunded := refundsThrough(items, end)
 	var rows []cardRow
 	for _, t := range items {
 		if t.Type != "expense" || t.Date < start || t.Date > end || t.Amount <= refunded[t.ID] {

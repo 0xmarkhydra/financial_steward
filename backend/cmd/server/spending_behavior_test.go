@@ -470,3 +470,26 @@ func TestBudgetPaceReply(t *testing.T) {
 		t.Fatal(r.Message)
 	}
 }
+
+func TestRefundHistoryByPurchaseDate(t *testing.T) {
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 12e6
+	d.Transactions = []finance.Transaction{
+		{ID: "a", Type: "expense", Category: "Cafe", Amount: 500000, Date: "2026-11-01"},
+		{ID: "b", Type: "expense", Category: "Cafe", Amount: 100000, Date: "2026-11-02"},
+		{ID: "c", Type: "expense", Category: "Cafe", Amount: 60000, Date: "2026-12-03"},
+		{RefundOf: "a", Type: "income", Category: "Cafe", Amount: 500000, Date: "2026-12-04"},
+		{RefundOf: "b", Type: "income", Category: "Cafe", Amount: 20000, Date: "2026-12-05"},
+		{RefundOf: "c", Type: "income", Category: "Cafe", Amount: 60000, Date: "2026-12-21"},
+	}
+	p := spendingPatterns(d, now)
+	if len(p) != 1 || p[0] != (spendingPattern{"Cafe", 2, 70000, 60000, 80000}) {
+		t.Fatal(p)
+	}
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	raw, _ := json.Marshal(r["categorySuggestions"])
+	if r["expenseTransactions"] != 1 || r["flexibleOrUnclassifiedSpent"] != -460000.0 || !strings.Contains(string(raw), `"suggestedMonthlyLimit":80000`) {
+		t.Fatal(r)
+	}
+}

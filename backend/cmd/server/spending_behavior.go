@@ -115,6 +115,17 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 	}
 }
 
+// Learn from purchases kept, while cash reports still use the actual refund date.
+func refundsThrough(items []finance.Transaction, today string) map[string]float64 {
+	refunded := map[string]float64{}
+	for _, t := range items {
+		if t.RefundOf != "" && t.Date <= today {
+			refunded[t.RefundOf] += t.Amount
+		}
+	}
+	return refunded
+}
+
 // spendingBehaviorMCP exposes aggregate patterns only, never individual notes or transaction IDs.
 func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, focus ...string) any {
 	month := now.Format("2006-01")
@@ -134,7 +145,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	currentSum := make(map[string]float64)
 	byDay := map[string]map[string]int64{}
 	historyCount := make(map[string]bool)
-	for _, t := range d.CashTransactions() {
+	items := d.CashTransactions()
+	refunds := refundsThrough(items, today)
+	for _, t := range items {
 		if len(t.Date) < 7 {
 			continue
 		}
@@ -147,15 +160,17 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			continue
 		}
 		if ym == month && t.Date <= today {
-			expenses++
+			if t.RefundOf == "" {
+				expenses++
+				if t.Need != "" && t.Trigger != "" {
+					tagged++
+				}
+			}
 			if len(d.Budgets) > 0 {
 				if byDay[t.Date] == nil {
 					byDay[t.Date] = map[string]int64{}
 				}
 				addBudgetSpend(byDay[t.Date], spendPath(t.Category), int64(t.Spending()))
-			}
-			if t.Need != "" && t.Trigger != "" {
-				tagged++
 			}
 			if t.Need == "essential" {
 				essentialSpent += t.Spending()
@@ -167,10 +182,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				impulseSpent += t.Spending()
 			}
 		}
-		if historical {
+		if historical && t.RefundOf == "" {
 			historyCount[ym] = true
 			if t.Need != "essential" {
-				historySum[t.Category] += t.Spending()
+				historySum[t.Category] += t.Amount - refunds[t.ID]
 			}
 		}
 	}
@@ -402,20 +417,21 @@ func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
 	day := func(n int) string { return now.AddDate(0, 0, -n).Format("2006-01-02") }
 	today, start, recent, prior := day(0), day(89), day(29), day(59)
 	byCategory := map[string]spendingPattern{}
-	for _, row := range d.CashTransactions() {
-		if row.Spending() == 0 || row.Date < start || row.Date > today || row.Category == "" {
+	items := d.CashTransactions()
+	refunds := refundsThrough(items, today)
+	for _, row := range items {
+		net := row.Amount - refunds[row.ID]
+		if row.Type != "expense" || net <= 0 || row.Date < start || row.Date > today || row.Category == "" {
 			continue
 		}
 		v := byCategory[row.Category]
 		v.Category = row.Category
-		if row.RefundOf == "" {
-			v.Count++
-		}
-		v.Average += row.Spending()
+		v.Count++
+		v.Average += net
 		if row.Date >= recent {
-			v.Recent += row.Spending()
+			v.Recent += net
 		} else if row.Date >= prior {
-			v.Prior += row.Spending()
+			v.Prior += net
 		}
 		byCategory[row.Category] = v
 	}

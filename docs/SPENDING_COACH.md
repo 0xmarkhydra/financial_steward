@@ -56,3 +56,7 @@ Trong chat, nếu số thực tế thấp hơn lịch thì làm rõ đã xong k�
 ## Mức mỗi ngày theo danh mục
 
 `dailyCategoryCap` chia phần hạn mức còn lại cho số ngày đến cuối tháng, tính cả hôm nay, làm tròn xuống và không âm. Lấy mức thấp nhất của nhóm và các nhóm cha trên đường dẫn trước khi chia. Các nhóm con dùng chung phần còn lại của cha, không cộng các mức ngày với nhau. Đây là trần theo ngân sách; khi tư vấn khả năng mua còn phải xét tiền sẵn có, nghĩa vụ và mục tiêu.
+
+## Ước tính cuối tháng theo từng hạn mức
+
+Trong `recurringCategoryBudgets`, `netSpendingDays` đếm ngày có chi ròng dương, không đếm số giao dịch. Từ ngày 7 đến trước ngày cuối tháng, khi có ít nhất 3 ngày chi ròng dương và tổng chi ròng dương, `projectedMonthSpend` bằng chi ròng từ đầu tháng chia số ngày đã qua (tính cả hôm nay) nhân số ngày của tháng, làm tròn tới đồng. `projectedOverBy` là phần dự kiến vượt hạn mức, tối thiểu 0. Ngoài điều kiện này cả hai là null. Không cộng nhóm cha với con. Đây là kịch bản giữ nguyên nhịp chi, không phải khoản nợ, số đã chi hoặc cam kết chi trong tương lai.

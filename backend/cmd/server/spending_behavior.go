@@ -24,7 +24,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
 	currentSum := make(map[string]float64)
-	spent := map[string]int64{}
+	byDay := map[string]map[string]int64{}
 	historyCount := make(map[string]bool)
 	for _, t := range d.CashTransactions() {
 		if t.Spending() == 0 || len(t.Date) < 7 {
@@ -34,7 +34,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		if ym == month && t.Date <= today {
 			expenses++
 			if len(d.Budgets) > 0 {
-				addBudgetSpend(spent, spendPath(t.Category), int64(t.Spending()))
+				if byDay[t.Date] == nil {
+					byDay[t.Date] = map[string]int64{}
+				}
+				addBudgetSpend(byDay[t.Date], spendPath(t.Category), int64(t.Spending()))
 			}
 			if t.Need != "" && t.Trigger != "" {
 				tagged++
@@ -115,12 +118,24 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		historySum = currentSum
 		source = "currentMonthToDate"
 	}
+	spent, activeDays := map[string]int64{}, map[string]int{}
+	for _, totals := range byDay {
+		for key, amount := range totals {
+			spent[key] += amount
+			if amount > 0 {
+				activeDays[key]++
+			}
+		}
+	}
 	dailyCaps := budgetDailyLimits(d.Budgets, spent, daysLeft)
 	type budgetStatus struct {
-		Daily     float64 `json:"dailyCategoryCap"`
-		Category  string  `json:"category"`
-		Limit     float64 `json:"monthlyLimit"`
-		Remaining float64 `json:"remaining"`
+		ActiveDays int      `json:"netSpendingDays"`
+		Projected  *float64 `json:"projectedMonthSpend"`
+		Excess     *float64 `json:"projectedOverBy"`
+		Daily      float64  `json:"dailyCategoryCap"`
+		Category   string   `json:"category"`
+		Limit      float64  `json:"monthlyLimit"`
+		Remaining  float64  `json:"remaining"`
 	}
 	ceiling := monthlyBudgetCeiling(d)
 	var aboveIncome *float64
@@ -131,7 +146,16 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
 		if !secretChat.MatchString(b.Category) {
-			limits = append(limits, budgetStatus{dailyCaps[budgetKey(b.Category)], b.Category, b.Limit, b.Limit - float64(spent[budgetKey(b.Category)])})
+			key := budgetKey(b.Category)
+			used := float64(spent[key])
+			row := budgetStatus{Daily: dailyCaps[key], Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
+			// Avoid extrapolating a single bill or the first few days of a month.
+			if now.Day() >= 7 && now.Day() < lastDay && row.ActiveDays >= 3 && used > 0 {
+				projected := math.Round(used * float64(lastDay) / float64(now.Day()))
+				excess := max(0, projected-b.Limit)
+				row.Projected, row.Excess = &projected, &excess
+			}
+			limits = append(limits, row)
 		}
 	}
 	sort.SliceStable(limits, func(i, j int) bool { return limits[i].Remaining < limits[j].Remaining })

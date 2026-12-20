@@ -74,7 +74,7 @@ async function run(id, owner, provider) {
     let before = await request('state');
     if (t.photos) {
       const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
-      const photoExpenses = t.photos.map(([amount,category])=>({id:'photo-'+randomUUID(),amount,category,date}));
+      const photoExpenses = t.photos.map(([amount,category,day=date])=>({id:'photo-'+randomUUID(),amount,category,date:day}));
       const receipt = await request('state',{owner,revision:before.revision,photoExpenses},'PUT');
       const saved = await request('state');
       assert.equal(saved.revision,before.revision+1);
@@ -93,7 +93,7 @@ async function run(id, owner, provider) {
       for (const row of photoExpenses) {
         const actual = saved.data.transactions.find(x=>x.id===row.id);
         assert(actual && actual.type==='expense' && actual.amount===row.amount &&
-          actual.date===date && actual.category===row.category,'missing photo transaction');
+          actual.date===row.date && actual.category===row.category,'missing photo transaction');
       }
       before = saved;
     }

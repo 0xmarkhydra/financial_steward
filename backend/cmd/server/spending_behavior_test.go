@@ -184,3 +184,32 @@ func TestDailyCategoryCapSharesParentRoom(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestBudgetPace(t *testing.T) {
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 2500000}}
+	for _, day := range []string{"2028-02-01", "2028-02-02", "2028-02-07", "2028-02-20", "2028-01-10"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "expense", Date: day, Category: "Ăn sáng", Amount: 400000})
+	}
+	d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Date: "2028-02-07", Category: "Ăn sáng", Amount: 200000, RefundOf: "x"})
+	for _, tc := range []struct {
+		day  int
+		want string
+	}{
+		{6, `"projectedMonthSpend":null`},
+		{10, `"projectedMonthSpend":2900000,"projectedOverBy":400000`},
+		{29, `"projectedMonthSpend":null`},
+	} {
+		r := spendingBehaviorMCP(d, time.Date(2028, 2, tc.day, 12, 0, 0, 0, spendZone), 0).(map[string]any)
+		raw, _ := json.Marshal(r["recurringCategoryBudgets"])
+		if !strings.Contains(string(raw), tc.want) {
+			t.Fatal(tc.day, string(raw))
+		}
+	}
+	d.Transactions[2].Date = "2028-02-02"
+	r := spendingBehaviorMCP(d, time.Date(2028, 2, 10, 12, 0, 0, 0, spendZone), 0).(map[string]any)
+	raw, _ := json.Marshal(r["recurringCategoryBudgets"])
+	if !strings.Contains(string(raw), `"projectedMonthSpend":null`) {
+		t.Fatal(string(raw))
+	}
+}

@@ -7,8 +7,17 @@ import (
 	"time"
 )
 
+func budgetFocus(args map[string]any) (string, bool) {
+	if len(args) == 0 {
+		return "", true
+	}
+	label, _ := args["category"].(string)
+	key, valid := spendFilterKey(label)
+	return key, len(args) == 1 && valid && key != "" && !secretChat.MatchString(label)
+}
+
 // spendingBehaviorMCP exposes aggregate patterns only, never individual notes or transaction IDs.
-func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any {
+func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, focus ...string) any {
 	month := now.Format("2006-01")
 	today := now.Format("2006-01-02")
 	_, m, _ := now.Date()
@@ -129,6 +138,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	}
 	dailyCaps := budgetDailyLimits(d.Budgets, spent, daysLeft)
 	type budgetStatus struct {
+		focused    bool
 		ActiveDays int      `json:"netSpendingDays"`
 		Projected  *float64 `json:"projectedMonthSpend"`
 		Excess     *float64 `json:"projectedOverBy"`
@@ -148,7 +158,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		if !secretChat.MatchString(b.Category) {
 			key := budgetKey(b.Category)
 			used := float64(spent[key])
-			row := budgetStatus{Daily: dailyCaps[key], Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
+			row := budgetStatus{focused: len(focus) > 0 && key == focus[0], Daily: dailyCaps[key], Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
 			// Avoid extrapolating a single bill or the first few days of a month.
 			if now.Day() >= 7 && now.Day() < lastDay && row.ActiveDays >= 3 && used > 0 {
 				projected := math.Round(used * float64(lastDay) / float64(now.Day()))
@@ -158,7 +168,30 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 			limits = append(limits, row)
 		}
 	}
-	sort.SliceStable(limits, func(i, j int) bool { return limits[i].Remaining < limits[j].Remaining })
+	// Keep the requested budget visible without excluding other caps from totals.
+	priority := func(row budgetStatus) int {
+		if row.focused {
+			return 3
+		}
+		if row.Remaining <= 0 {
+			return 2
+		}
+		if row.Excess != nil && *row.Excess > 0 {
+			return 1
+		}
+		return 0
+	}
+	sort.SliceStable(limits, func(i, j int) bool {
+		a, b := limits[i], limits[j]
+		pa, pb := priority(a), priority(b)
+		if pa != pb {
+			return pa > pb
+		}
+		if pa == 1 && *a.Excess != *b.Excess {
+			return *a.Excess > *b.Excess
+		}
+		return a.Remaining < b.Remaining
+	})
 	type category struct {
 		Name                     string  `json:"category"`
 		HistoricalMonthlyAverage float64 `json:"historicalMonthlyAverage"`

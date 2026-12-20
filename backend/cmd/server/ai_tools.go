@@ -1248,9 +1248,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}
+	focus, validFocus := budgetFocus(args)
 	for _, raw := range mcpReadTools() {
 		next := call.Name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
-		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next) {
+		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next && !(call.Name == "analyze_spending_behavior" && validFocus)) {
 			continue
 		}
 		summary := financeContext[0]
@@ -1258,7 +1259,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if next {
 			result = nextMonthPayments(d, now)
 		} else {
-			result = mcpFinanceOutputAt(d, call.Name, now).(map[string]any)
+			result = mcpFinanceOutputAt(d, call.Name, now, focus).(map[string]any)
 		}
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
 			if room, ok := result["cashRoom"].(cashRoom); ok {

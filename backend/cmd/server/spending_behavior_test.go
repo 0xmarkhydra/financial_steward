@@ -213,3 +213,39 @@ func TestBudgetPace(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 }
+
+func TestBudgetFocusOutsideTopTen(t *testing.T) {
+	d := finance.Empty()
+	for _, g := range defaultGroups[:12] {
+		if g.Name == "Nhà cửa" || g.Name == "Sức khỏe" {
+			continue
+		}
+		d.Budgets = append(d.Budgets, finance.Budget{Category: g.Name, Limit: 10000})
+	}
+	d.Budgets = append(d.Budgets, finance.Budget{Category: "Sức khỏe", Limit: 3000000}, finance.Budget{Category: "Nhà cửa", Limit: 6000000})
+	for _, day := range []string{"01", "03", "05"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "expense", Category: "Y tế", Amount: 500000, Date: "2026-12-" + day})
+	}
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, spendZone)
+	for label, want := range map[string]string{"": "Sức khỏe", "Nhà ở": "Nhà cửa"} {
+		args := map[string]any{}
+		if label != "" {
+			args["category"] = label
+		}
+		key, ok := budgetFocus(args)
+		if !ok {
+			t.Fatal(args)
+		}
+		r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
+		raw, _ := json.Marshal(r["recurringCategoryBudgets"])
+		var rows []finance.Budget
+		if json.Unmarshal(raw, &rows) != nil || len(rows) != 10 || rows[0].Category != want || r["moreBudgets"] != 2 || *r["categoryLimitTotal"].(*float64) != 9100000 {
+			t.Fatal(string(raw), r)
+		}
+	}
+	for _, args := range []map[string]any{{"category": 42}, {"category": ""}, {"category": "Nhà cửa", "amount": 1}} {
+		if _, ok := budgetFocus(args); ok {
+			t.Fatal(args)
+		}
+	}
+}

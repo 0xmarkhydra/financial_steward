@@ -302,6 +302,11 @@ void main() {
     await t.tap(find.byTooltip('Ghi sổ từ ảnh'));
     await t.pumpAndSettle();
     expect(jsonDecode(calls.last)['messages'].last['content'], '[Ảnh] Ghi sổ giao dịch trong ảnh.');
+    h.chatDay = h.b.today.subtract(const Duration(days: 1));
+    h.checkChatDay();
+    await t.pumpAndSettle();
+    expect(h.chatFiles.single.image, isNotNull);
+    expect(h.fileMessages, hasLength(2));
     await t.tap(find.byTooltip('Gỡ ảnh'));
     await t.pumpAndSettle();
     expect(h.chatFiles, isEmpty);

@@ -49,6 +49,18 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	if room.GoalPlan > 0 {
 		c.Rows = append(c.Rows, cardRow{"Cần góp cho mục tiêu", room.GoalPlan, "Đã tính đến cuối tháng"})
 	}
+	switch {
+	case room.FullPlanGap != nil && *room.FullPlanGap > 0:
+		c.Rows = append(c.Rows, cardRow{"Tổng tiền còn thiếu", *room.FullPlanGap, "Để giữ đủ các khoản dự trù"})
+		c.Detail += " Ưu tiên chi thiết yếu và khoản đến hạn. Tạm hoãn mua sắm chưa cần."
+		if room.StatementExtra > 0 {
+			c.Detail += " Chỉ trả tối thiểu có thể phát sinh lãi."
+		}
+	case *r["savingsPlanGap"].(*float64) > 0:
+		c.Rows = append(c.Rows, cardRow{"Vượt ngân sách còn lại", *r["savingsPlanGap"].(*float64), "Đủ tiền hiện có nhưng vượt kế hoạch tháng"})
+	case *daily == 0:
+		c.Detail += " Với số dư và kế hoạch hiện tại, nên tạm hoãn chi linh hoạt."
+	}
 	if room.overdueGoals+room.undated > 0 {
 		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn. Bạn muốn đặt hạn nào cho các mục tiêu này?"
 	}

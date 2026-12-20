@@ -454,6 +454,22 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 	}
 }
 
+func TestDailyCashShortageVsPlan(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 3e6
+	d.Preferences.Reserve = 1e6
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 3e6, DueDate: "2026-12-31"}}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 500000}
+	if text := dailyReply(d, now).Message; !strings.Contains(text, "Tổng tiền còn thiếu: 3.500.000") {
+		t.Fatal(text)
+	}
+	d.CashOpening.Amount = 10e6
+	if text := dailyReply(d, now).Message; !strings.Contains(text, "Vượt ngân sách còn lại: 1.000.000") || strings.Contains(text, "Tổng tiền còn thiếu") {
+		t.Fatal(text)
+	}
+}
+
 func TestBudgetPaceReply(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 21, 0, 0, 0, 0, spendZone)

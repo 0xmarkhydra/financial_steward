@@ -18,6 +18,7 @@ type scheduleGap struct {
 
 type cashRoom struct {
 	StatementExtra        float64  `json:"extraToPayStatements,omitempty"`
+	FullPlanGap           *float64 `json:"cashGapAfterStatementsAndGoals"`
 	StatementRoom         *float64 `json:"spendableIfStatementsPaid,omitempty"`
 	StatementCheck        bool     `json:"verifyStatementBalance,omitempty"`
 	GoalPlan              float64  `json:"savingsNeededThroughMonthEnd"`
@@ -302,6 +303,11 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 				full := max(0, left-r.StatementExtra)
 				r.StatementRoom = &full
 			}
+			if !r.StatementCheck {
+				// Left is signed. Clamping before this subtraction hides existing shortfalls.
+				gap := max(0, r.StatementExtra+r.GoalPlan-left)
+				r.FullPlanGap = &gap
+			}
 		}
 	}
 	return r
@@ -359,7 +365,9 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			}
 			c.Rows = append(c.Rows, cardRow{"Cần góp thêm tháng này", r.GoalPlan, "Theo tiến độ mục tiêu có hạn"},
 				cardRow{"Còn chi nếu giữ tiến độ", max(0, *r.Spendable-r.GoalPlan), "Chưa ghi khoản góp"})
-			if short := r.GoalPlan - *r.Spendable; short > 0 {
+			if r.StatementRoom != nil && *r.FullPlanGap > 0 {
+				c.Detail += " Nếu trả hết sao kê và góp đủ cho mục tiêu, tổng cộng còn thiếu " + vnd(*r.FullPlanGap) + ". Bạn muốn xem khoản chi nào có thể giảm không?"
+			} else if short := r.GoalPlan - *r.Spendable; short > 0 {
 				c.Detail += " Riêng phần góp còn thiếu " + vnd(short) + ". Bạn muốn điều chỉnh hạn mục tiêu hay giảm khoản chi nào?"
 			}
 		}

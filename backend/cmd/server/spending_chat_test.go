@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"financialsteward/backend/internal/finance"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -285,5 +286,25 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	alert := send(token, "record_transaction", map[string]any{"type": "expense", "category": "Ăn ngoài > Bún", "amount": 6000, "requestKey": "over-outside"})
 	if alert["spendingAlerts"] == nil {
 		t.Fatal(alert)
+	}
+}
+
+func TestLargestBudgetCheckIn(t *testing.T) {
+	prompt := "Ăn uống đã vượt ngân sách tháng 40.000 ₫. Bạn muốn xem các khoản lớn nhất không?"
+	key := largestBudgetReply(prompt, "có")
+	if key != "ăn uống" || largestBudgetReply(prompt, "không") != "" || largestBudgetReply("Đã trả chưa?", "có") != "" {
+		t.Fatal(key)
+	}
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 100000}}
+	d.Transactions = []finance.Transaction{
+		{ID: "a", Type: "expense", Date: "2026-12-01", Amount: 200000, Category: "Ăn sáng"},
+		{ID: "b", Type: "income", Date: "2026-12-02", Amount: 150000, Category: "Ăn sáng", RefundOf: "a"},
+		{ID: "c", Type: "expense", Date: "2026-12-02", Amount: 90000, Category: "Ăn sáng"},
+		{ID: "d", Type: "expense", Date: "2026-12-03", Amount: 300000, Category: "Đi lại"},
+	}
+	r := largestBudgetExpenses(d, key, time.Date(2026, 12, 4, 0, 0, 0, 0, spendZone)).report
+	if r == nil || len(r.Rows) != 2 || r.Rows[0].Amount != 90000 || r.Rows[1].Amount != 50000 {
+		t.Fatal(r)
 	}
 }

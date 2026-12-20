@@ -90,7 +90,7 @@ Dùng `"stream":true` khi cần kiểm tra có phát chữ, `"stream":false` cho
 
 Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá khứ và tư vấn theo thu nhập thấp nhất. Trong câu hỏi và ngày ở phần tử thứ tư của mỗi hàng `rows`, dùng `{month-1}` tới `{month-3}` cho ba tháng trước theo giờ Việt Nam (YYYY-MM). Ví dụ `["income",8000000,null,"{month-2}-05"]` kiểm tra cả ngày ghi sổ.
 
-`ledgerReads` kiểm tra các câu tra cứu sổ độc lập khi đã hết lượt mô hình: số dư, mức còn chi, nghĩa vụ tháng và mục tiêu tiết kiệm. Công cụ đọc vẫn kiểm tra chủ tài khoản và lấy dữ liệu từ sổ hiện tại. Không áp dụng cho câu hỏi ghép, tệp, yêu cầu ghi hoặc trả lời nhắc việc.
+`ledgerReads` kiểm tra các câu tra cứu sổ độc lập khi đã hết lượt mô hình: số dư, mức còn chi, nghĩa vụ tháng và mục tiêu tiết kiệm. Công cụ đọc vẫn kiểm tra chủ tài khoản và lấy dữ liệu từ sổ hiện tại. Không áp dụng cho câu hỏi ghép, tệp hoặc yêu cầu ghi. Sau lời nhắc, câu hỏi đọc sổ độc lập vẫn đi trực tiếp.
 
 `spendingReads` ghi dữ liệu ảnh giả, kiểm tra tổng chi, thay nhóm và đổi kỳ qua câu hỏi tiếp nối. `report.category` đối chiếu bộ lọc trên thẻ, kể cả khi số tiền bằng 0.
 
@@ -107,3 +107,5 @@ node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud plannedReads payof
 Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `seed` chỉ dùng ở lượt đầu có `fresh:true`, trên tài khoản tạm revision 0. Agent ghi dữ liệu giả qua API state, đọc lại và so các trường trước khi gọi chat. `{today}` là ngày Việt Nam, `{month-0}` là tháng hiện tại. `tools` đối chiếu tên và thứ tự các công cụ trong luồng trả lời. Kiểm tra thêm báo cáo và toàn bộ sổ sau câu hỏi. Tài khoản được xoá trong finally. CI chỉ chạy kiểm tra ngoại tuyến.
 
 `purchaseReads` gọi trực tiếp `/mcp` với công cụ đọc `analyze_spending_behavior` trước khi hỏi ngân sách qua chat trên cùng tài khoản. `purchaseCheck.category` là đầu vào; các trường khác đối chiếu với `purchaseAdvice`. Hạn mức chung 1 triệu và trần mua một lần 500 nghìn có thể cùng đúng vì phải giữ dự phòng và học phí. Dùng `sharedPurchase` để chấm riêng câu trả lời của mô hình.
+
+`checkInReads` kiểm tra câu đồng ý xem tối đa 5 khoản chi lớn nhất sau cảnh báo ngân sách tháng. Chỉ đọc nhóm có hạn mức trong sổ hiện tại, lấy từng giao dịch còn giá trị sau hoàn tiền trong tháng, không gộp nhóm. `cardGoalReads` gửi lời nhắc tiết kiệm thật kèm câu hỏi tra cứu mục tiêu.

@@ -314,3 +314,46 @@ func budgetLines(record any) []string {
 	}
 	return lines
 }
+
+var largestPrompt = regexp.MustCompile(`^(?:Tháng này, (.+) đã dùng [0-9.]+ ₫ trên [0-9.]+ ₫|(.+) đã vượt ngân sách tháng [0-9.]+ ₫)\. Bạn muốn xem các khoản lớn nhất không\?$`)
+
+func largestBudgetReply(prompt, answer string) string {
+	switch answer {
+	case "có", "có, cho mình xem", "cho mình xem", "xem đi", "có, xem đi", "ok", "ừ":
+		if m := largestPrompt.FindStringSubmatch(prompt); m != nil {
+			return budgetKey(m[1] + m[2])
+		}
+	}
+	return ""
+}
+
+func largestBudgetExpenses(d finance.Data, key string, now time.Time) aiProposal {
+	if !slices.ContainsFunc(d.Budgets, func(b finance.Budget) bool { return budgetKey(b.Category) == key }) {
+		return aiProposal{Message: "Hạn mức đã thay đổi. Bạn muốn xem nhóm nào?"}
+	}
+	start, end := spendRange(now, "month")
+	items := d.CashTransactions()
+	refunded := map[string]float64{}
+	for _, t := range items {
+		if t.RefundOf != "" && t.Date <= end {
+			refunded[t.RefundOf] += t.Amount
+		}
+	}
+	var rows []cardRow
+	for _, t := range items {
+		if t.Type != "expense" || t.Date < start || t.Date > end || t.Amount <= refunded[t.ID] {
+			continue
+		}
+		path := spendPath(t.Category)
+		if !slices.Contains(path, key) && !strings.HasPrefix(strings.Join(path, " > ")+" > ", key+" > ") {
+			continue
+		}
+		rows = append(rows, cardRow{t.Category, t.Amount - refunded[t.ID], t.Date[8:] + "/" + t.Date[5:7]})
+	}
+	slices.SortStableFunc(rows, func(a, b cardRow) int { return cmp.Compare(b.Amount, a.Amount) })
+	if len(rows) == 0 {
+		return aiProposal{Message: "Tháng này chưa có khoản chi nào còn lại sau hoàn tiền trong nhóm này."}
+	}
+	card := financeCard{Version: 1, Type: "spending", Currency: "VND", Date: end, From: start, Category: key, Title: "Khoản chi lớn nhất tháng này · " + spendLabel(key), Status: "Đã trừ tiền hoàn", Rows: rows[:min(5, len(rows))], More: max(0, len(rows)-5), Detail: "Từng khoản đã trừ tiền hoàn, không gộp theo danh mục."}
+	return reportReply(card)
+}

@@ -191,6 +191,9 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	}
 	for _, q := range []string{"Số dư hiện tại theo sổ là bao nhiêu?", "Mình còn chi được bao nhiêu?", "Tháng này mình cần trả bao nhiêu?", "Hôm nay chi bao nhiêu?", "Xem ngân sách tháng này", "Số dư hiện tại bao nhiêu và nên mua gì?"} {
 		payload := map[string]any{"mode": "chat", "agent": true, "owner": owner.ID, "consent": true, "messages": []aiMessage{{"user", q}}}
+		if q == "Mình còn chi được bao nhiêu?" {
+			payload["checkIn"] = "Tiết kiệm · Học phí. Bạn đã dành thêm chưa?"
+		}
 		if q == "Hôm nay chi bao nhiêu?" {
 			payload["pendingPhoto"] = pendingPhoto{87500, time.Now().In(spendZone).Format(time.DateOnly), true}
 			payload["revision"] = 0

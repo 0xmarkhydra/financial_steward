@@ -143,7 +143,7 @@ async function run(id, owner, provider) {
       for (const [key,value] of Object.entries(t.savingsNotice.rows))
         assert.equal(notice.rows.find(row=>row.label===key)?.amount,value,key);
       assert(notice.detail.includes('thiếu '+t.savingsNotice.gap.toLocaleString('vi-VN')+' ₫'));
-      if (!t.savingsNotice.inspectOnly) t.checkIn = 'Tiết kiệm · '+notice.title+' · '+notice.status+'. '+notice.detail;
+      t.checkIn = 'Tiết kiệm · '+notice.title+' · '+notice.status+'. '+notice.detail;
     }
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     if (t.photos) {

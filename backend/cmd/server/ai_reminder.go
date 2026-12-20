@@ -695,10 +695,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
-	standalone := !extended || input.CheckIn == "" && input.Batch == nil && !save
+	standalone := !extended || input.Batch == nil && !save
 	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
+		if key := largestBudgetReply(input.CheckIn, question); key != "" {
+			spendRead, direct = spendCommand{op: "largest", period: "month", key: key}, true
+		}
 		turns := input.Messages
 		if input.Photo != nil {
 			// A short category reply may describe the photo, not a previous report.
@@ -1141,6 +1144,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 				case "query_spending":
+					if spendRead.op == "largest" {
+						proposal = largestBudgetExpenses(d, spendRead.key, sentAt)
+						report = proposal.report
+						break
+					}
 					cmd, valid := spendRead, spendRead.op != ""
 					if !valid {
 						cmd, valid = spendingQuery(params)
@@ -1266,7 +1274,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 		if direct && comparison {
-			proposal = aiProposal{Message: compareMonthSpend(d,sentAt)}
+			proposal = aiProposal{Message: compareMonthSpend(d, sentAt)}
 		} else if tool == "query_savings_goals" {
 			c := savingsReport(d, sentAt)
 			proposal = reportReply(c)

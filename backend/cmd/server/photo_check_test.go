@@ -1,6 +1,7 @@
 package main
 
 import (
+	"financialsteward/backend/internal/finance"
 	"strings"
 	"testing"
 )
@@ -35,5 +36,41 @@ func TestPhotoDateAnswer(t *testing.T) {
 	turns[0].Content = "[Ảnh] phân tích"
 	if photoDateAnswer(turns) != "" {
 		t.Fatal("analysis is not consent")
+	}
+}
+
+func TestPhotoOverlap(t *testing.T) {
+	expense := finance.Transaction{ID: "photo-a", Type: "expense", Amount: 63000, Date: "2026-12-21"}
+	old := []finance.Transaction{expense}
+	other := expense
+	other.Amount++
+	for _, text := range []string{"ghi 63k", "không phải khoản mới, 63k", "Khoản mới, 63k?"} {
+		if photoOverlap(old, old, text) == "" {
+			t.Fatal(text)
+		}
+	}
+	if photoOverlap(old, old, "Khoản mới, ăn sáng 63k") != "" {
+		t.Fatal("new")
+	}
+	if photoOverlap(old, []finance.Transaction{other}, "") != "" {
+		t.Fatal("different amount")
+	}
+	batch := []finance.Transaction{other, expense}
+	if photoOverlap(old, batch, "Khoản mới, ăn sáng 63k") == "" || photoOverlap(old, batch, "Các khoản mới, ghi cả hai") != "" {
+		t.Fatal("batch")
+	}
+	for _, field := range []string{"date", "type", "id"} {
+		v := expense
+		switch field {
+		case "date":
+			v.Date = "2026-12-20"
+		case "type":
+			v.Type = "income"
+		case "id":
+			v.ID = "manual"
+		}
+		if photoOverlap([]finance.Transaction{v}, old, "") != "" {
+			t.Fatal(field)
+		}
 	}
 }

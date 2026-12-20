@@ -19,6 +19,7 @@ JSON
 
 Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau bằng lịch sử và conversationId. Cả lần chạy dùng chung sổ và trí nhớ; chạy riêng một ID để tái hiện trên sổ trống. Chuyển lỗi đã ẩn danh thành ca cố định trong scripts/cu-cases.json.
 
+- photos: dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
 - rows: xác nhận thu/chi, đọc lại loại, tiền và danh mục tuỳ chọn. retry gửi lại cùng đề xuất, kiểm tra số dòng và phiên bản sổ.

@@ -43,7 +43,25 @@ async function run(id, owner, provider) {
   let conversationId = '';
   const messages = [];
   for (const t of cases[id]) {
-    const before = await request('state');
+    let before = await request('state');
+    if (t.photos) {
+      const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
+      const photoExpenses = t.photos.map(([amount,category])=>({id:'photo-'+randomUUID(),amount,category,date}));
+      const receipt = await request('state',{owner,revision:before.revision,photoExpenses},'PUT');
+      const saved = await request('state');
+      assert.equal(saved.revision,before.revision+1);
+      assert.equal(saved.data.transactions.length,before.data.transactions.length+photoExpenses.length);
+      assert.equal(receipt.transactions.length,photoExpenses.length);
+      const history = await request('ai/chats/'+receipt.conversationId+'?owner='+owner);
+      const cards = history.messages.slice(-2*photoExpenses.length).filter(m=>m.role==='assistant');
+      assert.deepEqual(cards.map(m=>[m.card?.id,m.card?.amount]),photoExpenses.map(p=>[p.id,-p.amount]));
+      for (const row of photoExpenses) {
+        const actual = saved.data.transactions.find(x=>x.id===row.id);
+        assert(actual && actual.type==='expense' && actual.amount===row.amount &&
+          actual.date===date && actual.category===row.category,'missing photo transaction');
+      }
+      before = saved;
+    }
     messages.push({role:'user',content:t.q});
     // Match the mobile request window; conversationId retains server history.
     while (messages.length > 1 && (messages.length > 11 ||

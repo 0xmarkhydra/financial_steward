@@ -1113,6 +1113,15 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 			return aiProposal{}, err
 		}
+		if call.Name == "record_transaction" || call.Name == "record_transactions" {
+			text := ""
+			if len(messages) > 0 {
+				text = messages[len(messages)-1].Content
+			}
+			if msg := photoOverlap(before.Transactions, d.Transactions[len(before.Transactions):], text); msg != "" {
+				return aiProposal{Message: msg}, nil
+			}
+		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
 		if call.Name == "set_budget" && args["budgets"] != nil {
 			action.Preview = budgetLines(record)

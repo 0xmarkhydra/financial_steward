@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"financialsteward/backend/internal/finance"
 	"regexp"
 	"strconv"
 	"strings"
@@ -65,6 +66,31 @@ func photoImportProblem(last string, call *aiCall) string {
 		}
 		if largest == sum-largest {
 			return "Chưa ghi sổ. Khoản " + vnd(float64(largest)) + " là tổng các khoản còn lại hay một giao dịch riêng?"
+		}
+	}
+	return ""
+}
+
+// A device import may already be in the book even in a different chat.
+func photoOverlap(old, proposed []finance.Transaction, text string) string {
+	if len(old) == 0 || len(proposed) == 0 {
+		return ""
+	}
+	prefix := "Khoản mới"
+	if len(proposed) > 1 {
+		prefix = "Các khoản mới"
+	}
+	if !strings.ContainsAny(text, "?？") && strings.HasPrefix(spendKey(text), spendKey(prefix)+", ") {
+		return ""
+	}
+	for _, saved := range old {
+		if saved.Type != "expense" || !strings.HasPrefix(saved.ID, "photo-") {
+			continue
+		}
+		for _, row := range proposed {
+			if row.Type == "expense" && row.Date == saved.Date && row.Amount == saved.Amount {
+				return "Cú đã ghi " + vnd(saved.Amount) + " ngày " + saved.Date + " từ ảnh. Chưa ghi thêm để tránh trùng. Nếu là khoản khác, nhắn lại với “" + prefix + ", ” ở đầu nhé."
+			}
 		}
 	}
 	return ""

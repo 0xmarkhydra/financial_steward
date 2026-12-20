@@ -184,3 +184,7 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 - “Ghi chi ăn trưa 25 USD”, “Thực trừ 650k”: giữ 25 USD dưới dạng chuỗi thập phân và mã gốc. Chỉ 650.000 VND đi vào số dư, ngân sách và báo cáo. MCP record_transaction và record_card_purchase nhận originalAmount, originalCurrency cùng amount thực tế bằng VND. Tỷ lệ thực tế suy ra từ số đã thanh toán, không phải giá niêm yết.
 - “Tính thử 0,0005 BTC giá 2 tỷ” hoặc MCP value_asset(code, quantity, vndPerUnit) với chuỗi thập phân dấu chấm: giá do người dùng nhập, thời điểm tính theo giờ Việt Nam. Không dùng giá ước tính để ghi sổ. Chưa theo dõi vị thế hoặc lấy giá thị trường tự động.
 - Chứng từ tự quét có dấu hiệu lẫn đơn vị không dùng số dư VND thay cho giao dịch. Xác nhận riêng từng khoản bằng chat.
+
+## Đối chiếu ảnh đã nhập với tin nhắn
+
+Chạy `node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud photo` với tài khoản tạm. Sau khi nhập 10 khoản từ dữ liệu giả, kiểm tra đủ 10 thẻ. Khi một khoản chi cùng ngày và số tiền với giao dịch có mã photo- được đề xuất trong chat, Cú hỏi lại, chưa ghi cả lô. Nếu đây là lần mua khác, người dùng nhắn lại bắt đầu bằng “Khoản mới, ” hoặc “Các khoản mới, ” cho cả lô. Việc gửi lại cùng xác nhận không tạo thêm dòng.

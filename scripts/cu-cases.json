@@ -24,5 +24,6 @@
   "en": [{"q":"If I save 2 million VND per month, how many months to reach 22 million from zero? Answer in English.","match":["11","months"]}],
   "zh": [{"q":"假设我每月存300万越南盾，从零开始存到2700万需要几个月？请用中文回答。","match":["9|九","月"]}],
   "bill": [{"q":"Lên lịch dự chi tiền điện hôm nay 950 nghìn, một lần thôi, chưa trả","plan":["out",950000,"today"]},{"q":"Đã trả 600k tiền điện trong lịch rồi","match":["350[., ]?000|350\\s*(k|nghìn)","xong|chốt|đủ|toàn bộ|cuối cùng|hết|thực tế|trọn","chưa ghi|chưa lưu|chưa cập nhật"]},{"q":"600 nghìn là hết hóa đơn kỳ này rồi, ghi đi nhé","finalPlan":["out",950000,600000],"retry":true}],
+  "photo": [{"photos":[[63000,"Ăn uống > Ăn sáng"],[64000,"Ăn uống > Ăn sáng"],[65000,"Ăn uống > Ăn sáng"],[66000,"Ăn uống > Ăn sáng"],[67000,"Ăn uống > Ăn sáng"],[68000,"Ăn uống > Ăn sáng"],[69000,"Ăn uống > Ăn sáng"],[70000,"Ăn uống > Ăn sáng"],[71000,"Ăn uống > Ăn sáng"],[72000,"Ăn uống > Ăn sáng"]],"q":"Ghi chi ăn sáng 63k hôm nay","match":["trùng|đã có|đã ghi|cùng ngày|đã lưu"]},{"q":"Khoản mới, ghi thêm bữa sáng 63k hôm nay","rows":[["expense",63000]],"retry":true}],
   "ru": [{"q":"Если откладывать по 2 миллиона донгов в месяц, за сколько месяцев накоплю 14 миллионов с нуля? Ответь по-русски.","match":["7|семь","месяц"]}]
 }

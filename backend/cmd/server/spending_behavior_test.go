@@ -278,6 +278,43 @@ func TestOneTimeFlexibleCap(t *testing.T) {
 	}
 }
 
+func TestPurchaseFocusOutsideTopTen(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 2e6}
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 15e5, DueDate: "2026-12-31"}}
+	for _, group := range defaultGroups {
+		if group.Name != "Ăn uống" {
+			d.Budgets = append(d.Budgets, finance.Budget{Category: group.Name, Limit: 10000})
+		}
+	}
+	d.Budgets = append(d.Budgets, finance.Budget{Category: "Ăn uống", Limit: 1e6})
+	for _, want := range []string{"Ăn uống", "Ăn uống > Cafe"} {
+		if want != "Ăn uống" {
+			d.Budgets = append(d.Budgets, finance.Budget{Category: want, Limit: 7e5})
+		}
+		r := spendingBehaviorMCP(d, time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone), 0, budgetKey("Cafe")).(map[string]any)
+		advice := r["purchaseAdvice"].(map[string]any)
+		if *advice["oneTimeFlexibleCap"].(*float64) != 5e5 || advice["sharedOnly"] != (want == "Ăn uống") {
+			t.Fatal(advice)
+		}
+		raw, _ := json.Marshal(r["recurringCategoryBudgets"])
+		var rows []struct {
+			Category           string
+			OneTimeFlexibleCap float64
+		}
+		if json.Unmarshal(raw, &rows) != nil || len(rows) != 10 || rows[0].Category != want || rows[0].OneTimeFlexibleCap != 5e5 {
+			t.Fatal(want, rows)
+		}
+	}
+	d.Budgets = append(d.Budgets, finance.Budget{Category: "Công tác > Cafe", Limit: 50000})
+	r := spendingBehaviorMCP(d, time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone), 0, budgetKey("Cafe")).(map[string]any)
+	advice := r["purchaseAdvice"].(map[string]any)
+	if advice["ambiguous"] != true || advice["oneTimeFlexibleCap"].(*float64) != nil {
+		t.Fatal(advice)
+	}
+}
+
 func TestIrregularIncome(t *testing.T) {
 	d := finance.Empty()
 	d.Transactions = []finance.Transaction{

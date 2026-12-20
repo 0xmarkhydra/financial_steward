@@ -212,12 +212,31 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		excess := max(0, *ceiling-income)
 		aboveIncome = &excess
 	}
+	var purchase map[string]any
+	selected := map[string]bool{}
+	if len(focus) > 0 && focus[0] != "" {
+		matches, shared := matchingBudgets(d.Budgets, focus[0])
+		ambiguous := !shared && len(matches) > 1
+		var cap *float64
+		if flexible != nil && !ambiguous {
+			n := *flexible
+			cap = &n
+		}
+		for _, b := range matches {
+			k := budgetKey(b.Category)
+			selected[k] = true
+			if cap != nil {
+				*cap = min(*cap, caps[k])
+			}
+		}
+		purchase = map[string]any{"oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
+	}
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
 		if !secretChat.MatchString(b.Category) {
 			key := budgetKey(b.Category)
 			used := float64(spent[key])
-			row := budgetStatus{focused: len(focus) > 0 && key == focus[0], Shared: caps[key], Daily: math.Floor(caps[key] / float64(daysLeft)), Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
+			row := budgetStatus{focused: selected[key], Shared: caps[key], Daily: math.Floor(caps[key] / float64(daysLeft)), Category: b.Category, Limit: b.Limit, Remaining: b.Limit - used, ActiveDays: activeDays[key]}
 			if flexible != nil {
 				limit := min(row.Shared, *flexible)
 				row.Purchase = &limit
@@ -295,6 +314,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		top = []category{}
 	}
 	return map[string]any{
+		"purchaseAdvice":     purchase,
 		"noIncomeScenario":   noIncome,
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),

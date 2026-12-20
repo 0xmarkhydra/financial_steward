@@ -105,3 +105,5 @@ node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud plannedReads payof
 ```
 
 Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `seed` chỉ dùng ở lượt đầu có `fresh:true`, trên tài khoản tạm revision 0. Agent ghi dữ liệu giả qua API state, đọc lại và so các trường trước khi gọi chat. `{today}` là ngày Việt Nam, `{month-0}` là tháng hiện tại. `tools` đối chiếu tên và thứ tự các công cụ trong luồng trả lời. Kiểm tra thêm báo cáo và toàn bộ sổ sau câu hỏi. Tài khoản được xoá trong finally. CI chỉ chạy kiểm tra ngoại tuyến.
+
+`purchaseReads` gọi trực tiếp `/mcp` với công cụ đọc `analyze_spending_behavior` trước khi hỏi ngân sách qua chat trên cùng tài khoản. `purchaseCheck.category` là đầu vào; các trường khác đối chiếu với `purchaseAdvice`. Hạn mức chung 1 triệu và trần mua một lần 500 nghìn có thể cùng đúng vì phải giữ dự phòng và học phí. Dùng `sharedPurchase` để chấm riêng câu trả lời của mô hình.

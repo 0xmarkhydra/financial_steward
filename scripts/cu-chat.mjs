@@ -64,7 +64,7 @@ if (ids[0]==='--stdin' && ids.length>1) {
 let token;
 async function request(path, body, method = body ? 'POST' : 'GET', auth = token) {
   const start = performance.now();
-  const res = await fetch(origin + '/api/v1/' + path, {
+  const res = await fetch(origin + (path==='mcp' ? '/mcp' : '/api/v1/'+path), {
     method, redirect:'error', signal:AbortSignal.timeout(50000),
     headers:{'Content-Type':'application/json', 'X-Cu-Evaluation':'1', Accept:path==='ai/chat'?'application/x-ndjson':'application/json',
       ...(auth ? {Authorization:'Bearer '+auth} : {})},
@@ -125,6 +125,15 @@ async function run(id, owner, provider) {
       before = await request('state');
       assert.equal(before.revision,1);
       assert.partialDeepStrictEqual(before.data,t.seed);
+    }
+    if (t.purchaseCheck) {
+      const {category,...expected} = t.purchaseCheck;
+      const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'analyze_spending_behavior',arguments:{category}}});
+      assert(result && !result.isError,'MCP spending analysis unavailable');
+      const {purchaseAdvice} = JSON.parse(result.content[0].text);
+      log({id,category,purchaseAdvice});
+      assert.partialDeepStrictEqual(purchaseAdvice,expected);
     }
     if (t.savingsNotice) {
       const {notice,revision} = await request('state?view=savings-check-in&owner='+owner);

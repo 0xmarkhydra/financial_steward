@@ -94,3 +94,5 @@ Với khoản vay xác nhận không lãi, có mức trả mỗi tháng nhưng k
 Thẻ ngân sách hiển thị số còn dùng được theo cả nhóm cha và con. Khi hạn mức chung thấp hơn, chi tiết vẫn nêu số còn riêng của con. Số âm chỉ phản ánh mức vượt của chính nhóm đó. Hỏi tên ngắn khi không có hạn mức riêng trùng tên sẽ trả các nhánh có tên cuối khớp, không gộp tiền giữa các nhánh.
 
 Nếu chưa đặt hạn mức riêng cho nhóm con, tra các hạn mức áp dụng theo cùng đường dẫn dùng khi ghi chi. Ví dụ Cà phê dùng chung Đồ uống và Ăn uống: còn tối đa số nhỏ hơn giữa hai nhóm, không âm, không cộng dồn. Nếu không có hạn mức áp dụng thì báo chưa đặt, không suy ra từ số dư.
+
+Khi truyền `category`, `purchaseAdvice` trả trần chi một lần kể cả khi nhóm nằm ngoài 10 dòng đầu. Nếu chỉ có hạn mức chung (`sharedOnly`), lấy trần thấp nhất của các nhóm áp dụng. Không có hạn mức nào (`matchedBudgets=0`) thì chỉ xét tiền và kế hoạch. Nhiều nhánh cùng tên (`ambiguous`) hoặc thiếu dữ liệu thì không chốt mức mua. Không ghi giao dịch.

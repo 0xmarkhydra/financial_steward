@@ -179,16 +179,8 @@ func budgetDailyLimits(budgets []finance.Budget, spent map[string]int64, days in
 	return daily
 }
 
-func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
-		return "", nil, err
-	}
-	var budgets []finance.Budget
-	if err := json.Unmarshal(raw, &budgets); err != nil {
-		return "", nil, err
-	}
-	all := budgets
+func matchingBudgets(all []finance.Budget, key string) ([]finance.Budget, bool) {
+	budgets := all
 	shared := false
 	if key != "" {
 		budgets = slices.DeleteFunc(slices.Clone(budgets), func(v finance.Budget) bool { return budgetKey(v.Category) != key })
@@ -211,6 +203,20 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 			shared = len(budgets) > 0
 		}
 	}
+	return budgets, shared
+}
+
+func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+		return "", nil, err
+	}
+	var budgets []finance.Budget
+	if err := json.Unmarshal(raw, &budgets); err != nil {
+		return "", nil, err
+	}
+	all := budgets
+	budgets, shared := matchingBudgets(all, key)
 	if len(budgets) == 0 {
 		if key != "" {
 			return "Chưa đặt ngân sách riêng cho " + spendLabel(key) + ".", nil, nil

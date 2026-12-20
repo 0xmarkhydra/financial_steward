@@ -650,3 +650,36 @@ func TestMonthlyBudgetBatch(t *testing.T) {
 		t.Fatal(err, d.Budgets)
 	}
 }
+
+func TestPartialCashPlan(t *testing.T) {
+	for _, direction := range []string{"in", "out"} {
+		d := finance.Empty()
+		day := "2026-12-21"
+		d.CashOpening = &finance.CashOpening{Date: day, Amount: 20e6}
+		d.CashPlans = []finance.CashPlan{{ID: "salary", Title: "Test", SeriesID: "monthly", Direction: direction, Status: "planned", DueDate: day, Amount: 15e6}}
+		args := map[string]any{"requestKey": "partial-one", "category": "Test", "amount": 5e6, "planId": "salary"}
+		if paymentQuestion(d, "settle_cash_plan", args, day) == "" {
+			t.Fatal("ambiguous settlement")
+		}
+		args["partial"] = true
+		write := func() error { _, err := applyMCPWrite(&d, "settle_cash_plan", args, "paid", day); return err }
+		if write() == nil || len(d.Transactions) != 0 || d.CashPlans[0].Status != "planned" {
+			t.Fatal("missing due date")
+		}
+		args["remainingDueDate"] = "2026-12-31"
+		if err := write(); err != nil {
+			t.Fatal(err)
+		}
+		if write() == nil || len(d.CashPlans) != 2 || len(d.Transactions) != 1 {
+			t.Fatal("duplicate settlement")
+		}
+		a, b := d.CashPlans[0], d.CashPlans[1]
+		if a.Amount != 5e6 || a.LinkedTransactionID != "paid" || b.Amount != 10e6 || b.Status != "planned" || b.SeriesID != "monthly" || b.DueDate != "2026-12-31" || b.LinkedTransactionID != "" {
+			t.Fatal(a, b)
+		}
+		r := calculateRoom(d, time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone))
+		if direction == "in" && (*r.Cash != 25e6 || *r.Forecast != 35e6) || direction == "out" && (*r.Cash != 15e6 || *r.Forecast != 5e6) {
+			t.Fatal(r)
+		}
+	}
+}

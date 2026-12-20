@@ -105,7 +105,7 @@ func mcpExtraTools() []any {
 	add("get_phuong_projection", "Read per-round confirmed obligations and conditional forecast, no real cash movement.", map[string]any{"groupId": str, "round": integer}, []string{"groupId", "round"}, false)
 	add("create_rollover", "Schedule a debt maturity/rollover marker, not a payment or refinance action. Resolve debt ID.", map[string]any{"debtId": str, "kind": enum("card", "loan"), "dueDate": date, "amount": money, "fee": money, "funding": enum("own", "bank_transfer", "refinance", "other"), "note": str}, []string{"debtId", "kind", "dueDate", "amount", "funding"}, true)
 	add("update_rollover_status", "Mark an existing rollover completed or cancelled, without recording cash or changing debt principal.", map[string]any{"rolloverId": str, "status": enum("completed", "cancelled"), "date": date}, []string{"rolloverId", "status"}, true)
-	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str}, []string{"planId", "amount", "category"}, true)
+	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. For a partial receipt/payment use partial=true and remainingDueDate (YYYY-MM-DD) for the unpaid balance. For a smaller final amount set partial=false only when explicitly final; otherwise ask. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str, "partial": map[string]any{"type": "boolean"}, "remainingDueDate": date}, []string{"planId", "amount", "category"}, true)
 	add("cancel_cash_plan", "Cancel one open plan after confirmation. With following=true cancel this and later open plans of the same series only. No money movement.", map[string]any{"planId": str, "following": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}}, []string{"planId", "confirmed"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
 	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
@@ -1057,6 +1057,28 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				}
 				v.Status = "cancelled"
 			} else {
+				partial := args["partial"] == true
+				if !partial && args["remainingDueDate"] != nil {
+					return nil, fmt.Errorf("schedule: Đây là thanh toán một phần hay đã xong cả kỳ?")
+				}
+				var rest finance.CashPlan
+				if partial {
+					if amount <= 0 || amount >= v.Amount {
+						return nil, fmt.Errorf("schedule: Số tiền thực nhận hoặc đã trả một phần là bao nhiêu?")
+					}
+					if s("remainingDueDate") < today {
+						return nil, fmt.Errorf("schedule: Phần còn lại %s dự kiến vào ngày nào?", vnd(v.Amount-amount))
+					}
+					rest = *v
+					var err error
+					rest.ID, err = id()
+					if err != nil {
+						return nil, err
+					}
+					rest.Amount -= amount
+					rest.DueDate = s("remainingDueDate")
+					v.Amount = amount
+				}
 				typ := "expense"
 				if v.Direction == "in" {
 					typ = "income"
@@ -1065,6 +1087,11 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				v.Status = "completed"
 				v.CompletedAt = date
 				v.LinkedTransactionID = recordID
+				if partial {
+					output = *v
+					d.CashPlans = append(d.CashPlans, rest)
+					break
+				}
 			}
 			output = *v
 			break
@@ -1885,6 +1912,12 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	case "settle_cash_plan":
 		result["transactionIds"] = []string{recordID}
+		if args["partial"] == true {
+			v := record.(finance.CashPlan)
+			rest := next.CashPlans[len(next.CashPlans)-1]
+			result["remainingPlan"] = rest
+			result["debtReceipt"] = "Đã ghi một phần " + v.Title + " · " + vnd(v.Amount) + "\n" + remainingPlanText(rest)
+		}
 	case "record_transaction", "record_card_purchase", "record_refund":
 		result["transactionIds"] = []string{record.(finance.Transaction).ID}
 	case "record_transactions":

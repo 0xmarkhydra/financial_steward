@@ -907,8 +907,14 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 		}
 	case "settle_cash_plan", "cancel_cash_plan":
 		for _, plan := range d.CashPlans {
-			if args["planId"] == plan.ID && plan.Status != "planned" {
+			if args["planId"] != plan.ID {
+				continue
+			}
+			if plan.Status != "planned" {
 				return "Kế hoạch “" + plan.Title + "” đã đóng. Bạn muốn kiểm tra lại khoản này hay đang nói tới kỳ khác?"
+			}
+			if n, ok := args["amount"].(float64); tool == "settle_cash_plan" && ok && n < plan.Amount && args["partial"] == nil {
+				return "Số thực tế thấp hơn dự kiến " + vnd(plan.Amount-n) + ". Kỳ này đã xong hay còn một phần? Nếu còn, bạn cho Cú ngày dự kiến nhé."
 			}
 		}
 	}
@@ -1077,7 +1083,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{Message: question}, nil
 		}
 		before := d
-		if call.Name == "cancel_cash_plan" {
+		if call.Name == "cancel_cash_plan" || call.Name == "settle_cash_plan" {
 			d.CashPlans = slices.Clone(d.CashPlans)
 		}
 		if call.Name == "correct_transaction" {
@@ -1167,6 +1173,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
+		}
+		if call.Name == "settle_cash_plan" && args["partial"] == true {
+			action.Preview = append(action.Preview, remainingPlanText(d.CashPlans[len(d.CashPlans)-1]))
 		}
 		if call.Name == "create_cash_plan" || call.Name == "cancel_cash_plan" {
 			if notice := scheduleChangeNotice(before, d, now); notice != "" {

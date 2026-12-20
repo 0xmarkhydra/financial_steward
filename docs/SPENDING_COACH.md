@@ -48,3 +48,7 @@ Khi đặt hoặc sửa hạn mức trong chat, Cú đối chiếu kế hoạch 
 `cashRoom.scheduledCashGap` báo ngày đầu có thể thiếu tiền và mức thiếu lớn nhất theo lịch. Khoản quá hạn chưa trả tính vào hôm nay, dự thu quá hạn không tính, cùng ngày giả định trả trước khi nhận. Không gồm chi ngoài lịch và không cộng với phần thiếu sau dự phòng. Khi chưa biết số dư hoặc còn nghĩa vụ chưa đối soát, không suy ra ngày thiếu.
 
 Khi tạo hoặc hủy lịch, đề xuất và biên nhận so ngày thiếu đầu tiên, ngày thiếu nhiều nhất và số tiền thiếu trước/sau. Cú chỉ nhắc khi các mốc này thay đổi hoặc nguy cơ đã hết. Biên nhận được lưu vào lịch sử chat. Đây là dự báo trong tháng, không phải thông báo đẩy hay giao dịch thật.
+
+## Nhận hoặc trả một phần
+
+Trong chat, nếu số thực tế thấp hơn lịch thì làm rõ đã xong kỳ chưa. Với `settle_cash_plan`, `partial=true` và `remainingDueDate` tách phần thực tế thành một kỳ đã hoàn thành và phần còn lại thành lịch mới cùng chiều. Không tự coi phần chênh lệch là thu chi. Nếu đây là số cuối cùng, dùng `partial=false`. Không dùng cho trả nợ hoặc phường.

@@ -84,3 +84,11 @@ func seriesSummary(rows []finance.CashPlan, args map[string]any) string {
 	}
 	return strings.Join(append(parts, dates, "Số dư không đổi"), " · ")
 }
+
+func remainingPlanText(p finance.CashPlan) string {
+	label := "Còn phải trả "
+	if p.Direction == "in" {
+		label = "Còn chờ nhận "
+	}
+	return label + vnd(p.Amount) + " · " + p.DueDate
+}

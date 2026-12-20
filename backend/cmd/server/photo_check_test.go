@@ -110,3 +110,13 @@ func TestPendingPhotoAgainstManualLedger(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoAmountVsQuantity(t *testing.T) {
+	p := pendingPhoto{Amount: 87500, Date: "2026-12-21", Outgoing: true}
+	for _, text := range []string{"2 trái cam", "ăn trưa 2 đứa", "ăn trưa 87.500đ"} {
+		call := aiCall{Name: "photo_record_transaction", Arguments: `{"type":"expense","category":"Ăn uống"}`}
+		if !resolvePending(&call, &p, nil, text) {
+			t.Fatal(text)
+		}
+	}
+}

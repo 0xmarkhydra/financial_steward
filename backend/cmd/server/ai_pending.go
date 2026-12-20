@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Only the fields needed to bind a proposal. Never accept an image, OCR text or asset ID here.
@@ -52,6 +54,19 @@ func resolvePending(call *aiCall, photo *pendingPhoto, batch *pendingBatch, text
 	case "photo_record_transaction", "photo_record_transfer", "photo_record_shared_expense":
 		if photo == nil || args["amount"] != nil || args["date"] != nil || photo.Outgoing && args["type"] == "income" {
 			return false
+		}
+		if call.Name == "photo_record_transaction" {
+			q := spendKey(text)
+			for _, span := range amountToken.FindAllStringIndex(q, -1) {
+				token := q[span[0]:span[1]]
+				// "2 tô", "2 đứa" and "2 trái" are counts, not currency.
+				if next, _ := utf8.DecodeRuneInString(q[span[1]:]); unicode.IsLetter(next) {
+					continue
+				}
+				if amount, ok := chatVND(token, true); ok && amount != float64(photo.Amount) {
+					return false
+				}
+			}
 		}
 		args["amount"], args["date"] = photo.Amount, photo.Date
 		call.Name = strings.TrimPrefix(call.Name, "photo_")

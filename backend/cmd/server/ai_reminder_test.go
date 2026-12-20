@@ -839,7 +839,7 @@ func TestChatMCPConfirm(t *testing.T) {
 		last := body.Input[len(body.Input)-1].Content
 		tool, args := "list_upcoming_payments", "{}"
 		switch last {
-		case "tiền sửa xe cho mẹ":
+		case "tiền sửa xe cho mẹ", "Khoản mới, tiền sửa xe cho mẹ", "Khoản mới, sửa xe 90k":
 			if n := len(body.Input); n < 2 || body.Input[n-2].Role != "assistant" || !strings.Contains(body.Input[n-2].Content, "ảnh giao dịch") {
 				t.Fatal("missing local prompt before reply")
 			}
@@ -850,7 +850,7 @@ func TestChatMCPConfirm(t *testing.T) {
 			tool, args = "complete_expenses", `{"acceptSuggested":true}`
 		case "tiền vẫn nằm trong túi chưa chuyển được bác ơi", "rồi", "chưa":
 			args = `{"paymentStatus":"unpaid"}`
-		case "2tr":
+		case "2tr", "Khoản mới, vé xe":
 			tool, args = "record_transaction", `{"amount":2000000,"type":"expense","category":"Khác"}`
 		case "500k", "1tr05", "tổng số dư 1tr", "Gộp hết các ví với ngân hàng lại giờ mình có 500k":
 			tool, args = "set_current_balance", `{"amount":500000}`
@@ -886,7 +886,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	if raw := pending("vé đó hết 25k", nil, batch, rev); !strings.Contains(raw, `"resolvedPending":"batch"`) || !strings.Contains(raw, `"amount":25000`) || !strings.Contains(raw, `"amount":35000`) {
 		t.Fatal(raw)
 	}
-	for _, raw := range []string{pending("vé đó hết 50k", nil, batch, rev), pending("chuẩn luôn", nil, batch, rev), pending("tiền sửa xe cho mẹ", photo, nil, rev-1), pending("hôm nay chi bao nhiêu", photo, nil, rev)} {
+	for _, raw := range []string{pending("Khoản mới, sửa xe 90k", photo, nil, rev), pending("Khoản mới, vé xe", photo, nil, rev), pending("vé đó hết 50k", nil, batch, rev), pending("chuẩn luôn", nil, batch, rev), pending("tiền sửa xe cho mẹ", photo, nil, rev-1), pending("hôm nay chi bao nhiêu", photo, nil, rev)} {
 		if strings.Contains(raw, `"action":`) || strings.Contains(raw, "resolvedPending") {
 			t.Fatal(raw)
 		}
@@ -951,6 +951,29 @@ func TestChatMCPConfirm(t *testing.T) {
 	var after int64
 	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&after); err != nil || after != rev+3 {
 		t.Fatal(after, err)
+	}
+	// The same photo amount can represent a second purchase. Retrying either
+	// signed action must not create another transaction.
+	for i, text := range []string{"tiền sửa xe cho mẹ", "Khoản mới, tiền sửa xe cho mẹ"} {
+		if i > 0 {
+			raw := pending("tiền sửa xe cho mẹ", photo, nil, after)
+			if strings.Contains(raw, `"action":`) || !strings.Contains(raw, "Chưa thể khẳng định trùng") {
+				t.Fatal(raw)
+			}
+		}
+		raw := pending(text, photo, nil, after)
+		got.Proposal = aiProposal{}
+		if json.Unmarshal([]byte(raw), &got) != nil || got.Proposal.Action == nil || !strings.Contains(raw, "resolvedPending") {
+			t.Fatal(raw)
+		}
+		payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+		post("confirm", string(payload), 200)
+		post("confirm", string(payload), 200)
+		after++
+		var count int
+		if err := db.QueryRow(`SELECT count(*) FROM financial_states,jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND revision=$2 AND tx->>'amount'='87500' AND tx->>'date'=$3 AND tx->>'category'='Đi lại > Sửa chữa và bảo dưỡng'`, owner.ID, after, day).Scan(&count); err != nil || count != i+1 {
+			t.Fatal(count, err)
+		}
 	}
 	var debtID string
 	if err := db.QueryRow("SELECT revision,data->'debts'->0->>'id' FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev, &debtID); err != nil {

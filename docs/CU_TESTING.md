@@ -147,3 +147,5 @@ Hai ca `iOSRefreshReads`, `AndroidRefreshReads` đăng nhập một lần bằng
 Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn bộ tháng trước theo giờ Việt Nam, kể cả ngày cuối. `incomeReads` mở lại cuộc trò chuyện sau từng câu để kiểm tra chuyển kỳ chỉ bằng lịch sử máy chủ. `loanProceedsReads` đổi kỳ rồi đổi chủ đề để kiểm tra không lẫn tiền vay và thu nhập.
 
 `duplicatePhotoReads`: với ảnh chờ sau OCR, hỏi “Ảnh này có trùng không?” để đối chiếu ngày và số tiền với các dòng tiền trên sổ. Có kết quả chỉ là dấu hiệu trùng, không xác định cùng giao dịch. “Trùng rồi” không tạo giao dịch hay xóa ảnh. Với khoản khác, gửi “Khoản mới, ăn trưa” khi ảnh đó đang chờ. Kiểm tra này dùng dữ liệu giả, không kiểm tra chất lượng OCR thiết bị.
+
+`secondPhoto` dùng mô hình thật, cần hạn mức. Tạo một khoản từ ảnh giả 50.000đ, gửi mục đích cho ảnh thứ hai cùng ngày và số tiền, kiểm tra cảnh báo, rồi gửi “Khoản mới, ăn trưa”. Agent chỉ xác nhận nếu phản hồi gắn đúng ảnh, ngày, chiều chi và số tiền. Gửi lại cùng xác nhận phải tạo đúng một dòng mới, tổng chi 100.000đ. `TestChatMCPConfirm` chạy cùng cơ chế ghi với PostgreSQL thật và mô hình giả lập.

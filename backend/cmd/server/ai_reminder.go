@@ -1019,6 +1019,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				financeContext[0] += "\n" + aiFinanceSummary(d, time.Now())
 			}
 		}
+		if input.Photo != nil && explicitNewPhoto(last, "Khoản mới") && agentWrite(proposal.call.Name) && !strings.HasPrefix(proposal.call.Name, "photo_") {
+			proposal = aiProposal{Message: "Chưa ghi sổ. Cú chưa ghép được giao dịch với ảnh đang chờ. Bạn chọn lại ảnh giúp Cú nhé."}
+			break
+		}
 		if strings.HasPrefix(proposal.call.Name, "photo_") || proposal.call.Name == "complete_expenses" {
 			name := proposal.call.Name
 			if !extended || input.Revision == nil || *input.Revision != revision || !resolvePending(proposal.call, input.Photo, input.Batch, last) {
@@ -1719,7 +1723,7 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		prompt += "\nNếu không gọi hàm, chỉ trả JSON gồm bốn chuỗi message, title, dueAt, timeZone. Chỉ điền ba trường cuối cho lần nhắc đầu tiên khi đủ nội dung, ngày giờ (RFC3339 +07:00, Asia/Ho_Chi_Minh); còn lại để rỗng."
 	}
 	if extended && slices.Contains(financeContext[2:], "pendingPhoto") {
-		prompt += "\nCâu hỏi về ảnh đang chờ là câu hỏi gần nhất, ưu tiên hơn lịch sử. Khi trả lời mục đích, “khoản đó” chỉ khoản trên ảnh. Phân biệt dịch vụ sửa chữa với yêu cầu chỉnh sửa bản ghi; không tra cứu sửa giao dịch trừ khi người dùng chỉ rõ muốn thay đổi sổ. Nếu người dùng trả lời mục đích, bắt buộc gọi photo_record_transaction, photo_record_transfer hoặc photo_record_shared_expense; máy chủ tự điền ngày và tiền. Nếu chưa rõ thì hỏi lại. Không dùng ảnh cho câu hỏi, lời chào, lệnh sửa, khoản chi mới có số tiền riêng hay chủ đề khác. Khi đổi chủ đề dùng công cụ thường."
+		prompt += "\nCâu hỏi về ảnh đang chờ là câu hỏi gần nhất, ưu tiên hơn lịch sử. Khi trả lời mục đích, “khoản đó” chỉ khoản trên ảnh. “Khoản mới, ăn trưa” xác nhận ảnh đang chờ là lần mua khác; dùng photo_record_transaction với mục đích ăn trưa, không tự thêm số tiền hoặc ngày. Phân biệt dịch vụ sửa chữa với yêu cầu chỉnh sửa bản ghi; không tra cứu sửa giao dịch trừ khi người dùng chỉ rõ muốn thay đổi sổ. Nếu người dùng trả lời mục đích, bắt buộc gọi photo_record_transaction, photo_record_transfer hoặc photo_record_shared_expense; máy chủ tự điền ngày và tiền. Nếu chưa rõ thì hỏi lại. Không dùng ảnh cho câu hỏi, lời chào, lệnh sửa, khoản chi mới có số tiền riêng hay chủ đề khác. Khi đổi chủ đề dùng công cụ thường."
 	}
 	if extended && slices.Contains(financeContext[2:], "pendingBatch") {
 		prompt += "\nCú vừa hỏi số tiền cho danh mục pendingBatch.category trong nhóm chi đang chờ. Khi trả lời câu đó, chỉ gọi complete_expenses. suggestedVND=0 nghĩa là chưa biết, phải hỏi số tiền. Khi đổi chủ đề, bỏ qua nhóm chờ."

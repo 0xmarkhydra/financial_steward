@@ -205,7 +205,13 @@ async function run(id, owner, provider, login) {
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
-    if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
+    if (t.pendingPhoto && t.rows) {
+      assert.equal(r.resolvedPending,'photo');
+      assert.equal(t.rows.length,1);
+      assert.equal(r.proposal.action?.arguments?.amount,t.pendingPhoto);
+      assert.equal(r.proposal.action?.arguments?.date,today);
+      assert.equal(r.proposal.action?.arguments?.type,'expense');
+    } else if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
     const {message,action} = r.proposal;
     const tool = action?.name ?? null;
     const args = action?.arguments;
@@ -432,6 +438,11 @@ async function run(id, owner, provider, login) {
     if (t.rows) {
       const old = before.data.transactions;
       const added = after.data.transactions.filter(x=>!old.some(y=>y.id===x.id));
+      if (t.pendingPhoto) {
+        assert.equal(added.length,1);
+        assert.equal(added[0].date,today);
+        assert.deepEqual(after.data,{...before.data,transactions:[...old,added[0]]});
+      }
       log({id,saved:added.map(({type,amount,category})=>({type,amount,category}))});
       assert.equal(after.data.transactions.length,old.length+t.rows.length);
       assert.deepEqual(added.map(x=>[x.type,x.amount]).sort(),t.rows.map(x=>x.slice(0,2)).sort());

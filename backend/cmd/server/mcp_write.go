@@ -1869,6 +1869,19 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 				verb = "Đã hủy lịch"
 			}
 			result["debtReceipt"] = verb + " " + rows[0].Title + " · " + seriesSummary(rows, args)
+		} else {
+			plan := record.(finance.CashPlan)
+			verb := "Đã lên lịch dự chi "
+			if plan.Direction == "in" {
+				verb = "Đã lên lịch dự thu "
+			}
+			if name == "cancel_cash_plan" {
+				verb = "Đã hủy lịch "
+			}
+			result["debtReceipt"] = verb + plan.Title + " · " + vnd(plan.Amount) + " · " + plan.DueDate + " · Số dư không đổi."
+		}
+		if notice := scheduleChangeNotice(previous, next, time.Now()); notice != "" {
+			result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + notice
 		}
 	case "settle_cash_plan":
 		result["transactionIds"] = []string{recordID}

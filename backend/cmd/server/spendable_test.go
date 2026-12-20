@@ -347,3 +347,24 @@ func TestScheduledCashGap(t *testing.T) {
 		t.Fatal(g)
 	}
 }
+
+func TestScheduleChangeNotice(t *testing.T) {
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, spendZone)
+	before := finance.Empty()
+	before.CashOpening = &finance.CashOpening{Amount: 1e6, Date: "2026-12-20"}
+	after := before
+	after.CashPlans = []finance.CashPlan{{Status: "planned", Direction: "out", DueDate: "2026-12-25", Amount: 3e6}}
+	if msg := scheduleChangeNotice(before, after, now); !strings.Contains(msg, "2.000.000 ₫ ngày 25/12") {
+		t.Fatal(msg)
+	}
+	if msg := scheduleChangeNotice(after, after, now); msg != "" {
+		t.Fatal(msg)
+	}
+	if msg := scheduleChangeNotice(after, before, now); !strings.Contains(msg, "không còn") {
+		t.Fatal(msg)
+	}
+	before.CashOpening = nil
+	if msg := scheduleChangeNotice(after, before, now); msg != "" {
+		t.Fatal(msg)
+	}
+}

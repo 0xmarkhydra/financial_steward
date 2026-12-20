@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.cancelPlan || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -65,7 +65,14 @@ async function run(id, owner, provider) {
     }
     let reply = message;
     let write;
-    if (t.plan) write = 'create_cash_plan';
+    if (t.cancelPlan) {
+      const targets = before.data.cashPlans.filter(p=>p.status==='planned' && p.direction===t.cancelPlan[0] && p.amount===t.cancelPlan[1]);
+      assert.equal(targets.length,1);
+      assert.equal(args?.planId,targets[0].id);
+      assert.equal(args.confirmed,true);
+      assert(!args.following);
+      write = 'cancel_cash_plan';
+    } else if (t.plan) write = 'create_cash_plan';
     else if (t.goal) write = 'manage_savings_goal';
     else if (t.preferences) write = 'update_financial_preferences';
     else if (t.budget || t.budgets) write = 'set_budget';
@@ -100,6 +107,11 @@ async function run(id, owner, provider) {
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
     const [year,m] = today.split('-').map(Number);
     const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
+    if (t.cancelPlan) {
+      const expected = structuredClone(before.data);
+      expected.cashPlans.find(p=>p.id===args.planId).status = 'cancelled';
+      assert.deepEqual(after.data,expected);
+    }
     if (t.plan) {
       const {cashPlans = [], ...book} = after.data;
       const {cashPlans: old = [], ...previous} = before.data;

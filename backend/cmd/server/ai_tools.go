@@ -1077,7 +1077,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{Message: question}, nil
 		}
 		before := d
-
+		if call.Name == "cancel_cash_plan" {
+			d.CashPlans = slices.Clone(d.CashPlans)
+		}
 		if call.Name == "correct_transaction" {
 			d.Transactions = slices.Clone(d.Transactions)
 		}
@@ -1165,6 +1167,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		if rows, ok := record.([]finance.CashPlan); ok {
 			action.Preview = []string{seriesSummary(rows, args)}
+		}
+		if call.Name == "create_cash_plan" || call.Name == "cancel_cash_plan" {
+			if notice := scheduleChangeNotice(before, d, now); notice != "" {
+				action.Preview = append(action.Preview, notice)
+			}
 		}
 		if goal, ok := record.(finance.SavingsGoal); ok {
 			if args["operation"] == "delete" {

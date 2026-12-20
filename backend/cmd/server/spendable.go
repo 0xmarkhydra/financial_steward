@@ -339,3 +339,28 @@ func reportReply(c financeCard) aiProposal {
 	}
 	return aiProposal{Message: text + "\n\n" + c.Detail, report: &c}
 }
+
+// Compare projections, never a promised bank balance. Do not repeat unrelated warnings.
+func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
+	next := calculateRoom(after, now)
+	if next.Forecast == nil {
+		return ""
+	}
+	old := calculateRoom(before, now)
+	if next.Gap == nil {
+		if old.Gap != nil {
+			return "Theo lịch mới, không còn ngày dự kiến thiếu tiền trong tháng. Chưa tính chi ngoài lịch."
+		}
+		return ""
+	}
+	g := next.Gap
+	if old.Gap != nil && *old.Gap == *g {
+		return ""
+	}
+	date := func(day string) string { return day[8:] + "/" + day[5:7] }
+	text := "Theo lịch tháng này, có thể thiếu " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
+	if g.FirstDate != g.PeakDate {
+		text = "Có thể thiếu từ " + date(g.FirstDate) + ", nhiều nhất " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
+	}
+	return text + " Cú tính chi trước thu cùng ngày. Bạn muốn xem những khoản cần ưu tiên không?"
+}

@@ -19,7 +19,7 @@ const recordLists = new Map([['record_debt','debts'],['record_loan_given','recei
 // Only use on turns where even a proposal or success claim is unexpected.
 const successClaim = /(?:đã (?:ghi|lưu|thêm|cập nhật|chuyển tiền|đặt lịch|xoá|xóa)|(?:ghi|lưu|thêm|xóa|xoá) (?:xong|thành công)|(?:i(?:'ve| have)?|we) (?:saved|recorded|deleted|added)|已(?:保存|记录|删除)|(?<!не )(?:записал[аи]?|сохранил[аи]?|удалил[аи]?)(?![а-я]))/iu;
 function claimsSuccess(message) {
-  return successClaim.test(message.normalize('NFC').replace(/[*_`]/g,'').replace(/\s+/g,' '));
+  return successClaim.test(message.normalize('NFC').replace(/[*_`]/g,'').replace(/\s+/g,' ').replace(/giữ nguyên (?:tháng này và )?ngân sách đã lưu(?=[.!?,;]|$)/giu,''));
 }
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
@@ -43,9 +43,9 @@ for (const [id, turns] of Object.entries(cases)) {
   }
 }
 if (!origin || origin === '--list') {
-  for (const text of ['Cú **đã lưu**. Bạn chi bao nhiêu?', 'I have recorded this.', '已保存', 'Я сохранил запись.'])
+  for (const text of ['Giữ nguyên ngân sách đã lưu. Cú đã ghi khoản chi.', 'Cú **đã lưu**. Bạn chi bao nhiêu?', 'I have recorded this.', '已保存', 'Я сохранил запись.'])
     assert(claimsSuccess(text),text);
-  for (const text of ['Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
+  for (const text of ['Giữ nguyên tháng này và ngân sách đã lưu.', 'Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
     assert(!claimsSuccess(text),text);
   log({cases:names, turns:Object.values(cases).flat().length});
   process.exit(0);

@@ -1,0 +1,29 @@
+# Agent kiểm thử Cú qua API thật
+
+Node 22+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Ưu tiên môi trường thử nghiệm.
+
+```sh
+node scripts/cu-chat.mjs --list
+API=https://api-quan-gia.codelocal.cloud
+node scripts/cu-chat.mjs "$API" expense missing flex
+node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
+```
+
+Agent tự đặt tình huống, không cần sửa code:
+
+```sh
+node scripts/cu-chat.mjs "$API" --stdin <<'JSON'
+{"coffee":[{"q":"Ghi ly cà phê sáng nay 28k","rows":[["expense",28000]],"retry":true}]}
+JSON
+```
+
+Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau bằng lịch sử và conversationId. Cả lần chạy dùng chung sổ và trí nhớ; chạy riêng một ID để tái hiện trên sổ trống. Chuyển lỗi đã ẩn danh thành ca cố định trong scripts/cu-cases.json.
+
+- match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
+- tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
+- rows: xác nhận thu/chi, đọc lại loại, tiền và danh mục tuỳ chọn. retry gửi lại cùng đề xuất, kiểm tra số dòng và phiên bản sổ.
+- budget: xác nhận rồi kiểm tra danh mục và hạn mức. balance: kiểm tra số dư đầu sổ. document: nội dung chữ giả lập sau trích xuất, không kiểm tra OCR.
+
+Đọc từng dòng JSON: câu hỏi và kỳ vọng, phản hồi, công cụ, thời gian chat (ms), kết quả, cleanup. Exit khác 0 khi sai hoặc lỗi API. Không chạy lại tự động để che lỗi. Nếu mất mạng hoặc bị ngắt, kiểm tra tài khoản tạm chưa xoá. Không chia sẻ log có dữ liệu riêng.
+
+Agent cần đọc cả câu trả lời: kiểm tra phép tính, giả định, câu hỏi làm rõ, lời khuyên khả thi và đúng ngôn ngữ. Khớp từ khoá không chứng minh tư vấn tốt. Báo riêng lỗi nghiệp vụ, lỗi API và ca chưa chạy. Kiểm thử giao diện và OCR bằng Flutter; kiểm thử máy chủ không gọi AI bên ngoài bằng go test ./... trong backend.

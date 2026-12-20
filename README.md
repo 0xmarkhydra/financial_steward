@@ -78,6 +78,8 @@ Mở `http://localhost:5173`. Vite proxy `/api` tới `http://localhost:8080`. C
 
 Build và test:
 
+[Agent kiểm thử chat Cú qua API thật](docs/CU_TESTING.md): `node scripts/cu-chat.mjs --list` để xem kịch bản mà không gọi AI.
+
 ```bash
 npm run test
 npm run build

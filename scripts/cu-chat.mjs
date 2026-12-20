@@ -1,0 +1,126 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
+const [origin, ...ids] = process.argv.slice(2);
+const log = row => console.log(JSON.stringify(row,(k,v)=>k==="requestKey" || k==="signature" ? undefined : v));
+const names = Object.keys(cases);
+for (const [id, turns] of Object.entries(cases)) {
+  assert(turns.length, id);
+  for (const t of turns) {
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.rows || t.balance || t.budget || t.tool), id);
+    for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
+  }
+}
+if (!origin || origin === '--list') {
+  log({cases:names, turns:Object.values(cases).flat().length});
+  process.exit(0);
+}
+const api = new URL(origin);
+assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
+const selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
+assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
+const email = 'cu-eval-' + randomUUID() + '@example.invalid';
+const password = randomBytes(30).toString('hex');
+let token;
+async function request(path, body, method = body ? 'POST' : 'GET', auth = token) {
+  const res = await fetch(origin + '/api/v1/' + path, {
+    method, redirect:'error', signal:AbortSignal.timeout(50000),
+    headers:{'Content-Type':'application/json', Accept:path==='ai/chat'?'application/x-ndjson':'application/json',
+      ...(auth ? {Authorization:'Bearer '+auth} : {})},
+    body:JSON.stringify(body)
+  });
+  if (!res.ok) throw Error(path+' HTTP '+res.status);
+  const events = (await res.text()).trim().split('\n').map(line=>JSON.parse(line));
+  const result = events.at(-1);
+  if (result.error) throw Error(path+' incomplete');
+  if (path==='ai/chat') result.tools = events.map(e=>e.tool).filter(Boolean);
+  return result;
+}
+
+async function run(id, owner, provider) {
+  let conversationId = '';
+  const messages = [];
+  for (const t of cases[id]) {
+    const before = await request('state');
+    messages.push({role:'user',content:t.q});
+    const start = Date.now();
+    const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
+      conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
+      ...(t.document ? {document:t.document} : {})});
+    const {message,action} = r.proposal;
+    const tool = action?.name ?? null;
+    const args = action?.arguments;
+    log({id,expected:t,message,tool,args,tools:r.tools,ms:Date.now()-start});
+    for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
+    assert(message?.trim() || action, 'empty answer');
+    for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
+    if (t.rows || t.budget || (t.balance && action)) {
+      assert.equal(tool,t.balance?'set_cash_opening':t.budget?'set_budget':t.rows.length===1?'record_transaction':'record_transactions');
+      const payload = {confirmed:true,action};
+      assert.equal((await request('ai/confirm',payload)).saved,true);
+      if (t.retry) assert.equal((await request('ai/confirm',payload)).saved,true);
+    } else assert.equal(tool,t.tool ?? null);
+    const after = await request('state');
+    const writes = Boolean(t.rows || t.balance || t.budget);
+    assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
+    if (!writes) assert.deepEqual(after.data,before.data);
+    if (t.balance) assert.equal(after.data.cashOpening?.amount,t.balance);
+    if (t.budget) assert(after.data.budgets.some(b=>b.category===t.budget[0] && b.limit===t.budget[1]),'budget missing');
+    if (t.rows) {
+      const old = before.data.transactions;
+      const added = after.data.transactions.filter(x=>!old.some(y=>y.id===x.id));
+      log({id,saved:added.map(({type,amount,category})=>({type,amount,category}))});
+      assert.equal(after.data.transactions.length,old.length+t.rows.length);
+      assert.deepEqual(added.map(x=>[x.type,x.amount]).sort(),t.rows.map(x=>x.slice(0,2)).sort());
+      for (const [type,amount,category] of t.rows) if (category)
+        assert(added.some(x=>x.type===type && x.amount===amount && x.category.split(' > ').includes(category)),category);
+    }
+    if (cases[id].length>1) {
+      assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');
+      conversationId = r.conversationId;
+      messages.push({role:'assistant',content:message});
+    }
+  }
+}
+
+let passed = 0, failed = 0;
+try {
+  token = (await request('auth/register',{email,password})).token;
+  assert(token);
+  const owner = (await request('me')).user.id;
+  assert(owner);
+  const registration = token;
+  const session = (await request('auth/login',{email,password},'POST',null)).token;
+  assert(session);
+  token = session;
+  await request('auth/logout',{},'POST',registration);
+  const {user} = await request('me');
+  assert(user.id===owner && user.email===email);
+  assert.equal((await request('state')).revision,0);
+  const {provider} = await request('ai/provider');
+  for (const id of selected) {
+    try {
+      await run(id,owner,provider);
+      passed++;
+      log({id,pass:true});
+    } catch (e) {
+      failed++;
+      log({id,pass:false,error:e.message});
+      process.exitCode = 1;
+      if (e.code !== 'ERR_ASSERTION') break;
+    }
+  }
+} finally {
+  if (token) {
+    try {
+      assert.equal((await request('account',{password},'DELETE')).deleted,true);
+      log({cleanup:true});
+    } catch (e) {
+      console.error('Cleanup failed:',email,e.message);
+      process.exitCode = 1;
+    }
+  }
+  log({passed,failed,skipped:selected.length-passed-failed});
+}

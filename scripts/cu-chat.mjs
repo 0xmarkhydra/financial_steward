@@ -52,8 +52,9 @@ if (!origin || origin === '--list') {
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
-let selected = ask ? names : reads ? names.filter(id=>id.endsWith('Reads') || id==='compareMonths') : ['--stdin','--all'].includes(ids[0]) ? names : ids;
-if (reads) assert(ids.length===1 && selected.every(id=>cases[id][0].fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
+const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
+let selected = ask ? names : reads ? (ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
+if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id][0].fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
@@ -466,7 +467,7 @@ async function run(id, owner, provider, login) {
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {
-      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,report:r.report});
+      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(r.report ? {report:r.report} : {})});
     }
     if (t.reopen) {
       assert(!writes && r.conversationId && r.historySaved!==false,'missing saved chat');

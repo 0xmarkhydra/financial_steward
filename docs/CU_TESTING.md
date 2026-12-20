@@ -9,6 +9,8 @@ API=https://api-quan-gia.codelocal.cloud
 node scripts/cu-chat.mjs "$API" --ask 'Ghi chi 25 USD mua phần mềm' 'Tháng này mình đã tiêu bao nhiêu?'
 # Tra cứu trực tiếp, không gọi mô hình
 node scripts/cu-chat.mjs "$API" --reads
+# Chỉ chạy các ca đã chọn, vẫn cấm gọi mô hình
+node scripts/cu-chat.mjs "$API" --reads stressReads stressCardReads
 # Đánh giá qua mô hình
 node scripts/cu-chat.mjs "$API" expense missing flex
 # Tư vấn nhiều lượt: sửa kỳ trả nợ, để dành toàn bộ, mất việc tháng cuối
@@ -159,3 +161,5 @@ Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn 
 `go -C backend test ./cmd/server -run TestNoIncomeCalendarMatrix -v` kiểm tra 4.608 lịch dòng tiền qua bộ tính MCP, không gọi mô hình. Thử giảm mức bù dương 1 đồng để kiểm tra có thực sự là mức thấp nhất.
 
 Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho ba kỳ rồi hỏi mức bù mỗi tháng. Kiểm tra tổng thiếu 7.700.000 đ, mức bù 2.566.667 đ và sổ không đổi sau mỗi lượt. `TestStressTrialCardHistory` còn kiểm tra nhớ mức sinh hoạt giả định và không dùng câu hỏi “500k?” như số đã chốt.
+
+`stressReads` chạy 8 lượt. Lượt 7 vượt cửa sổ 11 tin nhắn của client, sau đó đổi phiên iOS và tải lại lịch sử. Lượt 8 chỉ gửi câu hỏi mới với ID hội thoại. Phải nhớ mức sinh hoạt tháng này 8 triệu, từ tháng sau 4 triệu và học phí 18 triệu. Mức bù đều 1.666.667 đồng. Đây là thử phiên qua API, không chạy ứng dụng trên máy thật.

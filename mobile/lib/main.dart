@@ -114,7 +114,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final transactionCards = <int, List<String>>{};
   final importSummaries = <int, String>{};
   final financeCards =
-      <int?, ({String label, String title, String date, int amount, String? debt})>{};
+      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
   final followChat = ValueNotifier(true);
   ValueNotifier<String>? streaming;
@@ -2548,6 +2548,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? expandedReply;
 
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
+    if (hide && value.startsWith('Đã đặt ngân sách tháng')) value = 'Đã đặt ngân sách tháng · ••••';
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
     final photo = mine && value.startsWith('${prefix}[Ảnh] ');
@@ -3629,7 +3630,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               const SizedBox(height: 2),
               fit(cash(item.amount), 23, chatInk),
             ],
-            if (item.title.isNotEmpty) ...[
+            for (final row in item.budgets)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(children: [
+                  Expanded(child: Text(row['category'] as String, style: TextStyle(color: chatMuted))),
+                  const SizedBox(width: 10),
+                  Flexible(child: fit(cash(numOf(row['amount'])), 15, chatInk)),
+                ]),
+              ),
+            if (item.title.isNotEmpty && !(hide && item.budgets.isNotEmpty)) ...[
               const SizedBox(height: 6),
               loanTerms(item.title, chatMuted),
             ],
@@ -3824,11 +3834,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'postPayoutIncrement': 'Tăng sau lĩnh',
       'withheldContribution': 'Đã khấu trừ',
     };
+    final budgets = action['name'] == 'set_budget'
+        ? (args['budgets'] as List?)?.cast<J>() ?? <J>[args]
+        : <J>[];
     final title = [
-      ...? (action['preview'] as List?)?.cast<String>(),
+      ...? (action['preview'] as List?)?.cast<String>().skip(budgets.length > 1 ? budgets.length : 0),
       if (action['name'] == 'record_transfer')
         '${args["from"]} → ${args["to"]} · ${numOf(args["fee"]) > 0 ? "Chỉ tính phí vào chi tiêu" : "Tổng số dư không đổi"}',
-      if (targetName != null || args['category'] != null || args['borrower'] != null || args['title'] != null || args['name'] != null)
+      if (budgets.isEmpty && (targetName != null || args['category'] != null || args['borrower'] != null || args['title'] != null || args['name'] != null))
       (targetName ??
               args['category'] ??
               args['borrower'] ??
@@ -3899,7 +3912,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['minimumDue'] != null) 'Tối thiểu ${cash(numOf(args['minimumDue']))}',
       if (args['date'] != null && args['dueDate'] != null) 'Hạn ${args['dueDate']}',
     ].where((line) => line.isNotEmpty).join('\n');
-    final item = (label: label, title: summary, date: date, amount: amount,
+    final item = (label: label, title: summary, date: date, amount: budgets.isEmpty ? amount : -1, budgets: budgets,
         debt: debt == null ? null : 'Thêm khoản nợ · $debt');
     final detail = [
       label,

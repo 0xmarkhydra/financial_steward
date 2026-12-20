@@ -153,3 +153,7 @@ Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn 
 `duplicatePhotoReads`: với ảnh chờ sau OCR, hỏi “Ảnh này có trùng không?” để đối chiếu ngày và số tiền với các dòng tiền trên sổ. Có kết quả chỉ là dấu hiệu trùng, không xác định cùng giao dịch. “Trùng rồi” không tạo giao dịch hay xóa ảnh. Với khoản khác, gửi “Khoản mới, ăn trưa” khi ảnh đó đang chờ. Kiểm tra này dùng dữ liệu giả, không kiểm tra chất lượng OCR thiết bị.
 
 `secondPhoto` dùng mô hình thật, cần hạn mức. Tạo một khoản từ ảnh giả 50.000đ, gửi mục đích cho ảnh thứ hai cùng ngày và số tiền, kiểm tra cảnh báo, rồi gửi “Khoản mới, ăn trưa”. Agent chỉ xác nhận nếu phản hồi gắn đúng ảnh, ngày, chiều chi và số tiền. Gửi lại cùng xác nhận phải tạo đúng một dòng mới, tổng chi 100.000đ. `TestChatMCPConfirm` chạy cùng cơ chế ghi với PostgreSQL thật và mô hình giả lập.
+
+`stressCardReads` so sánh trả tối thiểu và trả hết sao kê khi mất thu nhập. Sổ thử có 10 triệu, sinh hoạt 4 triệu, sao kê 7 triệu. Còn 5,5 triệu nếu trả tối thiểu 500 nghìn, thiếu 1 triệu nếu trả hết. Không suy ra mức lãi hoặc kết luận đủ ba tháng khi thiếu kỳ sau.
+
+`go -C backend test ./cmd/server -run TestNoIncomeCalendarMatrix -v` kiểm tra 4.608 lịch dòng tiền qua bộ tính MCP, không gọi mô hình. Thử giảm mức bù dương 1 đồng để kiểm tra có thực sự là mức thấp nhất.

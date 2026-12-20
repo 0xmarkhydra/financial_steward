@@ -654,3 +654,79 @@ func TestMonthlySupportMustArriveBeforeBills(t *testing.T) {
 		}
 	}
 }
+
+func TestNoIncomeCalendarMatrix(t *testing.T) {
+	count := 0
+	for _, today := range []string{"2027-12-31", "2028-01-31", "2028-02-29", "2028-04-30"} {
+		now, err := time.ParseInLocation(time.DateOnly, today, spendZone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := now.AddDate(0, 0, 1-now.Day())
+		for _, cash := range []int64{0, 2e6, 7e6, 12000001, 23999999, 100e6} {
+			for _, living := range []int64{1e6, 3000001, 8e6} {
+				for pattern := 0; pattern < 64; pattern++ {
+					count++
+					d := finance.Empty()
+					d.CashOpening = &finance.CashOpening{Date: today, Amount: float64(cash)}
+					d.Preferences.Essentials = float64(living)
+					d.Preferences.Reserve = 5e6
+					d.SavingsGoals = []finance.SavingsGoal{{Name: "Học phí", Target: 4e6, Saved: 1e6}}
+					d.CashPlans = []finance.CashPlan{
+						{Direction: "in", Status: "planned", Amount: 100e6, DueDate: today},
+						{Direction: "out", Status: "cancelled", Amount: 100e6, DueDate: today},
+					}
+					var costs [3]int64
+					for i := range costs {
+						bill := [4]int64{0, 1, 2e6, 17000003}[(pattern>>(2*i))&3]
+						costs[i] = living + bill
+						if bill > 0 {
+							due := first.AddDate(0, i+1, 0)
+							if bill%2 == 1 {
+								due = due.AddDate(0, 1, -1)
+							}
+							d.CashPlans = append(d.CashPlans, finance.CashPlan{Direction: "out", Status: "planned", Amount: float64(bill), DueDate: due.Format(time.DateOnly)})
+						}
+					}
+					plan := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)["noIncomeScenario"].(map[string]any)
+					net := cash - 1e6 - living
+					survives := func(monthly int64) bool {
+						left := max(0, net)
+						for _, cost := range costs {
+							left += monthly - cost
+							if left < 0 {
+								return false
+							}
+						}
+						return true
+					}
+
+					monthly := int64(plan["minimumMonthlyTopUp"].(float64))
+					gap := max(0, costs[0]+costs[1]+costs[2]-net)
+					if plan["monthEndNetIncludingReserve"] != float64(net) || plan["gapForThreeMoreMonths"] != float64(gap) || monthly < 0 || !survives(monthly) || monthly > 0 && survives(monthly-1) {
+						t.Fatalf("%s cash=%d living=%d costs=%v plan=%v", today, cash, living, costs, plan)
+					}
+				}
+			}
+		}
+	}
+	t.Logf("%d cash flow scenarios", count)
+}
+
+func TestStressMinimumCardPayment(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 10e6}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
+	reply := stressProjection(d, now, 0, false)
+	if reply.report == nil || *reply.report.Amount != 5.5e6 || !strings.Contains(reply.Message, "phát sinh lãi") || !strings.Contains(reply.Message, "Chưa đủ dữ liệu") {
+		t.Fatal(reply.Message)
+	}
+	for _, row := range reply.report.Rows {
+		if row.Label == "Cuối tháng nếu trả hết sao kê" && row.Amount == -1e6 {
+			return
+		}
+	}
+	t.Fatal(reply.Message)
+}

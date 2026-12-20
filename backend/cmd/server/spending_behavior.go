@@ -337,6 +337,12 @@ func stressProjection(d finance.Data, now time.Time, trial float64, adjustment b
 		}
 		c.Detail = "Tính từ đầu mỗi tháng theo hạn hóa đơn, không chia đều tổng thiếu. " + c.Detail
 	}
+	if room.StatementCheck {
+		c.Detail += " Cần đối chiếu dư nợ với sao kê trước khi tính phương án trả hết thẻ."
+	} else if full, ok := plan["monthEndNetIfStatementsPaid"].(float64); ok {
+		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
+		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
+	}
 	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. Bạn còn hóa đơn nào chưa đưa vào lịch không?"
 	return reportReply(c)
 }
@@ -552,6 +558,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	if room.Spendable != nil && essentials > 0 {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
 		noIncome = incomeStress(d, first, today, net, essentials)
+		if room.StatementExtra > 0 {
+			noIncome["monthEndNetIfStatementsPaid"] = net - room.StatementExtra
+			noIncome["cardWarning"] = "Base scenario pays the scheduled minimum. Remaining statement debt may accrue interest."
+		}
 	}
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible, fullDaily, fullFlexible *float64

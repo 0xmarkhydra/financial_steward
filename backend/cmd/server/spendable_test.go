@@ -317,3 +317,33 @@ func TestSavingsNotice(t *testing.T) {
 		t.Fatal("overdue cadence")
 	}
 }
+
+func TestScheduledCashGap(t *testing.T) {
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "in", Amount: 9e6, Status: "planned", DueDate: "2026-12-25"},
+		{Direction: "out", Amount: 2e6, Status: "planned", DueDate: "2026-12-22"},
+		{Direction: "out", Amount: 3e6, Status: "planned", DueDate: "2026-12-25"},
+		{Direction: "out", Amount: 1e6, Status: "planned", DueDate: "2026-12-28"},
+	}
+	if calculateRoom(d, now).Gap != nil {
+		t.Fatal("unknown balance")
+	}
+	d.CashOpening = &finance.CashOpening{Amount: 1e6, Date: "2026-12-20"}
+	r := calculateRoom(d, now)
+	if r.Gap == nil || *r.Gap != (scheduleGap{"2026-12-22", "2026-12-25", 4e6}) || *r.Forecast != 4e6 || *r.Spendable != 0 {
+		t.Fatal(r)
+	}
+	if text := roomReply(d, now, "cuối tháng").Message; !strings.Contains(text, "22/12") || !strings.Contains(text, "25/12") {
+		t.Fatal(text)
+	}
+	d.CashPlans[0].DueDate = "2026-12-21"
+	if calculateRoom(d, now).Gap != nil {
+		t.Fatal("income precedes payments")
+	}
+	d.CashPlans = append(d.CashPlans, finance.CashPlan{Direction: "out", Amount: 2e6, Status: "planned", DueDate: "2026-11-20"})
+	if g := calculateRoom(d, now).Gap; g == nil || g.FirstDate != "2026-12-20" || g.Peak != 1e6 {
+		t.Fatal(g)
+	}
+}

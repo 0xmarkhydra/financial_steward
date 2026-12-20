@@ -42,3 +42,7 @@ Trong `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần 
 `categoryLimitTotal` tính toàn bộ hạn mức tháng đã lưu, kể cả nhóm ngoài 10 dòng đầu. Nếu có trần cha thì các trần con nằm trong đó. Nhãn trùng nhiều nhánh hoặc hai hạn mức cùng đường dẫn khiến tổng chưa xác định. `categoryLimitsAboveIncome` so tổng trần với thu nhập dự kiến, để trống khi chưa rõ thu nhập hoặc tổng trần. Đây là giả định dùng hết các hạn mức, không phải số đã chi hay tiền có thể tiêu. Không cộng thêm chi thiết yếu vốn có thể nằm trong các nhóm này.
 
 Khi đặt hoặc sửa hạn mức trong chat, Cú đối chiếu kế hoạch ngay trên đề xuất và tính lại trên sổ khi lưu. Nếu tổng vượt thu nhập dự kiến, biên nhận nêu phần vượt giả định và hỏi có cần gợi ý điều chỉnh không. Đổi thu nhập cũng kiểm tra lại. Khi thiếu thu nhập, Cú hỏi thay vì mặc định bằng 0. Không tự sửa nhóm khác.
+
+## Khoảng thiếu tiền trong tháng
+
+`cashRoom.scheduledCashGap` báo ngày đầu có thể thiếu tiền và mức thiếu lớn nhất theo lịch. Khoản quá hạn chưa trả tính vào hôm nay, dự thu quá hạn không tính, cùng ngày giả định trả trước khi nhận. Không gồm chi ngoài lịch và không cộng với phần thiếu sau dự phòng. Khi chưa biết số dư hoặc còn nghĩa vụ chưa đối soát, không suy ra ngày thiếu.

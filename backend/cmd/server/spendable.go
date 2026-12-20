@@ -9,19 +9,26 @@ import (
 
 var roomQuestion = regexp.MustCompile(`^(cuối tháng( này)?( tôi| mình)?( còn (lại )?bao nhiêu( tiền)?)?|(tháng này,? |từ giờ đến cuối tháng )?(tôi |mình |em |anh |chị )?((còn )?(được |có thể )(chi|tiêu|xài)( thêm)? bao nhiêu( tiền)?|còn (chi|tiêu|xài) được bao nhiêu( tiền)?|còn bao nhiêu( tiền)? (để (chi|tiêu|xài)|(chi|tiêu|xài) được))( nữa)?( tháng này| đến cuối tháng)?)$`)
 
+type scheduleGap struct {
+	FirstDate string  `json:"firstDate"`
+	PeakDate  string  `json:"peakDate"`
+	Peak      float64 `json:"peakVND"`
+}
+
 type cashRoom struct {
-	Carry      float64  `json:"priorUnpaidCashPlans"`
-	Saved      float64  `json:"allocatedSavings"`
-	Cash       *float64 `json:"cashBalanceRecorded"`
-	Due        float64  `json:"unpaidThroughMonthEnd"`
-	Overdue    float64  `json:"overdueIncluded"`
-	Incoming   float64  `json:"expectedIncomeRemaining"`
-	Essentials float64  `json:"essentialRemainingOutsideSchedule"`
-	Reserve    float64  `json:"reserve"`
-	Left       *float64 `json:"afterKnownCommitments"`
-	Spendable  *float64 `json:"spendableNow"`
-	Forecast   *float64 `json:"monthEndBySchedule"`
-	Incomplete bool     `json:"incompleteObligations"`
+	Gap        *scheduleGap `json:"scheduledCashGap,omitempty"`
+	Carry      float64      `json:"priorUnpaidCashPlans"`
+	Saved      float64      `json:"allocatedSavings"`
+	Cash       *float64     `json:"cashBalanceRecorded"`
+	Due        float64      `json:"unpaidThroughMonthEnd"`
+	Overdue    float64      `json:"overdueIncluded"`
+	Incoming   float64      `json:"expectedIncomeRemaining"`
+	Essentials float64      `json:"essentialRemainingOutsideSchedule"`
+	Reserve    float64      `json:"reserve"`
+	Left       *float64     `json:"afterKnownCommitments"`
+	Spendable  *float64     `json:"spendableNow"`
+	Forecast   *float64     `json:"monthEndBySchedule"`
+	Incomplete bool         `json:"incompleteObligations"`
 	question   string
 }
 
@@ -189,10 +196,35 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	if r.question == "" {
 		r.question = checkPaymentMarkers(rows)
 	}
+	// The schedule is date-sorted. Same-day receipts may arrive after debits.
+	r.Incomplete = r.question != ""
+	checkGap := func(day string, credited float64) {
+		if r.Cash == nil || r.Incomplete {
+			return
+		}
+		short := r.Due - (*r.Cash + credited)
+		if short <= 0 {
+			return
+		}
+		if r.Gap == nil {
+			r.Gap = &scheduleGap{FirstDate: day}
+		}
+		if short > r.Gap.Peak {
+			r.Gap.Peak, r.Gap.PeakDate = short, day
+		}
+	}
+	if r.Carry > 0 {
+		checkGap(today, 0)
+	}
+	day, credited := today, 0.0
 	for _, row := range rows {
+		if row.Date > day {
+			day, credited = row.Date, r.Incoming
+		}
 		switch {
 		case outflowLabels[row.Kind] != "":
 			r.Due += row.Amount
+			checkGap(day, credited)
 			if row.Date < today {
 				r.Overdue += row.Amount
 			}
@@ -200,7 +232,6 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			r.Incoming += row.Amount
 		}
 	}
-	r.Incomplete = r.question != ""
 	var net float64
 	for _, t := range d.Transactions {
 		if t.Need == "essential" && t.Date >= first && t.Date <= today {
@@ -258,6 +289,16 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	}
 	if r.Incoming > 0 {
 		c.Rows = append(c.Rows, cardRow{"Dự thu", r.Incoming, "Chưa nhận"})
+	}
+	if gap := r.Gap; gap != nil {
+		c.Status = "Có nguy cơ thiếu tiền"
+		label := "Thiếu theo lịch " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7]
+		if gap.FirstDate != gap.PeakDate {
+			label = "Thiếu nhiều nhất " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7]
+			c.Detail += " Nguy cơ thiếu từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + "."
+		}
+		c.Rows = append(c.Rows, cardRow{label, gap.Peak, "Tính chi trước thu cùng ngày. Không cộng thêm vào khoản thiếu khác."})
+		c.Detail += " Kiểm tra ngày tiền về hoặc trao đổi dời hạn trước khi đến kỳ."
 	}
 	if !forecast && !r.Incomplete {
 		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})

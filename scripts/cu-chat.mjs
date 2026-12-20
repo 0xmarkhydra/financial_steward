@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -65,7 +65,8 @@ async function run(id, owner, provider) {
     }
     let reply = message;
     let write;
-    if (t.goal) write = 'manage_savings_goal';
+    if (t.plan) write = 'create_cash_plan';
+    else if (t.goal) write = 'manage_savings_goal';
     else if (t.preferences) write = 'update_financial_preferences';
     else if (t.budget || t.budgets) write = 'set_budget';
     else if (t.balance != null && action) write = 'set_cash_opening';
@@ -96,6 +97,19 @@ async function run(id, owner, provider) {
     const writes = Boolean(write || t.balance != null);
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
+    const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
+    const [year,m] = today.split('-').map(Number);
+    const end = new Date(Date.UTC(year,m,0)).toISOString().slice(0,10);
+    if (t.plan) {
+      const {cashPlans = [], ...book} = after.data;
+      const {cashPlans: old = [], ...previous} = before.data;
+      assert.deepEqual(book,previous);
+      assert.equal(cashPlans.length,old.length+1);
+      const added = cashPlans.filter(p=>!old.some(x=>x.id===p.id));
+      const [direction,amount,date] = t.plan;
+      assert.deepEqual(added.map(p=>[p.direction,p.amount,p.dueDate,p.status]),
+        [[direction,amount,date==='today'?today:end,'planned']]);
+    }
     if (t.goal) {
       const {savingsGoals = [], ...book} = after.data;
       const {savingsGoals: old = [], ...previous} = before.data;
@@ -105,9 +119,7 @@ async function run(id, owner, provider) {
       const {id: goalId,dueDate,...goal} = added[0];
       assert(goalId);
       assert.deepEqual(goal,t.goal);
-      const month = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,7);
-      const [year,m] = month.split('-').map(Number);
-      assert.equal(dueDate,new Date(Date.UTC(year,m,0)).toISOString().slice(0,10));
+      assert.equal(dueDate,end);
     }
     if (t.preferences) assert.deepEqual(after.data,{...before.data,preferences:{...before.data.preferences,...t.preferences}});
     if (t.balance != null) assert.equal(after.data.cashOpening?.amount,t.balance);

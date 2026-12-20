@@ -266,7 +266,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 		}
 		var ready bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM financial_states s
- JOIN spend_index i USING(user_id) WHERE s.user_id=$1 AND i.revision=s.revision AND i.path_version=2)`, owner).Scan(&ready)
+ JOIN spend_index i USING(user_id) WHERE s.user_id=$1 AND i.revision=s.revision AND i.path_version=3)`, owner).Scan(&ready)
 		if err != nil || !ready {
 			tx.Rollback()
 			if err != nil {
@@ -320,7 +320,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	}
 	var limit int64
 	for _, r := range rules {
-		if categoryKey(r.key) == c.key && r.period == c.period {
+		if budgetKey(r.key) == c.key && r.period == c.period {
 			c.key = r.key
 			limit = r.limit
 		}

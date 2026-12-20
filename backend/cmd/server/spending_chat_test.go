@@ -227,16 +227,20 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	}
 	meal := buy("outside-meal", "Ăn uống > Ăn ngoài > Phở", 80000)
 	buy("outside-drink", "Ăn ngoài > Ca cao", 40000)
+	buy("photo-housing", "Nhà ở", 123000)
+	buy("monthly-rent", "Nhà cửa > Thuê nhà", 77000)
+	buy("photo-fun", "Giải trí", 26000)
+	buy("monthly-trip", "Du lịch", 31000)
 	buy("market-food", "Đi chợ", 90000)
 	buy("unknown-drink", "Cacao", 20000)
 	send(token, "record_refund", map[string]any{"transactionId": meal, "requestKey": "meal-return", "amount": 10000})
-	if _, err := a.db.Exec("UPDATE spend_index SET path_version=0 WHERE user_id=$1", owner); err != nil {
+	if _, err := a.db.Exec("UPDATE spend_index SET path_version=2 WHERE user_id=$1", owner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.db.Exec("UPDATE spend_items SET path=NULL WHERE user_id=$1", owner); err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]float64{"Ăn uống": 390000, "Ăn ngoài": 110000, "Ăn tại nhà": 90000, "Ca cao": 60000, "Đồ uống": 230000, "Cafe": 170000, "Phở": 70000, "Ăn ngoài > Đồ uống": 40000, "Ăn nhà > Đồ uống": 0, "Ăn ngoài>Cacao": 40000, "Ăn uống > Ăn ngoài": 110000} {
+	for key, want := range map[string]float64{"Nhà cửa": 200000, "Nhà ở": 200000, "Nhà ở > Thuê nhà": 77000, "Hưởng thụ": 57000, "Hưởng thụ > Vui chơi giải trí": 26000, "Ăn uống": 390000, "Ăn ngoài": 110000, "Ăn tại nhà": 90000, "Ca cao": 60000, "Đồ uống": 230000, "Cafe": 170000, "Phở": 70000, "Ăn ngoài > Đồ uống": 40000, "Ăn nhà > Đồ uống": 0, "Ăn ngoài>Cacao": 40000, "Ăn uống > Ăn ngoài": 110000} {
 		got := send(token, "query_spending", map[string]any{"period": "month", "category": key})
 		if got["expense"] != want {
 			t.Fatalf("%s: %v", key, got)

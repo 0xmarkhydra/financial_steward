@@ -322,11 +322,11 @@ func (a *server) backfillNext(ctx context.Context, cursor string) (string, error
 	var raw []byte
 	var rebuild bool
 	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.revision,s.data,
- (i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 2)
+ (i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 3)
  FROM financial_states s LEFT JOIN spend_index i USING(user_id)
  LEFT JOIN ledger_checkpoint l USING(user_id)
  WHERE s.user_id>$1 AND s.revision>0 AND
- (l.revision IS DISTINCT FROM s.revision OR i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 2)
+ (l.revision IS DISTINCT FROM s.revision OR i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 3)
  ORDER BY s.user_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, cursor).Scan(&user, &revision, &raw, &rebuild)
 	if err == sql.ErrNoRows {
 		return "", nil

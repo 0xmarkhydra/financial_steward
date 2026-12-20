@@ -40,7 +40,7 @@ func TestSpendingLoad(t *testing.T) {
 				a.backfillBooks(ctx)
 				prep := time.Since(start)
 				var ready bool
-				if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM ledger_checkpoint l JOIN spend_index i USING(user_id) WHERE l.user_id=$1 AND l.revision=1 AND i.revision=1 AND i.path_version=2)", owner).Scan(&ready); err != nil || !ready {
+				if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM ledger_checkpoint l JOIN spend_index i USING(user_id) WHERE l.user_id=$1 AND l.revision=1 AND i.revision=1 AND i.path_version=3)", owner).Scan(&ready); err != nil || !ready {
 					t.Fatal("missing checkpoints", err)
 				}
 				start = time.Now()

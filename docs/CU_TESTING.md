@@ -45,3 +45,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 Đọc từng dòng JSON: câu hỏi và kỳ vọng, phản hồi, công cụ, thời gian chat (ms), kết quả, cleanup. Exit khác 0 khi sai hoặc lỗi API. Không chạy lại tự động để che lỗi. Nếu mất mạng hoặc bị ngắt, kiểm tra tài khoản tạm chưa xoá. Không chia sẻ log có dữ liệu riêng.
 
 Agent cần đọc cả câu trả lời: kiểm tra phép tính, giả định, câu hỏi làm rõ, lời khuyên khả thi và đúng ngôn ngữ. Khớp từ khoá không chứng minh tư vấn tốt. Báo riêng lỗi nghiệp vụ, lỗi API và ca chưa chạy. Kiểm thử giao diện và OCR bằng Flutter; kiểm thử máy chủ không gọi AI bên ngoài bằng go test ./... trong backend.
+
+## Nhận diện ảnh trên Mac
+
+Trong thư mục mobile, chạy `flutter test --no-pub test/receipt_vision_test.dart` trên macOS có Swift và Apple Vision. Test vẽ 20 biên lai giả trong bộ nhớ (nền sáng/tối), dùng Vision đọc chữ rồi chuyển vào transferDraft của app. Kiểm tra tiền, ngày, phí, số dư, trạng thái, ngoại tệ, thu/chi, trả góp, mã tham chiếu và lô 10 ảnh. Không truy cập thư viện ảnh. Không kiểm tra quyền Photos, độ tin cậy trên iPhone, phân loại bằng mô hình trên máy hay thao tác xóa ảnh.

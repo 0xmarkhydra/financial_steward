@@ -6,6 +6,8 @@ Node 22+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Khô
 node scripts/cu-chat.mjs --list
 API=https://api-quan-gia.codelocal.cloud
 node scripts/cu-chat.mjs "$API" expense missing flex
+# Vay mới: thiếu thực nhận, thiếu lãi, lưu trước khi chưa rõ lãi
+node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
 

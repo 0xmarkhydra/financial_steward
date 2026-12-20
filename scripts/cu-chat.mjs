@@ -220,7 +220,7 @@ async function run(id, owner, provider) {
       const [record] = added;
       assert(record.id);
       assert.deepEqual(after.data,{...before.data,[key]:[...old,record]});
-      for (const [field,value] of Object.entries(t.savedRecord)) assert.deepEqual(record[field],value,field);
+      for (const [field,value] of Object.entries(t.savedRecord)) assert.deepEqual(field === 'interestFree' ? record[field] ?? false : record[field],value,field);
       if (write !== 'record_debt') assert.equal(record.date,today);
     }
     if (t.dailyRoom != null) {

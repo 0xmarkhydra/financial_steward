@@ -75,7 +75,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 					"amount":    map[string]any{"type": "integer", "minimum": 1},
 					"category":  map[string]string{"type": "string"},
 				}}},
-			map[string]any{"name": "query_balance", "description": "Read the current total cash balance from the ledger, not a wallet, income, net worth or spending allowance.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+			map[string]any{"name": "query_balance", "description": "Terminal answer ONLY for a standalone total cash balance query. Never use for breakdowns, compound questions, income, wallets, net worth or spending allowance.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 			map[string]any{"name": "set_current_balance", "description": "Set total cash only when the user explicitly declares the present total across all wallets and bank accounts. Never a wallet, expense, or remaining debt.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "integer", "minimum": 0}}, "required": []string{"amount"}, "additionalProperties": false}})
 	}
 	if extended && slices.Contains(lookedUp, "pendingBatch") {
@@ -158,7 +158,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				props["sourceRow"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12, "description": "Only for a numbered Dòng nguồn column: copy that row number. Never invent one."}
 			}
 			if name == "record_debt" {
-				tool["description"] = "For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
+				tool["description"] = "For new_cash always include date from the conversation, resolving relative dates like today. For non-card debts ask how principal and interest are repaid before proposing. A recurring date is not evidence of installment or flexible repayment. Never default repaymentType. " + tool["description"].(string)
 				delete(props, "minimumDue")
 				delete(props, "dueDate")
 			}
@@ -601,6 +601,8 @@ func debtTerms(d finance.Data, messages []aiMessage, args map[string]any) string
 	parse:
 		for _, part := range parts {
 			switch strings.TrimSpace(part) {
+			case "lưu trước":
+				continue
 			case "nào có thì trả", "khi nào có thì trả", "lúc nào có thì trả", "có tiền thì trả", "khi nào có tiền thì trả", "bao giờ có tiền thì trả", "có thì trả", "có bao nhiêu trả bấy nhiêu", "trả linh hoạt", "không có hạn cố định":
 				flexible = true
 			case "không có lãi gì cả", "không có lãi", "không tính lãi", "không lãi", "ko có lãi", "ko lãi", "đã bảo không có lãi rồi mà", "miễn lãi", "lãi 0%", "lãi suất 0%", "không lấy lãi":
@@ -752,6 +754,9 @@ func clarifyDebt(args map[string]any, messages []aiMessage) string {
 	case "flexible":
 		if interest > 0 {
 			return "Khoản " + label + ": bạn trả lãi cố định mỗi tháng hay trả linh hoạt?"
+		}
+		if !skip && args["interestExpected"] == nil && (args["apr"] == nil || args["apr"] == float64(0)) {
+			return "Khoản " + label + " trả linh hoạt. Có tính lãi không? Nếu có, cho Cú biết lãi suất và kỳ tính. Nếu chưa rõ, bạn có thể nói “lưu trước”."
 		}
 	default:
 		return "Khoản " + label + ": bạn trả góp cả gốc và lãi, chỉ trả lãi hằng tháng hay trả linh hoạt?"

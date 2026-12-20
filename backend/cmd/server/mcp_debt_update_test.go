@@ -105,7 +105,8 @@ func TestShinhanDebtClarification(t *testing.T) {
 		{`,"repaymentType":"installment","minimum":3000000,"interestExpected":0`, ""},
 		{`,"repaymentType":"installment","minimum":3000000,"apr":13`, ""},
 		{`,"repaymentType":"interest_only","interestExpected":500000`, ""},
-		{`,"repaymentType":"flexible"`, ""},
+		{`,"repaymentType":"flexible"`, "tính lãi"},
+		{`,"repaymentType":"flexible","apr":12`, ""},
 	} {
 		call := aiCall{Name: "record_debt", Arguments: `{"name":"Shinhan","kind":"bank","amount":55000000,"dueDay":15` + tc.fields + "}"}
 		reply, err := a.runAITool(nil, session{}, finance.Empty(), nil, nil, call, nil, "")
@@ -190,6 +191,12 @@ func TestPayWhenAble(t *testing.T) {
 		call := aiCall{Name: "record_debt", Arguments: `{"name":"Anh trai","kind":"personal","amount":100000000,"dueDay":5` + extra + "}"}
 		d := finance.Empty()
 		reply, err := a.runAITool(nil, session{}, d, []aiMessage{{Role: "user", Content: "Nào có thì trả"}}, nil, call, nil, "")
+		if extra == "" {
+			if err != nil || reply.Action != nil || !strings.Contains(reply.Message, "tính lãi") {
+				t.Fatal(err, reply)
+			}
+			reply, err = a.runAITool(nil, session{}, d, []aiMessage{{Role: "user", Content: "Nào có thì trả, lưu trước"}}, nil, call, nil, "")
+		}
 		if err != nil || reply.Action == nil {
 			t.Fatal(err, reply)
 		}

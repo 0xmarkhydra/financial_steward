@@ -191,6 +191,13 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	all := budgets
 	if key != "" {
 		budgets = slices.DeleteFunc(slices.Clone(budgets), func(v finance.Budget) bool { return budgetKey(v.Category) != key })
+		if len(budgets) == 0 && !strings.Contains(key, ">") {
+			for _, b := range all {
+				if strings.HasSuffix(budgetKey(b.Category), " > "+key) {
+					budgets = append(budgets, b)
+				}
+			}
+		}
 	}
 	if len(budgets) == 0 {
 		if key != "" {
@@ -222,11 +229,19 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	}
 	local := now.In(spendZone)
 	days := time.Date(local.Year(), local.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - local.Day() + 1
-	daily := budgetDailyLimits(all, spent, days)
+	caps := budgetDailyLimits(all, spent, 1)
 	card := &financeCard{Version: 1, Type: "budgets", Title: "Ngân sách tháng này", Status: "Còn lại theo nhóm · Đã trừ hoàn tiền", Date: end, Currency: "VND"}
 	for _, v := range budgets {
-		used := spent[budgetKey(v.Category)]
-		card.Rows = append(card.Rows, cardRow{v.Category, v.Limit - float64(used), "Chi ròng " + vnd(float64(used)) + " / " + vnd(v.Limit) + " · " + vnd(daily[budgetKey(v.Category)]) + "/ngày"})
+		k := budgetKey(v.Category)
+		used := float64(spent[k])
+		left := v.Limit - used
+		detail := "Chi ròng " + vnd(used) + " / " + vnd(v.Limit)
+		if caps[k] < left {
+			detail += " · Riêng nhóm còn " + vnd(left) + " nhưng bị giới hạn bởi ngân sách chung"
+			left = caps[k]
+		}
+		detail += " · " + vnd(math.Floor(caps[k]/float64(days))) + "/ngày"
+		card.Rows = append(card.Rows, cardRow{v.Category, left, detail})
 	}
 	slices.SortStableFunc(card.Rows, func(a, b cardRow) int { return cmp.Compare(a.Amount, b.Amount) })
 	if len(card.Rows) > 10 {

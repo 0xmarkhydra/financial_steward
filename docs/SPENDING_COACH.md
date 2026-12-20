@@ -90,3 +90,5 @@ Khi nhiều mục tiêu trong 7 ngày tới cùng cần tiền, Cú báo tổng 
 Ba tháng tiếp theo dùng chi thiết yếu ngoài lịch cộng nghĩa vụ từng tháng theo lịch đã ghi. Không cộng lại mức trả nợ tháng hiện tại. Báo tháng đầu thiếu và số tiền thiếu tại thời điểm đó, tách khỏi tổng thiếu để đủ ba tháng. Nếu đủ cả ba, không suy ra ngày hết tiền. Khi thiếu sao kê hoặc cần đối soát, chỉ báo phần đã biết trước `incompleteFrom`, hỏi theo `question`.
 
 Với khoản vay xác nhận không lãi, có mức trả mỗi tháng nhưng không có bảng trả góp riêng, lịch dự kiến giảm dần gốc sau mỗi kỳ. Ví dụ còn 2,5 triệu, kỳ tháng này còn trả 1,5 triệu: tháng sau chỉ dự tính 1 triệu, các tháng sau nữa không trừ tiếp. Giả định trả đúng lịch, không ghi thanh toán thật. Không suy diễn miễn lãi khi chưa rõ lãi suất.
+
+Thẻ ngân sách hiển thị số còn dùng được theo cả nhóm cha và con. Khi hạn mức chung thấp hơn, chi tiết vẫn nêu số còn riêng của con. Số âm chỉ phản ánh mức vượt của chính nhóm đó. Hỏi tên ngắn khi không có hạn mức riêng trùng tên sẽ trả các nhánh có tên cuối khớp, không gộp tiền giữa các nhánh.

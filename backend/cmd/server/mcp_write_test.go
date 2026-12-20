@@ -632,3 +632,21 @@ func TestCategoryLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyBudgetBatch(t *testing.T) {
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Cafe", Limit: 100000}}
+	row := func(label string, amount float64) any { return map[string]any{"category": label, "amount": amount} }
+	write := func(second any) error {
+		_, err := applyMCPWrite(&d, "set_budget", map[string]any{"requestKey": "budget-test", "budgets": []any{row("Cà phê", 200000), second}}, "id", "2026-12-21")
+		return err
+	}
+	for _, bad := range []any{row("Cafe", 300000), row("Taxi", 0), row("Taxi", 1.5), nil} {
+		if write(bad) == nil || len(d.Budgets) != 1 || d.Budgets[0].Limit != 100000 {
+			t.Fatal(d.Budgets)
+		}
+	}
+	if err := write(row("Taxi", 300000)); err != nil || len(d.Budgets) != 2 || d.Budgets[0].Limit != 200000 || d.Budgets[1].Limit != 300000 {
+		t.Fatal(err, d.Budgets)
+	}
+}

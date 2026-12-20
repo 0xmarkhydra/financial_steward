@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.goal || t.rows || t.balance != null || t.preferences || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -67,7 +67,7 @@ async function run(id, owner, provider) {
     let write;
     if (t.goal) write = 'manage_savings_goal';
     else if (t.preferences) write = 'update_financial_preferences';
-    else if (t.budget) write = 'set_budget';
+    else if (t.budget || t.budgets) write = 'set_budget';
     else if (t.balance != null && action) write = 'set_cash_opening';
     else if (t.rows) write = t.rows.length===1 ? 'record_transaction' : 'record_transactions';
     if (write) {
@@ -76,6 +76,13 @@ async function run(id, owner, provider) {
       const result = await request('ai/confirm',payload);
       assert.equal(result.saved,true);
       reply = result.debtReceipt ?? message;
+      if (t.budgets) {
+        for (const [category,limit] of t.budgets) {
+          const line = category+' · '+limit.toLocaleString('vi-VN')+' ₫';
+          assert(action.preview?.includes(line),'missing preview: '+line);
+          assert(result.debtReceipt?.includes(line),'missing receipt: '+line);
+        }
+      }
       if (t.warning) {
         log({id,preview:action.preview,receipt:result.debtReceipt});
         assert(action.preview?.some(line=>line.includes(t.warning)),'missing preview warning');
@@ -104,7 +111,13 @@ async function run(id, owner, provider) {
     }
     if (t.preferences) assert.deepEqual(after.data,{...before.data,preferences:{...before.data.preferences,...t.preferences}});
     if (t.balance != null) assert.equal(after.data.cashOpening?.amount,t.balance);
-    if (t.budget) assert(after.data.budgets.some(b=>b.category===t.budget[0] && b.limit===t.budget[1]),'budget missing');
+    if (t.budget || t.budgets) {
+      const expected = new Map(before.data.budgets.map(b=>[b.category,b.limit]));
+      for (const [key,value] of t.budgets ?? [t.budget]) expected.set(key,value);
+      assert.equal(after.data.budgets.length,expected.size);
+      assert.deepEqual(new Map(after.data.budgets.map(b=>[b.category,b.limit])),expected);
+      assert.deepEqual({...after.data,budgets:before.data.budgets},before.data);
+    }
     if (t.rows) {
       const old = before.data.transactions;
       const added = after.data.transactions.filter(x=>!old.some(y=>y.id===x.id));

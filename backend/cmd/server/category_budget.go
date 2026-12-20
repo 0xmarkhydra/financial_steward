@@ -231,3 +231,15 @@ func budgetCrossing(b finance.Budget, before, after float64) (cardRow, bool) {
 	}
 	return row, true
 }
+
+func budgetLines(record any) []string {
+	rows, ok := record.([]finance.Budget)
+	if !ok {
+		rows = []finance.Budget{record.(finance.Budget)}
+	}
+	var lines []string
+	for _, row := range rows {
+		lines = append(lines, row.Category+" · "+vnd(row.Limit))
+	}
+	return lines
+}

@@ -91,7 +91,12 @@ func mcpExtraTools() []any {
 	add("edit_category", "Rename or move a category. Use full paths for name and newName. Include descendants only if explicitly requested with includeChildren=true. First call confirmed=false; show preview and wait for confirmation, then repeat with confirmed=true, same requestKey, previewToken and previewRevision.", map[string]any{"kind": enum("income", "expense"), "name": str, "newName": str, "includeChildren": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "previewToken": str, "previewRevision": integer}, []string{"kind", "name", "newName", "confirmed"}, true)
 	add("create_category", "Create an income or expense category without a transaction. Supply the full path in name, e.g. Đi lại > Taxi/thuê xe > Đi công tác. Preview with confirmed=false. Show it and wait for confirmation, then repeat with confirmed=true, the same requestKey, previewToken and previewRevision.", map[string]any{"kind": enum("income", "expense"), "name": str, "confirmed": map[string]any{"type": "boolean"}, "previewToken": str, "previewRevision": integer}, []string{"kind", "name", "confirmed"}, true)
 	add("manage_category", "Create or change one exact income or expense category, including linked refunds. For create put the new full path in fromCategory only, without a transaction. No implicit descendants. Use rename_branch only to explicitly move an entire custom subtree. First call with confirmed=false for preview. Show it and wait for explicit confirmation, then repeat with confirmed=true and both previewRevision and previewToken from the response, reusing requestKey. Rename requires unused target; merge requires existing target. Archive prevents new entries but preserves history.", map[string]any{"operation": enum("create", "rename", "rename_branch", "merge", "archive", "restore"), "kind": enum("expense", "income"), "fromCategory": str, "toCategory": str, "confirmed": map[string]any{"type": "boolean"}, "previewRevision": integer, "previewToken": str}, []string{"operation", "kind", "fromCategory", "confirmed"}, true)
-	add("set_budget", "Set or update monthly category budget.", map[string]any{"category": str, "amount": money}, []string{"category", "amount"}, true)
+	add("set_budget", "Set monthly spending caps on explicit request only. For one use category and amount. For 2–12 use only budgets with every requested category and amount, never split into separate calls. Ask about missing values before submitting.", map[string]any{
+		"category": str, "amount": money,
+		"budgets": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": map[string]any{
+			"type": "object", "additionalProperties": false, "properties": map[string]any{"category": str, "amount": money}, "required": []string{"category", "amount"},
+		}},
+	}, []string{}, true)
 	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
 	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "anchorRound": integer, "monthlyDays": map[string]any{"type": "array", "items": integer, "minItems": 1, "maxItems": 28}, "status": enum("draft", "active"), "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle"}, true)
 	add("activate_phuong_group", "Complete a draft with confirmed anchor date, anchor round and total rounds. Optional legacyPlanLinks atomically supersede exact matching manual plans before activation. No cash movement.", map[string]any{"groupId": str, "startDate": date, "anchorRound": integer, "rounds": integer, "legacyPlanLinks": map[string]any{"type": "array", "minItems": 1, "maxItems": 520, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"planId": str, "round": integer, "shareIndex": integer}, "required": []string{"planId", "round"}}}}, []string{"groupId", "startDate", "anchorRound", "rounds"}, true)
@@ -169,6 +174,21 @@ func validateExtra(name string, args map[string]any) error {
 					}
 				}
 			case "array":
+				if k == "budgets" {
+					rows, ok := v.([]any)
+					if !ok || len(rows) < 2 || len(rows) > 12 || len(args) != 2 {
+						return fmt.Errorf("budget: Mỗi lần đặt từ 2 đến 12 hạn mức riêng nhé.")
+					}
+					for _, row := range rows {
+						item, _ := row.(map[string]any)
+						n, _ := item["amount"].(float64)
+						label, _ := item["category"].(string)
+						if len(item) != 2 || label == "" || n <= 0 || n > 9e15 || n != float64(int64(n)) {
+							return fmt.Errorf("budget: Bạn cho Cú tên và hạn mức dương cho từng nhóm nhé.")
+						}
+					}
+					break
+				}
 				if k == "shares" {
 					rows, ok := v.([]any)
 					if !ok || len(rows) < 1 || len(rows) > 12 {
@@ -803,27 +823,48 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	case "manage_category":
 		return changeCategory(d, args, recordID)
 	case "set_budget":
-		v := finance.Budget{Category: s("category"), Limit: amount}
-		key, valid := spendFilterKey(v.Category)
-		if !valid || amount <= 0 {
-			return nil, fmt.Errorf("budget: Nhập danh mục và hạn mức tháng lớn hơn 0.")
+		rows, batch := args["budgets"].([]any)
+		if !batch {
+			rows = []any{args}
 		}
-		found := -1
-		for i, old := range d.Budgets {
-			if budgetKey(old.Category) == key {
-				if found >= 0 {
-					return nil, fmt.Errorf("budget: Có nhiều ngân sách cùng nhóm. Hãy sửa từng mục trong Ngân sách.")
-				}
-				found = i
+		limits := slices.Clone(d.Budgets)
+		changes := make([]finance.Budget, 0, len(rows))
+		seen := map[string]bool{}
+		for _, row := range rows {
+			item := row.(map[string]any)
+			label, _ := item["category"].(string)
+			n, _ := item["amount"].(float64)
+			v := finance.Budget{Category: strings.TrimSpace(label), Limit: n}
+			key, valid := spendFilterKey(v.Category)
+			if !valid || n <= 0 {
+				return nil, fmt.Errorf("budget: Nhập danh mục và hạn mức tháng lớn hơn 0.")
 			}
+			if seen[key] {
+				return nil, fmt.Errorf("budget: Nhóm %s xuất hiện hai lần. Bạn muốn dùng hạn mức nào?", v.Category)
+			}
+			seen[key] = true
+			found := -1
+			for i, old := range limits {
+				if budgetKey(old.Category) == key {
+					if found >= 0 {
+						return nil, fmt.Errorf("budget: Có nhiều ngân sách cùng nhóm. Hãy sửa từng mục trong Ngân sách.")
+					}
+					found = i
+				}
+			}
+			if found >= 0 {
+				v.Category = limits[found].Category
+				limits[found] = v
+			} else {
+				limits = append(limits, v)
+			}
+			changes = append(changes, v)
 		}
-		if found >= 0 {
-			v.Category = d.Budgets[found].Category
-			d.Budgets[found] = v
-		} else {
-			d.Budgets = append(d.Budgets, v)
+		d.Budgets = limits
+		output = changes[0]
+		if batch {
+			output = changes
 		}
-		output = v
 	case "record_phuong_entry":
 		v := finance.PhuongEntry{Wallet: s("wallet"), ID: recordID, GroupID: s("groupId"), Round: int(n("round")), Kind: s("kind"), Amount: amount, Date: date, Note: s("note"), ShareIndex: int(n("shareIndex")), WithheldContribution: n("withheldContribution"), CoversRound: args["coversRound"] == true}
 		if _, ok := args["postPayoutIncrement"]; ok {
@@ -1736,8 +1777,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	}
 	switch name {
 	case "set_budget":
-		v := record.(finance.Budget)
-		result["debtReceipt"] = strings.TrimSpace("Đã đặt ngân sách " + v.Category + " · " + vnd(v.Limit) + "/tháng\n" + budgetPlanWarning(next))
+		result["debtReceipt"] = strings.TrimSpace("Đã đặt ngân sách tháng\n" + strings.Join(budgetLines(record), "\n") + "\n" + budgetPlanWarning(next))
 	case "manage_savings_goal":
 		g := record.(finance.SavingsGoal)
 		if args["operation"] == "delete" {

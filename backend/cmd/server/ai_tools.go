@@ -1077,9 +1077,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{Message: question}, nil
 		}
 		before := d
-		if call.Name == "set_budget" {
-			d.Budgets = slices.Clone(d.Budgets)
-		}
+
 		if call.Name == "correct_transaction" {
 			d.Transactions = slices.Clone(d.Transactions)
 		}
@@ -1111,6 +1109,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return aiProposal{}, err
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if call.Name == "set_budget" && args["budgets"] != nil {
+			action.Preview = budgetLines(record)
+		}
 		if call.Name == "set_budget" || call.Name == "update_financial_preferences" && args["monthlyIncome"] != nil {
 			if warning := budgetPlanWarning(d); warning != "" {
 				action.Preview = append(action.Preview, warning)

@@ -217,11 +217,28 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 		}
 		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", available, note})
 		if total > available {
-			c.Status = "Có nguy cơ trễ · " + due.Format("02/01")
-			if len(upcoming) > 1 {
-				c.Status = "Có nguy cơ trễ · 7 ngày tới"
+			c.Detail = "Tính chung, còn thiếu " + vnd(total-available) + " nếu chỉ dùng tiền có thể chi hiện tại. "
+			// Group equal deadlines: order in the book is not a user preference.
+			var needed float64
+			for i, g := range upcoming {
+				needed += g.Target - g.Saved
+				if needed <= available || i+1 < len(upcoming) && upcoming[i+1].DueDate == g.DueDate {
+					continue
+				}
+				date := g.DueDate[8:] + "/" + g.DueDate[5:7]
+				c.Status = "Có nguy cơ trễ · " + date
+				if len(upcoming) > 1 {
+					c.Detail += "Nếu ưu tiên hạn gần, "
+					if i > 0 && upcoming[i-1].DueDate == g.DueDate {
+						c.Detail += "chưa đủ tiền cho tất cả mục tiêu cùng hạn " + date + ". Bạn muốn ưu tiên mục tiêu nào?"
+					} else {
+						c.Detail += g.Name + " là mục tiêu đầu tiên thiếu tiền (" + vnd(needed-available) + "). Bạn muốn đổi thứ tự ưu tiên không?"
+					}
+				} else {
+					c.Detail += "Bạn muốn giảm số tiền hay dời hạn?"
+				}
+				break
 			}
-			c.Detail = "Nếu chỉ dùng tiền có thể chi hiện tại, còn thiếu " + vnd(total-available) + ". Bạn muốn điều chỉnh mục tiêu nào?"
 		} else {
 			c.Detail = "Bạn đã dành thêm cho " + first.Name + " chưa?"
 		}

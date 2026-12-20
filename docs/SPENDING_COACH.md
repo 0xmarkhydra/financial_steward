@@ -80,3 +80,5 @@ Khi nhắc mục tiêu trong 7 ngày qua ranh giới tháng, trừ thêm các kh
 ## So sánh cùng kỳ tháng trước
 
 `analyze_spending_behavior.monthComparison` so chi ròng từ ngày 1 đến cùng ngày của hai tháng, theo lịch Việt Nam. Nếu tháng trước ngắn hơn, cả hai kỳ dừng ở ngày cuối của tháng ngắn hơn. Phí chuyển tiền được tính vào chi, khoản hoàn trừ theo ngày nhận. Mức tăng của nhóm cha tính cả các nhóm con; có thể lớn hơn mức tăng chung nếu nhóm khác giảm. Thiếu dữ liệu một kỳ thì hỏi lại. Ví dụ: “Tháng này mình tiêu nhiều hơn tháng trước bao nhiêu?”.
+
+Khi nhiều mục tiêu trong 7 ngày tới cùng cần tiền, Cú báo tổng thiếu và mốc đầu tiên không đủ tiền nếu ưu tiên hạn gần. Các mục tiêu trùng hạn được xét chung, hỏi người dùng chọn thứ tự thay vì tự ưu tiên theo thứ tự nhập. Không tự chuyển tiền.

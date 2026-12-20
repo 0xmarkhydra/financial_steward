@@ -311,6 +311,13 @@ func TestSavingsNotice(t *testing.T) {
 	if c == nil || c.Date != "2026-12-31" || !strings.Contains(c.Title, "Xe") || len(c.Rows) != 3 || c.Rows[1].Amount != 6e6 || c.Rows[2].Amount != 5e6 || !strings.Contains(c.Detail, "1.000.000") {
 		t.Fatal(c)
 	}
+	if c.Status != "Có nguy cơ trễ · 07/01" || !strings.Contains(c.Detail, "Du lịch là mục tiêu đầu tiên") {
+		t.Fatal(c)
+	}
+	d.SavingsGoals[1].DueDate = "2026-12-31"
+	if tied := savingsNotice(d, now); !strings.Contains(tied.Detail, "cùng hạn 31/12") || strings.Contains(tied.Detail, "đầu tiên") {
+		t.Fatal(tied)
+	}
 	d.SavingsGoals = d.SavingsGoals[:1]
 	if savingsNotice(d, now) != nil {
 		t.Fatal("completed")

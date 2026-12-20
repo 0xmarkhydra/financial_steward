@@ -8,6 +8,33 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Dự báo trưa theo chi ròng, không ngoại suy hóa đơn đơn lẻ', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    b.data['budgets'] = [
+      {'category':'Nhà cửa','limit':5000000},
+      {'category':'Ăn uống','limit':2500000},
+    ];
+    final rows = <J>[
+      {'type':'expense','date':'2028-02-01','amount':3000000,'category':'Thuê nhà'},
+      for (final day in ['01','02','07','20'])
+        {'type':'expense','date':'2028-02-$day','amount':400000,'category':'Ăn sáng'},
+      {'type':'income','date':'2028-02-07','amount':200000,'category':'Ăn sáng','refundOf':'abc'},
+    ];
+    b.data['transactions'] = rows;
+    String? at(int day, int hour) => b.checkIn(DateTime.utc(2028,2,day,hour));
+    expect(at(6,13), isNot(contains('vượt')));
+    expect(at(10,9), isNot(contains('vượt')));
+    final prompt = at(10,13);
+    expect(prompt, contains('Ăn uống'));
+    expect(prompt, contains(money(400000)));
+    expect(prompt, contains(money(1500000)));
+    expect(at(10,19), isNot(contains('vượt')));
+    rows[3]['date'] = '2028-02-02';
+    expect(at(10,13), isNot(contains('vượt')));
+    rows.add({'type':'expense','date':'2028-02-09','amount':2200000,'category':'Ăn trưa'});
+    expect(at(10,13), contains(money(700000)));
+  });
   test('Giao thừa: nhắc đúng phần còn thiếu của kỳ tháng 1, không nhắc khi đã đủ', () {
     final b = Book();
     addTearDown(b.dispose);

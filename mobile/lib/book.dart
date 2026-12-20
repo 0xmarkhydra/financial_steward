@@ -1570,13 +1570,49 @@ class Book {
         e.day.startsWith(date.substring(0, 7)) && e.day.compareTo(date) <= 0);
     final spent = total(expenses.where((e) => e.day == date).map((e) => e.spent));
     if (now.hour < 18) {
-      for (final budget in items('budgets')) {
-        final limit = numOf(budget['limit']);
-        final used = total(expenses.where((e) => inCategory(e.spendingCategory, budget['category'])).map((e) => e.spent));
-        if (limit > 0 && used >= limit * .8) {
-          return 'Tháng này, ${budget['category']} đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
+      // One afternoon slot, after savings reminders. Mirror the server's net pace.
+      final lastDay = DateTime.utc(now.year, now.month + 1, 0).day;
+      final forecast = now.hour >= 12 && now.day >= 7 && now.day < lastDay;
+      final budgets = items('budgets');
+      final daily = <String, Map<String, int>>{};
+      for (final e in expenses) {
+        if (budgets.isEmpty) break;
+        if (e.spendingCategory == null) continue;
+        final path = spendingPath(e.spendingCategory!);
+        void add(String key) {
+          final days = daily[key] ??= {};
+          days[e.day] = (days[e.day] ?? 0) + e.spent;
+        }
+        for (var i = 0; i < path.length; i++) {
+          add(path[i]);
+          if (i > 0) add(path.take(i + 1).join(' > '));
         }
       }
+      String? warning;
+      var priority = (0, 0);
+      for (final budget in budgets) {
+        final limit = numOf(budget['limit']);
+        final label = budget['category'] as String;
+        final path = spendingPath(label);
+        final days = daily[label.contains('>') ? path.join(' > ') : path.last];
+        if (limit <= 0 || days == null) continue;
+        final used = total(days.values);
+        final remaining = limit - used;
+        final excess = forecast && days.values.where((n) => n > 0).length >= 3
+            ? (used * lastDay / now.day).round() - limit : 0;
+        final rank = remaining <= 0 ? 3 : excess > 0 ? 2 : used >= limit * .8 ? 1 : 0;
+        final impact = remaining <= 0 ? -remaining : excess;
+        if (rank == 0 || rank < priority.$1 || rank == priority.$1 && impact <= priority.$2) continue;
+        priority = (rank, impact);
+        if (remaining < 0) {
+          warning = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
+        } else if (remaining > 0 && excess > 0) {
+          warning = '$label còn ${money(remaining)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
+        } else {
+          warning = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
+        }
+      }
+      if (warning != null) return warning;
       return now.hour < 12
           ? 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?'
           : spent == 0 ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?' : null;

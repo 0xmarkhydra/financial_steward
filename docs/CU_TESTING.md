@@ -27,6 +27,7 @@ JSON
 
 Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau bằng lịch sử và conversationId. Mặc định các ca dùng chung sổ và trí nhớ. Đặt `"fresh":true` ở lượt đầu để chạy ca đó sau nhóm chung bằng tài khoản riêng, ví dụ `life` (lập ngân sách, đổi lương, sửa hạn mức, bù thiếu hụt) và `unclearHome` (hỏi phạm vi danh mục trước khi lưu). Kiểm tra cleanup cho từng tài khoản. Chuyển lỗi đã ẩn danh thành ca cố định trong scripts/cu-cases.json.
 
+- checkIn: câu hỏi chủ động của app ngay trước tin nhắn ngắn của người dùng. Kiểm tra phản hồi đúng nhóm, đúng số và không tự ghi khi chỉ trả lời có/không.
 - photos: mỗi dòng là [số tiền, danh mục, ngày YYYY-MM-DD tùy chọn]; mặc định hôm nay theo giờ Việt Nam. Dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.

@@ -104,6 +104,7 @@ async function run(id, owner, provider) {
       messages.splice(0,2);
     const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
       conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
+      ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
     const {message,action} = r.proposal;
     const tool = action?.name ?? null;

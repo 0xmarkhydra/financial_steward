@@ -163,6 +163,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	flexibleSpent := 0.0
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
+	keptThisMonth := make(map[string]float64)
 	currentSum := make(map[string]float64)
 	byDay := map[string]map[string]int64{}
 	historyCount := make(map[string]bool)
@@ -199,6 +200,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			} else {
 				flexibleSpent += t.Spending() // conservative for unclassified purchases
 				currentSum[labels[t.Category]] += t.Spending()
+				if t.RefundOf == "" {
+					keptThisMonth[labels[t.Category]] += t.Amount - refunds[t.ID]
+				}
 			}
 			if t.Trigger == "impulse" || t.Trigger == "promotion" || t.Trigger == "emotion" {
 				impulseSpent += t.Spending()
@@ -207,7 +211,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		if historical && t.RefundOf == "" {
 			historyCount[ym] = true
 			if t.Need != "essential" {
-				historySum[labels[t.Category]] += t.Amount - refunds[t.ID]
+				if kept := t.Amount - refunds[t.ID]; kept > 0 {
+					historySum[labels[t.Category]] += kept
+				}
 			}
 		}
 	}
@@ -274,8 +280,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		daily = &n
 	}
 	source := "completedMonths"
-	if len(historyCount) == 0 {
-		historySum = currentSum
+	sampleMonths := len(historyCount)
+	if len(historySum) == 0 {
+		sampleMonths = 0
+		historySum = keptThisMonth
 		source = "currentMonthToDate"
 	}
 	spent, activeDays := map[string]int64{}, map[string]int{}
@@ -379,12 +387,12 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		target := 0.0
 		if allHistorical > 0 && income > 0 {
 			// A single coffee in a new book must not absorb the entire monthly budget.
-			observed := value / float64(max(1, len(historyCount)))
+			observed := value / float64(max(1, sampleMonths))
 			target = math.Floor(min(observed, flexibleCap*value/allHistorical)/10000) * 10000
 		}
 		avg := 0.0
-		if len(historyCount) > 0 {
-			avg = math.Round(value / float64(len(historyCount)))
+		if sampleMonths > 0 {
+			avg = math.Round(value / float64(sampleMonths))
 		}
 		top = append(top, category{Name: name, HistoricalMonthlyAverage: avg, SpentThisMonth: currentSum[name], SuggestedMonthlyLimit: target})
 	}

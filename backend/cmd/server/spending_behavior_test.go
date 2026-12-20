@@ -518,3 +518,21 @@ func TestCoachAliasesStayWithinBranch(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 }
+
+func TestCoachFallbackAfterFullRefund(t *testing.T) {
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Transactions = []finance.Transaction{
+		{ID: "rent", Type: "expense", Category: "Nhà", Need: "essential", Amount: 3e6, Date: "2026-10-01"},
+		{ID: "old", Type: "expense", Category: "Cafe", Amount: 100000, Date: "2026-11-01"},
+		{RefundOf: "old", Type: "income", Category: "Cafe", Amount: 100000, Date: "2026-12-01"},
+		{ID: "new", Type: "expense", Category: "Cafe", Amount: 65000, Date: "2026-12-02"},
+		{RefundOf: "new", Type: "income", Category: "Cafe", Amount: 10000, Date: "2026-12-03"},
+	}
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	raw, _ := json.Marshal(r["categorySuggestions"])
+	if r["suggestionSource"] != "currentMonthToDate" || r["completeMonthsWithHistory"] != 2 || string(raw) != `[{"category":"Cafe","historicalMonthlyAverage":0,"spentThisMonth":-45000,"suggestedMonthlyLimit":50000}]` {
+		t.Fatal(r)
+	}
+}

@@ -465,7 +465,7 @@ func TestFullTransactionSearch(t *testing.T) {
 			t.Fatal(q, got)
 		}
 	}
-	for _, bad := range []map[string]any{{"kind": "transaction", "fromDate": "2026-02-29"}, {"kind": "transaction", "fromDate": "2026-03-01", "toDate": "2026-02-28"}, {"kind": "debt", "query": "name"}, {"kind": "transaction", "limit": float64(0)}, {"kind": "transaction", "limit": float64(26)}, {"kind": "transaction", "owner": "other"}} {
+	for _, bad := range []map[string]any{{"kind": "transaction", "fromDate": "2026-02-29"}, {"kind": "transaction", "fromDate": "2026-03-01", "toDate": "2026-02-28"}, {"kind": "debt", "query": "name", "amount": float64(1)}, {"kind": "transaction", "limit": float64(0)}, {"kind": "transaction", "limit": float64(26)}, {"kind": "transaction", "owner": "other"}} {
 		if validateExtra(tool, bad) == nil {
 			t.Fatal("accepted", bad)
 		}
@@ -682,6 +682,24 @@ func TestPartialCashPlan(t *testing.T) {
 		r := calculateRoom(d, time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone))
 		if direction == "in" && (*r.Cash != 25e6 || *r.Forecast != 35e6) || direction == "out" && (*r.Cash != 15e6 || *r.Forecast != 5e6) {
 			t.Fatal(r)
+		}
+	}
+}
+
+func TestLoanNameSearch(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "d1", Name: "Cũ"}, {ID: "d2", Name: "Mới", Lender: "Anh Bình"}}
+	d.Receivables = []finance.Receivable{{ID: "l1", Borrower: "Nam"}, {ID: "l2", Borrower: "Bình"}}
+	for kind, id := range map[string]string{"debt": "d2", "receivable": "l2"} {
+		args := map[string]any{"kind": kind, "query": "binh"}
+		if err := validateExtra("list_financial_records", args); err != nil {
+			t.Fatal(err)
+		}
+		result, err := readMCPRecords(d, "list_financial_records", args)
+		seen := map[string]string{}
+		agentRecords(result, seen)
+		if _, ok := seen[id]; err != nil || !ok || len(seen) != 1 {
+			t.Fatal(err, seen)
 		}
 	}
 }

@@ -61,7 +61,7 @@ func mcpExtraTools() []any {
 		}
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
-	add("list_financial_records", "List recorded data. Use kind=category for defaults (standard expense, income and debt groups), personal (configured categories) and records (historical labels including archived and unused). List defaults and personal, not historical descriptions. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. If requiresReconciliation, ask about payoff or a revised schedule before quoting totals. Only canReplaceExpiredPlan permits update_debt with replaceExpiredPlan=true. For kind=cash_plan, optionally filter by query (part of title, accent-insensitive), amount (exact scheduled amount, not a partial payment), inclusive fromDate/toDate on due date, direction (expense for out, income for in). Check status and ask if several plans match. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
+	add("list_financial_records", "List recorded data. For debt or receivable the only optional filter is query (short name of lender, debt or borrower, accent-insensitive). Never filter these by payment amount or date. Use kind=category for defaults (standard expense, income and debt groups), personal (configured categories) and records (historical labels including archived and unused). List defaults and personal, not historical descriptions. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. If requiresReconciliation, ask about payoff or a revised schedule before quoting totals. Only canReplaceExpiredPlan permits update_debt with replaceExpiredPlan=true. For kind=cash_plan, optionally filter by query (part of title, accent-insensitive), amount (exact scheduled amount, not a partial payment), inclusive fromDate/toDate on due date, direction (expense for out, income for in). Check status and ask if several plans match. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
 		"kind":     enum("wallet", "debt", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget", "category"),
 		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
 		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
@@ -309,6 +309,10 @@ func validateExtra(name string, args map[string]any) error {
 			if args["kind"] == "cash_plan" {
 				if args["wallet"] != nil || args["afterId"] != nil || limited || args["direction"] == "refund" {
 					return fmt.Errorf("invalid cash plan filters")
+				}
+			} else if args["kind"] == "debt" || args["kind"] == "receivable" {
+				if len(args) != 2 || args["query"] == nil {
+					return fmt.Errorf("only query can filter loans")
 				}
 			} else if args["kind"] != "transaction" {
 				return fmt.Errorf("invalid transaction filters")
@@ -1993,6 +1997,8 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		return nil, fmt.Errorf("debt not found")
 	}
 	var records any
+	needle, _ := args["query"].(string)
+	needle = searchText(needle)
 	switch args["kind"] {
 	case "debt":
 		asOf := time.Now().In(spendZone)
@@ -2007,10 +2013,14 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 			RateNote string `json:"planRateNote,omitempty"`
 			Schedule string `json:"scheduleSummary,omitempty"`
 		}
-		rows := make([]listedDebt, len(d.Debts))
+		rows := make([]listedDebt, 0, len(d.Debts))
 		paid := paymentsByDebt(d.Payments)
-		for i, v := range d.Debts {
-			rows[i].Debt = v
+		for _, v := range d.Debts {
+			if needle != "" && !strings.Contains(searchText(v.Name), needle) && !strings.Contains(searchText(v.Lender), needle) {
+				continue
+			}
+			i := len(rows)
+			rows = append(rows, listedDebt{Debt: v})
 			rows[i].paymentTotals = paid[v.ID]
 			if !expiredPlan(v, asOf) {
 				rows[i].planBalance = remainingPlan(v, paid[v.ID])
@@ -2040,6 +2050,9 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		today := time.Now().In(spendZone).Format(time.DateOnly)
 		rows := make([]listedLoan, 0, len(d.Receivables))
 		for _, l := range d.Receivables {
+			if needle != "" && !strings.Contains(searchText(l.Borrower), needle) {
+				continue
+			}
 			rows = append(rows, listedLoan{l, loanProgress(l, today), today})
 		}
 		records = rows

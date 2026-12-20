@@ -9,7 +9,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.rows || t.balance != null || t.preferences || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.goal || t.rows || t.balance != null || t.preferences || t.budget || t.tool), id);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -64,7 +64,8 @@ async function run(id, owner, provider) {
         assert.equal(r.report.rows?.find(row=>row.label===label)?.amount,amount,label);
     }
     let write;
-    if (t.preferences) write = 'update_financial_preferences';
+    if (t.goal) write = 'manage_savings_goal';
+    else if (t.preferences) write = 'update_financial_preferences';
     else if (t.budget) write = 'set_budget';
     else if (t.balance != null && action) write = 'set_cash_opening';
     else if (t.rows) write = t.rows.length===1 ? 'record_transaction' : 'record_transactions';
@@ -78,6 +79,19 @@ async function run(id, owner, provider) {
     const writes = Boolean(write || t.balance != null);
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
+    if (t.goal) {
+      const {savingsGoals = [], ...book} = after.data;
+      const {savingsGoals: old = [], ...previous} = before.data;
+      assert.deepEqual(book,previous);
+      const added = savingsGoals.filter(g=>!old.some(x=>x.id===g.id));
+      assert.equal(added.length,1);
+      const {id: goalId,dueDate,...goal} = added[0];
+      assert(goalId);
+      assert.deepEqual(goal,t.goal);
+      const month = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,7);
+      const [year,m] = month.split('-').map(Number);
+      assert.equal(dueDate,new Date(Date.UTC(year,m,0)).toISOString().slice(0,10));
+    }
     if (t.preferences) assert.deepEqual(after.data,{...before.data,preferences:{...before.data.preferences,...t.preferences}});
     if (t.balance != null) assert.equal(after.data.cashOpening?.amount,t.balance);
     if (t.budget) assert(after.data.budgets.some(b=>b.category===t.budget[0] && b.limit===t.budget[1]),'budget missing');

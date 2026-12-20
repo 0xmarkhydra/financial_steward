@@ -76,9 +76,38 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		dayLimit = 0
 	}
 	room := calculateRoom(d, now)
-	var daily *float64
+	// Only the unsaved portion is planned; calculateRoom already protects saved cash.
+	var goalPlan float64
+	var overdue, undated int
+	start, _ := time.Parse(time.DateOnly, today)
+	for _, g := range d.SavingsGoals {
+		left := g.Target - g.Saved
+		if left <= 0 {
+			continue
+		}
+		if g.DueDate == "" {
+			undated++
+			continue
+		}
+		end, err := time.Parse(time.DateOnly, g.DueDate)
+		if err != nil || end.Before(start) {
+			overdue++
+			continue
+		}
+		days := 1 + int((end.Unix()-start.Unix())/86400)
+		if days <= daysLeft {
+			goalPlan += left
+		} else {
+			goalPlan += math.Ceil(left * float64(daysLeft) / float64(days))
+		}
+	}
+	var daily, afterGoals, gap *float64
 	if room.Spendable != nil && income > 0 {
-		n := math.Floor(min(remaining, *room.Spendable) / float64(daysLeft))
+		available := min(remaining, *room.Spendable)
+		n := math.Floor(available / float64(daysLeft))
+		after := math.Floor(max(0, available-goalPlan) / float64(daysLeft))
+		short := max(0, goalPlan-available)
+		afterGoals, gap = &after, &short
 		daily = &n
 	}
 	source := "completedMonths"
@@ -149,6 +178,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		"expenseTransactions": expenses, "completeMonthsWithHistory": len(historyCount),
 		"categorySuggestions": top, "suggestionSource": source,
 		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
+		"savingsNeededThroughMonthEnd": goalPlan, "dailyLimitAfterDatedGoals": afterGoals,
+		"savingsPlanGap": gap, "overdueGoals": overdue, "undatedGoals": undated,
 		"monthlyPlanShortfall": max(0, reserve+essentials+minimumDebt+phuongDue-income),
 		"flexibleOverspend":    max(0, flexibleSpent+excessEssentials-flexibleCap),
 		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",

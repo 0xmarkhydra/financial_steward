@@ -30,3 +30,9 @@
 ## Nhắc ngay trên biên nhận
 
 Khi chi ròng của nhóm tăng qua 80%, chạm 100% hoặc vượt hạn mức tháng, biên nhận báo số còn lại, mức đã dùng hết hoặc phần vượt. Một lô vượt nhiều mốc chỉ báo mốc cao nhất của từng nhóm. Không nhắc lại khi vẫn ở cùng khoảng. Nếu hoàn tiền kéo nhóm xuống dưới ngưỡng, lần chi vượt lại có thể phát cảnh báo mới. Quy tắc nhắc tháng do người dùng tạo với cùng nhóm và mức được ưu tiên thay thông báo tự động. Đây là phản hồi trong ứng dụng, không gửi thông báo ngoài màn hình khóa.
+
+## Chi linh hoạt khi đang tiết kiệm
+
+Trong `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần còn phải góp của các mục tiêu có hạn từ hôm nay. Hạn trong tháng: tính toàn bộ phần thiếu. Hạn xa hơn: phân bổ đều theo ngày đến hạn, làm tròn lên từng mục tiêu cho phần tháng này. Không tính lại phần đã dành. Mục tiêu quá hạn hoặc chưa có hạn được đếm riêng.
+
+`dailyLimitAfterDatedGoals` là mức chi linh hoạt mỗi ngày nếu ưu tiên tiến độ trên. `savingsPlanGap` là phần góp vượt khả năng theo tiền hiện có và kế hoạch. Cả hai để trống nếu thiếu thu nhập, số dư hoặc chưa đối soát nghĩa vụ. Đây là phương án tư vấn, không tự ghi khoản góp hay bảo đảm tiền về đúng hạn.

@@ -102,3 +102,31 @@ func TestRecurringBudgetResetsAndIncludesChildren(t *testing.T) {
 		}
 	}
 }
+
+func TestDailyLimitAfterDatedGoals(t *testing.T) {
+	now := time.Date(2026, 12, 30, 20, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 12e6
+	d.SavingsGoals = []finance.SavingsGoal{
+		{Target: 3e6, Saved: 2e6, DueDate: "2026-12-30"},
+		{Target: 4e6, DueDate: "2027-01-02"},
+		{Target: 1e6, DueDate: "2026-12-29"},
+		{Target: 1e6},
+		{Target: 1e6, Saved: 1e6, DueDate: "2026-12-31"},
+	}
+	report := func() map[string]any { return spendingBehaviorMCP(d, now, 0).(map[string]any) }
+	r := report()
+	if r["savingsNeededThroughMonthEnd"] != 3e6 || r["overdueGoals"] != 1 || r["undatedGoals"] != 1 || r["dailyLimitAfterDatedGoals"].(*float64) != nil || r["savingsPlanGap"].(*float64) != nil {
+		t.Fatal(r)
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 8e6}
+	r = report()
+	if *r["dailyLimitWithinCashAndPlan"].(*float64) != 2.5e6 || *r["dailyLimitAfterDatedGoals"].(*float64) != 1e6 || *r["savingsPlanGap"].(*float64) != 0 {
+		t.Fatal(r)
+	}
+	d.CashOpening.Amount = 5e6
+	r = report()
+	if *r["dailyLimitAfterDatedGoals"].(*float64) != 0 || *r["savingsPlanGap"].(*float64) != 1e6 {
+		t.Fatal(r)
+	}
+}

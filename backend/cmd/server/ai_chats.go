@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -136,12 +137,20 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, reference string
 }
 
 // Keep the device event distinct from typed input, preserving chat turn pairs.
-func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance.Transaction, revision int64) (string, json.RawMessage, error) {
+func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance.Transaction, revision int64, alerts []cardRow) (string, json.RawMessage, error) {
 	turns := make([]map[string]any, 0, len(rows)*2)
 	for _, row := range rows {
 		turns = append(turns, map[string]any{"role": "user", "deviceEvent": true, "content": "Ảnh thanh toán · Tự nhận diện trên thiết bị"},
 			map[string]any{"role": "assistant", "content": "Đã ghi chi " + vnd(row.Amount) + " · " + row.Category + " · " + row.Date,
 				"transactionIds": []string{row.ID}, "card": transactionReceipt(row, "record_transaction", revision)})
+	}
+	// Alerts describe the whole import, not each individual charge.
+	if len(alerts) > 0 && len(turns) > 0 {
+		last := turns[len(turns)-1]
+		last["spendingAlerts"] = alerts
+		if len(rows) > 1 {
+			last["importSummary"] = fmt.Sprintf("Tổng kết sau khi ghi %d khoản từ ảnh", len(rows))
+		}
 	}
 	raw, err := json.Marshal(turns)
 	if err != nil {

@@ -145,6 +145,7 @@ func testLedger(t *testing.T, a *server, owner string) {
 	for i := range 100 {
 		d.Transactions = append(d.Transactions, finance.Transaction{ID: strconv.Itoa(i), Wallet: "Ví " + strconv.Itoa(i), Date: "2026-12-18", Amount: 1000, Type: "expense", Category: "Ăn"})
 	}
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 80000}}
 	d.Preferences.DefaultWallet = "Ví 1"
 	put(12, 200)
 	args := map[string]any{"requestKey": "wallet-bound", "type": "expense", "amount": float64(1000), "category": "Taxi", "wallet": "Ví mới"}
@@ -198,6 +199,10 @@ func testLedger(t *testing.T, a *server, owner string) {
 	var ok bool
 	if err := a.db.QueryRow(`SELECT jsonb_array_length(messages)=6 AND messages->1->'card'->>'detail'='Ví 1'
  AND messages->3->'card'->>'id'='photo-2' AND NOT (messages->3->'card' ? 'detail')
+ AND NOT (messages->1 ? 'spendingAlerts')
+ AND messages->3->'spendingAlerts'->0->>'amount'='10000'
+ AND messages->3->>'importSummary' LIKE '%2 khoản%'
+ AND messages->5->'spendingAlerts'->0->>'amount'='61000'
  AND messages->5->'transactionIds'->>0='photo-3'
  FROM ai_chats WHERE user_id=$1`, owner).Scan(&ok); err != nil || !ok {
 		t.Fatal("photo history", ok, err)

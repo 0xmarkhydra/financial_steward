@@ -53,6 +53,13 @@ async function run(id, owner, provider) {
       const history = await request('ai/chats/'+receipt.conversationId+'?owner='+owner);
       const cards = history.messages.slice(-2*photoExpenses.length).filter(m=>m.role==='assistant');
       assert.deepEqual(cards.map(m=>[m.card?.id,m.card?.amount]),photoExpenses.map(p=>[p.id,-p.amount]));
+      const alerts = receipt.spendingAlerts ?? [];
+      if (t.photoAlert) assert.deepEqual(alerts.map(a=>[a.label,a.amount]),[t.photoAlert]);
+      for (const turns of [receipt.messages,history.messages.slice(-2*photoExpenses.length)]) {
+        assert.deepEqual(turns.flatMap(m=>m.spendingAlerts ?? []),alerts);
+        if (alerts.length && photoExpenses.length>1)
+          assert(turns.at(-1).importSummary.includes(photoExpenses.length+' khoản'));
+      }
       for (const row of photoExpenses) {
         const actual = saved.data.transactions.find(x=>x.id===row.id);
         assert(actual && actual.type==='expense' && actual.amount===row.amount &&

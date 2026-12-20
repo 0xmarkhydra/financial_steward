@@ -889,7 +889,7 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	result := map[string]any{"revision": revision, "spendingAlerts": alerts}
 	if in.PhotoExpenses != nil {
 		rows := data.Transactions[len(previous.Transactions):]
-		thread, turns, err := savePhotoChat(r.Context(), tx, s.user.ID, rows, revision)
+		thread, turns, err := savePhotoChat(r.Context(), tx, s.user.ID, rows, revision, alerts)
 		if err != nil {
 			fail(w, 500, "Chưa lưu được lịch sử và khoản chi.")
 			return

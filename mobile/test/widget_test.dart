@@ -117,6 +117,11 @@ void main() {
     expect(h.b.items('budgets').single['category'],'Ăn uống');
   });
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
+    expect(inCategory('Nhà ở', 'Nhà cửa'), isTrue);
+    expect(inCategory('Thuê nhà', 'Nhà cửa > Thuê nhà'), isTrue);
+    expect(inCategory('Giải trí', 'Hưởng thụ > Vui chơi giải trí'), isTrue);
+    expect(inCategory('Du lịch', 'Hưởng thụ'), isTrue);
+    expect(inCategory('Du lịch', 'Giải trí'), isFalse);
     expect(inCategory('Ca cao','Đồ uống'), isTrue);
     expect(inCategory('Ăn ngoài > Ca cao','Ăn uống > Ăn ngoài > Đồ uống'), isTrue);
     expect(inCategory('Ăn ngoài > Ca cao','Ăn ngoài>Cacao'), isTrue);

@@ -64,6 +64,7 @@ List<String> spendingPath(String category) {
   const aliases = {
     'ăn tại nhà': 'ăn nhà', 'cafe': 'cà phê', 'cafe sữa': 'cà phê sữa',
     'ca cao': 'cacao', 'xăng xe': 'xăng', 'học tập': 'giáo dục',
+    'nhà cửa': 'nhà ở', 'vui chơi giải trí': 'giải trí',
     'y tế': 'sức khỏe', 'sức khoẻ': 'sức khỏe',
   };
   const parents = {
@@ -74,6 +75,8 @@ List<String> spendingPath(String category) {
     'cà phê đen': 'cà phê', 'cà phê đá': 'cà phê', 'đi chợ': 'ăn nhà',
     'thực phẩm': 'ăn nhà', 'nhà hàng': 'ăn ngoài', 'xăng': 'đi lại',
     'taxi': 'đi lại', 'xe buýt': 'đi lại', 'giao thông': 'đi lại',
+    'giải trí': 'hưởng thụ', 'du lịch': 'hưởng thụ', 'làm đẹp': 'hưởng thụ',
+    'mỹ phẩm': 'hưởng thụ', 'phim ảnh ca nhạc': 'hưởng thụ',
     'thuê nhà': 'nhà ở', 'điện nước': 'nhà ở', 'tiền nhà': 'nhà ở',
     'cưới': 'hiếu hỉ', 'đám cưới': 'hiếu hỉ', 'đám tang': 'hiếu hỉ',
     'mừng cưới': 'hiếu hỉ', 'quà biếu': 'hiếu hỉ', 'mừng tuổi': 'hiếu hỉ',

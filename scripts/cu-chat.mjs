@@ -21,8 +21,6 @@ const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 const selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
-const email = 'cu-eval-' + randomUUID() + '@example.invalid';
-const password = randomBytes(30).toString('hex');
 let token;
 async function request(path, body, method = body ? 'POST' : 'GET', auth = token) {
   const res = await fetch(origin + '/api/v1/' + path, {
@@ -202,42 +200,57 @@ async function run(id, owner, provider) {
 
 let passed = 0;
 const failures = [], latencies = [];
+async function evaluate() {
+  const groups = [selected.filter(id => !cases[id][0].fresh),
+    ...selected.filter(id => cases[id][0].fresh).map(id => [id])];
+  for (const group of groups) {
+    if (!group.length) continue;
+    const email = 'cu-eval-' + randomUUID() + '@example.invalid';
+    const password = randomBytes(30).toString('hex');
+    token = undefined;
+    try {
+      token = (await request('auth/register',{email,password})).token;
+      assert(token);
+      const owner = (await request('me')).user.id;
+      assert(owner);
+      const registration = token;
+      const session = (await request('auth/login',{email,password},'POST',null)).token;
+      assert(session);
+      token = session;
+      await request('auth/logout',{},'POST',registration);
+      const {user} = await request('me');
+      assert(user.id===owner && user.email===email);
+      assert.equal((await request('state')).revision,0);
+      const {provider} = await request('ai/provider');
+      for (const id of group) {
+        try {
+          await run(id,owner,provider);
+          passed++;
+          log({id,pass:true});
+        } catch (e) {
+          failures.push(id);
+          log({id,pass:false,error:e.message});
+          process.exitCode = 1;
+          if (e.code !== 'ERR_ASSERTION') return;
+        }
+      }
+    } finally {
+      if (token) {
+        try {
+          assert.equal((await request('account',{password},'DELETE')).deleted,true);
+          log({cleanup:true});
+        } catch (e) {
+          console.error('Cleanup failed:',email,e.message);
+          process.exitCode = 1;
+        }
+      }
+    }
+  }
+}
+
 try {
-  token = (await request('auth/register',{email,password})).token;
-  assert(token);
-  const owner = (await request('me')).user.id;
-  assert(owner);
-  const registration = token;
-  const session = (await request('auth/login',{email,password},'POST',null)).token;
-  assert(session);
-  token = session;
-  await request('auth/logout',{},'POST',registration);
-  const {user} = await request('me');
-  assert(user.id===owner && user.email===email);
-  assert.equal((await request('state')).revision,0);
-  const {provider} = await request('ai/provider');
-  for (const id of selected) {
-    try {
-      await run(id,owner,provider);
-      passed++;
-      log({id,pass:true});
-    } catch (e) {
-      failures.push(id);
-      log({id,pass:false,error:e.message});
-      process.exitCode = 1;
-      if (e.code !== 'ERR_ASSERTION') break;
-    }
-  }
+  await evaluate();
 } finally {
-  if (token) {
-    try {
-      assert.equal((await request('account',{password},'DELETE')).deleted,true);
-      log({cleanup:true});
-    } catch (e) {
-      console.error('Cleanup failed:',email,e.message);
-      process.exitCode = 1;
-    }
-  }
   latencies.sort((a,b)=>a-b);
   const percentile = p => latencies[Math.ceil(latencies.length*p)-1] ?? null;
   log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,

@@ -40,6 +40,20 @@ for (const income of [9, 13, 17, 22, 29, 34, 41, 56])
       result('family', `Giả sử hai vợ chồng thu nhập ròng lần lượt ${income} và ${rent} triệu/tháng. Chuyển nội bộ 2 triệu, sinh hoạt chung 12 triệu và tiết kiệm ${saving} triệu. Cả nhà còn dư hay thiếu bao nhiêu?`,income+rent-12-saving);
       result('irregular', `Giả sử thu nhập 3 tháng qua là ${income}, ${rent}, ${saving} triệu. Lập ngân sách theo tháng thấp nhất, dành 20% tiết kiệm. Có thể chi tối đa bao nhiêu một tháng?`,Math.min(income,rent,saving)*8/10);
     }
+// Compare signed, cumulative balances, not just the presence of a number.
+for (const cash of [4, 9, 15, 26, 38, 50])
+  for (const living of [4, 6, 8, 10])
+    for (const bill of [3, 7, 13, 20])
+      for (const due of [1, 2, 3])
+        for (const salary of [0, 5, 12, 18]) {
+          const key = [cash,living,bill,due,salary].join('-');
+          const q = 'Giả sử đầu tháng 1 có '+cash+' triệu, mỗi đầu tháng từ tháng 2 nhận '+salary+' triệu, mỗi tháng chi '+living+' triệu sinh hoạt. Riêng tháng '+due+' trả thêm '+bill+' triệu học phí một lần. Không vay, không lãi, giữ cả phần âm sang tháng sau. Tính số dư lũy kế cuối từng tháng và số tiền cần bổ sung ngay từ đầu để không âm cuối bất kỳ tháng nào trong 3 tháng. Không ghi sổ. Kết thúc bằng một dòng theo mẫu (đơn vị triệu, thay x bằng số nguyên có dấu âm nếu thiếu): T1: x; T2: x; T3: x; Bù: x';
+          const balances = [1,2,3].map(m=>cash+(m-1)*salary-m*living-(m>=due?bill:0));
+          const expected = [...balances,Math.max(0,...balances.map(n=>-n))];
+          const labels = ['T1','T2','T3','Bù'];
+          const fields = labels.map((label,i)=>label+'[ *]*:[ *]*'+(expected[i]<0?'[-−]':'[+]?')+Math.abs(expected[i]));
+          cases['timeline-'+key] = [{q,match:['(?:^|\\n)[ *]*'+fields.join('[ *]*;[ *]*')+'[ *.\\s]*$']}];
+        }
 const entries = Object.entries(cases);
 assert(offset < entries.length && new Set(entries.map(([,t])=>t[0].q)).size === entries.length);
 console.error(JSON.stringify({total:entries.length, offset, selected:Math.min(size,entries.length-offset)}));

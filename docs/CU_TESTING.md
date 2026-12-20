@@ -11,11 +11,18 @@ node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
 
-Kiểm tra số học: 2.304 biến thể từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
+Kiểm tra số học: 3.456 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
 
 ```sh
 node scripts/cu-matrix.mjs 90 6 | node scripts/cu-chat.mjs "$API" --stdin
 node scripts/cu-matrix.mjs 1254 6 | node scripts/cu-chat.mjs "$API" --stdin
+```
+
+Từ vị trí 2304 có 1.152 câu dòng tiền ba tháng. Chấm dòng cuối theo nhãn T1, T2, T3 và Bù (triệu đồng). Bù là khoản tối thiểu để không âm cuối bất kỳ tháng nào, kể cả khi cuối quý đã dương. Sai định dạng cũng bị đánh trượt; đọc phản hồi để phân biệt lỗi trình bày với sai số. Kiểm tra bộ chấm ngoại tuyến, sau đó chạy API với nhật ký riêng:
+
+```sh
+node scripts/cu-matrix-check.mjs
+node scripts/cu-matrix.mjs 2304 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-timeline.jsonl 12
 ```
 
 Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh dưới đây, mỗi lần tối đa 12 câu mới. Dùng một tệp riêng cho mỗi đợt đánh giá phiên bản, không chạy đồng thời trên cùng tệp, không chuyển hướng stdout vào tệp này.

@@ -33,7 +33,9 @@ Khi chi ròng của nhóm tăng qua 80%, chạm 100% hoặc vượt hạn mức 
 
 ## Chi linh hoạt khi đang tiết kiệm
 
-Trong `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần còn phải góp của các mục tiêu có hạn từ hôm nay. Hạn trong tháng: tính toàn bộ phần thiếu. Hạn xa hơn: phân bổ đều theo ngày đến hạn, làm tròn lên từng mục tiêu cho phần tháng này. Không tính lại phần đã dành. Mục tiêu quá hạn hoặc chưa có hạn được đếm riêng.
+Thẻ “Còn chi được bao nhiêu?” hiển thị cả tiền trước khi góp thêm và tiền còn chi nếu giữ tiến độ. Phần cần góp là kế hoạch, chưa trừ vào sổ. Không lấy dự thu để bù cho phần thiếu.
+
+Trong `cashRoom` và `analyze_spending_behavior`, `savingsNeededThroughMonthEnd` cộng phần còn phải góp của các mục tiêu có hạn từ hôm nay. Hạn trong tháng: tính toàn bộ phần thiếu. Hạn xa hơn: phân bổ đều theo ngày đến hạn, làm tròn lên từng mục tiêu cho phần tháng này. Không tính lại phần đã dành. Mục tiêu quá hạn hoặc chưa có hạn được đếm riêng.
 
 `dailyLimitAfterDatedGoals` là mức chi linh hoạt mỗi ngày nếu ưu tiên tiến độ trên. `savingsPlanGap` là phần góp vượt khả năng theo tiền hiện có và kế hoạch. Cả hai để trống nếu thiếu thu nhập, số dư hoặc chưa đối soát nghĩa vụ. Đây là phương án tư vấn, không tự ghi khoản góp hay bảo đảm tiền về đúng hạn.
 

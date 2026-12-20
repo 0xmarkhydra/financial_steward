@@ -111,6 +111,9 @@ func TestSavingsGoals(t *testing.T) {
 	if *c.Amount != 3e6 || !strings.Contains(c.Rows[0].Detail, "60%") || !strings.Contains(c.Rows[0].Detail, "666.667 ₫/ngày") || *calculateRoom(d, now).Spendable != 6e6 {
 		t.Fatal(c)
 	}
+	if text := roomReply(d, now, "mình còn chi được bao nhiêu").Message; !strings.Contains(text, "Còn chi nếu giữ tiến độ: 4.000.000 ₫") {
+		t.Fatal(text)
+	}
 	change("withdraw", map[string]any{"amount": 1e6}, true)
 	change("edit", map[string]any{"target": 2e6}, true)
 	if !strings.Contains(goalProgress(d.SavingsGoals[0], day), "Đã đạt") {

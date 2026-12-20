@@ -2,6 +2,7 @@ package main
 
 import (
 	"financialsteward/backend/internal/finance"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -16,6 +17,9 @@ type scheduleGap struct {
 }
 
 type cashRoom struct {
+	GoalPlan              float64 `json:"savingsNeededThroughMonthEnd"`
+	overdueGoals, undated int
+
 	Gap        *scheduleGap `json:"scheduledCashGap,omitempty"`
 	Carry      float64      `json:"priorUnpaidCashPlans"`
 	Saved      float64      `json:"allocatedSavings"`
@@ -182,8 +186,29 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	today := now.Format(time.DateOnly)
 	first := today[:7] + "-01"
 	r := cashRoom{Cash: finance.CurrentCash(d, today), Reserve: d.Preferences.Reserve, question: missingPaymentQuestion(d, now)}
+	daysLeft := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - now.Day() + 1
+	start, _ := time.Parse(time.DateOnly, today)
 	for _, g := range d.SavingsGoals {
 		r.Saved += g.Saved
+		left := g.Target - g.Saved
+		if left <= 0 {
+			continue
+		}
+		if g.DueDate == "" {
+			r.undated++
+			continue
+		}
+		end, err := time.Parse(time.DateOnly, g.DueDate)
+		if err != nil || end.Before(start) {
+			r.overdueGoals++
+			continue
+		}
+		days := 1 + int((end.Unix()-start.Unix())/86400)
+		if days <= daysLeft {
+			r.GoalPlan += left
+		} else {
+			r.GoalPlan += math.Ceil(left * float64(daysLeft) / float64(days))
+		}
 	}
 	for _, p := range d.CashPlans {
 		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
@@ -286,6 +311,14 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			c.Rows = append(c.Rows, cardRow{"Còn thiếu", -*r.Left, ""})
 		}
 		c.Detail = "Ước tính theo các khoản đã ghi. Không tính tiền chưa về."
+		if r.GoalPlan > 0 && r.Spendable != nil {
+			c.Title = "Có thể chi trước khi góp thêm"
+			c.Rows = append(c.Rows, cardRow{"Cần góp thêm tháng này", r.GoalPlan, "Theo tiến độ mục tiêu có hạn"},
+				cardRow{"Còn chi nếu giữ tiến độ", max(0, *r.Spendable-r.GoalPlan), "Chưa ghi khoản góp"})
+			if short := r.GoalPlan - *r.Spendable; short > 0 {
+				c.Detail += " Riêng phần góp còn thiếu " + vnd(short) + ". Bạn muốn điều chỉnh hạn mục tiêu hay giảm khoản chi nào?"
+			}
+		}
 	}
 	if r.Incoming > 0 {
 		c.Rows = append(c.Rows, cardRow{"Dự thu", r.Incoming, "Chưa nhận"})

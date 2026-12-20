@@ -23,6 +23,7 @@ for (const [id, turns] of Object.entries(cases)) {
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
+    if (t.reopen) assert(turns[0].fresh && t.report && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
       t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
@@ -121,9 +122,9 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   return {...result,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
-async function run(id, owner, provider) {
+async function run(id, owner, provider, login) {
   let conversationId = '', receipt, deleted;
-  const messages = [];
+  const messages = [], expectedHistory = [];
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
   const turns = JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
@@ -434,6 +435,25 @@ async function run(id, owner, provider) {
       conversationId = r.conversationId;
       messages.push({role:'assistant',content:reply});
     }
+    if (turns.some(turn=>turn.reopen)) {
+      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,report:r.report});
+    }
+    if (t.reopen) {
+      assert(!writes && r.conversationId && r.historySaved!==false,'missing saved chat');
+      const old = token;
+      token = await login();
+      await request('auth/logout',{},'POST',old);
+      await assert.rejects(request('me',undefined,'GET',old),/me HTTP 401/);
+      const latest = await request('ai/chats/latest?owner='+owner);
+      assert.equal(latest.conversationId,r.conversationId);
+      const saved = await request('ai/chats/'+r.conversationId+'?owner='+owner);
+      assert.deepEqual(saved,latest);
+      assert.deepEqual(saved.messages,expectedHistory,'chat turns or report cards changed after login');
+      assert.deepEqual(await request('state'),after);
+      conversationId = latest.conversationId;
+      messages.length = 0; // Next turn must rely on server history.
+      log({id,reopened:true,turns:saved.messages.length/2});
+    }
   }
 }
 
@@ -453,9 +473,12 @@ async function evaluate() {
       const owner = (await request('me')).user.id;
       assert(owner);
       const registration = token;
-      const session = (await request('auth/login',{email,password},'POST',null)).token;
-      assert(session);
-      token = session;
+      const login = async () => {
+        const session = (await request('auth/login',{email,password},'POST',null)).token;
+        assert(session);
+        return session;
+      };
+      token = await login();
       await request('auth/logout',{},'POST',registration);
       const {user} = await request('me');
       assert(user.id===owner && user.email===email);
@@ -463,7 +486,7 @@ async function evaluate() {
       const {provider} = await request('ai/provider');
       for (const id of group) {
         try {
-          await run(id,owner,provider);
+          await run(id,owner,provider,login);
           passed++;
           done.set(id,true);
           log({id,pass:true});

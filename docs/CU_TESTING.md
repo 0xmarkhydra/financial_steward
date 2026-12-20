@@ -157,3 +157,5 @@ Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn 
 `stressCardReads` so sánh trả tối thiểu và trả hết sao kê khi mất thu nhập. Sổ thử có 10 triệu, sinh hoạt 4 triệu, sao kê 7 triệu. Còn 5,5 triệu nếu trả tối thiểu 500 nghìn, thiếu 1 triệu nếu trả hết. Không suy ra mức lãi hoặc kết luận đủ ba tháng khi thiếu kỳ sau.
 
 `go -C backend test ./cmd/server -run TestNoIncomeCalendarMatrix -v` kiểm tra 4.608 lịch dòng tiền qua bộ tính MCP, không gọi mô hình. Thử giảm mức bù dương 1 đồng để kiểm tra có thực sự là mức thấp nhất.
+
+Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho ba kỳ rồi hỏi mức bù mỗi tháng. Kiểm tra tổng thiếu 7.700.000 đ, mức bù 2.566.667 đ và sổ không đổi sau mỗi lượt. `TestStressTrialCardHistory` còn kiểm tra nhớ mức sinh hoạt giả định và không dùng câu hỏi “500k?” như số đã chốt.

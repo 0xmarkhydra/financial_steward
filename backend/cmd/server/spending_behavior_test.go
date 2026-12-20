@@ -648,7 +648,7 @@ func TestMonthlySupportMustArriveBeforeBills(t *testing.T) {
 		if tc.bill > 0 {
 			d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: tc.bill, DueDate: first.AddDate(0, tc.month, 0).Format(time.DateOnly)}}
 		}
-		r := incomeStress(d, first, "2026-12-21", tc.cash, 2e6)
+		r := incomeStress(d, first, "2026-12-21", tc.cash, 2e6, nil)
 		if r["minimumMonthlyTopUp"] != tc.want {
 			t.Fatal(tc, r)
 		}
@@ -729,4 +729,28 @@ func TestStressMinimumCardPayment(t *testing.T) {
 		}
 	}
 	t.Fatal(reply.Message)
+}
+
+func TestStressTrialCardHistory(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 10e6}
+	d.Debts = []finance.Debt{{ID: "card", Name: "Visa", Kind: "card", Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
+	history := []aiMessage{{Role: "user", Content: "Nếu mất việc, mình trụ được bao lâu?"}}
+	reply := stressProjection(d, now, 0, false)
+	for i, answer := range []string{"4 triệu", "500k", "400k", "300k", "Mỗi tháng cần bù bao nhiêu?"} {
+		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: answer})
+		cost, minimums, ok := stressAnswers(history)
+		if !ok || cost != 4e6 || len(minimums) != min(i, 3) {
+			t.Fatal(answer, cost, minimums, reply.Message)
+		}
+		reply = stressWithMinimums(d, now, cost, i == 4, minimums)
+	}
+	if reply.report == nil || *reply.report.Amount != 2566667 || d.Preferences.Essentials != 0 || d.Debts[0].ID != "card" || len(d.Debts[0].CardStatements) != 1 {
+		t.Fatal(reply.Message, d)
+	}
+	history[len(history)-1].Content = "500k?"
+	if _, _, ok := stressAnswers(history); ok {
+		t.Fatal("question applied as a minimum")
+	}
 }

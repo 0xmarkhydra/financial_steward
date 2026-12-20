@@ -752,18 +752,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		assumptions = irregularAnswers(input.Messages)
 	}
 	var stressCost float64
-	if n := len(input.Messages); extended && input.Photo == nil && n >= 3 && strings.HasSuffix(input.Messages[n-2].Content, stressEssentials) && !strings.ContainsAny(last, "?？") {
-		stressCost, _ = chatVND(question, true)
-	}
-	stress := extended && (stressCost > 0 || stressQuestion.MatchString(question))
-	if n := len(input.Messages); extended && input.Photo == nil && n >= 3 && (strings.HasPrefix(input.Messages[n-2].Content, stressTitle+":") || strings.HasPrefix(input.Messages[n-2].Content, adjustmentTitle+":")) && stressAdjustment.MatchString(question) {
-		stress = true
-		for n >= 5 && stressAdjustment.MatchString(normalizedQuestion(input.Messages[n-3].Content)) && (strings.HasPrefix(input.Messages[n-4].Content, stressTitle+":") || strings.HasPrefix(input.Messages[n-4].Content, adjustmentTitle+":")) {
-			n -= 2
-		}
-		if n >= 4 && strings.HasSuffix(input.Messages[n-4].Content, stressEssentials) {
-			stressCost, _ = chatVND(normalizedQuestion(input.Messages[n-3].Content), true)
-		}
+	var minimums map[string]float64
+	stress := extended && stressQuestion.MatchString(question)
+	if extended && input.Photo == nil && !stress {
+		stressCost, minimums, stress = stressAnswers(input.Messages)
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	daily := extended && dailyQuestion.MatchString(question)
@@ -1376,7 +1368,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && stress {
-			proposal = stressProjection(d, sentAt, stressCost, stressAdjustment.MatchString(question))
+			proposal = stressWithMinimums(d, sentAt, stressCost, stressAdjustment.MatchString(question), minimums)
 			report = proposal.report
 		} else if direct && irregular {
 			proposal = irregularReply(d, sentAt, assumptions)

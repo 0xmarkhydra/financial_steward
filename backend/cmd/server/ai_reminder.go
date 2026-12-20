@@ -693,7 +693,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	direct := !extended && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	balance := extended && balanceQuestion.MatchString(question)
+	standalone := !extended || input.CheckIn == "" && input.Batch == nil && input.Photo == nil && !save
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	amount, bare := chatVND(question, true)
 	previous := ""
 	if extended && len(input.Messages) >= 3 && input.CheckIn == "" {
@@ -703,7 +705,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if checkBook {
+		if balance {
+			proposal.call.Name = "query_balance"
+		} else if checkBook {
 			proposal.call.Name = "reconcile_ledger"
 		} else if savings {
 			proposal.call.Name = "query_savings_goals"

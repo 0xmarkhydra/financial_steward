@@ -247,6 +247,9 @@ var upcomingQuestion = regexp.MustCompile(`^(sắp tới|thời gian tới|30 ng
 
 var nextMonthQuestion = regexp.MustCompile(`^tháng (sau|tới)(,)? (tôi |mình |em |anh |chị )?(cần |phải |sẽ |cần phải )?((chi|trả|thanh toán) (gì|những gì|bao nhiêu( tiền)?|khoản nào|những khoản nào)|có (những )?khoản nào (phải |cần )?(trả|chi))$`)
 
+// Only standalone balance reads; compound questions still need the agent.
+var balanceQuestion = regexp.MustCompile(`^(?:tổng )?số dư(?: hiện tại)?(?: của (?:tôi|mình))?(?: theo sổ)?(?: là)? bao nhiêu(?: tiền)?$`)
+
 var monthlyQuestion = regexp.MustCompile(`^(tháng này |tháng này, |từ giờ đến cuối tháng )?(tôi |mình |em |anh )?(còn |còn phải |còn cần |phải |cần )(chi|tiêu|trả|thanh toán) (bao nhiêu|bao)( tiền)?( nữa)?( trong tháng này| tháng này| đến cuối tháng)?$`)
 
 // Only a standalone present-tense balance declaration can change the book.

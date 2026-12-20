@@ -185,6 +185,24 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 			t.Fatalf("request %d status = %d, want %d", i, out.Code, want)
 		}
 	}
+	var owner user
+	if err := json.Unmarshal(registered["user"], &owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"Số dư hiện tại theo sổ là bao nhiêu?", "Mình còn chi được bao nhiêu?", "Tháng này mình cần trả bao nhiêu?", "Số dư hiện tại bao nhiêu và nên mua gì?"} {
+		raw, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "owner": owner.ID, "consent": true, "messages": []aiMessage{{"user", q}}})
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		if strings.Contains(q, " và ") {
+			if out.Code != 429 {
+				t.Fatal(q, out.Code, out.Body)
+			}
+		} else if out.Code != 200 || !strings.Contains(out.Body.String(), "message") || strings.Contains(out.Body.String(), "action") {
+			t.Fatal(q, out.Code, out.Body)
+		}
+	}
 	if calls != dailyAIRequests+3 {
 		t.Fatalf("upstream calls = %d, wrong daily cap", calls)
 	}

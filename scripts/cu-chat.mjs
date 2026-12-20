@@ -10,6 +10,8 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.stream != null) assert.equal(typeof t.stream,'boolean');
+    if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
   }
 }
@@ -23,6 +25,7 @@ const selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 let token;
 async function request(path, body, method = body ? 'POST' : 'GET', auth = token) {
+  const start = performance.now();
   const res = await fetch(origin + '/api/v1/' + path, {
     method, redirect:'error', signal:AbortSignal.timeout(50000),
     headers:{'Content-Type':'application/json', Accept:path==='ai/chat'?'application/x-ndjson':'application/json',
@@ -30,11 +33,38 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
     body:JSON.stringify(body)
   });
   if (!res.ok) throw Error(path+' HTTP '+res.status);
-  const events = (await res.text()).trim().split('\n').map(line=>JSON.parse(line));
-  const result = events.at(-1);
-  if (result.error) throw Error(path+' incomplete');
-  if (path==='ai/chat') result.tools = events.map(e=>e.tool).filter(Boolean);
-  return result;
+  if (path !== 'ai/chat') {
+    const data = await res.json();
+    if (data.error) throw Error(path+' incomplete');
+    return data;
+  }
+  const tools = [], toolMs = [];
+  let pending = '', streamed = '', result, firstTextMs = null, deltas = 0;
+  const elapsed = () => Math.round(performance.now()-start);
+  function accept(line) {
+    if (!line.trim()) return;
+    if (result) throw Error('event after final chat response');
+    const event = JSON.parse(line);
+    if (event.error) throw Error('ai/chat incomplete');
+    if (event.tool) {
+      tools.push(event.tool);
+      toolMs.push(elapsed());
+    } else if (typeof event.delta === 'string') {
+      streamed += event.delta;
+      if (firstTextMs == null && streamed.trim()) firstTextMs = elapsed();
+      deltas++;
+    } else if (event.proposal) result = event;
+    else throw Error('unknown chat event');
+  }
+  for await (const chunk of res.body.pipeThrough(new TextDecoderStream('utf-8',{fatal:true}))) {
+    const lines = (pending+chunk).split('\n');
+    pending = lines.pop();
+    for (const line of lines) accept(line);
+  }
+  accept(pending);
+  if (!result) throw Error('missing final chat response');
+  if (deltas) assert.equal(streamed.trim(),result.proposal.message.trim(),'stream differs from final reply');
+  return {...result,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
 async function run(id, owner, provider) {
@@ -72,16 +102,19 @@ async function run(id, owner, provider) {
     while (messages.length > 1 && (messages.length > 11 ||
       messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
       messages.splice(0,2);
-    const start = Date.now();
     const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
       conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.document ? {document:t.document} : {})});
     const {message,action} = r.proposal;
     const tool = action?.name ?? null;
     const args = action?.arguments;
-    const ms = Date.now()-start;
+    const {ms,firstTextMs,toolMs,deltas} = r;
+    if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,expected:t,message,tool,args,tools:r.tools,ms});
+    log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms});
+    if (t.stream != null) assert.equal(firstTextMs != null,t.stream,'unexpected text streaming mode');
+    if (t.maxFirstTextMs != null)
+      assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
     assert(message?.trim() || action, 'empty answer');
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
@@ -219,7 +252,7 @@ async function run(id, owner, provider) {
 }
 
 let passed = 0;
-const failures = [], latencies = [];
+const failures = [], latencies = [], textTimes = [];
 async function evaluate() {
   const groups = [selected.filter(id => !cases[id][0].fresh),
     ...selected.filter(id => cases[id][0].fresh).map(id => [id])];
@@ -272,7 +305,9 @@ try {
   await evaluate();
 } finally {
   latencies.sort((a,b)=>a-b);
-  const percentile = p => latencies[Math.ceil(latencies.length*p)-1] ?? null;
+  textTimes.sort((a,b)=>a-b);
+  const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;
   log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
+    streamed:textTimes.length,firstTextP50ms:percentile(.5,textTimes),firstTextP95ms:percentile(.95,textTimes),
     responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});
 }

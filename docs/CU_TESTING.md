@@ -49,3 +49,9 @@ Agent cần đọc cả câu trả lời: kiểm tra phép tính, giả định,
 ## Nhận diện ảnh trên Mac
 
 Trong thư mục mobile, chạy `flutter test --no-pub test/receipt_vision_test.dart` trên macOS có Swift và Apple Vision. Test vẽ 20 biên lai giả trong bộ nhớ (nền sáng/tối), dùng Vision đọc chữ rồi chuyển vào transferDraft của app. Kiểm tra tiền, ngày, phí, số dư, trạng thái, ngoại tệ, thu/chi, trả góp, mã tham chiếu và lô 10 ảnh. Không truy cập thư viện ảnh. Không kiểm tra quyền Photos, độ tin cậy trên iPhone, phân loại bằng mô hình trên máy hay thao tác xóa ảnh.
+
+## Đo stream
+
+Mỗi lượt có `ms` (đến khi nhận đủ), `tools` và `toolMs` (tên và thời điểm nhận sự kiện tương ứng, không phải thời gian thực thi công cụ), `firstTextMs` (chữ đầu, null nếu chỉ trả thẻ hoặc JSON), `deltas` (số đoạn chữ). Đo từ lúc gửi yêu cầu chat. Agent so chữ ghép từ stream với nội dung cuối và báo lỗi nếu thiếu kết quả cuối. P50/P95 chữ đầu chỉ tính các lượt có chữ qua stream. Các số đo này không bao gồm thời gian vẽ giao diện.
+
+Dùng `"stream":true` khi cần kiểm tra có phát chữ, `"stream":false` cho thao tác chỉ trả đề xuất. Ca riêng có thể đặt `"maxFirstTextMs":5000` để báo lỗi khi thiếu chữ hoặc chờ quá 5 giây. Không áp ngưỡng tốc độ cho mọi ca nghiệp vụ.

@@ -6,6 +6,7 @@ import (
 	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -52,6 +53,11 @@ func cutReply(d finance.Data, now time.Time) aiProposal {
 
 var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mình) )?ngân sách (cho (người có )?thu nhập (thất thường|không ổn định)|theo tháng thu (nhập )?thấp nhất)|(thu nhập|lương) (thất thường|không ổn định),? (mình |tôi )?(nên )?lập ngân sách (thế nào|ra sao))$`)
 
+const trialTitle = "Mức thu tham chiếu mỗi tháng"
+
+var trialEssentials = regexp.MustCompile(`^(nhầm,? |đính chính,? |nếu )?(chi |chi phí |sinh hoạt )?thiết yếu (là |còn |thành )?(.+?)( thì sao)?$`)
+var trialSaving = regexp.MustCompile(`^(nếu |vậy )?(tiết kiệm|để dành) thêm (100|[1-9]?[0-9]) ?%( thu nhập)?( thì sao)?$`)
+
 const essentialPrompt = "Mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản đã lên lịch?"
 
 var missingIncomePrompt = regexp.MustCompile(`Tháng ([01][0-9]/[0-9]{4}) chưa có khoản thu trong sổ[.] Bạn không có thu nhập tháng đó hay còn khoản chưa ghi[?]$`)
@@ -59,11 +65,24 @@ var missingIncomePrompt = regexp.MustCompile(`Tháng ([01][0-9]/[0-9]{4}) chưa 
 // Only consecutive replies to this plan can supply temporary assumptions.
 func irregularAnswers(messages []aiMessage) map[string]float64 {
 	answers := map[string]float64{}
-	for i := len(messages) - 1; i >= 2 && len(answers) < 4; i -= 2 {
+	for i := len(messages) - 1; i >= 2 && len(answers) < 5; i -= 2 {
 		prompt := messages[i-1].Content
 		answer := normalizedQuestion(messages[i].Content)
 		key := ""
-		if m := missingIncomePrompt.FindStringSubmatch(prompt); m != nil {
+		if strings.HasPrefix(prompt, trialTitle+":") {
+			if m := trialSaving.FindStringSubmatch(answer); m != nil {
+				if _, seen := answers["extraPercent"]; !seen {
+					pct, _ := strconv.Atoi(m[3])
+					answers["extraPercent"] = float64(pct)
+				}
+				continue
+			}
+			m := trialEssentials.FindStringSubmatch(answer)
+			if m == nil {
+				break
+			}
+			key, answer = "essentials", m[4]
+		} else if m := missingIncomePrompt.FindStringSubmatch(prompt); m != nil {
 			key = m[1]
 			switch answer {
 			case "tháng đó không có thu nhập", "không có thu nhập", "tháng đó không có khoản thu nào", "không có thu nhập tháng đó", "0", "0 đồng":
@@ -74,7 +93,7 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 		} else {
 			break
 		}
-		if strings.ContainsAny(messages[i].Content, "?？") {
+		if !strings.HasPrefix(prompt, trialTitle+":") && strings.ContainsAny(messages[i].Content, "?？") {
 			break
 		}
 		n, ok := chatVND(answer, true)
@@ -126,17 +145,24 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 	case essentials == 0 && !provided:
 		c.Detail = essentialPrompt
 	default:
-		c.Title = "Mức thu tham chiếu mỗi tháng"
+		c.Title = trialTitle
 		c.Amount = &low
 		net := low - essentials - r["monthlyBaseExcludingEssentials"].(float64)
-		c.Rows = append(c.Rows, cardRow{"Tổng dự trù cơ bản", low - net, ""})
+		c.Rows = append(c.Rows, cardRow{"Chi thiết yếu", essentials, ""}, cardRow{"Dự phòng, trả nợ và phường", r["monthlyBaseExcludingEssentials"].(float64), ""})
+		if pct, ok := answers["extraPercent"]; ok {
+			extra := math.Ceil(low * pct / 100)
+			c.Rows = append(c.Rows, cardRow{"Tiết kiệm thêm", extra, fmt.Sprintf("%.0f%% mức thu tham chiếu, ngoài dự phòng", pct)})
+			net -= extra
+		}
 		if net < 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
 		} else {
 			c.Rows = append(c.Rows, cardRow{"Còn trước các khoản khác", net, ""})
 		}
 		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Chưa trừ các hóa đơn ngoài nhóm này và mục tiêu tiết kiệm. Đây không phải số tiền có thể tiêu ngay."
-
+		if len(answers) > 0 {
+			c.Detail += " Chỉ tính thử, chưa thay đổi sổ hoặc ngân sách."
+		}
 	}
 	return reportReply(c)
 }

@@ -343,7 +343,7 @@ func TestIrregularIncome(t *testing.T) {
 		t.Fatal("expected low-month shortfall")
 	}
 	c := irregularReply(d, time.Date(2027, 1, 31, 0, 0, 0, 0, spendZone), nil).report
-	if c == nil || c.Rows[4].Label != "Thiếu theo kế hoạch" || c.Rows[4].Amount != 1e6 {
+	if c == nil || c.Rows[len(c.Rows)-1].Label != "Thiếu theo kế hoạch" || c.Rows[len(c.Rows)-1].Amount != 1e6 {
 		t.Fatal(c)
 	}
 
@@ -594,5 +594,23 @@ func TestPlanAnswersOnlyWhileClarifying(t *testing.T) {
 		if len(irregularAnswers(m)) != 0 {
 			t.Fatal(text)
 		}
+	}
+}
+
+func TestTrialBudgetCorrections(t *testing.T) {
+	m := []aiMessage{{"user", "lập ngân sách"}, {"assistant", trialTitle + ": 8 triệu"}, {"user", "Nếu tiết kiệm thêm 20% thì sao?"}, {"assistant", trialTitle + ": 8 triệu"}, {"user", "Nhầm, chi thiết yếu là 4 triệu"}}
+	if a := irregularAnswers(m); a["essentials"] != 4e6 || a["extraPercent"] != 20 {
+		t.Fatal(a)
+	}
+	for _, q := range []string{"ghi tiết kiệm thêm 20%", "tiết kiệm thêm 120%", "4 triệu", "chi 50k", "chi thiết yếu 3 triệu và học phí 1 triệu"} {
+		m[4].Content = q
+		if len(irregularAnswers(m)) != 0 {
+			t.Fatal(q)
+		}
+	}
+	m[3].Content = "Thu nhập tháng này"
+	m[4].Content = "Nếu để dành thêm 20% thì sao?"
+	if len(irregularAnswers(m)) != 0 {
+		t.Fatal("unrelated conversation")
 	}
 }

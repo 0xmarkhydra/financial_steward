@@ -23,6 +23,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	flexibleSpent := 0.0
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
+	currentSum := make(map[string]float64)
+	spent := map[string]int64{}
 	historyCount := make(map[string]bool)
 	for _, t := range d.CashTransactions() {
 		if t.Spending() == 0 || len(t.Date) < 7 {
@@ -31,6 +33,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		ym := t.Date[:7]
 		if ym == month && t.Date <= today {
 			expenses++
+			if len(d.Budgets) > 0 {
+				addBudgetSpend(spent, spendPath(t.Category), int64(t.Spending()))
+			}
 			if t.Need != "" && t.Trigger != "" {
 				tagged++
 			}
@@ -38,6 +43,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 				essentialSpent += t.Spending()
 			} else {
 				flexibleSpent += t.Spending() // conservative for unclassified purchases
+				currentSum[t.Category] += t.Spending()
 			}
 			if t.Trigger == "impulse" || t.Trigger == "promotion" || t.Trigger == "emotion" {
 				impulseSpent += t.Spending()
@@ -57,7 +63,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 	available := math.Max(0, income-reserve-minimumDebt-phuongDue)
 	flexibleCap := math.Max(0, available-essentials)
 	excessEssentials := math.Max(0, essentialSpent-essentials)
-	remaining := math.Max(0, flexibleCap-flexibleSpent-excessEssentials)
+	remaining := math.Max(0, flexibleCap-max(0, flexibleSpent)-excessEssentials)
 	lastDay := first.AddDate(0, 1, -1).Day()
 	daysLeft := lastDay - now.Day() + 1
 	if daysLeft < 1 {
@@ -69,9 +75,33 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		remaining = 0
 		dayLimit = 0
 	}
+	room := calculateRoom(d, now)
+	var daily *float64
+	if room.Spendable != nil && income > 0 {
+		n := math.Floor(min(remaining, *room.Spendable) / float64(daysLeft))
+		daily = &n
+	}
+	source := "completedMonths"
+	if len(historyCount) == 0 {
+		historySum = currentSum
+		source = "currentMonthToDate"
+	}
+	type budgetStatus struct {
+		Category  string  `json:"category"`
+		Limit     float64 `json:"monthlyLimit"`
+		Remaining float64 `json:"remaining"`
+	}
+	limits := []budgetStatus{}
+	for _, b := range d.Budgets {
+		if !secretChat.MatchString(b.Category) {
+			limits = append(limits, budgetStatus{b.Category, b.Limit, b.Limit - float64(spent[budgetKey(b.Category)])})
+		}
+	}
+	sort.SliceStable(limits, func(i, j int) bool { return limits[i].Remaining < limits[j].Remaining })
 	type category struct {
 		Name                     string  `json:"category"`
 		HistoricalMonthlyAverage float64 `json:"historicalMonthlyAverage"`
+		SpentThisMonth           float64 `json:"spentThisMonth"`
 		SuggestedMonthlyLimit    float64 `json:"suggestedMonthlyLimit"`
 	}
 	var top []category
@@ -80,16 +110,27 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		allHistorical += math.Max(0, value)
 	}
 	for name, value := range historySum {
-		if value <= 0 {
+		if value <= 0 || name == "" || secretChat.MatchString(name) {
 			continue
 		}
 		target := 0.0
 		if allHistorical > 0 && income > 0 {
-			target = math.Floor(flexibleCap*value/allHistorical/10000) * 10000
+			// A single coffee in a new book must not absorb the entire monthly budget.
+			observed := value / float64(max(1, len(historyCount)))
+			target = math.Floor(min(observed, flexibleCap*value/allHistorical)/10000) * 10000
 		}
-		top = append(top, category{Name: name, HistoricalMonthlyAverage: math.Round(value / float64(len(historyCount))), SuggestedMonthlyLimit: target})
+		avg := 0.0
+		if len(historyCount) > 0 {
+			avg = math.Round(value / float64(len(historyCount)))
+		}
+		top = append(top, category{Name: name, HistoricalMonthlyAverage: avg, SpentThisMonth: currentSum[name], SuggestedMonthlyLimit: target})
 	}
-	sort.Slice(top, func(i, j int) bool { return top[i].HistoricalMonthlyAverage > top[j].HistoricalMonthlyAverage })
+	sort.Slice(top, func(i, j int) bool {
+		if historySum[top[i].Name] == historySum[top[j].Name] {
+			return top[i].Name < top[j].Name
+		}
+		return historySum[top[i].Name] > historySum[top[j].Name]
+	})
 	if len(top) > 6 {
 		top = top[:6]
 	}
@@ -97,6 +138,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		top = []category{}
 	}
 	return map[string]any{
+		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
@@ -105,8 +147,11 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64) any
 		"essentialSpentRecorded": essentialSpent, "flexibleOrUnclassifiedSpent": flexibleSpent,
 		"impulsiveOrEmotionDrivenSpent": impulseSpent, "labeledTransactions": tagged,
 		"expenseTransactions": expenses, "completeMonthsWithHistory": len(historyCount),
-		"categorySuggestions": top,
-		"warning":             "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
+		"categorySuggestions": top, "suggestionSource": source,
+		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
+		"monthlyPlanShortfall": max(0, reserve+essentials+minimumDebt+phuongDue-income),
+		"flexibleOverspend":    max(0, flexibleSpent+excessEssentials-flexibleCap),
+		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}
 }
 

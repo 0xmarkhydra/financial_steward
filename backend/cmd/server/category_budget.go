@@ -56,6 +56,15 @@ func budgetQuestion(q string) (spendCommand, bool) {
 	return spendCommand{"budgets", "month", key, 0}, ok || label == ""
 }
 
+func addBudgetSpend(spent map[string]int64, path []string, n int64) {
+	for i, part := range path {
+		spent[part] += n
+		if i > 0 {
+			spent[strings.Join(path[:i+1], " > ")] += n
+		}
+	}
+}
+
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
@@ -91,12 +100,7 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		if err := json.Unmarshal(raw, &path); err != nil {
 			return "", nil, err
 		}
-		for i, part := range path {
-			spent[part] += n
-			if i > 0 {
-				spent[strings.Join(path[:i+1], " > ")] += n
-			}
-		}
+		addBudgetSpend(spent, path, n)
 	}
 	if err := rows.Err(); err != nil {
 		return "", nil, err

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,5 +54,51 @@ func TestSpendingPatternsRespectCorrections(t *testing.T) {
 	d.Transactions = d.Transactions[1:]
 	if len(spendingPatterns(d, now)) != 0 {
 		t.Fatal("deleted habit retained")
+	}
+}
+
+func TestDailyBudgetBoundedByCashAndPlan(t *testing.T) {
+	now := time.Date(2026, 12, 30, 16, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Reserve = 1e6
+	d.Transactions = []finance.Transaction{{Date: "2026-12-29", Type: "expense", Category: "Cà phê", Amount: 50000}}
+	d.CashPlans = []finance.CashPlan{{Status: "planned", Direction: "in", Amount: 9e6, DueDate: "2026-12-31"}}
+	report := func() map[string]any { return mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any) }
+	if report()["dailyLimitWithinCashAndPlan"].(*float64) != nil {
+		t.Fatal("unknown cash")
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 1250000}
+	r := report()
+	if *r["dailyLimitWithinCashAndPlan"].(*float64) != 100000 {
+		t.Fatal(r)
+	}
+	b, _ := json.Marshal(r["categorySuggestions"])
+	if r["suggestionSource"] != "currentMonthToDate" || !strings.Contains(string(b), `"suggestedMonthlyLimit":50000`) {
+		t.Fatal(string(b))
+	}
+	d.CashOpening.Amount = 100e6
+	if *report()["dailyLimitWithinCashAndPlan"].(*float64) != 4475000 {
+		t.Fatal("monthly limit ignored")
+	}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 4e6}}
+	if report()["dailyLimitWithinCashAndPlan"].(*float64) != nil {
+		t.Fatal("missing statement")
+	}
+}
+
+func TestRecurringBudgetResetsAndIncludesChildren(t *testing.T) {
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 100000}}
+	d.Transactions = []finance.Transaction{
+		{Type: "expense", Date: "2026-12-10", Category: "Cà phê", Amount: 150000},
+		{Type: "income", Date: "2026-12-12", Category: "Cà phê", Amount: 20000, RefundOf: "x"},
+	}
+	for month, want := range map[time.Month]string{12: "-30000", 13: "100000"} {
+		r := spendingBehaviorMCP(d, time.Date(2026, month, 20, 0, 0, 0, 0, spendZone), 0).(map[string]any)
+		raw, _ := json.Marshal(r["recurringCategoryBudgets"])
+		if !strings.Contains(string(raw), `"remaining":`+want) {
+			t.Fatal(string(raw))
+		}
 	}
 }

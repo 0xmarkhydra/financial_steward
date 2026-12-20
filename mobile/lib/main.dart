@@ -3659,6 +3659,33 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
+  // Reopened chats retain text, not the image. Never cross a receipt or topic change.
+  bool matchesImageSummary(String text, List<J> rows) {
+    final save = RegExp(r'^(?:(?:thì|đúng rồi|oke?|vậy) )?(?:lưu|ghi sổ)(?: lại)?(?: đi| nhé| nha)?[.!]*$');
+    if (!save.hasMatch(text) || rows.isEmpty) return false;
+    for (var i = chat.length - 2; i >= 1; i -= 2) {
+      final question = chat[i - 1], answer = chat[i];
+      if ((answer.startsWith('Cú chưa ghi thêm khoản nào.') ||
+          answer.startsWith('Đề xuất chưa có xác nhận lưu.')) &&
+          save.hasMatch(question.replaceFirst('Bạn · ', '').toLowerCase())) continue;
+      if (!question.startsWith('Bạn · [Ảnh] ') ||
+          transactionCards.containsKey(i) || receiptCards.containsKey(i) ||
+          RegExp(r'đã (?:ghi|lưu)|trùng|hoàn tiền|thu nhập|dự kiến|\?', caseSensitive: false).hasMatch(answer)) return false;
+      final dates = RegExp(r'(\d{1,2})/(\d{1,2})/(\d{4})').allMatches(answer);
+      if (dates.length != 1) return false;
+      final date = dates.single;
+      final day = [date[3]!,date[2]!.padLeft(2,'0'),date[1]!.padLeft(2,'0')].join('-');
+      if (rows.any((row) => row['date'] != day)) return false;
+      final amounts = mentionedAmounts(answer.toLowerCase().replaceFirst(date[0]!, ''));
+      if (amounts.length > 1 && answer.toLowerCase().contains('tổng')) {
+        final sum = amounts.removeLast();
+        if (sum != total(amounts)) return false;
+      }
+      return amounts.length == rows.length && rows.every((row) => amounts.remove(row['amount']));
+    }
+    return false;
+  }
+
   Future<void> confirmFinance(
     J action,
     int generation,
@@ -3919,6 +3946,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       amounts.clear();
       amounts.addAll(previousExpenses.map((row) => numOf(row['amount'])));
     }
+    if (onlyExpenses && !fromFile && photo == null && (single || batch) &&
+        amounts.isEmpty && matchesImageSummary(text, expenseRows)) {
+      final existing = photoMatches(expenseRows);
+      if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
+        update(() => chat.add('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
+        return;
+      }
+      amounts.addAll(expenseRows.map((row) => numOf(row['amount'])));
+    }
     final supplied = [...amounts];
     final unmatched = expenseRows.where((row) => !amounts.remove(row['amount'])).toList();
     final explicit = amounts.isEmpty && unmatched.isEmpty;
@@ -3940,7 +3976,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final missing = unmatched.map((row) => row['category']).join(', ');
       update(() => chat.add(
         supplied.isEmpty && batch
-            ? 'Cú chưa ghi thêm khoản nào. Các khoản vừa nhắc: ${expenseRows.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(", ")}.'
+            ? 'Cú chưa đối chiếu được từng khoản. Bạn gửi lại ảnh hoặc nhắn ngày và số tiền từng khoản nhé.'
             : amounts.isNotEmpty
             ? 'Cú chưa ghép được ${amounts.map(money).join(", ")} với khoản chi tương ứng. Khoản đó dùng cho việc gì?'
             : 'Cú chưa ghi sổ. ${unmatched.length == 1 ? "Khoản" : "Các khoản"} $missing hết bao nhiêu tiền vậy?',

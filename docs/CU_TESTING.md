@@ -9,6 +9,8 @@ API=https://api-quan-gia.codelocal.cloud
 node scripts/cu-chat.mjs "$API" --reads
 # Đánh giá qua mô hình
 node scripts/cu-chat.mjs "$API" expense missing flex
+# Tư vấn nhiều lượt: sửa kỳ trả nợ, để dành toàn bộ, mất việc tháng cuối
+node scripts/cu-chat.mjs "$API" jobLossGoal
 # Vay mới: thiếu thực nhận, thiếu lãi, lưu trước khi chưa rõ lãi
 node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
@@ -120,3 +122,5 @@ Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `s
 `noWrite:true` dành cho lượt chưa đủ dữ liệu hoặc chỉ tư vấn. Agent kiểm tra không có đề xuất ghi, không đổi số dư, không tạo lời nhắc và không có câu báo thành công thường gặp. Mẫu câu chỉ là dấu hiệu, cần đọc lại khi bị đánh dấu (ví dụ trích dẫn lời cũ). Không dùng để chấm câu hỏi về giao dịch đã lưu. `tools:[]` yêu cầu máy chủ trả lời mà không gọi công cụ. Hai ca trực tiếp kiểm tra số USD thiếu thực trừ và nội dung tệp giả lập có OTP. Không dùng OTP thật.
 
 `reopenReads` đổi phiên sau từng câu, thu hồi phiên cũ, kiểm tra phiên cũ bị từ chối và đối chiếu lịch sử hôm nay với lịch sử theo ID. `reopen:true` dành cho hội thoại riêng chỉ gồm câu hỏi và thẻ báo cáo, không kèm nhập ảnh. Từng lần tải lại phải khớp toàn bộ tin nhắn và thẻ từ đầu. Câu tiếp theo chỉ gửi ID và câu hỏi mới để kiểm tra bộ nhớ phía máy chủ. Đây là kiểm thử API, không mô phỏng lưu khóa đăng nhập trên điện thoại.
+
+Hai ca `iOSRefreshReads`, `AndroidRefreshReads` đăng nhập một lần bằng tài khoản tạm. Sau mỗi câu, agent gọi `auth/refresh`, thử lại cùng khóa để mô phỏng mất phản hồi, kiểm tra phiên cũ bị từ chối, đúng chủ sổ và tải lại cuộc trò chuyện. Chạy trong `--reads` hoặc gọi riêng với tên ca (ngoài `--reads` có thể dùng mô hình). Không chờ hết 15 phút, không kiểm tra bộ nhớ thiết bị.

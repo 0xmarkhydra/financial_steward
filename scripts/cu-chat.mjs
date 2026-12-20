@@ -442,7 +442,8 @@ async function run(id, owner, provider, login) {
       assert(!writes && r.conversationId && r.historySaved!==false,'missing saved chat');
       const old = token;
       token = await login();
-      await request('auth/logout',{},'POST',old);
+      if (!turns[0].device) await request('auth/logout',{},'POST',old);
+      assert((await request('me')).user.id===owner,'wrong owner after reopen');
       await assert.rejects(request('me',undefined,'GET',old),/me HTTP 401/);
       const latest = await request('ai/chats/latest?owner='+owner);
       assert.equal(latest.conversationId,r.conversationId);
@@ -473,10 +474,24 @@ async function evaluate() {
       const owner = (await request('me')).user.id;
       assert(owner);
       const registration = token;
+      const {device} = cases[group[0]][0];
+      let refreshToken;
       const login = async () => {
-        const session = (await request('auth/login',{email,password},'POST',null)).token;
-        assert(session);
-        return session;
+        if (!refreshToken) {
+          const session = await request('auth/login',{email,password,device},'POST',null);
+          assert(session.token && (!device || session.refreshToken));
+          refreshToken = session.refreshToken;
+          return session.token;
+        }
+        const body = {refreshToken,retryKey:randomUUID()};
+        const refresh = () => request('auth/refresh',body,'POST',null);
+        const first = await refresh();
+        token = first.token; // Keep cleanup possible even if retry fails.
+        assert(token && first.refreshToken && first.refreshToken!==refreshToken,'rotation failed');
+        const retry = await refresh();
+        assert(retry.token===token && retry.refreshToken===first.refreshToken,'retry changed session');
+        refreshToken = retry.refreshToken;
+        return token;
       };
       token = await login();
       await request('auth/logout',{},'POST',registration);

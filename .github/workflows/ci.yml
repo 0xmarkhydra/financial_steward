@@ -44,6 +44,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate chat scenarios and cash flow grading offline
+        run: |
+          node scripts/cu-chat.mjs --list
+          node scripts/cu-matrix-check.mjs
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Logic tests

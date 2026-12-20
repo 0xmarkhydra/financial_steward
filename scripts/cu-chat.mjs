@@ -16,6 +16,7 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
       t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
     if (t.confirmTransaction != null) {
@@ -111,11 +112,20 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
 async function run(id, owner, provider) {
   let conversationId = '', receipt, deleted;
   const messages = [];
-  const [y,month] = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).split('-').map(Number);
-  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month([+-][0123])\}/g,(_,n)=>
+  const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
+  const [y,month] = day.split('-').map(Number);
+  const turns = JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
   for (const t of turns) {
     let before = await request('state');
+    if (t.seed) {
+      assert.equal(before.revision,0,'seed requires an empty test account');
+      const data = {...before.data,...t.seed,preferences:{...before.data.preferences,...t.seed.preferences}};
+      await request('state',{owner,revision:0,data},'PUT');
+      before = await request('state');
+      assert.equal(before.revision,1);
+      assert.partialDeepStrictEqual(before.data,t.seed);
+    }
     if (t.savingsNotice) {
       const {notice,revision} = await request('state?view=savings-check-in&owner='+owner);
       assert.equal(revision,before.revision);
@@ -170,6 +180,7 @@ async function run(id, owner, provider) {
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
     log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms});
+    if (t.tools) assert.deepEqual(r.tools,t.tools,'unexpected tools');
     if (t.stream != null) assert.equal(firstTextMs != null,t.stream,'unexpected text streaming mode');
     if (t.maxFirstTextMs != null)
       assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');

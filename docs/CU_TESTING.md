@@ -1,6 +1,6 @@
 # Agent kiểm thử Cú qua API thật
 
-Node 22+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Ưu tiên môi trường thử nghiệm.
+Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Ưu tiên môi trường thử nghiệm.
 
 ```sh
 node scripts/cu-chat.mjs --list
@@ -97,3 +97,11 @@ Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá
 Trong ca đọc sổ, `"pendingPhoto":87500` mô phỏng ảnh chuyển đi hôm nay đang chờ phân loại. Agent kiểm tra ảnh chưa được xử lý, tổng chi chỉ gồm khoản đã lưu và sổ không đổi.
 
 `shockWithBill` tạo lịch chi tháng sau. `{month+1}` đến `{month+3}` dùng tháng tương lai theo giờ Việt Nam, cả trong câu hỏi lẫn ngày kỳ vọng của `plan`.
+
+## Kiểm tra chat với sổ có sẵn
+
+```sh
+node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud plannedReads payoffReads goalReads
+```
+
+Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `seed` chỉ dùng ở lượt đầu có `fresh:true`, trên tài khoản tạm revision 0. Agent ghi dữ liệu giả qua API state, đọc lại và so các trường trước khi gọi chat. `{today}` là ngày Việt Nam, `{month-0}` là tháng hiện tại. `tools` đối chiếu tên và thứ tự các công cụ trong luồng trả lời. Kiểm tra thêm báo cáo và toàn bộ sổ sau câu hỏi. Tài khoản được xoá trong finally. CI chỉ chạy kiểm tra ngoại tuyến.

@@ -55,6 +55,44 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Ngân sách tháng: tách nhóm, giữ cảnh báo và ẩn tiền ở màn hình hẹp', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(340, 740);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({'proposal': {
+        'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '',
+        'action': {'name': 'set_budget',
+          'preview': ['Ăn uống · 4.000.000 ₫','Đi lại · 900.000 ₫','Vượt dự kiến 500.000 ₫'],
+          'arguments': {'budgets': [
+            {'category':'Ăn uống','amount':4000000},
+            {'category':'Đi lại','amount':900000},
+          ]},
+        },
+      }})), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'test-user'; });
+    home.message.text = 'Lưu kế hoạch này';
+    home.startTool('set_budget');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Vượt dự kiến 500.000 ₫'), findsOneWidget);
+    expect(find.textContaining('4.000.000'), findsOneWidget);
+    expect(t.getCenter(find.text('Đi lại')).dy, greaterThan(t.getCenter(find.text('Ăn uống')).dy));
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('000 ₫'), findsNothing);
+    expect(find.text('Đi lại'), findsOneWidget);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    expect(home.chat.last, contains('Chưa ghi sổ'));
+  });
+
   testWidgets('Bấm nhóm chi chỉ xem đúng kỳ, gồm nhánh con và tiền hoàn', (t) async {
     final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice());
     await t.pumpWidget(AIChatApp(book));

@@ -27,7 +27,7 @@ extension ChatSharing on Home {
     ].join('\n\n');
     var message = '', failure = '';
     var sending = false, sent = false;
-    sheet('Gửi góp ý', [
+    sheet(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), [
       StatefulBuilder(
         builder: (context, refresh) {
           bool live() =>
@@ -38,14 +38,14 @@ extension ChatSharing on Home {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (sent) ...[
-                txt('Đã gửi góp ý. Cảm ơn bạn!', 16, ink, FontWeight.w600),
+                txt(tr('Đã gửi góp ý. Cảm ơn bạn!', 'Thanks for your feedback!', '感谢你的反馈！', 'Спасибо за отзыв!'), 16, ink, FontWeight.w600),
                 gap(),
-                FilledButton(onPressed: close, child: const Text('Xong')),
+                FilledButton(onPressed: close, child: Text(tr('Xong', 'Done', '完成', 'Готово'))),
               ] else ...[
                 txt(
                   transcript.isEmpty
-                      ? 'Chỉ đội hỗ trợ của Cú nhận góp ý này.'
-                      : 'Kèm tối đa 6 tin nhắn để đội hỗ trợ hiểu lỗi. Không kèm tệp.',
+                      ? tr('Chỉ đội hỗ trợ của Cú nhận góp ý này.', 'Only the Cú support team will see this.', '仅 Cú 支持团队可见。', 'Отзыв увидит только поддержка Cú.')
+                      : tr('Kèm tối đa 6 tin nhắn để đội hỗ trợ hiểu lỗi. Không kèm tệp.', 'Support will also receive up to 6 messages, without files.', '支持团队还会收到最多 6 条消息，不含附件。', 'Поддержка также получит до 6 сообщений без файлов.'),
                   14,
                   muted,
                 ),
@@ -55,9 +55,9 @@ extension ChatSharing on Home {
                   minLines: 3,
                   maxLines: 5,
                   maxLength: 1000,
-                  decoration: const InputDecoration(
-                    labelText: 'Nội dung góp ý',
-                    hintText: 'Bạn muốn Cú cải thiện điều gì?',
+                  decoration: InputDecoration(
+                    labelText: tr('Nội dung góp ý', 'Feedback', '反馈内容', 'Отзыв'),
+                    hintText: tr('Bạn muốn Cú cải thiện điều gì?', 'What could Cú improve?', '你希望 Cú 改进什么？', 'Что улучшить в Cú?'),
                   ),
                   onChanged:
                       (value) => refresh(() {
@@ -101,15 +101,15 @@ extension ChatSharing on Home {
                                 refresh(
                                   () =>
                                       failure =
-                                          e is SessionApiError
+                                          e is SessionApiError && appLanguage == "vi"
                                               ? e.message
-                                              : 'Chưa xác nhận được đã gửi. Vui lòng thử lại.',
+                                              : tr('Chưa xác nhận được đã gửi. Vui lòng thử lại.', 'Delivery unconfirmed. Please try again.', '未能确认发送，请重试。', 'Отправка не подтверждена. Повторите попытку.'),
                                 );
                             } finally {
                               if (live()) refresh(() => sending = false);
                             }
                           },
-                  child: Text(sending ? 'Đang gửi…' : 'Gửi'),
+                  child: Text(sending ? tr('Đang gửi…', 'Sending…', '发送中…', 'Отправка…') : tr('Gửi', 'Send', '发送', 'Отправить')),
                 ),
               ],
             ],

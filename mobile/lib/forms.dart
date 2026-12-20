@@ -153,11 +153,11 @@ extension Panels on Home {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text.rich(
-              const TextSpan(
-                text: 'Làm chủ tiền hôm nay.\n',
+              TextSpan(
+                text: tr('Làm chủ tiền hôm nay.\n', 'Own your money today.\n', '今天掌握财富，\n', 'Управляй деньгами сегодня.\n'),
                 children: [
                   TextSpan(
-                    text: 'Tự do chọn ngày mai.',
+                    text: tr('Tự do chọn ngày mai.', 'Choose your tomorrow.', '明天自由选择。', 'Выбирай своё завтра.'),
                     style: TextStyle(color: Color(0xffffd374)),
                   ),
                 ],
@@ -219,7 +219,7 @@ extension Panels on Home {
                               size: 18,
                             ),
                             const SizedBox(width: 8),
-                            txt('Cà phê 40k', 14, Colors.white),
+                            txt(tr('Cà phê 40k', 'Coffee 40k', '咖啡 40k', 'Кофе 40k'), 14, Colors.white),
                             const SizedBox(width: 10),
                             const Icon(
                               Icons.arrow_forward_rounded,
@@ -227,7 +227,7 @@ extension Panels on Home {
                               size: 16,
                             ),
                             const SizedBox(width: 10),
-                            txt('Ăn uống', 14, const Color(0xff86f5d6)),
+                            txt(tr('Ăn uống', 'Dining', '餐饮', 'Питание'), 14, const Color(0xff86f5d6)),
                           ],
                         ),
                       ),
@@ -267,19 +267,19 @@ extension Panels on Home {
                   ),
                   onPressed: busy ? null : () => auth(false, apple ? 'apple' : 'google'),
                   icon: apple ? const Icon(Icons.apple, size: 24) : Image.asset('assets/google_g.png', width: 20, height: 20),
-                  label: Text(apple ? 'Tiếp tục với Apple' : 'Tiếp tục với Google'),
+                  label: Text(apple ? tr('Tiếp tục với Apple', 'Continue with Apple', '通过 Apple 继续', 'Войти через Apple') : tr('Tiếp tục với Google', 'Continue with Google', '通过 Google 继续', 'Войти через Google')),
                 ),
                 gap(10),
               ],
-              if (!compact) ...[const Center(child: Text('hoặc dùng email')), gap(12)],
+              if (!compact) ...[Center(child: Text(tr('hoặc dùng email', 'or use email', '或使用邮箱', 'или по почте'))), gap(12)],
             ],
             TextField(
               controller: mail,
               autofillHints: const [AutofillHints.email],
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Email',
+              decoration: InputDecoration(
+                labelText: tr('Email', 'Email', '邮箱', 'Эл. почта'),
                 prefixIcon: Icon(Icons.mail_outline),
               ),
             ),
@@ -295,10 +295,10 @@ extension Panels on Home {
                 if (!busy) auth(register);
               },
               decoration: InputDecoration(
-                labelText: 'Mật khẩu',
+                labelText: tr('Mật khẩu', 'Password', '密码', 'Пароль'),
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  tooltip: showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',
+                  tooltip: showPassword ? tr('Ẩn mật khẩu', 'Hide password', '隐藏密码', 'Скрыть пароль') : tr('Hiện mật khẩu', 'Show password', '显示密码', 'Показать пароль'),
                   icon: Icon(
                     showPassword
                         ? Icons.visibility_off_outlined
@@ -321,7 +321,7 @@ extension Panels on Home {
               ),
               onPressed: () => auth(register),
               child: Text(
-                register ? 'Đăng ký' : 'Đăng nhập',
+                register ? tr('Đăng ký', 'Sign up', '注册', 'Регистрация') : tr('Đăng nhập', 'Sign in', '登录', 'Войти'),
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
@@ -329,7 +329,7 @@ extension Panels on Home {
               ),
             ),
             if (!register)
-              TextButton(onPressed: () => emailRecovery(reset: true), child: const Text('Quên mật khẩu?')),
+              TextButton(onPressed: () => emailRecovery(reset: true), child: Text(tr('Quên mật khẩu?', 'Forgot password?', '忘记密码？', 'Забыли пароль?'))),
             gap(6),
             TextButton.icon(
               onPressed: () {
@@ -343,10 +343,10 @@ extension Panels on Home {
                 });
               },
               icon: const Icon(Icons.auto_awesome_rounded),
-              label: const Text('Khám phá bằng dữ liệu mẫu'),
+              label: Text(tr('Khám phá bằng dữ liệu mẫu', 'Explore demo', '体验示例数据', 'Открыть демоверсию')),
             ),
             Center(
-              child: txt('Dữ liệu mẫu chỉ tồn tại trong phiên này.', 12, muted),
+              child: txt(tr('Dữ liệu mẫu chỉ tồn tại trong phiên này.', 'Demo data lasts only for this session.', '示例数据仅在本次会话有效。', 'Демоданные доступны только в этом сеансе.'), 12, muted),
             ),
             TextButton(
               onPressed:
@@ -356,7 +356,7 @@ extension Panels on Home {
                     error = '';
                   }),
               child: Text(
-                register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới',
+                register ? tr('Đã có tài khoản? Đăng nhập', 'Already registered? Sign in', '已有账号？登录', 'Есть аккаунт? Войти') : tr('Tạo tài khoản mới', 'Create account', '创建账号', 'Создать аккаунт'),
               ),
             ),
 
@@ -365,7 +365,7 @@ extension Panels on Home {
               TextButton.icon(
                 onPressed: openLegacy,
                 icon: const Icon(Icons.open_in_browser),
-                label: const Text('Bản web nâng cao'),
+                label: Text(tr('Bản web nâng cao', 'Advanced web version', '高级网页版', 'Расширенная веб-версия')),
               ),
             ],
           ],
@@ -485,7 +485,7 @@ extension Panels on Home {
                         children: [
                           Expanded(child: title(label)),
                           IconButton(
-                            tooltip: 'Đóng',
+                            tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'),
                             onPressed: () => Navigator.of(c).pop(),
                             style: IconButton.styleFrom(
                               backgroundColor: bg,
@@ -592,7 +592,7 @@ extension Panels on Home {
                                 ),
                                 TextButton(
                                   onPressed: () => Navigator.pop(c, true),
-                                  child: const Text('Đăng xuất'),
+                                  child: Text(tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти')),
                                 ),
                               ],
                             ),
@@ -745,7 +745,7 @@ extension Panels on Home {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                txt('Tài khoản của bạn', 14, ink, FontWeight.w700),
+                txt(tr('Tài khoản của bạn', 'Your account', '你的账号', 'Ваш профиль'), 14, ink, FontWeight.w700),
                 gap(4),
                 Text(
                   b.email,
@@ -815,7 +815,7 @@ extension Panels on Home {
         photoSettings,
         'Nhận diện chuyển khoản và dọn ảnh',
       ),
-    action('Nhắc hạn', Icons.notifications_none, reminders),
+    action(tr('Nhắc hạn', 'Reminders', '提醒', 'Напоминания'), Icons.notifications_none, reminders),
     if (b.supportsNotifications && !b.demo)
       action(
         'Thông báo ${b.notificationDevice}',
@@ -823,18 +823,18 @@ extension Panels on Home {
         () => notificationSettings(),
       ),
     if (!b.demo && !hide) ...[
-      action('Gửi góp ý', Icons.feedback_outlined, sendProductFeedback),
+      action(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), Icons.feedback_outlined, sendProductFeedback),
       if (chat.isNotEmpty)
-        action('Chia sẻ hội thoại', Icons.chat_bubble_outline,
-            () => shareConversation(chat.length - 1), 'Xem lại đoạn chat và tạo liên kết'),
-      action('Liên kết đã chia sẻ', Icons.history_rounded, manageShares,
-          'Xem hạn dùng hoặc thu hồi'),
+        action(tr('Chia sẻ hội thoại', 'Share chat', '分享对话', 'Поделиться чатом'), Icons.chat_bubble_outline,
+            () => shareConversation(chat.length - 1), tr('Xem lại đoạn chat và tạo liên kết', 'Preview and create a link', '预览并创建链接', 'Просмотр и создание ссылки')),
+      action(tr('Liên kết đã chia sẻ', 'Shared links', '已分享的链接', 'Общие ссылки'), Icons.history_rounded, manageShares,
+          tr('Xem hạn dùng hoặc thu hồi', 'Check expiry or revoke', '查看有效期或撤销', 'Срок действия и отзыв')),
     ],
-    if (!b.demo) action('Danh mục thu chi', Icons.edit_outlined, categories,
+    if (!b.demo) action(tr('Danh mục thu chi', 'Categories', '收支类别', 'Категории'), Icons.edit_outlined, categories,
         'Tạo nhóm, đổi tên và gộp với Cú'),
-    if (!b.demo) action('Quy tắc phân loại', Icons.edit_outlined, () {
+    if (!b.demo) action(tr('Quy tắc phân loại', 'Category rules', '分类规则', 'Правила категорий'), Icons.edit_outlined, () {
       final rules = list(b.data['preferences'], 'expenseAliases');
-      sheet('Quy tắc phân loại', [
+      sheet(tr('Quy tắc phân loại', 'Category rules', '分类规则', 'Правила категорий'), [
         txt('Chỉ áp dụng cho khoản chi mới. Ví dụ: Nhớ Gong Cha thuộc Trà sữa.', 14, muted),
         action('Thêm quy tắc với Cú', Icons.chat_bubble_outline, () => chatBalance('Nhớ ')),
         for (final r in rules)
@@ -854,7 +854,7 @@ extension Panels on Home {
         title: Text(enabled ? 'Tắt câu hỏi chủ động?' : 'Bật câu hỏi chủ động?'),
         content: const Text('Cú hỏi tối đa 3 lần/ngày trong chat. Nếu đã bật thông báo trên máy, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Quay lại')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Quay lại', 'Back', '返回', 'Назад'))),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(enabled ? 'Tắt' : 'Bật')),
         ],
       ));
@@ -886,7 +886,7 @@ extension Panels on Home {
       action('Đổi mật khẩu', Icons.lock_outline, changePassword),
     if (!b.demo) action('Đồng bộ', Icons.sync, () => run(b.reload)),
     action(
-      b.demo ? 'Quay lại đăng nhập' : 'Đăng xuất',
+      b.demo ? tr('Quay lại đăng nhập', 'Back to sign in', '返回登录', 'Вернуться ко входу') : tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти'),
       Icons.logout,
       () => run(() async {
         if (!b.demo) await b.api('auth/logout', method: 'POST');

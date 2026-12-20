@@ -14,36 +14,36 @@ extension Attachments on Home {
       }
     }
 
-    sheet('Thêm vào trò chuyện', [
+    sheet(tr('Thêm vào trò chuyện', 'Add to chat', '添加到聊天', 'Добавить в чат'), [
       action(
-        'Chọn ảnh',
+        tr('Chọn ảnh', 'Choose photos', '选择照片', 'Выбрать фото'),
         Icons.image_outlined,
         () => pick(() => readFile(null, true)),
       ),
       action(
-        'Dán ảnh',
+        tr('Dán ảnh', 'Paste image', '粘贴图片', 'Вставить фото'),
         Icons.content_paste_rounded,
         () => pick(() => readFile(clipboardImage)),
       ),
       action(
-        'Chọn tệp',
+        tr('Chọn tệp', 'Choose file', '选择文件', 'Выбрать файл'),
         Icons.attach_file,
         () => pick(() => readFile()),
         'Excel, CSV, PDF, Word, TXT · 10 MB · Email ngân hàng (.eml) · 1 MB',
       ),
       if (!b.demo)
-        action('Dán email ngân hàng', Icons.content_paste_rounded,
-            () => pick(bankEmailSheet), 'Đọc trên máy · Không truy cập hộp thư'),
+        action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), Icons.content_paste_rounded,
+            () => pick(bankEmailSheet), tr('Đọc trên máy · Không truy cập hộp thư', 'On device · No inbox access', '本地读取 · 不访问邮箱', 'На устройстве · Без доступа к почте')),
       if (b.supportsPhotoScan && !b.demo)
         action(
           receipts['cursor'] == null
-              ? 'Nhận diện ảnh thanh toán'
-              : 'Quét lại ảnh hôm nay',
+              ? tr('Nhận diện ảnh thanh toán', 'Scan payment photos', '识别付款截图', 'Сканировать платежи')
+              : tr('Quét lại ảnh hôm nay', 'Rescan today’s photos', '重新扫描今天的照片', 'Повторить сканирование за сегодня'),
           Icons.document_scanner_outlined,
           receipts['cursor'] == null ? photoSettings : reviewToday,
-          'Đọc ảnh chụp màn hình ngay trên máy',
+          tr('Đọc ảnh chụp màn hình ngay trên máy', 'Read screenshots on device', '在设备上读取截图', 'Снимки обрабатываются на устройстве'),
         ),
-      action('Thêm giao dịch', Icons.add, () => startEntry(b.today)),
+      action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), Icons.add, () => startEntry(b.today)),
     ]).then((_) async {
       if (pending == null) return;
       await WidgetsBinding.instance.endOfFrame;

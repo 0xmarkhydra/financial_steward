@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'language.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -762,6 +763,7 @@ class Book {
     }
     final req = http.Request(method, Uri.parse('$apiUrl/api/v1/$path'))
       ..followRedirects = false;
+    req.headers['Accept-Language'] = appLanguage;
     req.headers['Content-Type'] = 'application/json';
     if (web) {
       req.headers['X-Steward-Web'] = '1';

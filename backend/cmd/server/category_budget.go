@@ -315,6 +315,8 @@ func budgetLines(record any) []string {
 	return lines
 }
 
+var pacePrompt = regexp.MustCompile(`^(.+) còn [0-9.]+ ₫ trong ngân sách\. Nếu giữ nhịp chi này, cuối tháng có thể vượt [0-9.]+ ₫\. Bạn muốn Cú gợi ý cách cân đối không\?$`)
+
 var largestPrompt = regexp.MustCompile(`^(?:Tháng này, (.+) đã dùng [0-9.]+ ₫ trên [0-9.]+ ₫|(.+) đã vượt ngân sách tháng [0-9.]+ ₫)\. Bạn muốn xem các khoản lớn nhất không\?$`)
 
 func largestBudgetReply(prompt, answer string) string {

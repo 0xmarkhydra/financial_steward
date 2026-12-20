@@ -9,6 +9,57 @@ import (
 	"time"
 )
 
+type budgetStatus struct {
+	focused    bool
+	ActiveDays int      `json:"netSpendingDays"`
+	Projected  *float64 `json:"projectedMonthSpend"`
+	Excess     *float64 `json:"projectedOverBy"`
+	Daily      float64  `json:"dailyCategoryCap"`
+	Shared     float64  `json:"remainingWithinParents"`
+	Purchase   *float64 `json:"oneTimeFlexibleCap"`
+	Category   string   `json:"category"`
+	Limit      float64  `json:"monthlyLimit"`
+	Remaining  float64  `json:"remaining"`
+}
+
+func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
+	rows := r["recurringCategoryBudgets"].([]budgetStatus)
+	if len(rows) == 0 || budgetKey(rows[0].Category) != key {
+		return aiProposal{Message: "Hạn mức đã thay đổi. Bạn muốn xem nhóm nào?"}
+	}
+	b := rows[0]
+	card := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: r["asOf"].(string), Title: "Cân đối " + b.Category, Status: "Từ hôm nay đến cuối tháng", Rows: []cardRow{
+		{"Còn theo hạn mức chung", b.Shared, "Đã xét cả nhóm cha"},
+		{"Trần mỗi ngày", b.Daily, fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay", r["daysLeft"])},
+	}}
+	if b.Remaining < 0 {
+		card.Rows = append(card.Rows, cardRow{"Đã vượt", -b.Remaining, ""})
+	} else if b.Excess != nil && *b.Excess > 0 {
+		card.Rows = append(card.Rows, cardRow{"Có thể vượt", *b.Excess, "Nếu giữ nhịp chi hiện tại"})
+	}
+	room := r["cashRoom"].(cashRoom)
+	switch {
+	case room.StatementCheck:
+		card.Detail = "Cần đối chiếu sao kê trước khi tính tiền có thể chi."
+	case room.Incomplete:
+		card.Detail = room.question
+	case room.Cash == nil:
+		card.Detail = "Hạn mức không phải số dư. " + askCash
+	case b.Purchase == nil:
+		card.Detail = "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"
+	default:
+		daily := min(b.Daily, *r["dailyLimitAfterDatedGoals"].(*float64))
+		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
+			daily = min(daily, *full)
+			card.Detail = "Đã tính phương án trả hết sao kê tháng này. "
+		}
+		card.Rows = append(card.Rows, cardRow{"Chi linh hoạt tối đa mỗi ngày", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
+		card.Detail += "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
+	}
+	return reportReply(card)
+}
+
 func budgetFocus(args map[string]any) (string, bool) {
 	if len(args) == 0 {
 		return "", true
@@ -200,18 +251,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		}
 	}
 	caps := budgetDailyLimits(d.Budgets, spent, 1)
-	type budgetStatus struct {
-		focused    bool
-		ActiveDays int      `json:"netSpendingDays"`
-		Projected  *float64 `json:"projectedMonthSpend"`
-		Excess     *float64 `json:"projectedOverBy"`
-		Daily      float64  `json:"dailyCategoryCap"`
-		Shared     float64  `json:"remainingWithinParents"`
-		Purchase   *float64 `json:"oneTimeFlexibleCap"`
-		Category   string   `json:"category"`
-		Limit      float64  `json:"monthlyLimit"`
-		Remaining  float64  `json:"remaining"`
-	}
 	ceiling := monthlyBudgetCeiling(d)
 	var aboveIncome *float64
 	if ceiling != nil && income > 0 {

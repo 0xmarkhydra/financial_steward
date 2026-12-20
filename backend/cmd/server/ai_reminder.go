@@ -702,6 +702,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
 			spendRead, direct = spendCommand{op: "largest", period: "month", key: key}, true
 		}
+		if m := pacePrompt.FindStringSubmatch(input.CheckIn); m != nil {
+			switch question {
+			case "có", "ừ", "ok", "gợi ý đi", "có, gợi ý đi", "cân đối giúp mình":
+				spendRead, direct = spendCommand{op: "pace", period: "month", key: budgetKey(m[1])}, true
+			}
+		}
 		turns := input.Messages
 		if input.Photo != nil {
 			// A short category reply may describe the photo, not a previous report.
@@ -720,7 +726,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if comparison {
+		if comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1273,7 +1279,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && comparison {
+		if direct && spendRead.op == "pace" {
+			proposal = budgetPaceReply(d, spendRead.key, sentAt)
+			report = proposal.report
+		} else if direct && comparison {
 			proposal = aiProposal{Message: compareMonthSpend(d, sentAt)}
 		} else if tool == "query_savings_goals" {
 			c := savingsReport(d, sentAt)

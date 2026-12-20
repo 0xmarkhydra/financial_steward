@@ -450,3 +450,23 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 		}
 	}
 }
+
+func TestBudgetPaceReply(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, spendZone)
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 1e6}}
+	for _, date := range []string{"2026-12-01", "2026-12-02", "2026-12-03"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Category: "Ăn sáng", Amount: 3e5, Type: "expense", Date: date})
+	}
+	r := budgetPaceReply(d, "ăn uống", now)
+	if !strings.Contains(r.Message, askCash) || r.report.Rows[1].Amount != 9090 || r.report.Rows[2].Amount != 328571 {
+		t.Fatal(r.Message)
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-21", Amount: 555000}
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Reserve = 5e5
+	r = budgetPaceReply(d, "ăn uống", now)
+	if r.report.Rows[3].Amount != 5000 {
+		t.Fatal(r.Message)
+	}
+}

@@ -109,3 +109,5 @@ Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `s
 `purchaseReads` gọi trực tiếp `/mcp` với công cụ đọc `analyze_spending_behavior` trước khi hỏi ngân sách qua chat trên cùng tài khoản. `purchaseCheck.category` là đầu vào; các trường khác đối chiếu với `purchaseAdvice`. Hạn mức chung 1 triệu và trần mua một lần 500 nghìn có thể cùng đúng vì phải giữ dự phòng và học phí. Dùng `sharedPurchase` để chấm riêng câu trả lời của mô hình.
 
 `checkInReads` kiểm tra câu đồng ý xem tối đa 5 khoản chi lớn nhất sau cảnh báo ngân sách tháng. Chỉ đọc nhóm có hạn mức trong sổ hiện tại, lấy từng giao dịch còn giá trị sau hoàn tiền trong tháng, không gộp nhóm. `cardGoalReads` gửi lời nhắc tiết kiệm thật kèm câu hỏi tra cứu mục tiêu.
+
+`paceReads` trả lời lời mời cân đối ngân sách. Cảnh báo cũ còn 250.000 ₫, sổ hiện còn 100.000 ₫ theo nhóm, nhưng tổng tiền linh hoạt chỉ còn 55.000 ₫ sau dự phòng. Kiểm tra mức chia đều từ hôm nay và không thay đổi hạn mức.

@@ -88,3 +88,5 @@ Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá
 `spendingReads` ghi dữ liệu ảnh giả, kiểm tra tổng chi, thay nhóm và đổi kỳ qua câu hỏi tiếp nối. `report.category` đối chiếu bộ lọc trên thẻ, kể cả khi số tiền bằng 0.
 
 Trong ca đọc sổ, `"pendingPhoto":87500` mô phỏng ảnh chuyển đi hôm nay đang chờ phân loại. Agent kiểm tra ảnh chưa được xử lý, tổng chi chỉ gồm khoản đã lưu và sổ không đổi.
+
+`shockWithBill` tạo lịch chi tháng sau. `{month+1}` đến `{month+3}` dùng tháng tương lai theo giờ Việt Nam, cả trong câu hỏi lẫn ngày kỳ vọng của `plan`.

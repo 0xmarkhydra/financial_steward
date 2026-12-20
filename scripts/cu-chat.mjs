@@ -112,8 +112,8 @@ async function run(id, owner, provider) {
   let conversationId = '', receipt, deleted;
   const messages = [];
   const [y,month] = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).split('-').map(Number);
-  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month-([0123])\}/g,(_,n)=>
-    new Date(Date.UTC(y,month-1-n,1)).toISOString().slice(0,7)));
+  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month([+-][0123])\}/g,(_,n)=>
+    new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
   for (const t of turns) {
     let before = await request('state');
     if (t.savingsNotice) {
@@ -359,7 +359,7 @@ async function run(id, owner, provider) {
       const added = cashPlans.filter(p=>!old.some(x=>x.id===p.id));
       const [direction,amount,date] = t.plan;
       assert.deepEqual(added.map(p=>[p.direction,p.amount,p.dueDate,p.status]),
-        [[direction,amount,date==='today'?today:end,'planned']]);
+        [[direction,amount,date==='today'?today:date==='end'?end:date,'planned']]);
     }
     if (t.goal) {
       const {savingsGoals = [], ...book} = after.data;

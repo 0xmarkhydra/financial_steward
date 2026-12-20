@@ -335,6 +335,7 @@ func TestNoIncomeScenario(t *testing.T) {
 	if scenario() != nil {
 		t.Fatal("reserve setting is not cash")
 	}
+	d.Debts = []finance.Debt{{ID: "loan", Kind: "bank", Balance: 20e6, Original: 20e6, Minimum: 2e6, DueDay: 1, CreatedAt: "2026-12-20"}}
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 39e6}
 	d.CashPlans = []finance.CashPlan{
 		{Direction: "in", Amount: 100e6, DueDate: "2026-12-25", Status: "planned"},
@@ -345,6 +346,23 @@ func TestNoIncomeScenario(t *testing.T) {
 	if r["monthEndNetIncludingReserve"] != 25e6 || r["fullMonthsAfterThisMonth"] != float64(2) || r["gapForThreeMoreMonths"] != 5e6 {
 		t.Fatal(r)
 	}
+	d.CashPlans = append(d.CashPlans,
+		finance.CashPlan{Direction: "out", Amount: 16e6, DueDate: "2027-01-31", Status: "planned"},
+		finance.CashPlan{Direction: "in", Amount: 50e6, DueDate: "2027-01-01", Status: "planned"},
+		finance.CashPlan{Direction: "out", Amount: 50e6, DueDate: "2027-02-01", Status: "cancelled"},
+		finance.CashPlan{Direction: "out", Amount: 50e6, DueDate: "2027-04-01", Status: "planned"})
+	r = scenario()
+	if r["firstShortMonth"] != "2027-01" || r["firstShortfall"] != 1e6 || r["fullMonthsAfterThisMonth"] != float64(0) || r["gapForThreeMoreMonths"] != 21e6 {
+		t.Fatal(r)
+	}
+	card := finance.Debt{ID: "card", Kind: "card", Balance: 3e6, DueDay: 15, CreatedAt: "2027-02-01"}
+	d.Debts = append(d.Debts, card)
+	r = scenario()
+	if r["incompleteFrom"] != "2027-02" || r["firstShortfall"] != 1e6 || r["gapForThreeMoreMonths"] != nil {
+		t.Fatal(r)
+	}
+	d.Debts = d.Debts[:1]
+	d.CashPlans = d.CashPlans[:2]
 	d.CashOpening.Amount = 13e6
 	r = scenario()
 	if r["monthEndNetIncludingReserve"] != -1e6 || r["fullMonthsAfterThisMonth"] != float64(0) || r["gapForThreeMoreMonths"] != 31e6 {

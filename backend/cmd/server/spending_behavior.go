@@ -18,6 +18,52 @@ func budgetFocus(args map[string]any) (string, bool) {
 	return key, len(args) == 1 && valid && key != "" && !secretChat.MatchString(label)
 }
 
+// Use the same calendar as the payment reminders, frozen at today's ledger.
+func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64) map[string]any {
+	d = paymentsThrough(d, today)
+	left, covered := net, 0.0
+	costs := map[string]float64{}
+	short := ""
+	firstGap := max(0, -net)
+	if net < 0 {
+		short = today[:7]
+	}
+	for i := 1; i <= 3; i++ {
+		start := first.AddDate(0, i, 0)
+		month := start.Format("2006-01")
+		rows := scheduleAsOf(d, start, true, today)
+		question := checkPaymentMarkers(rows)
+		for _, debt := range d.Debts {
+			if debt.Kind == "card" && debt.Balance > 0 && debt.CreatedAt < start.AddDate(0, 1, 0).Format(time.DateOnly) {
+				if _, ok := finance.CardStatementFor(debt, month); !ok {
+					question = "Còn thiếu mức trả tối thiểu của thẻ tháng " + month + "."
+					break
+				}
+			}
+		}
+		if question != "" {
+			return map[string]any{"monthEndNetIncludingReserve": net, "costsByMonth": costs, "firstShortMonth": short, "firstShortfall": firstGap, "incompleteFrom": month, "question": question}
+		}
+		costs[month] = essentials + upcomingOutflows(rows)[month]
+		left -= costs[month]
+		if left >= 0 {
+			covered++
+		} else if short == "" {
+			short = month
+			firstGap = -left
+		}
+	}
+	return map[string]any{
+		"monthEndNetIncludingReserve": net,
+		"costsByMonth":                costs,
+		"firstShortfall":              firstGap,
+		"firstShortMonth":             short,
+		"fullMonthsAfterThisMonth":    covered,
+		"gapForThreeMoreMonths":       max(0, -left),
+		"assumptions":                 "Three-month horizon only. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
+	}
+}
+
 // spendingBehaviorMCP exposes aggregate patterns only, never individual notes or transaction IDs.
 func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, focus ...string) any {
 	month := now.Format("2006-01")
@@ -116,18 +162,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		dayLimit = 0
 	}
 	room := calculateRoom(d, now)
-	// Stress scenario, not a forecast: freeze this month's baseline for later months.
 	var noIncome map[string]any
 	if room.Spendable != nil && essentials > 0 {
-		monthly := essentials + minimumDebt + phuongDue
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
-		noIncome = map[string]any{
-			"monthEndNetIncludingReserve": net,
-			"monthlyBaseline":             monthly,
-			"fullMonthsAfterThisMonth":    math.Floor(max(0, net) / monthly),
-			"gapForThreeMoreMonths":       max(0, 3*monthly-net),
-			"assumptions":                 "No inflows. Uses reserve, protects allocated savings, pauses new contributions. Repeats essentials, debt minimum and phuong only. Check other future bills before relying on this estimate.",
-		}
+		noIncome = incomeStress(d, first, today, net, essentials)
 	}
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible *float64

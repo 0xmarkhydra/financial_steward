@@ -493,3 +493,28 @@ func TestRefundHistoryByPurchaseDate(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestCoachAliasesStayWithinBranch(t *testing.T) {
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Transactions = []finance.Transaction{
+		{Type: "expense", Category: "Cafe", Amount: 30000, Date: "2026-11-19"},
+		{Type: "expense", Category: "Cà phê", Amount: 50000, Date: "2026-11-20"},
+		{Type: "expense", Category: "Ăn uống > Cafe", Amount: 40000, Date: "2026-12-01"},
+		{Type: "expense", Category: "Công tác > Cafe", Amount: 90000, Date: "2026-11-01"},
+	}
+	p := spendingPatterns(d, now)
+	if len(p) != 1 || p[0] != (spendingPattern{"Ăn uống > Cafe", 3, 40000, 40000, 80000}) {
+		t.Fatal(p)
+	}
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	raw, _ := json.Marshal(r["categorySuggestions"])
+	var rows []struct {
+		Category                              string
+		SuggestedMonthlyLimit, SpentThisMonth float64
+	}
+	if json.Unmarshal(raw, &rows) != nil || len(rows) != 2 || rows[0].Category != "Công tác > Cafe" || rows[1].SuggestedMonthlyLimit != 80000 || rows[1].SpentThisMonth != 40000 {
+		t.Fatal(string(raw))
+	}
+}

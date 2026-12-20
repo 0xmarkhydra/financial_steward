@@ -166,6 +166,13 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	}))
 	defer upstream.Close()
 	a := &server{db: db, aiKey: "test-only-key", aiModel: "test-model", aiEndpoint: upstream.URL, aiClient: upstream.Client()}
+	req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"noModel":true,"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	out := httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	if out.Code != 422 || calls != 0 {
+		t.Fatal(out.Code, calls)
+	}
 	for i := -1; i <= dailyAIRequests; i++ {
 		req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
 		req.Header.Set("Authorization", "Bearer "+token)

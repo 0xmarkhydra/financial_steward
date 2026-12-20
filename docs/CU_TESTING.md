@@ -5,6 +5,9 @@ Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. K
 ```sh
 node scripts/cu-chat.mjs --list
 API=https://api-quan-gia.codelocal.cloud
+# Tra cứu trực tiếp, không gọi mô hình
+node scripts/cu-chat.mjs "$API" --reads
+# Đánh giá qua mô hình
 node scripts/cu-chat.mjs "$API" expense missing flex
 # Vay mới: thiếu thực nhận, thiếu lãi, lưu trước khi chưa rõ lãi
 node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
@@ -111,3 +114,5 @@ Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `s
 `checkInReads` kiểm tra câu đồng ý xem tối đa 5 khoản chi lớn nhất sau cảnh báo ngân sách tháng. Chỉ đọc nhóm có hạn mức trong sổ hiện tại, lấy từng giao dịch còn giá trị sau hoàn tiền trong tháng, không gộp nhóm. `cardGoalReads` gửi lời nhắc tiết kiệm thật kèm câu hỏi tra cứu mục tiêu.
 
 `paceReads` trả lời lời mời cân đối ngân sách. Cảnh báo cũ còn 250.000 ₫, sổ hiện còn 100.000 ₫ theo nhóm, nhưng tổng tiền linh hoạt chỉ còn 55.000 ₫ sau dự phòng. Kiểm tra mức chia đều từ hôm nay và không thay đổi hạn mức.
+
+`--reads` chọn các ca tên kết thúc bằng `Reads` và `compareMonths`. Mỗi ca dùng tài khoản tạm riêng, có thể ghi dữ liệu mẫu trước khi hỏi. Mỗi câu phải khai báo danh sách `tools` và trả đúng thứ tự. Nếu phải dùng mô hình, API trả 422 trước khi trừ lượt. `noModel` chỉ tắt việc gọi mô hình, không phải quyền chỉ đọc. Không dùng tài khoản người thật. Workflow Staging integration smoke test chạy nhóm này khi kích hoạt thủ công.

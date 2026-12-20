@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const [origin, ...ids] = process.argv.slice(2);
+const reads = ids[0]==='--reads';
 const journal = ids[0]==='--stdin' && ids[1]==='--resume' ? ids[2] : undefined;
 function log(row) {
   const line = JSON.stringify(row,(k,v)=>k==="requestKey" || k==="deletionKey" || k==="signature" ? undefined : v);
@@ -36,7 +37,8 @@ if (!origin || origin === '--list') {
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
-let selected = ['--stdin','--all'].includes(ids[0]) ? names : ids;
+let selected = reads ? names.filter(id=>id.endsWith('Reads') || id==='compareMonths') : ['--stdin','--all'].includes(ids[0]) ? names : ids;
+if (reads) assert(ids.length===1 && selected.every(id=>cases[id][0].fresh && cases[id].every(t=>t.tools?.length && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
@@ -177,7 +179,7 @@ async function run(id, owner, provider) {
     while (messages.length > 1 && (messages.length > 11 ||
       messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
       messages.splice(0,2);
-    const r = await request('ai/chat',{owner,provider,consent:true,mode:'chat',agent:true,
+    const r = await request('ai/chat',{owner,provider,...(reads ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),

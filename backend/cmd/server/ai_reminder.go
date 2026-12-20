@@ -194,6 +194,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		LastReceiptID    string        `json:"lastReceiptId"`
 		CheckIn          string        `json:"checkIn"`
 		Agent            bool          `json:"agent"`
+		NoModel          bool          `json:"noModel"`
 		Images           [][]byte      `json:"images"`
 		Document         string        `json:"document"`
 		Revision         *int64        `json:"revision"`
@@ -742,6 +743,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
+		if input.NoModel {
+			fail(w, 422, "Câu này cần mô hình AI.")
+			return
+		}
 		if history != nil {
 			input.Messages = history
 		}

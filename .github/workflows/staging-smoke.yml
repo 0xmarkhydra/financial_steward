@@ -21,3 +21,5 @@ jobs:
         env:
           SMOKE_WEB_URL: https://frontend-staging-2146.up.railway.app
           SMOKE_API_URL: https://api-staging-706c3.up.railway.app
+      - name: Check chat and MCP against disposable ledgers without model calls
+        run: node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud --reads

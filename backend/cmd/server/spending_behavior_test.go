@@ -405,7 +405,7 @@ func TestNoIncomeScenario(t *testing.T) {
 	card := finance.Debt{ID: "card", Kind: "card", Balance: 3e6, DueDay: 15, CreatedAt: "2027-02-01"}
 	d.Debts = append(d.Debts, card)
 	r = scenario()
-	if reply := stressReply(d, now, 0); !strings.Contains(reply.Message, "Chưa đủ dữ liệu") || strings.Contains(reply.Message, "Tổng cần bù") {
+	if reply := stressProjection(d, now, 0, false); !strings.Contains(reply.Message, "Chưa đủ dữ liệu") || strings.Contains(reply.Message, "Tổng cần bù") {
 		t.Fatal(reply.Message)
 	}
 	if r["incompleteFrom"] != "2027-02" || r["firstShortfall"] != 1e6 || r["gapForThreeMoreMonths"] != nil {
@@ -622,11 +622,35 @@ func TestStressTrial(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2028, 1, 31, 23, 59, 0, 0, spendZone)
 	d.CashOpening = &finance.CashOpening{Date: "2028-01-31", Amount: 32e6}
-	if stressReply(d, now, 0).Message != stressEssentials {
+	if stressProjection(d, now, 0, false).Message != stressEssentials {
 		t.Fatal("missing essentials")
 	}
-	reply := stressReply(d, now, 8e6)
+	reply := stressProjection(d, now, 8e6, false)
 	if !strings.Contains(reply.Message, "ít nhất 3 tháng") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
 		t.Fatal(reply.Message)
+	}
+}
+
+func TestMonthlySupportMustArriveBeforeBills(t *testing.T) {
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, spendZone)
+	for _, tc := range []struct {
+		cash, bill, want float64
+		month            int
+	}{
+		{1e6, 10e6, 11e6, 1},
+		{1e6, 10e6, 6500000, 2},
+		{1e6, 10e6, 5000000, 3},
+		{-1e6, 0, 2e6, 1},
+		{5999999, 0, 1, 1},
+		{6e6, 0, 0, 1},
+	} {
+		d := finance.Empty()
+		if tc.bill > 0 {
+			d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: tc.bill, DueDate: first.AddDate(0, tc.month, 0).Format(time.DateOnly)}}
+		}
+		r := incomeStress(d, first, "2026-12-21", tc.cash, 2e6)
+		if r["minimumMonthlyTopUp"] != tc.want {
+			t.Fatal(tc, r)
+		}
 	}
 }

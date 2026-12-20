@@ -132,3 +132,5 @@ Khi vừa xem kịch bản, có thể sửa riêng mức thiết yếu (“Nhầ
 ### Mất thu nhập
 
 “Nếu mất việc, mình trụ được bao lâu?” kiểm tra số dư, lịch trả và chi thiết yếu. Nếu thiếu mức thiết yếu, câu trả lời bằng số tiền chỉ dùng cho phép tính. Hiển thị cuối tháng này và chi phí tối đa 3 tháng tiếp theo. Không cộng khoản thiếu đầu tiên vào tổng thiếu. Không khẳng định trụ được bao lâu nếu thiếu sao kê. Ca `stressReads` kiểm tra học phí, bỏ qua lương dự kiến và không ghi thiết lập.
+
+Sau kịch bản mất thu nhập, hỏi “Mỗi tháng phải giảm bao nhiêu để đủ?”. `minimumMonthlyTopUp` là mức bù đều từ đầu mỗi tháng trong 3 tháng sau. Bù riêng phần thiếu tháng này trước. Tại từng mốc, lấy thiếu lũy kế chia số lần bù đã đến, làm tròn lên rồi chọn giá trị lớn nhất. Không cộng phương án bù đều với tổng thiếu. Nếu mức này bằng hoặc vượt chi thiết yếu, không khuyên cắt hết chi sinh hoạt. Khi chưa đủ lịch, không chốt mức bù. Kiểm tra `stressReads` và `frontLoadedReads`.

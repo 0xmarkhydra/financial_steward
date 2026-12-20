@@ -262,9 +262,14 @@ func budgetFocus(args map[string]any) (string, bool) {
 
 var stressQuestion = regexp.MustCompile(`^(nếu |giả sử )?(mình |tôi )?(mất việc|mất thu nhập|không có (thêm )?thu nhập|không còn thu nhập)( từ hôm nay)?[,]? (thì )?(mình |tôi )?(trụ|cầm cự|sống) được (bao lâu|mấy tháng|bao nhiêu tháng)$`)
 
+const adjustmentTitle = "Mức bù mỗi tháng từ tháng sau"
+const stressTitle = "Cuối tháng này nếu mất thu nhập"
+
+var stressAdjustment = regexp.MustCompile(`^(vậy )?(mỗi tháng |từ tháng sau )?(mình |tôi )?(phải |cần )?(giảm|bớt|bù|kiếm thêm)( chi)? bao nhiêu( tiền)?( mỗi tháng)?( để đủ)?$`)
+
 const stressEssentials = "Nếu không còn thu nhập, mỗi tháng bạn vẫn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả?"
 
-func stressReply(d finance.Data, now time.Time, trial float64) aiProposal {
+func stressProjection(d finance.Data, now time.Time, trial float64, adjustment bool) aiProposal {
 	now = now.In(spendZone)
 	if trial > 0 {
 		d.Preferences.Essentials = trial
@@ -282,7 +287,7 @@ func stressReply(d finance.Data, now time.Time, trial float64) aiProposal {
 	}
 	plan := r["noIncomeScenario"].(map[string]any)
 	net := plan["monthEndNetIncludingReserve"].(float64)
-	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Cuối tháng này nếu mất thu nhập", Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: stressTitle, Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
 	first := now.AddDate(0, 0, 1-now.Day())
 	costs := plan["costsByMonth"].(map[string]float64)
 	for i := 1; i <= 3; i++ {
@@ -307,7 +312,30 @@ func stressReply(d finance.Data, now time.Time, trial float64) aiProposal {
 				c.Detail = fmt.Sprintf("Sau tháng này, đủ thêm %d tháng trọn vẹn.", months)
 			}
 			c.Rows = append(c.Rows, cardRow{"Tổng cần bù đến hết tháng thứ 3", plan["gapForThreeMoreMonths"].(float64), "Không cộng lại khoản thiếu lần đầu"})
+			if net < 0 {
+				c.Detail += " Cần bù phần thiếu tháng này trước."
+			}
+			extra := plan["minimumMonthlyTopUp"].(float64)
+			c.Rows = append(c.Rows, cardRow{"Cần bù đều mỗi tháng", extra, "Từ đầu tháng sau, thay cho bù một lần"})
+			if extra >= d.Preferences.Essentials {
+				c.Detail += " Chỉ giảm sinh hoạt là không khả thi. Ưu tiên tìm nguồn thu hoặc thương lượng dời hạn trước kỳ trả."
+			} else {
+				c.Detail += " Có thể kết hợp thu thêm và giảm chi nếu vẫn đủ nhu cầu thiết yếu."
+			}
 		}
+	}
+	if adjustment && plan["minimumMonthlyTopUp"] != nil {
+		extra := plan["minimumMonthlyTopUp"].(float64)
+		c.Title = adjustmentTitle
+		c.Amount = &extra
+		c.Rows = []cardRow{{"Chi thiết yếu mỗi tháng", d.Preferences.Essentials, "Ngoài lịch trả"}}
+		if net < 0 {
+			c.Rows = append(c.Rows, cardRow{"Cần bù riêng tháng này", -net, "Trước tháng sau"})
+		}
+		if extra > 0 && extra < d.Preferences.Essentials {
+			c.Rows = append(c.Rows, cardRow{"Nếu chỉ giảm chi, còn mỗi tháng", d.Preferences.Essentials - extra, "Chỉ cân nhắc nếu vẫn đủ sống"})
+		}
+		c.Detail = "Tính từ đầu mỗi tháng theo hạn hóa đơn, không chia đều tổng thiếu. " + c.Detail
 	}
 	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. Bạn còn hóa đơn nào chưa đưa vào lịch không?"
 	return reportReply(c)
@@ -317,6 +345,7 @@ func stressReply(d finance.Data, now time.Time, trial float64) aiProposal {
 func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64) map[string]any {
 	d = paymentsThrough(d, today)
 	left, covered := net, 0.0
+	monthlyTopUp := 0.0
 	costs := map[string]float64{}
 	short := ""
 	firstGap := max(0, -net)
@@ -341,6 +370,8 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		}
 		costs[month] = essentials + upcomingOutflows(rows)[month]
 		left -= costs[month]
+		// Cover any current deficit separately. Later deposits cannot pay an earlier bill.
+		monthlyTopUp = max(monthlyTopUp, math.Ceil((-left+min(0, net))/float64(i)))
 		if left >= 0 {
 			covered++
 		} else if short == "" {
@@ -354,8 +385,8 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		"firstShortfall":              firstGap,
 		"firstShortMonth":             short,
 		"fullMonthsAfterThisMonth":    covered,
-		"gapForThreeMoreMonths":       max(0, -left),
-		"assumptions":                 "Three-month horizon only. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
+		"gapForThreeMoreMonths":       max(0, -left), "minimumMonthlyTopUp": monthlyTopUp,
+		"assumptions": "Three-month horizon only. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
 	}
 }
 

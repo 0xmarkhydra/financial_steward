@@ -669,7 +669,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if input.Messages[n-2].Content == askWorthCash {
 				report = worthReply(d, date)
 			} else if stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
-				report = stressReply(d, now, 0)
+				report = stressProjection(d, now, 0, false)
 			} else if dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 				report = dailyReply(d, now)
 			} else {
@@ -756,6 +756,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		stressCost, _ = chatVND(question, true)
 	}
 	stress := extended && (stressCost > 0 || stressQuestion.MatchString(question))
+	if n := len(input.Messages); extended && input.Photo == nil && n >= 3 && (strings.HasPrefix(input.Messages[n-2].Content, stressTitle+":") || strings.HasPrefix(input.Messages[n-2].Content, adjustmentTitle+":")) && stressAdjustment.MatchString(question) {
+		stress = true
+		for n >= 5 && stressAdjustment.MatchString(normalizedQuestion(input.Messages[n-3].Content)) && (strings.HasPrefix(input.Messages[n-4].Content, stressTitle+":") || strings.HasPrefix(input.Messages[n-4].Content, adjustmentTitle+":")) {
+			n -= 2
+		}
+		if n >= 4 && strings.HasSuffix(input.Messages[n-4].Content, stressEssentials) {
+			stressCost, _ = chatVND(normalizedQuestion(input.Messages[n-3].Content), true)
+		}
+	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
@@ -1367,7 +1376,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && stress {
-			proposal = stressReply(d, sentAt, stressCost)
+			proposal = stressProjection(d, sentAt, stressCost, stressAdjustment.MatchString(question))
 			report = proposal.report
 		} else if direct && irregular {
 			proposal = irregularReply(d, sentAt, assumptions)

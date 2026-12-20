@@ -405,3 +405,20 @@ func TestCashPlanLookup(t *testing.T) {
 		t.Fatal("unsupported filter ignored")
 	}
 }
+
+func TestSavingsAcrossMonth(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 10e6}
+	d.SavingsGoals = []finance.SavingsGoal{{Name: "Du lịch", Target: 5e6, DueDate: "2027-01-03"}}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Status: "planned", Amount: 1e6, DueDate: "2026-12-31"},
+		{Direction: "in", Status: "planned", Amount: 20e6, DueDate: "2027-01-01"},
+		{Direction: "out", Status: "planned", Amount: 6e6, DueDate: "2027-01-03"},
+		{Direction: "out", Status: "planned", Amount: 2e6, DueDate: "2027-01-04"},
+	}
+	c := savingsNotice(d, now)
+	if len(c.Rows) != 3 || c.Rows[1].Amount != 6e6 || c.Rows[2].Amount != 3e6 || !strings.Contains(c.Detail, "2.000.000") {
+		t.Fatal(c)
+	}
+}

@@ -182,13 +182,46 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 	case r.Spendable == nil:
 		c.Detail = "Cần kiểm tra lịch trả trước khi dành thêm tiền. " + r.question
 	default:
-		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", *r.Spendable, "Sau các khoản phải trả, thiết yếu và dự phòng"})
-		if total > *r.Spendable {
+		available := *r.Spendable
+		through := upcoming[len(upcoming)-1].DueDate
+		note := "Sau các khoản phải trả, thiết yếu và dự phòng"
+		if through[:7] != today[:7] {
+			// The monthly cash room stops before these deadlines. Never count expected income.
+			lastDue, _ := time.Parse(time.DateOnly, through)
+			var dueNext float64
+			for _, row := range paymentSchedule(d, now, false) {
+				if row.Date < through[:7]+"-01" || row.Date > through {
+					continue
+				}
+				if question := checkPaymentMarkers([]mcpDeadline{row}); question != "" {
+					c.Detail = "Cần kiểm tra lịch đầu tháng trước khi dành thêm tiền. " + question
+					return &c
+				}
+				if outflowLabels[row.Kind] != "" {
+					dueNext += row.Amount
+				}
+			}
+			for _, debt := range d.Debts {
+				if debt.Kind == "card" && debt.Balance > 0 && debt.DueDay <= lastDue.Day() {
+					if _, ok := finance.CardStatementFor(debt, through[:7]); !ok {
+						c.Detail = "Cần kiểm tra sao kê đầu tháng. Khoản tối thiểu và ngày đến hạn của thẻ là bao nhiêu?"
+						return &c
+					}
+				}
+			}
+			if dueNext > 0 {
+				c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", dueNext, "Đã trừ trước khi tính tiền có thể dành"})
+				available = max(0, available-dueNext)
+			}
+			note = "Đã xét lịch trả đến " + through[8:] + "/" + through[5:7] + ". Chưa trừ sinh hoạt ngoài lịch tháng tới."
+		}
+		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", available, note})
+		if total > available {
 			c.Status = "Có nguy cơ trễ · " + due.Format("02/01")
 			if len(upcoming) > 1 {
 				c.Status = "Có nguy cơ trễ · 7 ngày tới"
 			}
-			c.Detail = "Nếu chỉ dùng tiền có thể chi hiện tại, còn thiếu " + vnd(total-*r.Spendable) + ". Bạn muốn điều chỉnh mục tiêu nào?"
+			c.Detail = "Nếu chỉ dùng tiền có thể chi hiện tại, còn thiếu " + vnd(total-available) + ". Bạn muốn điều chỉnh mục tiêu nào?"
 		} else {
 			c.Detail = "Bạn đã dành thêm cho " + first.Name + " chưa?"
 		}

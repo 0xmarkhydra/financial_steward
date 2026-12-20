@@ -72,3 +72,7 @@ Trong từng dòng `recurringCategoryBudgets`, `remainingWithinParents` là số
 ## Thu nhập không đều
 
 `recordedIncomeByMonth` trong `analyze_spending_behavior` tổng hợp ba tháng dương lịch đã kết thúc. Tính giao dịch thu và lãi cho vay đã nhận, loại khoản hoàn, tiền vay, gốc thu hồi và tiền dự kiến. Nếu tháng nào chưa ghi thu, `lowestRecordedMonthlyIncome` là null: hỏi người dùng trước khi coi đó là tháng không thu nhập. Nếu đủ ba tháng, dùng tháng thấp nhất để thử phương án thận trọng, không tự sửa thu nhập dự kiến hay coi đây là số dư.
+
+## Mục tiêu đến hạn đầu tháng tới
+
+Khi nhắc mục tiêu trong 7 ngày qua ranh giới tháng, trừ thêm các khoản phải trả từ đầu tháng sau đến hết ngày của mục tiêu cuối cùng trong nhóm. Không cộng dự thu, không trừ lại khoản thuộc tháng này. Nếu có mốc cần đối soát hoặc thiếu sao kê thẻ đến hạn trong khoảng đó, hỏi trước khi chốt số tiền. Chưa tính sinh hoạt ngoài lịch của tháng tới.

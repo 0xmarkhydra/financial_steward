@@ -84,6 +84,16 @@ async function run(id, owner, provider) {
     new Date(Date.UTC(y,month-1-n,1)).toISOString().slice(0,7)));
   for (const t of turns) {
     let before = await request('state');
+    if (t.savingsNotice) {
+      const {notice,revision} = await request('state?view=savings-check-in&owner='+owner);
+      assert.equal(revision,before.revision);
+      assert.equal(notice.type,'savings');
+      assert.equal(notice.title,t.savingsNotice.title);
+      for (const [key,value] of Object.entries(t.savingsNotice.rows))
+        assert.equal(notice.rows.find(row=>row.label===key)?.amount,value,key);
+      assert(notice.detail.includes('thiếu '+t.savingsNotice.gap.toLocaleString('vi-VN')+' ₫'));
+      t.checkIn = 'Tiết kiệm · '+notice.title+' · '+notice.status+'. '+notice.detail;
+    }
     if (t.photos) {
       const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
       const photoExpenses = t.photos.map(([amount,category,day=date])=>({id:'photo-'+randomUUID(),amount,category,date:day}));
@@ -325,7 +335,7 @@ async function run(id, owner, provider) {
       const {id: goalId,dueDate,...goal} = added[0];
       assert(goalId);
       assert.deepEqual(goal,t.goal);
-      assert.equal(dueDate,end);
+      assert.equal(dueDate,t.dueToday ? today : end);
     }
     if (t.preferences) assert.deepEqual(after.data,{...before.data,preferences:{...before.data.preferences,...t.preferences}});
     if (t.balance != null) assert.equal(after.data.cashOpening?.amount,t.balance);

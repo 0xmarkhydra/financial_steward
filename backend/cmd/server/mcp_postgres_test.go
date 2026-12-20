@@ -740,6 +740,29 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(report, err)
 		}
 	})
+	t.Run("monthly budget crossing on compact writes", func(t *testing.T) {
+		_, token := seed("budget-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		if _, err := call(token, "set_budget", map[string]any{"requestKey": "monthly-budget", "category": "Ăn uống", "amount": 100000}); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			key    string
+			amount int
+			notice string
+		}{
+			{"below-budget", 79000, ""}, {"near-budget", 1000, "còn"}, {"still-near", 5000, ""},
+			{"budget-used", 15000, "Đã dùng hết"}, {"over-budget", 1000, "Vượt"}, {"still-over", 2000, ""},
+		} {
+			out, err := call(token, "record_transaction", map[string]any{"requestKey": tc.key, "category": "Cà phê", "type": "expense", "amount": tc.amount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(out["spendingAlerts"])
+			if tc.notice == "" && string(raw) != "null" || tc.notice != "" && !strings.Contains(string(raw), tc.notice) {
+				t.Fatal(tc.key, string(raw))
+			}
+		}
+	})
 	t.Run("spend queries and limits", func(t *testing.T) {
 		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testSpendDatabase(t, a, owner, token, read, call)

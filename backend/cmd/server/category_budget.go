@@ -128,3 +128,22 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	}
 	return strings.Join(lines, "\n"), card, nil
 }
+
+// One notice per crossing, including a batch that skips several thresholds.
+func budgetCrossing(b finance.Budget, before, after float64) (cardRow, bool) {
+	row := cardRow{Label: b.Category, Detail: "Ngân sách tháng " + vnd(b.Limit)}
+	switch {
+	case after > b.Limit && before <= b.Limit:
+		row.Label += " · Vượt ngân sách tháng"
+		row.Amount = after - b.Limit
+	case after == b.Limit && before < b.Limit:
+		row.Label += " · Đã dùng hết ngân sách tháng"
+		row.Amount = b.Limit
+	case after < b.Limit && after >= b.Limit*0.8 && before < b.Limit*0.8:
+		row.Label += " · Ngân sách tháng còn"
+		row.Amount = b.Limit - after
+	default:
+		return cardRow{}, false
+	}
+	return row, true
+}

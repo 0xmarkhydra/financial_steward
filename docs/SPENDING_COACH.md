@@ -26,3 +26,7 @@
 - Chi 150.000đ cà phê, hoàn 20.000đ, hạn mức Ăn uống 100.000đ: vượt 30.000đ. Tháng sau còn 100.000đ nếu chưa chi.
 - Không có lịch sử: không bịa tỷ lệ. Một lần mua cà phê không phải cơ sở để phân bổ cả tháng cho cà phê.
 - Các mức là ước tính theo sổ. Các khoản chưa khai báo không được tự động biết.
+
+## Nhắc ngay trên biên nhận
+
+Khi chi ròng của nhóm tăng qua 80%, chạm 100% hoặc vượt hạn mức tháng, biên nhận báo số còn lại, mức đã dùng hết hoặc phần vượt. Một lô vượt nhiều mốc chỉ báo mốc cao nhất của từng nhóm. Không nhắc lại khi vẫn ở cùng khoảng. Nếu hoàn tiền kéo nhóm xuống dưới ngưỡng, lần chi vượt lại có thể phát cảnh báo mới. Quy tắc nhắc tháng do người dùng tạo với cùng nhóm và mức được ưu tiên thay thông báo tự động. Đây là phản hồi trong ứng dụng, không gửi thông báo ngoài màn hình khóa.

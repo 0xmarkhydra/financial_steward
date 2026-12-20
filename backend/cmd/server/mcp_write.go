@@ -1535,7 +1535,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		return row["wallet"] != nil
 	})
 	if appendOnly && !explicitWallet {
-		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('version',s.data->'version','preferences',s.data->'preferences')
+		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('version',s.data->'version','preferences',s.data->'preferences','budgets',s.data->'budgets')
  FROM financial_states s JOIN ledger_checkpoint l USING(user_id)
  JOIN spend_index i USING(user_id)
  WHERE s.user_id=$1 AND s.revision=l.revision

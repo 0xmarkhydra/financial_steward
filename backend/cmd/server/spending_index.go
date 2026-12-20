@@ -290,11 +290,11 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	if errors.Is(err, sql.ErrNoRows) {
 		// The compact append path requires a current index. A missing index
 		// therefore always has the complete after image available.
-		return nil, syncSpendIndex(ctx, tx, owner, rev, nil, after.CashTransactions(), true)
-	}
-	if err != nil {
+		indexed = -1
+	} else if err != nil {
 		return nil, err
 	}
+	budgets := after.Budgets
 	if added != nil && indexed == rev-1 {
 		before, after = finance.Data{}, finance.Data{Transactions: added}
 	}
@@ -322,6 +322,38 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 			return nil, err
 		}
 		warnings = append(warnings, cardRow{fmt.Sprintf("%s · %s vượt", spendPeriod[r.period], spendLabel(r.key)), float64(total - r.limit), "Hạn mức " + vnd(float64(r.limit))})
+	}
+	if len(budgets) == 0 {
+		return warnings, nil
+	}
+	start, end := spendRange(now, "month")
+	delta := map[string]int64{}
+	accumulate := func(rows []finance.Transaction, sign int64) {
+		for _, row := range rows {
+			if row.Date >= start && row.Date <= end && row.Spending() != 0 {
+				addBudgetSpend(delta, spendPath(row.Category), sign*int64(row.Spending()))
+			}
+		}
+	}
+	accumulate(before.CashTransactions(), -1)
+	accumulate(after.CashTransactions(), 1)
+	for _, b := range budgets {
+		key := budgetKey(b.Category)
+		if delta[key] <= 0 || b.Limit <= 0 {
+			continue
+		}
+		if slices.ContainsFunc(rules, func(r spendRule) bool {
+			return r.period == "month" && r.key == key && float64(r.limit) == b.Limit
+		}) {
+			continue
+		}
+		used, _, _, err := spendTotal(ctx, tx, owner, key, start, end)
+		if err != nil {
+			return nil, err
+		}
+		if notice, ok := budgetCrossing(b, float64(used-delta[key]), float64(used)); ok {
+			warnings = append(warnings, notice)
+		}
 	}
 	return warnings, nil
 }

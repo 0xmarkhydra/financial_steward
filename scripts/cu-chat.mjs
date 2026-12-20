@@ -74,7 +74,9 @@ async function run(id, owner, provider) {
     const {message,action} = r.proposal;
     const tool = action?.name ?? null;
     const args = action?.arguments;
-    log({id,expected:t,message,tool,args,tools:r.tools,ms:Date.now()-start});
+    const ms = Date.now()-start;
+    latencies.push(ms);
+    log({id,expected:t,message,tool,args,tools:r.tools,ms});
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
     assert(message?.trim() || action, 'empty answer');
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
@@ -198,7 +200,8 @@ async function run(id, owner, provider) {
   }
 }
 
-let passed = 0, failed = 0;
+let passed = 0;
+const failures = [], latencies = [];
 try {
   token = (await request('auth/register',{email,password})).token;
   assert(token);
@@ -219,7 +222,7 @@ try {
       passed++;
       log({id,pass:true});
     } catch (e) {
-      failed++;
+      failures.push(id);
       log({id,pass:false,error:e.message});
       process.exitCode = 1;
       if (e.code !== 'ERR_ASSERTION') break;
@@ -235,5 +238,8 @@ try {
       process.exitCode = 1;
     }
   }
-  log({passed,failed,skipped:selected.length-passed-failed});
+  latencies.sort((a,b)=>a-b);
+  const percentile = p => latencies[Math.ceil(latencies.length*p)-1] ?? null;
+  log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
+    responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});
 }

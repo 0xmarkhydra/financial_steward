@@ -112,3 +112,7 @@ Khi học thói quen và đề xuất hạn mức, gộp nhãn theo đường d�
 “Hôm nay còn được tiêu bao nhiêu?” dùng `analyze_spending_behavior` trên sổ hiện tại, chia đều đến cuối tháng gồm hôm nay. Khi có sao kê đang trả tối thiểu, ưu tiên mức sau khi trả hết sao kê và góp mục tiêu đúng hạn. Thiếu số dư, thu nhập hoặc thông tin nghĩa vụ thì hỏi lại. “Hôm nay chi bao nhiêu?” vẫn tra khoản đã chi. Kiểm tra bằng `cardRoomReads` và `cardGoalReads`.
 
 `cashRoom.cashGapAfterStatementsAndGoals` tính phần tiền thiếu từ số dư sau nghĩa vụ (giữ cả số âm), trừ thêm phần sao kê ngoài mức tối thiểu và phần cần góp. Không cộng lại với thiếu hụt khác. Nếu tiền đủ nhưng kế hoạch tháng không đủ, báo riêng là vượt ngân sách. Giá trị null khi thiếu số dư, lịch trả hoặc cần đối chiếu sao kê.
+
+### Cân đối khi hết ngân sách
+
+Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “Nên giảm khoản nào?” để xem tối đa ba nhóm linh hoạt lặp ít nhất hai lần trong 30 ngày, xếp theo tổng chi sau hoàn. `repeatedFlexible30d` loại khoản chưa phân loại, thiết yếu và đã hoàn hết. Trung bình một lần chỉ minh họa chi phí có thể tránh nếu phát sinh lần mua tương tự, không làm tăng số dư và không sửa hạn mức. Kiểm tra: `cutReads`.

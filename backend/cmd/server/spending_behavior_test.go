@@ -555,3 +555,21 @@ func TestCoachFallbackAfterFullRefund(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestCutOnlyRepeatFlexible(t *testing.T) {
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{Type: "expense", Category: "Cafe", Amount: 40000, Need: "flexible", Date: "2026-12-21"},
+		{Type: "expense", Category: "Cafe", Amount: 90000, Need: "essential", Date: "2026-12-21"},
+		{Type: "expense", Category: "Cafe", Amount: 90000, Date: "2026-12-21"},
+		{Type: "expense", Category: "Cafe", Amount: 90000, Need: "flexible", Date: "2026-11-21"},
+	}
+	if cutReply(d, now).report != nil {
+		t.Fatal("included essential, untagged or old purchase")
+	}
+	d.Transactions[3].Date = "2026-11-22"
+	if c := cutReply(d, now).report; c == nil || len(c.Rows) != 1 || c.Rows[0].Amount != 130000 {
+		t.Fatal(c)
+	}
+}

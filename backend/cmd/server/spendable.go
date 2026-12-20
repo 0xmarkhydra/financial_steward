@@ -366,7 +366,7 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			c.Rows = append(c.Rows, cardRow{"Cần góp thêm tháng này", r.GoalPlan, "Theo tiến độ mục tiêu có hạn"},
 				cardRow{"Còn chi nếu giữ tiến độ", max(0, *r.Spendable-r.GoalPlan), "Chưa ghi khoản góp"})
 			if r.StatementRoom != nil && *r.FullPlanGap > 0 {
-				c.Detail += " Nếu trả hết sao kê và góp đủ cho mục tiêu, tổng cộng còn thiếu " + vnd(*r.FullPlanGap) + ". Bạn muốn xem khoản chi nào có thể giảm không?"
+				c.Detail += " Nếu trả hết sao kê và góp đủ cho mục tiêu, tổng cộng còn thiếu " + vnd(*r.FullPlanGap) + ". " + cutPrompt
 			} else if short := r.GoalPlan - *r.Spendable; short > 0 {
 				c.Detail += " Riêng phần góp còn thiếu " + vnd(short) + ". Bạn muốn điều chỉnh hạn mục tiêu hay giảm khoản chi nào?"
 			}

@@ -25,6 +25,31 @@ type budgetStatus struct {
 
 var dailyQuestion = regexp.MustCompile(`^(từ (giờ|hôm nay) đến cuối tháng,? )?((mỗi ngày|hôm nay|một ngày) (tôi |mình |em )?|(tôi |mình |em )?(mỗi ngày|hôm nay|một ngày) )(còn )?((nên |được |có thể )(chi|tiêu|xài)( thêm)?( tối đa)?|(chi|tiêu|xài) (được( thêm)?( tối đa)?|tối đa)) bao nhiêu( tiền)?( là hợp lý)?$`)
 
+const cutPrompt = "Bạn muốn xem khoản chi nào có thể giảm không?"
+
+var cutQuestion = regexp.MustCompile(`^(mình |tôi )?(nên |có thể )?(giảm|cắt giảm|bớt) (khoản|nhóm)( chi| chi tiêu)? nào( trước)?$`)
+
+type flexibleRepeat struct {
+	Category string  `json:"category"`
+	Count    int     `json:"count"`
+	Total    float64 `json:"net30d"`
+}
+
+func cutReply(d finance.Data, now time.Time) aiProposal {
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
+	rows := r["repeatedFlexible30d"].([]flexibleRepeat)
+	if len(rows) == 0 {
+		return aiProposal{Message: "Trong 30 ngày qua, Cú chưa thấy nhóm chi linh hoạt nào lặp lại. Khoản nào bạn có thể hoãn mà không ảnh hưởng sinh hoạt?"}
+	}
+	c := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: r["asOf"].(string), Title: "Khoản có thể cân nhắc giảm", Status: "30 ngày qua"}
+	for _, row := range rows {
+		c.Rows = append(c.Rows, cardRow{row.Category, row.Total, fmt.Sprintf("%d lần, đã trừ hoàn tiền", row.Count)})
+	}
+	first := rows[0]
+	c.Detail = fmt.Sprintf("Nếu lần tới bạn bỏ qua một khoản %s tương tự, ước tính bớt chi khoảng %s theo mức trung bình. Đây là tiền có thể tránh chi trong tương lai, chưa phải số dư.", first.Category, vnd(math.Floor(first.Total/float64(first.Count))))
+	return reportReply(c)
+}
+
 func dailyReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
@@ -63,6 +88,9 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	}
 	if room.overdueGoals+room.undated > 0 {
 		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn. Bạn muốn đặt hạn nào cho các mục tiêu này?"
+	}
+	if *daily == 0 && room.overdueGoals+room.undated == 0 {
+		c.Detail += " " + cutPrompt
 	}
 	c.Amount = daily
 	return reportReply(c)
@@ -211,6 +239,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	keptThisMonth := make(map[string]float64)
 	currentSum := make(map[string]float64)
 	byDay := map[string]map[string]int64{}
+	recent := now.AddDate(0, 0, -29).Format(time.DateOnly)
+	repeats := map[string]flexibleRepeat{}
 	historyCount := make(map[string]bool)
 	items := d.CashTransactions()
 	refunds := refundsThrough(items, today)
@@ -226,6 +256,16 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				incomeByMonth[ym] += t.Amount
 			}
 			continue
+		}
+		if t.Need == "flexible" && t.Type == "expense" && t.Date >= recent && t.Date <= today {
+			name := labels[t.Category]
+			if net := t.Amount - refunds[t.ID]; net > 0 && name != "" && !secretChat.MatchString(name) {
+				row := repeats[name]
+				row.Category = name
+				row.Count++
+				row.Total += net
+				repeats[name] = row
+			}
 		}
 		if ym == month && t.Date <= today {
 			if t.RefundOf == "" {
@@ -453,7 +493,20 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	if top == nil {
 		top = []category{}
 	}
+	cuts := []flexibleRepeat{}
+	for _, row := range repeats {
+		if row.Count >= 2 {
+			cuts = append(cuts, row)
+		}
+	}
+	sort.Slice(cuts, func(i, j int) bool {
+		if cuts[i].Total == cuts[j].Total {
+			return cuts[i].Category < cuts[j].Category
+		}
+		return cuts[i].Total > cuts[j].Total
+	})
 	return map[string]any{
+		"repeatedFlexible30d":               cuts[:min(3, len(cuts))],
 		"dailyLimitAfterStatementsAndGoals": fullDaily,
 		"purchaseAdvice":                    purchase,
 		"noIncomeScenario":                  noIncome,

@@ -696,11 +696,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
+	cuts := extended && cutQuestion.MatchString(question)
+	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && input.CheckIn == "" && strings.HasSuffix(input.Messages[n-2].Content, cutPrompt) {
+		switch question {
+		case "có", "ừ", "ok", "xem đi", "có, cho mình xem":
+			cuts = true
+		}
+	}
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -730,7 +737,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if daily || comparison || spendRead.op == "pace" {
+		if cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1287,7 +1294,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && daily {
+		if direct && cuts {
+			proposal = cutReply(d, sentAt)
+			report = proposal.report
+		} else if direct && daily {
 			proposal = dailyReply(d, sentAt)
 			report = proposal.report
 		} else if direct && spendRead.op == "pace" {

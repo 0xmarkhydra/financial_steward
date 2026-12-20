@@ -5,6 +5,8 @@ Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. K
 ```sh
 node scripts/cu-chat.mjs --list
 API=https://api-quan-gia.codelocal.cloud
+# Agent hỏi tự do, mỗi đối số là một lượt trong cùng cuộc trò chuyện
+node scripts/cu-chat.mjs "$API" --ask 'Ghi chi 25 USD mua phần mềm' 'Tháng này mình đã tiêu bao nhiêu?'
 # Tra cứu trực tiếp, không gọi mô hình
 node scripts/cu-chat.mjs "$API" --reads
 # Đánh giá qua mô hình
@@ -15,6 +17,8 @@ node scripts/cu-chat.mjs "$API" jobLossGoal
 node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
+
+Với `--ask`, đọc JSON từng dòng: `message` là câu trả lời, `tools` là các công cụ đã báo qua luồng, `tool/args` là đề xuất, `report` là thẻ kết quả. So sánh `revisionBefore` và `revisionAfter` để phát hiện thay đổi sổ. Agent không gửi xác nhận đề xuất. Mỗi lần chạy dùng tài khoản mới; kiểm tra `cleanup:true`. Không nhập dữ liệu thật vì câu hỏi nằm trong lịch sử lệnh. `graded:false` nghĩa là agent phải tự đánh giá: đúng số tiền, nhớ điều chỉnh, hỏi khi thiếu, không nhận đã lưu khi sổ chưa đổi. Chuyển lỗi tái hiện được thành ca `--stdin` có đáp án. HTTP 429 là hết hạn mức, không chấm sai AI.
 
 Kiểm tra số học: 5.760 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
 

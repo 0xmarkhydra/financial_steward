@@ -3,8 +3,11 @@ import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
-const cases = JSON.parse(readFileSync(process.argv[3] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const [origin, ...ids] = process.argv.slice(2);
+const ask = ids[0]==='--ask';
+if (ask) assert(ids.length>1,'--ask QUESTION [FOLLOW_UP ...]');
+const cases = ask ? {dialog:ids.slice(1).map(q=>({q}))}
+  : JSON.parse(readFileSync(ids[0] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const reads = ids[0]==='--reads';
 const journal = ids[0]==='--stdin' && ids[1]==='--resume' ? ids[2] : undefined;
 function log(row) {
@@ -22,7 +25,7 @@ const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (ask || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
     if (t.reopen) assert(turns[0].fresh && t.report && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
@@ -49,7 +52,7 @@ if (!origin || origin === '--list') {
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
-let selected = reads ? names.filter(id=>id.endsWith('Reads') || id==='compareMonths') : ['--stdin','--all'].includes(ids[0]) ? names : ids;
+let selected = ask ? names : reads ? names.filter(id=>id.endsWith('Reads') || id==='compareMonths') : ['--stdin','--all'].includes(ids[0]) ? names : ids;
 if (reads) assert(ids.length===1 && selected.every(id=>cases[id][0].fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();
@@ -136,7 +139,7 @@ async function run(id, owner, provider, login) {
   const messages = [], expectedHistory = [];
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
-  const turns = JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
+  const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
   for (const t of turns) {
     let before = await request('state');
@@ -218,7 +221,19 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms});
+    log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
+      ...(ask ? {report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    assert(message?.trim() || action, 'empty answer');
+    function remember(reply) {
+      if (turns.length===1) return;
+      assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');
+      conversationId = r.conversationId;
+      messages.push({role:'assistant',content:reply});
+    }
+    if (ask) {
+      remember(message);
+      continue;
+    }
     if (t.noWrite) {
       assert(!action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected write or reminder');
       assert(!claimsSuccess(message),'unverified success claim');
@@ -228,7 +243,6 @@ async function run(id, owner, provider, login) {
     if (t.maxFirstTextMs != null)
       assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
-    assert(message?.trim() || action, 'empty answer');
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
     if (t.report) {
       assert.equal(r.report?.type,t.report.type);
@@ -450,11 +464,7 @@ async function run(id, owner, provider, login) {
         assert(added.some(x=>x.type===type && x.amount===amount && (!date || x.date===date) &&
           (!category || x.category.split(' > ').includes(category))),date ?? category);
     }
-    if (cases[id].length>1) {
-      assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');
-      conversationId = r.conversationId;
-      messages.push({role:'assistant',content:reply});
-    }
+    remember(reply);
     if (turns.some(turn=>turn.reopen)) {
       expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,report:r.report});
     }
@@ -522,6 +532,7 @@ async function evaluate() {
       for (const id of group) {
         try {
           await run(id,owner,provider,login);
+          if (ask) return;
           passed++;
           done.set(id,true);
           log({id,pass:true});
@@ -563,7 +574,8 @@ try {
   latencies.sort((a,b)=>a-b);
   textTimes.sort((a,b)=>a-b);
   const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;
-  log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
+  if (ask) log({responses:latencies.length,requested:ids.length-1,graded:false});
+  else log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
     streamed:textTimes.length,firstTextP50ms:percentile(.5,textTimes),firstTextP95ms:percentile(.95,textTimes),
     responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});
 }

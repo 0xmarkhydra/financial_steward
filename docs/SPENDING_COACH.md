@@ -76,3 +76,7 @@ Trong từng dòng `recurringCategoryBudgets`, `remainingWithinParents` là số
 ## Mục tiêu đến hạn đầu tháng tới
 
 Khi nhắc mục tiêu trong 7 ngày qua ranh giới tháng, trừ thêm các khoản phải trả từ đầu tháng sau đến hết ngày của mục tiêu cuối cùng trong nhóm. Không cộng dự thu, không trừ lại khoản thuộc tháng này. Nếu có mốc cần đối soát hoặc thiếu sao kê thẻ đến hạn trong khoảng đó, hỏi trước khi chốt số tiền. Chưa tính sinh hoạt ngoài lịch của tháng tới.
+
+## So sánh cùng kỳ tháng trước
+
+`analyze_spending_behavior.monthComparison` so chi ròng từ ngày 1 đến cùng ngày của hai tháng, theo lịch Việt Nam. Nếu tháng trước ngắn hơn, cả hai kỳ dừng ở ngày cuối của tháng ngắn hơn. Phí chuyển tiền được tính vào chi, khoản hoàn trừ theo ngày nhận. Mức tăng của nhóm cha tính cả các nhóm con; có thể lớn hơn mức tăng chung nếu nhóm khác giảm. Thiếu dữ liệu một kỳ thì hỏi lại. Ví dụ: “Tháng này mình tiêu nhiều hơn tháng trước bao nhiêu?”.

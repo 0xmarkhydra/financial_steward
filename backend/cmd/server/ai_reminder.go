@@ -693,9 +693,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
+	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.CheckIn == "" && input.Batch == nil && input.Photo == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if cmd, ok := spendThread(input.Messages); ok && (cmd.op == "query" || cmd.op == "budgets") {
@@ -711,7 +712,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if spendRead.op != "" {
+		if comparison {
+			proposal.call.Name = "analyze_spending_behavior"
+		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
 		} else if balance {
 			proposal.call.Name = "query_balance"
@@ -1257,7 +1260,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if tool == "query_savings_goals" {
+		if direct && comparison {
+			proposal = aiProposal{Message: compareMonthSpend(d,sentAt)}
+		} else if tool == "query_savings_goals" {
 			c := savingsReport(d, sentAt)
 			proposal = reportReply(c)
 			report = &c

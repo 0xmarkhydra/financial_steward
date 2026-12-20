@@ -2,7 +2,9 @@ package main
 
 import (
 	"financialsteward/backend/internal/finance"
+	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"time"
 )
@@ -245,6 +247,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
+		"monthComparison":       compareMonthSpend(d, now),
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
@@ -308,4 +311,58 @@ func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
 		return top[i].Count > top[j].Count
 	})
 	return top[:min(len(top), 6)]
+}
+
+var monthComparisonQuestion = regexp.MustCompile(`^(?:so sánh (?:chi tiêu|tổng chi) tháng này (?:và|với) (?:cùng kỳ )?tháng trước|tháng này (?:tôi |mình )?(?:đã )?(?:chi|tiêu|chi tiêu) (?:nhiều hơn|ít hơn|so với) (?:cùng kỳ )?tháng trước (?:bao nhiêu|thế nào))$`)
+
+func compareMonthSpend(d finance.Data, now time.Time) string {
+	now = now.In(spendZone)
+	first := now.AddDate(0, 0, 1-now.Day())
+	prev := first.AddDate(0, -1, 0)
+	days := min(now.Day(), first.AddDate(0, 0, -1).Day())
+	var totals [2]float64
+	var recorded [2]bool
+	deltas := map[string]float64{}
+	rows := d.CashTransactions()
+	for i, start := range []time.Time{prev, first} {
+		from, to := start.Format(time.DateOnly), start.AddDate(0, 0, days-1).Format(time.DateOnly)
+		for _, t := range rows {
+			if t.Date < from || t.Date > to || t.Spending() == 0 {
+				continue
+			}
+			recorded[i] = true
+			totals[i] += t.Spending()
+			if !secretChat.MatchString(t.Category) {
+				path := spendPath(t.Category)
+				if i == 0 {
+					deltas[path[0]] -= t.Spending()
+				} else {
+					deltas[path[0]] += t.Spending()
+				}
+			}
+		}
+	}
+	text := fmt.Sprintf("Chi ròng %d ngày đầu tháng theo sổ · %s: %s · %s: %s.", days, first.Format("01/2006"), vnd(totals[1]), prev.Format("01/2006"), vnd(totals[0]))
+	if !recorded[0] || !recorded[1] {
+		return text + " Chưa đủ dữ liệu hai kỳ để so sánh. Bạn đã ghi đủ các khoản chưa?"
+	}
+	diff := totals[1] - totals[0]
+	switch {
+	case diff > 0:
+		text += " Tăng " + vnd(diff) + "."
+	case diff < 0:
+		text += " Giảm " + vnd(-diff) + "."
+	default:
+		text += " Tổng chi không đổi."
+	}
+	var top string
+	for name, n := range deltas {
+		if n > 0 && (n > deltas[top] || n == deltas[top] && name < top) {
+			top = name
+		}
+	}
+	if top != "" {
+		text += " Nhóm tăng nhiều nhất: " + spendLabel(top) + " · tăng " + vnd(deltas[top]) + "."
+	}
+	return text
 }

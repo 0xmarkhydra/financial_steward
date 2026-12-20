@@ -112,7 +112,7 @@ async function run(id, owner, provider) {
   let conversationId = '', receipt, deleted;
   const messages = [];
   const [y,month] = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).split('-').map(Number);
-  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month-([123])\}/g,(_,n)=>
+  const turns = JSON.parse(JSON.stringify(cases[id]).replace(/\{month-([0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1-n,1)).toISOString().slice(0,7)));
   for (const t of turns) {
     let before = await request('state');

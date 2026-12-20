@@ -301,3 +301,25 @@ func TestIrregularIncome(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestMonthComparison(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2028, 3, 31, 10, 0, 0, 0, spendZone)
+	d.Transactions = []finance.Transaction{
+		{Date: "2028-02-29", Type: "expense", Amount: 90000, Category: "Ăn uống > Ăn sáng"},
+		{Date: "2028-03-01", Type: "expense", Amount: 150000, Category: "Ăn uống > Ăn trưa"},
+		{Date: "2028-03-29", Type: "income", Amount: 20000, RefundOf: "lunch", Category: "Ăn uống > Ăn trưa"},
+		{Date: "2028-03-30", Type: "expense", Amount: 500000, Category: "Đi lại"},
+	}
+	d.Transfers = []finance.Transfer{{Date: "2028-03-10", Fee: 1000}}
+	got := compareMonthSpend(d, now)
+	for _, s := range []string{"29 ngày", "131.000 ₫", "Tăng 41.000 ₫", "Ăn uống · tăng 40.000 ₫"} {
+		if !strings.Contains(got, s) {
+			t.Fatal(got)
+		}
+	}
+	d.Transactions = d.Transactions[1:]
+	if got := compareMonthSpend(d, now); !strings.Contains(got, "Chưa đủ") || strings.Contains(got, "Tăng") {
+		t.Fatal(got)
+	}
+}

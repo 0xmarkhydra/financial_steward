@@ -427,7 +427,20 @@ func TestIncomingLoanChoice(t *testing.T) {
 	if l, q := repaymentSelection(d, messages, today); l != nil || q != prompt {
 		t.Fatal(l, q)
 	}
-	messages[2].Content = "khoản 2"
+	for text, want := range map[string]string{"khoản 2 triệu": "a", "chọn khoản 4tr": "b", "khoản 3.000.000": "a"} {
+		messages[2].Content = text
+		if l, q := repaymentSelection(d, messages, today); l == nil || l.ID != want || q != "" {
+			t.Fatal(text, l, q)
+		}
+	}
+	d.Receivables[1].Receipts = []finance.LoanReceipt{{ID: "prior2", Date: "2026-02-06", Amount: 1e6}}
+	ambiguous := loanChoices(d.Receivables[:2], today)
+	messages[1].Content, messages[2].Content = ambiguous, "khoản 3 triệu"
+	if l, q := repaymentSelection(d, messages, today); l != nil || q != ambiguous {
+		t.Fatal(l, q)
+	}
+	d.Receivables[1].Receipts = nil
+	messages[1].Content, messages[2].Content = prompt, "khoản 2"
 	if l, q := repaymentSelection(d, messages, today); l == nil || l.ID != "b" || q != "" {
 		t.Fatal(l, q)
 	}

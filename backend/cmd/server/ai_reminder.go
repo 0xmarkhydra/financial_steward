@@ -399,7 +399,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	var loanChoice string
-	if input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat" && input.Agent && input.EntryTool == "" && !document && (namedRepayment.MatchString(normalizedQuestion(last)) || debtChoiceNumber.MatchString(normalizedQuestion(last))) {
+	if input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat" && input.Agent && input.EntryTool == "" && !document && (namedRepayment.MatchString(normalizedQuestion(last)) || isLoanChoice(last)) {
 		if !loadBook() {
 			return
 		}
@@ -413,7 +413,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			financeContext = []string{"", "mcp", input.EntryTool}
 			loanChoice = l.Borrower + " · " + l.Date
 			// Only send the original receipt request to the model, never amounts from the choice list.
-			for n := len(input.Messages); n >= 3 && strings.HasPrefix(input.Messages[n-2].Content, collectLoan) && debtChoiceNumber.MatchString(normalizedQuestion(input.Messages[n-1].Content)); n -= 2 {
+			for n := len(input.Messages); n >= 3 && strings.HasPrefix(input.Messages[n-2].Content, collectLoan) && isLoanChoice(input.Messages[n-1].Content); n -= 2 {
 				input.Messages = input.Messages[:n-2]
 			}
 		}

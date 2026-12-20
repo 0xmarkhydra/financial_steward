@@ -328,6 +328,20 @@ func loanChoices(loans []finance.Receivable, today string) string {
 	return strings.Join(lines, "\n\n") + "\n\nNhắn số thứ tự, ví dụ “khoản 2”."
 }
 
+func loanChoiceAmount(text string) (float64, bool) {
+	q := strings.TrimPrefix(normalizedQuestion(text), "chọn ")
+	value, ok := strings.CutPrefix(q, "khoản ")
+	if !ok || strings.ContainsAny(text, "?？") {
+		return 0, false
+	}
+	return chatVND(value, true)
+}
+
+func isLoanChoice(text string) bool {
+	_, amount := loanChoiceAmount(text)
+	return amount || debtChoiceNumber.MatchString(normalizedQuestion(text))
+}
+
 // Bind a number only to the unchanged list on the preceding turn.
 func repaymentSelection(d finance.Data, messages []aiMessage, today string) (*finance.Receivable, string) {
 	n := len(messages)
@@ -335,12 +349,27 @@ func repaymentSelection(d finance.Data, messages []aiMessage, today string) (*fi
 	if strings.ContainsAny(last, "?？") {
 		return nil, ""
 	}
-	if n >= 3 && messages[n-2].Role == "assistant" && strings.HasPrefix(messages[n-2].Content, collectLoan) && debtChoiceNumber.MatchString(normalizedQuestion(last)) {
+	if n >= 3 && messages[n-2].Role == "assistant" && strings.HasPrefix(messages[n-2].Content, collectLoan) && isLoanChoice(last) {
 		prompt := messages[n-2].Content
 		name, _, _ := strings.Cut(strings.TrimPrefix(prompt, collectLoan), "?")
 		rows := loansFor(d, name, today)
 		if len(rows) < 2 || loanChoices(rows, today) != prompt {
 			return nil, "Danh sách khoản phải thu đã thay đổi. Bạn kiểm tra lại trong mục Cho vay nhé."
+		}
+		if amount, ok := loanChoiceAmount(last); ok {
+			var selected *finance.Receivable
+			for i, row := range rows {
+				if amount > 0 && (row.Amount == amount || loanProgress(row, today).Remaining == amount) {
+					if selected != nil {
+						return nil, prompt
+					}
+					selected = &rows[i]
+				}
+			}
+			if selected == nil {
+				return nil, prompt
+			}
+			return selected, ""
 		}
 		i := choiceIndex(last, len(rows))
 		if i < 0 {

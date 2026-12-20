@@ -153,6 +153,14 @@ async function run(id, owner, provider) {
     else if (t.payDebt) write = 'record_debt_payment';
     else if (t.collectLoan) write = 'record_loan_repayment';
     else if (t.savedRecord) write = t.tool;
+    let repayment;
+    if (t.payDebt || t.collectLoan) {
+      const entries = t.payDebt ? before.data.debts : before.data.receivables;
+      const targets = entries.filter(row=>t.loanAmount == null || (t.payDebt ? row.original : row.amount) === t.loanAmount);
+      assert.equal(targets.length,1,'repayment requires one matching loan');
+      [repayment] = targets;
+      assert.equal(t.payDebt ? args?.debtId : args?.loanId,repayment.id,'wrong loan selected');
+    }
     if (write) {
       assert.equal(tool,write);
       const payload = {confirmed:true,action};
@@ -194,9 +202,8 @@ async function run(id, owner, provider) {
       const paying = Boolean(t.payDebt);
       const [principal,interest] = t.payDebt ?? t.collectLoan;
       const entries = paying ? expected.debts : expected.receivables;
-      assert.equal(entries.length,1,'repayment case requires a single loan');
-      const [loan] = entries;
-      const row = paying ? after.data.payments.at(-1) : after.data.receivables[0].receipts.at(-1);
+      const loan = entries.find(row=>row.id===repayment.id);
+      const row = paying ? after.data.payments.at(-1) : after.data.receivables.find(row=>row.id===loan.id).receipts.at(-1);
       assert(row.id && row.date===today);
       assert.equal(row.interest ?? 0,interest);
       if (paying) {

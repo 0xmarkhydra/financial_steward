@@ -6,6 +6,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"sort"
+	"time"
 )
 
 const cardURI = "ui://financial-steward/finance-v1.html"
@@ -187,4 +188,28 @@ func cardResult(name string, output any, data *finance.Data) any {
 		result["structuredContent"] = map[string]any{"saved": true}
 	}
 	return result
+}
+
+func incomeReply(d finance.Data, now time.Time) aiProposal {
+	out := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	total := out["monthIncomeRecorded"].(float64)
+	interest := out["monthLoanInterestReceived"].(float64)
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: out["asOf"].(string), Title: "Thu nhập đã ghi tháng này", Status: "Theo sổ", Amount: &total, Detail: "Chỉ tính khoản đã nhận, không cộng thu nhập dự kiến."}
+	if interest > 0 {
+		c.Rows = append(c.Rows, cardRow{"Khoản thu khác", total - interest, ""}, cardRow{"Lãi cho vay đã nhận", interest, "Đã tính trong thu nhập"})
+	}
+	for _, item := range []struct{ key, label string }{
+		{"monthBorrowedCash", "Tiền vay thực nhận"},
+		{"monthLoanRepaid", "Gốc cho vay thu hồi"},
+		{"monthRefundsReceived", "Tiền hoàn mua hàng"},
+		{"phuongCashReceived", "Tiền lĩnh phường"},
+	} {
+		if amount := out[item.key].(float64); amount > 0 {
+			c.Rows = append(c.Rows, cardRow{item.label, amount, "Không cộng vào thu nhập"})
+		}
+	}
+	if total == 0 {
+		c.Detail += " Chưa thấy khoản thu nào trong sổ. Tháng này bạn đã nhận lương hay khoản thu nào khác chưa?"
+	}
+	return reportReply(c)
 }

@@ -141,3 +141,5 @@ Ba ca dùng công cụ đọc trực tiếp, không đo suy luận mô hình. `s
 Hai ca `iOSRefreshReads`, `AndroidRefreshReads` đăng nhập một lần bằng tài khoản tạm. Sau mỗi câu, agent gọi `auth/refresh`, thử lại cùng khóa để mô phỏng mất phản hồi, kiểm tra phiên cũ bị từ chối, đúng chủ sổ và tải lại cuộc trò chuyện. Chạy trong `--reads` hoặc gọi riêng với tên ca (ngoài `--reads` có thể dùng mô hình). Không chờ hết 15 phút, không kiểm tra bộ nhớ thiết bị.
 
 `loanProceedsReads` kiểm tra gốc vay tiền mới tháng này, tiền thực nhận, chênh lệch và số dư. Khoản chênh lệch chưa xác định nguyên nhân không được tính thêm vào chi phí. `cutReads` và `paceReads` dùng thẻ spendable để ứng dụng hiển thị lời khuyên, không gắn chữ “Còn” lên các khoản đã chi.
+
+`incomeReads` đối chiếu thu nhập tháng theo ngày Việt Nam. Lương và lãi cho vay đã nhận được tính vào thu nhập. Tiền vay, gốc thu hồi, hoàn mua hàng và tiền lĩnh phường hiển thị riêng nếu có. `loanProceedsReads` hỏi tiếp thu nhập khi sổ mới chỉ có tiền vay, không sử dụng thu nhập dự kiến thay cho số đã ghi.

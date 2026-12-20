@@ -61,3 +61,16 @@ func TestLoanProceedsAreNotIncome(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestIncomeQuestionScope(t *testing.T) {
+	for _, q := range []string{"Tháng này mình kiếm được bao nhiêu?", "Thu nhập tháng này", "Vậy thu nhập thật tháng này là bao nhiêu?"} {
+		if !incomeQuestion.MatchString(normalizedQuestion(q)) {
+			t.Error(q)
+		}
+	}
+	for _, q := range []string{"Thu nhập tháng này 12 triệu", "Thu nhập tháng này dự kiến bao nhiêu?", "Thu nhập tháng này tăng bao nhiêu so với tháng trước?", "Lương tháng này bao nhiêu?"} {
+		if incomeQuestion.MatchString(normalizedQuestion(q)) {
+			t.Error(q)
+		}
+	}
+}

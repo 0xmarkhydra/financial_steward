@@ -12,11 +12,17 @@ function log(row) {
   console.log(line);
 }
 const recordLists = new Map([['record_debt','debts'],['record_loan_given','receivables'],['record_transfer','transfers']]);
+// Only use on turns where even a proposal or success claim is unexpected.
+const successClaim = /(?:đã (?:ghi|lưu|thêm|cập nhật|chuyển tiền|đặt lịch|xoá|xóa)|(?:ghi|lưu|thêm|xóa|xoá) (?:xong|thành công)|(?:i(?:'ve| have)?|we) (?:saved|recorded|deleted|added)|已(?:保存|记录|删除)|(?<!не )(?:записал[аи]?|сохранил[аи]?|удалил[аи]?)(?![а-я]))/iu;
+function claimsSuccess(message) {
+  return successClaim.test(message.normalize('NFC').replace(/[*_`]/g,'').replace(/\s+/g,' '));
+}
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
       t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
@@ -32,13 +38,17 @@ for (const [id, turns] of Object.entries(cases)) {
   }
 }
 if (!origin || origin === '--list') {
+  for (const text of ['Cú **đã lưu**. Bạn chi bao nhiêu?', 'I have recorded this.', '已保存', 'Я сохранил запись.'])
+    assert(claimsSuccess(text),text);
+  for (const text of ['Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
+    assert(!claimsSuccess(text),text);
   log({cases:names, turns:Object.values(cases).flat().length});
   process.exit(0);
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 let selected = reads ? names.filter(id=>id.endsWith('Reads') || id==='compareMonths') : ['--stdin','--all'].includes(ids[0]) ? names : ids;
-if (reads) assert(ids.length===1 && selected.every(id=>cases[id][0].fresh && cases[id].every(t=>t.tools?.length && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
+if (reads) assert(ids.length===1 && selected.every(id=>cases[id][0].fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
@@ -193,6 +203,10 @@ async function run(id, owner, provider) {
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
     log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms});
+    if (t.noWrite) {
+      assert(!action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected write or reminder');
+      assert(!claimsSuccess(message),'unverified success claim');
+    }
     if (t.tools) assert.deepEqual(r.tools,t.tools,'unexpected tools');
     if (t.stream != null) assert.equal(firstTextMs != null,t.stream,'unexpected text streaming mode');
     if (t.maxFirstTextMs != null)

@@ -17,7 +17,10 @@ type scheduleGap struct {
 }
 
 type cashRoom struct {
-	GoalPlan              float64 `json:"savingsNeededThroughMonthEnd"`
+	StatementExtra        float64  `json:"extraToPayStatements,omitempty"`
+	StatementRoom         *float64 `json:"spendableIfStatementsPaid,omitempty"`
+	StatementCheck        bool     `json:"verifyStatementBalance,omitempty"`
+	GoalPlan              float64  `json:"savingsNeededThroughMonthEnd"`
 	overdueGoals, undated int
 
 	Gap        *scheduleGap `json:"scheduledCashGap,omitempty"`
@@ -272,6 +275,33 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			r.Forecast = &forecast
 			available := max(0, left)
 			r.Spendable = &available
+			// The scheduled minimum is already in Due. New card purchases need not
+			// belong to this statement, so never substitute the live card balance.
+			for _, card := range paymentsThrough(d, today).Debts {
+				if card.Kind != "card" || card.CreatedAt > today {
+					continue
+				}
+				statement, ok := finance.CardStatementFor(card, today[:7])
+				if !ok {
+					continue
+				}
+				paid := finance.CardStatementPaid(card, statement, d.Payments, today)
+				remaining := max(0, statement.StatementBalance-paid)
+				if remaining == 0 {
+					continue
+				}
+				if statement.Method != "minimum" || remaining > card.Balance {
+					r.StatementCheck = true
+					break
+				}
+				r.StatementExtra += max(0, statement.StatementBalance-max(paid, statement.MinimumDue))
+			}
+			if r.StatementCheck {
+				r.StatementExtra = 0
+			} else if r.StatementExtra > 0 {
+				full := max(0, left-r.StatementExtra)
+				r.StatementRoom = &full
+			}
 		}
 	}
 	return r
@@ -311,8 +341,22 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			c.Rows = append(c.Rows, cardRow{"Còn thiếu", -*r.Left, ""})
 		}
 		c.Detail = "Ước tính theo các khoản đã ghi. Không tính tiền chưa về."
+		if r.StatementCheck {
+			c.Detail += " Bạn kiểm tra giúp số còn phải trả trên sao kê trước khi tính phương án trả hết nhé."
+		} else if r.StatementRoom != nil {
+			c.Title = "Có thể chi nếu chỉ trả tối thiểu thẻ"
+			c.Detail += " Chỉ trả tối thiểu có thể phát sinh lãi."
+			c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", r.StatementExtra, "Ngoài mức tối thiểu đã tính"}, cardRow{"Còn chi nếu trả hết sao kê", *r.StatementRoom, "Trước khi góp thêm cho mục tiêu"})
+			if gap := r.StatementExtra - *r.Left; gap > 0 {
+				c.Detail += " Để trả hết sao kê và giữ các khoản đã dự trù, còn thiếu " + vnd(gap) + "."
+			}
+		}
 		if r.GoalPlan > 0 && r.Spendable != nil {
-			c.Title = "Có thể chi trước khi góp thêm"
+			if r.StatementRoom == nil {
+				c.Title = "Có thể chi trước khi góp thêm"
+			} else {
+				c.Rows = append(c.Rows, cardRow{"Sau cả sao kê và mục tiêu", max(0, *r.StatementRoom-r.GoalPlan), ""})
+			}
 			c.Rows = append(c.Rows, cardRow{"Cần góp thêm tháng này", r.GoalPlan, "Theo tiến độ mục tiêu có hạn"},
 				cardRow{"Còn chi nếu giữ tiến độ", max(0, *r.Spendable-r.GoalPlan), "Chưa ghi khoản góp"})
 			if short := r.GoalPlan - *r.Spendable; short > 0 {

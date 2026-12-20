@@ -429,3 +429,20 @@ func TestSavingsAcrossMonth(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestFullStatementRoom(t *testing.T) {
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 6e6}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 6e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
+	d.Payments = []finance.Payment{{DebtID: "card", Period: "2026-12", Date: "2026-12-10", Principal: 15e5}, {DebtID: "card", Period: "2026-12", Date: "2026-12-30", Principal: 2e5}}
+	r := calculateRoom(d, now)
+	if r.Due != 0 || r.StatementExtra != 55e5 || r.StatementRoom == nil || *r.StatementRoom != 5e5 {
+		t.Fatal(r)
+	}
+	d.Debts[0].Balance = 4e6
+	r = calculateRoom(d, now)
+	if !r.StatementCheck || r.StatementRoom != nil {
+		t.Fatal(r)
+	}
+}

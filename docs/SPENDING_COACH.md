@@ -96,3 +96,5 @@ Thẻ ngân sách hiển thị số còn dùng được theo cả nhóm cha và 
 Nếu chưa đặt hạn mức riêng cho nhóm con, tra các hạn mức áp dụng theo cùng đường dẫn dùng khi ghi chi. Ví dụ Cà phê dùng chung Đồ uống và Ăn uống: còn tối đa số nhỏ hơn giữa hai nhóm, không âm, không cộng dồn. Nếu không có hạn mức áp dụng thì báo chưa đặt, không suy ra từ số dư.
 
 Khi truyền `category`, `purchaseAdvice` trả trần chi một lần kể cả khi nhóm nằm ngoài 10 dòng đầu. Nếu chỉ có hạn mức chung (`sharedOnly`), lấy trần thấp nhất của các nhóm áp dụng. Không có hạn mức nào (`matchedBudgets=0`) thì chỉ xét tiền và kế hoạch. Nhiều nhánh cùng tên (`ambiguous`) hoặc thiếu dữ liệu thì không chốt mức mua. Không ghi giao dịch.
+
+Với thẻ trả tối thiểu, `cashRoom.extraToPayStatements` chỉ tính phần cần thêm để trả hết sao kê tháng hiện tại sau khi trừ khoản đã trả và mức tối thiểu còn lại. `spendableIfStatementsPaid` chưa trừ đóng góp mới cho mục tiêu. Không dùng dư nợ hiện tại thay số trên sao kê. Khi cần đối soát, không chốt phương án trả hết.

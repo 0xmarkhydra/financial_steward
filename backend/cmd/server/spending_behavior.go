@@ -260,6 +260,59 @@ func budgetFocus(args map[string]any) (string, bool) {
 	return key, len(args) == 1 && valid && key != "" && !secretChat.MatchString(label)
 }
 
+var stressQuestion = regexp.MustCompile(`^(nếu |giả sử )?(mình |tôi )?(mất việc|mất thu nhập|không có (thêm )?thu nhập|không còn thu nhập)( từ hôm nay)?[,]? (thì )?(mình |tôi )?(trụ|cầm cự|sống) được (bao lâu|mấy tháng|bao nhiêu tháng)$`)
+
+const stressEssentials = "Nếu không còn thu nhập, mỗi tháng bạn vẫn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả?"
+
+func stressReply(d finance.Data, now time.Time, trial float64) aiProposal {
+	now = now.In(spendZone)
+	if trial > 0 {
+		d.Preferences.Essentials = trial
+	}
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	room := r["cashRoom"].(cashRoom)
+	if room.Cash == nil {
+		return aiProposal{Message: askCash}
+	}
+	if room.Incomplete {
+		return aiProposal{Message: room.question}
+	}
+	if d.Preferences.Essentials <= 0 {
+		return aiProposal{Message: stressEssentials}
+	}
+	plan := r["noIncomeScenario"].(map[string]any)
+	net := plan["monthEndNetIncludingReserve"].(float64)
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Cuối tháng này nếu mất thu nhập", Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
+	first := now.AddDate(0, 0, 1-now.Day())
+	costs := plan["costsByMonth"].(map[string]float64)
+	for i := 1; i <= 3; i++ {
+		month := first.AddDate(0, i, 0)
+		if n, ok := costs[month.Format("2006-01")]; ok {
+			c.Rows = append(c.Rows, cardRow{"Cần chi " + month.Format("01/2006"), n, "Thiết yếu và lịch trả"})
+		}
+	}
+	if m := plan["firstShortMonth"].(string); m != "" {
+		c.Rows = append(c.Rows, cardRow{"Thiếu lần đầu " + m[5:] + "/" + m[:4], plan["firstShortfall"].(float64), "Đã gồm trong tổng thiếu nếu có"})
+	}
+	if question, ok := plan["question"].(string); ok {
+		c.Detail = "Chưa đủ dữ liệu để kết luận. " + question
+	} else {
+		months := int(plan["fullMonthsAfterThisMonth"].(float64))
+		if months == 3 {
+			c.Detail = "Đủ ít nhất 3 tháng trọn vẹn sau tháng này."
+		} else {
+			if months == 0 {
+				c.Detail = "Không đủ cho một tháng trọn vẹn nữa."
+			} else {
+				c.Detail = fmt.Sprintf("Sau tháng này, đủ thêm %d tháng trọn vẹn.", months)
+			}
+			c.Rows = append(c.Rows, cardRow{"Tổng cần bù đến hết tháng thứ 3", plan["gapForThreeMoreMonths"].(float64), "Không cộng lại khoản thiếu lần đầu"})
+		}
+	}
+	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. Bạn còn hóa đơn nào chưa đưa vào lịch không?"
+	return reportReply(c)
+}
+
 // Use the same calendar as the payment reminders, frozen at today's ledger.
 func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64) map[string]any {
 	d = paymentsThrough(d, today)

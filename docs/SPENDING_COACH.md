@@ -128,3 +128,7 @@ Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “N
 Sau câu hỏi về tháng trống, trả lời “Tháng đó không có thu nhập” hoặc một số tiền. Cú lần lượt hỏi các tháng thiếu rồi hỏi mức thiết yếu nếu cần. Chỉ dùng các câu đáp liền nhau để tính thử. Không ghi giao dịch, không đổi cấu hình. `trialIncomeReads` kiểm tra mở lại chat giữa từng bước; `irregular2Reads` kiểm tra tháng thu bằng 0 sau khi người dùng nói rõ.
 
 Khi vừa xem kịch bản, có thể sửa riêng mức thiết yếu (“Nhầm, chi thiết yếu là 4 triệu”) hoặc thử “Nếu để dành thêm 20% thì sao?”. Phần trăm tính trên mức thu tham chiếu, ngoài dự phòng. Đổi tỷ lệ thay thế tỷ lệ cũ. Không tự lưu. Câu ghi tiền, số trống ngữ cảnh hoặc nhiều khoản cùng lúc không áp dụng theo cách này.
+
+### Mất thu nhập
+
+“Nếu mất việc, mình trụ được bao lâu?” kiểm tra số dư, lịch trả và chi thiết yếu. Nếu thiếu mức thiết yếu, câu trả lời bằng số tiền chỉ dùng cho phép tính. Hiển thị cuối tháng này và chi phí tối đa 3 tháng tiếp theo. Không cộng khoản thiếu đầu tiên vào tổng thiếu. Không khẳng định trụ được bao lâu nếu thiếu sao kê. Ca `stressReads` kiểm tra học phí, bỏ qua lương dự kiến và không ghi thiết lập.

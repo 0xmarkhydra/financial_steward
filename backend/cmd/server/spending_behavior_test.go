@@ -405,6 +405,9 @@ func TestNoIncomeScenario(t *testing.T) {
 	card := finance.Debt{ID: "card", Kind: "card", Balance: 3e6, DueDay: 15, CreatedAt: "2027-02-01"}
 	d.Debts = append(d.Debts, card)
 	r = scenario()
+	if reply := stressReply(d, now, 0); !strings.Contains(reply.Message, "Chưa đủ dữ liệu") || strings.Contains(reply.Message, "Tổng cần bù") {
+		t.Fatal(reply.Message)
+	}
 	if r["incompleteFrom"] != "2027-02" || r["firstShortfall"] != 1e6 || r["gapForThreeMoreMonths"] != nil {
 		t.Fatal(r)
 	}
@@ -612,5 +615,18 @@ func TestTrialBudgetCorrections(t *testing.T) {
 	m[4].Content = "Nếu để dành thêm 20% thì sao?"
 	if len(irregularAnswers(m)) != 0 {
 		t.Fatal("unrelated conversation")
+	}
+}
+
+func TestStressTrial(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2028, 1, 31, 23, 59, 0, 0, spendZone)
+	d.CashOpening = &finance.CashOpening{Date: "2028-01-31", Amount: 32e6}
+	if stressReply(d, now, 0).Message != stressEssentials {
+		t.Fatal("missing essentials")
+	}
+	reply := stressReply(d, now, 8e6)
+	if !strings.Contains(reply.Message, "ít nhất 3 tháng") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
+		t.Fatal(reply.Message)
 	}
 }

@@ -663,11 +663,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		reply := aiProposal{Message: "Mình đã cập nhật số dư của bạn thành **" + vnd(cash) + "**."}
 		if n := len(input.Messages); n >= 3 && monthlyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 			reply.Message += "\n\n" + monthlyReply(d, now, &cash)
-		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
+		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
 			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
 			var report aiProposal
 			if input.Messages[n-2].Content == askWorthCash {
 				report = worthReply(d, date)
+			} else if stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
+				report = stressReply(d, now, 0)
 			} else if dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 				report = dailyReply(d, now)
 			} else {
@@ -749,12 +751,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if extended && input.Photo == nil {
 		assumptions = irregularAnswers(input.Messages)
 	}
+	var stressCost float64
+	if n := len(input.Messages); extended && input.Photo == nil && n >= 3 && strings.HasSuffix(input.Messages[n-2].Content, stressEssentials) && !strings.ContainsAny(last, "?？") {
+		stressCost, _ = chatVND(question, true)
+	}
+	stress := extended && (stressCost > 0 || stressQuestion.MatchString(question))
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -786,7 +793,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if summary != "" {
 			proposal.call.Name = "get_financial_summary"
-		} else if irregular || cuts || daily || comparison || spendRead.op == "pace" {
+		} else if stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1358,6 +1365,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		if direct && summary != "" {
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
+			report = proposal.report
+		} else if direct && stress {
+			proposal = stressReply(d, sentAt, stressCost)
 			report = proposal.report
 		} else if direct && irregular {
 			proposal = irregularReply(d, sentAt, assumptions)

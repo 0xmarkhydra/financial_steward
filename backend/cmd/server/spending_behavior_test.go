@@ -720,7 +720,7 @@ func TestStressMinimumCardPayment(t *testing.T) {
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 10e6}
 	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 7e6, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", StatementBalance: 7e6, MinimumDue: 5e5, Method: "minimum"}}}}
 	reply := stressProjection(d, now, 0, false)
-	if reply.report == nil || *reply.report.Amount != 5.5e6 || !strings.Contains(reply.Message, "phát sinh lãi") || !strings.Contains(reply.Message, "Chưa đủ dữ liệu") {
+	if reply.report == nil || *reply.report.Amount != 5.5e6 || !strings.HasSuffix(reply.Message, "Theo sao kê tháng 01/2027, mức trả tối thiểu của thẻ là bao nhiêu?") || strings.Count(reply.Message, "?") != 1 || !strings.Contains(reply.Message, "phát sinh lãi") || !strings.Contains(reply.Message, "Chưa đủ dữ liệu") {
 		t.Fatal(reply.Message)
 	}
 	for _, row := range reply.report.Rows {

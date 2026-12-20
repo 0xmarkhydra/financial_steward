@@ -299,9 +299,11 @@ func stressProjection(d finance.Data, now time.Time, trial float64, adjustment b
 	if m := plan["firstShortMonth"].(string); m != "" {
 		c.Rows = append(c.Rows, cardRow{"Thiếu lần đầu " + m[5:] + "/" + m[:4], plan["firstShortfall"].(float64), "Đã gồm trong tổng thiếu nếu có"})
 	}
-	if question, ok := plan["question"].(string); ok {
-		c.Detail = "Chưa đủ dữ liệu để kết luận. " + question
+	question, _ := plan["question"].(string)
+	if question != "" {
+		c.Detail = "Chưa đủ dữ liệu để kết luận."
 	} else {
+		question = "Bạn còn hóa đơn nào chưa đưa vào lịch không?"
 		months := int(plan["fullMonthsAfterThisMonth"].(float64))
 		if months == 3 {
 			c.Detail = "Đủ ít nhất 3 tháng trọn vẹn sau tháng này."
@@ -343,7 +345,7 @@ func stressProjection(d finance.Data, now time.Time, trial float64, adjustment b
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
 		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
 	}
-	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. Bạn còn hóa đơn nào chưa đưa vào lịch không?"
+	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. " + question
 	return reportReply(c)
 }
 
@@ -366,7 +368,11 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		for _, debt := range d.Debts {
 			if debt.Kind == "card" && debt.Balance > 0 && debt.CreatedAt < start.AddDate(0, 1, 0).Format(time.DateOnly) {
 				if _, ok := finance.CardStatementFor(debt, month); !ok {
-					question = "Còn thiếu mức trả tối thiểu của thẻ tháng " + month + "."
+					label := "thẻ"
+					if debt.Name != "" {
+						label = debt.Name
+					}
+					question = "Theo sao kê tháng " + start.Format("01/2006") + ", mức trả tối thiểu của " + label + " là bao nhiêu?"
 					break
 				}
 			}

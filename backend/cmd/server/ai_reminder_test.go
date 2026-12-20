@@ -912,6 +912,29 @@ func TestChatMCPConfirm(t *testing.T) {
 	if resp := payment(debtID, rev); !strings.Contains(resp, `"continueEntry":true`) || !strings.Contains(resp, "không khớp") || strings.Contains(resp, `"action":`) {
 		t.Fatal(resp)
 	}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		for _, marker := range []string{"data:image/png", "mua bò húc", "record_transactions", "clarify_import"} {
+			if !bytes.Contains(body, []byte(marker)) {
+				t.Fatal("missing", marker)
+			}
+		}
+		reply := `{"status":"completed","output":[{"type":"function_call","name":"record_transactions","arguments":"{\"items\":[{\"type\":\"expense\",\"category\":\"Ăn tối\",\"amount\":164000,\"date\":\"2026-12-20\"},{\"type\":\"expense\",\"category\":\"Bò Húc\",\"amount\":15000,\"date\":\"2026-12-20\"}]}"}]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	photoBody := `{"mode":"chat","agent":true,"consent":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"[Ảnh] ăn tối và mua bò húc 15k"},{"role":"assistant","content":"Tổng 179.000đ"},{"role":"user","content":"[Ảnh] thì lưu lại ngày 20 đi"}],"document":"[Ảnh đính kèm]","images":["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="]}`
+	got.Proposal = aiProposal{}
+	resp := post("chat", photoBody, 200)
+	if json.Unmarshal(resp, &got) != nil || got.Proposal.Action == nil {
+		t.Fatalf("missing photo action: %s", resp)
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	var total, entries int
+	if err := db.QueryRow(`SELECT sum((tx->>'amount')::int), count(*) FROM financial_states, jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND tx->>'date'='2026-12-20' AND tx->>'amount' IN ('164000','15000')`, owner.ID).Scan(&total, &entries); err != nil || total != 179000 || entries != 2 {
+		t.Fatal(total, entries, err)
+	}
 }
 
 func TestEntryScopes(t *testing.T) {
@@ -963,6 +986,9 @@ func TestDocumentIsDataOnly(t *testing.T) {
 }
 
 func TestChatImages(t *testing.T) {
+	if !photoExpenseCaption("[Ảnh] ăn tối và mua bò húc 15k") || photoExpenseCaption("[Ảnh] phân tích mua đồ 15k") || photoExpenseCaption("[Ảnh] mua nước 15k?") || photoExpenseCaption("[Ảnh] không ghi mua nước 15k") {
+		t.Fatal("photo expense routing")
+	}
 	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 	data, _ := base64.StdEncoding.DecodeString(pixel)
 	if !validChatImages([][]byte{data}) || validChatImages([][]byte{data[:35]}) || validChatImages([][]byte{data, data, data, data, data}) {

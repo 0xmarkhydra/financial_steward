@@ -107,6 +107,15 @@ set:week:đi lại:1200000|Nhắc khi đi lại vượt 1,2 triệu mỗi tuần
 stop:month:ăn ngoài|Tắt nhắc ăn ngoài hằng tháng
 import|[Tài liệu] Nhập giao dịch từ tệp này
 import|[Ảnh] Ghi khoản chi
+import|[Ảnh] đúng rồi lưu đi
+import|[Ảnh] oke lưu đi
+import|[Ảnh] thì lưu lại ngày 20 đi
+import|[Ảnh] Đúng rồi, lưu cả 2 nhé
+ignore|[Ảnh] lưu đi?
+ignore|[Ảnh] lưu ảnh vào máy
+ignore|[Ảnh] chưa lưu nhé
+ignore|[Ảnh] không lưu lại ngày 20 đi
+ignore|[Ảnh] nếu đúng thì lưu đi
 ignore|[Tài liệu] Đừng ghi sổ
 ignore|[Ảnh] Ghi sổ được không?
 ignore|[Tài liệu] Ghi sổ？

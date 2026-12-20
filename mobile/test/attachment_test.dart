@@ -295,6 +295,17 @@ void main() {
     expect(mixed['messages'].last['content'], startsWith('[Tài liệu] Ghi sổ'));
     expect(mixed['images'], [base64Encode(h.chatFiles.last.image!)]);
     expect(mixed['document'], contains('456'));
+    h.selectFiles([h.chatFiles.last]);
+    await t.pumpAndSettle();
+    expect(find.text('Phân tích'), findsNothing);
+    expect(find.text('Ảnh đã dán.png'), findsNothing);
+    await t.tap(find.byTooltip('Ghi sổ từ ảnh'));
+    await t.pumpAndSettle();
+    expect(jsonDecode(calls.last)['messages'].last['content'], '[Ảnh] Ghi sổ giao dịch trong ảnh.');
+    await t.tap(find.byTooltip('Gỡ ảnh'));
+    await t.pumpAndSettle();
+    expect(h.chatFiles, isEmpty);
+    expect(h.fileMessages, isEmpty);
     h.selectFiles([(name: 'bank.csv', text: 'Date,Amount', image: null)]);
     await t.pumpAndSettle();
     await t.tap(find.text('Ghi mới'));

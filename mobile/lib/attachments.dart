@@ -377,22 +377,60 @@ extension Attachments on Home {
     composerFocus.unfocus();
   }
 
+  bool get photosOnly => chatFiles.isNotEmpty && chatFiles.every((f) => f.image != null);
+
+  Widget photoStrip() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+    child: Row(children: [
+      Expanded(child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final (i, file) in chatFiles.indexed)
+            SizedBox(width: 74, height: 72, child: Stack(children: [
+              Positioned(left: 0, bottom: 0, child: Semantics(
+                button: true,
+                label: '${tr("Ảnh", "Photo", "图片", "Фото")} ${i + 1}',
+                child: GestureDetector(
+                  onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
+                    InteractiveViewer(child: Image.memory(file.image!)),
+                  ]),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(file.image!, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
+                  ),
+                ),
+              )),
+              Positioned(right: 0, top: 0, child: IconButton(
+                tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
+                alignment: Alignment.topRight,
+                padding: EdgeInsets.zero,
+                onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
+                icon: const CircleAvatar(radius: 12, backgroundColor: Color(0xdd252333),
+                  child: Icon(Icons.close_rounded, size: 16, color: Colors.white)),
+              )),
+            ])),
+        ]),
+      )),
+      const SizedBox(width: 8),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: message,
+        builder: (_, value, _) => value.text.trim().isNotEmpty || aiBusy || fileMessages.isEmpty
+            ? const SizedBox.shrink()
+            : TextButton.icon(
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(tr('Ghi sổ', 'Record', '记账', 'Записать')),
+                onPressed: () => ask('Ghi sổ các giao dịch trong ảnh.'),
+              ),
+      ),
+    ]),
+  );
+
   Widget documentWelcome() => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (chatFiles.length == 1 && chatFiles.first.image != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.memory(
-                chatFiles.first.image!,
-                height: 142,
-                fit: BoxFit.contain,
-              ),
-            ),
-          gap(8),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -511,6 +549,7 @@ extension Attachments on Home {
         semanticsLabel: 'Đang đọc tệp trên máy',
       );
     if (chatFiles.isEmpty) return const SizedBox.shrink();
+    if (photosOnly) return photoStrip();
     final count = chatFiles.length;
     final table = count == 1 && RegExp(r'\.(xlsx|csv|tsv)$', caseSensitive: false).hasMatch(chatFiles.single.name);
     return Padding(

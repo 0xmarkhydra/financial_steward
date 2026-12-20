@@ -2563,6 +2563,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
+    final photo = mine && value.startsWith('${prefix}[Ảnh] ');
     final style = TextStyle(
       fontSize: 16,
       height: mine ? 1.4 : 1.5,
@@ -2607,7 +2608,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : SelectableText(
               mine
                   ? value
-                      .substring(prefix.length)
+                      .substring(prefix.length + (photo ? '[Ảnh] '.length : 0))
                       .replaceFirst(
                         RegExp(
                           r'^Ghi giao dịch ngày \d{4}-\d{2}-\d{2}(?:, \d+ ₫)?: ',
@@ -2650,7 +2651,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      child: text,
+                      child: photo ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.image_outlined, size: 18, color: chatInk,
+                          semanticLabel: tr('Ảnh', 'Photo', '图片', 'Фото')),
+                        const SizedBox(width: 8),
+                        Flexible(child: text),
+                      ]) : text,
                     ),
                   ),
                 )
@@ -3239,7 +3245,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           Expanded(
             child:
-                chat.isEmpty && chatFiles.isNotEmpty
+                chat.isEmpty && photosOnly
+                    ? Center(child: Text(tr("Gửi ảnh cho Cú · Thêm mô tả nếu cần", "Send photos to Cú · Caption optional", "发送图片给 Cú，可添加说明", "Отправьте фото Cú · Подпись необязательна"), style: TextStyle(color: chatMuted)))
+                    : chat.isEmpty && chatFiles.isNotEmpty
                     ? documentWelcome()
                     : chat.isEmpty && !showPhoto && !hasReply
                     ? assistantWelcome()
@@ -3413,6 +3421,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         hintText:
                             dictating
                                 ? tr('Đang nghe…', 'Listening…', '正在听…', 'Слушаю…')
+                                : photosOnly
+                                ? tr('Nhắn Cú về ảnh…', 'Ask about the photo…', '询问图片内容…', 'Спросить о фото…')
                                 : chatFiles.isNotEmpty
                                 ? (fileMessages.isEmpty
                                     ? tr('Bạn muốn Cú làm gì?', 'How can Cú help?', '需要 Cú 做什么？', 'Чем помочь?')
@@ -3451,7 +3461,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     value.text.trim().isEmpty));
                         if (mic) return voiceButton();
                         return IconButton.filled(
-                          tooltip: tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
+                          tooltip: photosOnly && value.text.trim().isEmpty
+                              ? tr('Ghi sổ từ ảnh', 'Record from photo', '从图片记账', 'Записать по фото')
+                              : tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
                           onPressed: aiBusy || loadingFile ? null : () => ask(value.text),
                           style: IconButton.styleFrom(
                             minimumSize: const Size.square(48),
@@ -3997,6 +4009,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
+      if (fromFile && photosOnly) update(clearEntry);
       celebrate();
       await b.reload();
       if (!current()) return;
@@ -4131,7 +4144,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (row['wallet'] != null) 'wallet': row['wallet'],
     };
     final input =
-        bankEmail != null
+        photosOnly && bankEmail == null && raw.trim().isEmpty
+            ? '[Ảnh] Ghi sổ giao dịch trong ảnh.'
+            : bankEmail != null
             ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
             : file != null
             ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Phân tích nội dung. Nếu là biên lai hoặc bảng chi tiêu, nêu ngày, số tiền, mục đích và tổng thu chi. Hỏi lại phần chưa rõ, chưa ghi sổ." : raw.trim()}'
@@ -4486,6 +4501,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
+              if (file != null && chatFiles.isEmpty) return;
               turns.addAll([
                 {'role': 'user', 'content': input.trim()},
                 {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(2000))},

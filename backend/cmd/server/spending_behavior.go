@@ -23,6 +23,39 @@ type budgetStatus struct {
 	Remaining  float64  `json:"remaining"`
 }
 
+var dailyQuestion = regexp.MustCompile(`^(từ (giờ|hôm nay) đến cuối tháng,? )?((mỗi ngày|hôm nay|một ngày) (tôi |mình |em )?|(tôi |mình |em )?(mỗi ngày|hôm nay|một ngày) )(còn )?((nên |được |có thể )(chi|tiêu|xài)( thêm)?( tối đa)?|(chi|tiêu|xài) (được( thêm)?( tối đa)?|tối đa)) bao nhiêu( tiền)?( là hợp lý)?$`)
+
+func dailyReply(d finance.Data, now time.Time) aiProposal {
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
+	room := r["cashRoom"].(cashRoom)
+	if room.Cash == nil {
+		return aiProposal{Message: askCash}
+	}
+	if room.Incomplete {
+		return aiProposal{Message: room.question}
+	}
+	if room.StatementCheck {
+		return aiProposal{Message: "Số dư thẻ và sao kê chưa khớp. Bạn kiểm tra lại số tiền còn phải trả trên sao kê nhé."}
+	}
+	daily := r["dailyLimitAfterDatedGoals"].(*float64)
+	if daily == nil {
+		return aiProposal{Message: "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"}
+	}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
+	if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
+		daily = full
+		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Đã trừ khi tính mức chi"})
+	}
+	if room.GoalPlan > 0 {
+		c.Rows = append(c.Rows, cardRow{"Cần góp cho mục tiêu", room.GoalPlan, "Đã tính đến cuối tháng"})
+	}
+	if room.overdueGoals+room.undated > 0 {
+		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn. Bạn muốn đặt hạn nào cho các mục tiêu này?"
+	}
+	c.Amount = daily
+	return reportReply(c)
+}
+
 func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
 	rows := r["recurringCategoryBudgets"].([]budgetStatus)

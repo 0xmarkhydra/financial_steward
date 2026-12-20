@@ -106,3 +106,7 @@ Lời nhắc tiết kiệm 7 ngày so sánh tiền có thể dành sau mức tr�
 Thói quen 90 ngày và hạn mức gợi ý theo tháng đã kết thúc tính phần giá trị còn giữ của mỗi lần mua, trừ mọi khoản hoàn đã nhận đến hôm nay theo mã giao dịch gốc. Bỏ món đã hoàn hết khi đếm thói quen. Báo cáo chi ròng và mức đã dùng tháng hiện tại vẫn trừ tiền hoàn theo ngày nhận, kể cả khi chi ròng âm. Lượt nhận hoàn không phải một lần mua mới.
 
 Khi học thói quen và đề xuất hạn mức, gộp nhãn theo đường dẫn chuẩn của báo cáo chi. Ưu tiên hiển thị tên có đầy đủ nhánh trong sổ. Ví dụ Cafe, Cà phê và Ăn uống > Cafe cùng một nhóm, nhưng Công tác > Cafe là nhóm khác. Không đổi tên giao dịch đã lưu.
+
+### Hỏi nhanh mức chi mỗi ngày
+
+“Hôm nay còn được tiêu bao nhiêu?” dùng `analyze_spending_behavior` trên sổ hiện tại, chia đều đến cuối tháng gồm hôm nay. Khi có sao kê đang trả tối thiểu, ưu tiên mức sau khi trả hết sao kê và góp mục tiêu đúng hạn. Thiếu số dư, thu nhập hoặc thông tin nghĩa vụ thì hỏi lại. “Hôm nay chi bao nhiêu?” vẫn tra khoản đã chi. Kiểm tra bằng `cardRoomReads` và `cardGoalReads`.

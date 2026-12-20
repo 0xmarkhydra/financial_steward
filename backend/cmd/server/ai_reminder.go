@@ -640,11 +640,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		reply := aiProposal{Message: "Mình đã cập nhật số dư của bạn thành **" + vnd(cash) + "**."}
 		if n := len(input.Messages); n >= 3 && monthlyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 			reply.Message += "\n\n" + monthlyReply(d, now, &cash)
-		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content))) {
+		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
 			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
 			var report aiProposal
 			if input.Messages[n-2].Content == askWorthCash {
 				report = worthReply(d, date)
+			} else if dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
+				report = dailyReply(d, now)
 			} else {
 				report = roomReply(d, now, normalizedQuestion(input.Messages[n-3].Content))
 			}
@@ -694,10 +696,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
+	daily := extended && dailyQuestion.MatchString(question)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -727,7 +730,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if comparison || spendRead.op == "pace" {
+		if daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1284,7 +1287,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 		}
-		if direct && spendRead.op == "pace" {
+		if direct && daily {
+			proposal = dailyReply(d, sentAt)
+			report = proposal.report
+		} else if direct && spendRead.op == "pace" {
 			proposal = budgetPaceReply(d, spendRead.key, sentAt)
 			report = proposal.report
 		} else if direct && comparison {

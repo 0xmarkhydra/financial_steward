@@ -443,6 +443,9 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 	for _, tc := range []struct{ cash, limit, full, daily float64 }{{10e6, 4e6, 1e6, 100000}, {8e6, 4e6, 0, 0}, {10e6, 2e5, 2e5, 100000}} {
 		d.CashOpening.Amount = tc.cash
 		d.Budgets[0].Limit = tc.limit
+		if c := dailyReply(d, now).report; c == nil || *c.Amount != tc.daily {
+			t.Fatal(tc, c)
+		}
 		r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
 		a := r["purchaseAdvice"].(map[string]any)
 		if *a["oneTimeFlexibleCap"].(*float64) != tc.limit || *a["capIfStatementsPaid"].(*float64) != tc.full || *r["dailyLimitAfterStatementsAndGoals"].(*float64) != tc.daily {

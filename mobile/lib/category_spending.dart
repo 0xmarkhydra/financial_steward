@@ -73,7 +73,7 @@ extension CategorySpending on Home {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 row(
-                  txt('Chi theo hạng mục', 16, ink, FontWeight.w700),
+                  txt(tr('Chi theo hạng mục', 'Spending by category', '分类支出', 'Расходы по категориям'), 16, ink, FontWeight.w700),
                   txt('Tháng ${day.month}/${day.year}', 12, muted),
                 ),
                 gap(6),
@@ -94,7 +94,7 @@ extension CategorySpending on Home {
                     ),
                   ),
                 if (groups.any((g) => g.net < 0))
-                  txt('Tỷ lệ tính trên các nhóm có chi ròng dương.', 12, muted),
+                  txt(tr('Tỷ lệ tính trên các nhóm có chi ròng dương.', 'Only categories with positive net spending count.', '仅统计净支出为正的类别。', 'Учитываются только категории с положительным чистым расходом.'), 12, muted),
               ],
             ),
       ),
@@ -132,7 +132,7 @@ extension CategorySpending on Home {
                           children: [
                             Expanded(child: title(name)),
                             IconButton(
-                              tooltip: 'Đóng',
+                              tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'),
                               onPressed: () => Navigator.pop(context),
                               icon: const Icon(Icons.close_rounded),
                             ),
@@ -151,7 +151,7 @@ extension CategorySpending on Home {
                     ),
                   ),
                   if (rows.isEmpty)
-                    txt('Chưa có khoản chi trong khoảng này.', 14, muted),
+                    txt(tr('Chưa có khoản chi trong khoảng này.', 'No spending in this period.', '此期间暂无支出。', 'За этот период расходов нет.'), 14, muted),
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 18),

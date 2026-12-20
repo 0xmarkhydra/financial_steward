@@ -2,6 +2,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'google_button.dart' if (dart.library.js_interop) 'package:google_sign_in_web/web_only.dart' as googleWeb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
+import 'language.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker;
 import 'document_native.dart' if (dart.library.js_interop) 'document_web.dart';
@@ -465,7 +466,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       await b.api('auth/logout', method: 'POST');
                       await clearAndExit();
                     }),
-                child: const Text('Đăng xuất'),
+                child: Text(tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти')),
               ),
           ],
         ),
@@ -723,8 +724,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cú Quản Gia Thu Chi',
-      locale: const Locale('vi'),
-      supportedLocales: const [Locale('vi')],
+      supportedLocales: supportedLanguages,
+      localeListResolutionCallback: resolveLanguage,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: design.theme(),
       builder:
@@ -749,6 +750,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       home: Builder(
         builder: (ctx) {
           page = ctx;
+          Localizations.localeOf(ctx); // Rebuild the home contents on system language changes.
           final chatting = active && tab == 2;
           return PopScope(
             canPop: !chatting,
@@ -892,7 +894,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     }
 
-    const labels = ['Lịch tài chính', 'Trợ lý', 'Thu chi'];
+    final labels = [tr('Lịch tài chính', 'Calendar', '日历', 'Календарь'), tr('Trợ lý', 'Assistant', '助手', 'Помощник'), tr('Thu chi', 'Finances', '收支', 'Финансы')];
     const tabs = [0, 2, 1];
     final selected = tabs.indexOf(tab);
     return Padding(
@@ -1001,7 +1003,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget circle(IconData icon, VoidCallback fn, {bool primary = false}) =>
       IconButton.filled(
-        tooltip: primary ? 'Thêm giao dịch' : 'Nhắc hạn',
+        tooltip: primary ? tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию') : tr('Nhắc hạn', 'Reminders', '提醒', 'Напоминания'),
         onPressed: fn,
         style: IconButton.styleFrom(
           backgroundColor:
@@ -1096,7 +1098,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             children: [
                               Flexible(
                                 child: fit(
-                                  compact ? 'Số dư hiện tại' : 'Cú Quản Gia',
+                                  compact ? tr('Số dư hiện tại', 'Current balance', '当前余额', 'Текущий баланс') : 'Cú Quản Gia',
                                   compact ? 13 : 15,
                                   ink,
                                 ),
@@ -1109,7 +1111,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                     if (compact)
                       IconButton(
-                        tooltip: hide ? 'Hiện số dư' : 'Ẩn số dư',
+                        tooltip: hide ? tr('Hiện số dư', 'Show balance', '显示余额', 'Показать баланс') : tr('Ẩn số dư', 'Hide balance', '隐藏余额', 'Скрыть баланс'),
                         onPressed: () => update(() => hide = !hide),
                         icon: Icon(
                           hide
@@ -1137,7 +1139,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 children: [
                                   Flexible(
                                     child: txt(
-                                      'Số dư hiện tại',
+                                      tr('Số dư hiện tại', 'Current balance', '当前余额', 'Текущий баланс'),
                                       13,
                                       muted,
                                       FontWeight.w400,
@@ -1158,10 +1160,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           Tooltip(
                             message:
                                 hide
-                                    ? 'Hiện số dư'
+                                    ? tr('Hiện số dư', 'Show balance', '显示余额', 'Показать баланс')
                                     : b.demo
-                                    ? 'Ẩn số dư'
-                                    : 'Cập nhật số dư qua chat',
+                                    ? tr('Ẩn số dư', 'Hide balance', '隐藏余额', 'Скрыть баланс')
+                                    : tr('Cập nhật số dư qua chat', 'Update balance in chat', '在聊天中更新余额', 'Изменить баланс в чате'),
                             child: tap(
                               fit(
                                 cash(balance),
@@ -1177,7 +1179,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             TextButton(
                               onPressed: b.demo ? openingBalance : chatBalance,
                               child: Text(
-                                'Thiết lập số dư',
+                                tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс'),
                                 style: TextStyle(color: ink),
                               ),
                             )
@@ -1187,13 +1189,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               child: Row(
                                 children: [
                                   txt(
-                                    'Cuối tháng  ',
+                                    tr('Cuối tháng  ', 'Month end  ', '月末  ', 'Конец месяца  '),
                                     12,
                                     muted,
                                     FontWeight.w400,
                                   ),
                                   txt(
-                                    checkDue ? 'Cần đối soát' : cash(forecast),
+                                    checkDue ? tr('Cần đối soát', 'Check balance', '待核对', 'Нужна сверка') : cash(forecast),
                                     13,
                                     !hide && (forecast ?? 0) < 0 ? red : ink,
                                     FontWeight.w600,
@@ -1207,7 +1209,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     Expanded(
                       flex: 35,
                       child: Semantics(
-                        label: 'Trò chuyện với Cú',
+                        label: tr('Trò chuyện với Cú', 'Chat with Cú', '与 Cú 聊天', 'Чат с Cú'),
                         button: true,
                         child: holdOwl(
                           FittedBox(
@@ -1291,17 +1293,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   children: [
                     Expanded(child: monthButton()),
                     IconButton(
-                      tooltip: 'Kỳ trước',
+                      tooltip: tr('Kỳ trước', 'Previous period', '上一期', 'Назад'),
                       onPressed: () => movePeriod(-1),
                       icon: const Icon(Icons.chevron_left),
                     ),
                     IconButton(
-                      tooltip: 'Kỳ sau',
+                      tooltip: tr('Kỳ sau', 'Next period', '下一期', 'Вперёд'),
                       onPressed: () => movePeriod(1),
                       icon: const Icon(Icons.chevron_right),
                     ),
                     IconButton(
-                      tooltip: week ? 'Cả tháng' : 'Xem tuần',
+                      tooltip: week ? tr('Cả tháng', 'Full month', '整月', 'За месяц') : tr('Xem tuần', 'Week view', '按周查看', 'За неделю'),
                       icon: Icon(
                         week
                             ? Icons.calendar_month_outlined
@@ -1316,10 +1318,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 gap(compact ? 0 : 8),
                 Row(
                   children: [
-                    for (final wd in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'])
+                    for (final (index, wd) in tr('T2 T3 T4 T5 T6 T7 CN', 'Mo Tu We Th Fr Sa Su', '一 二 三 四 五 六 日', 'Пн Вт Ср Чт Пт Сб Вс').split(' ').indexed)
                       Expanded(
                         child: Center(
-                          child: txt(wd, 12, wd == 'CN' ? red : muted),
+                          child: txt(wd, 12, index == 6 ? red : muted),
                         ),
                       ),
                   ],
@@ -1378,15 +1380,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          txt('− Chi', 12, red),
+                          txt(tr('− Chi', '− Expenses', '− 支出', '− Расходы'), 12, red),
                           const SizedBox(width: 12),
-                          txt('+ Thu', 12, incomeColor),
+                          txt(tr('+ Thu', '+ Income', '+ 收入', '+ Доходы'), 12, incomeColor),
                         ],
                       ),
                     ),
                     TextButton(
                       onPressed: () => update(() => day = b.today),
-                      child: Text('Hôm nay · ${dm(b.today)}'),
+                      child: Text("${tr('Hôm nay', 'Today', '今天', 'Сегодня')} · ${dm(b.today)}"),
                     ),
                   ],
                 ),
@@ -1408,25 +1410,25 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             children: [
               row(
                 fit(
-                  '${day == b.today ? "Hôm nay, " : ""}${dm(day)}  ·  ${a.length} khoản',
+                  '${day == b.today ? tr("Hôm nay, ", "Today, ", "今天 ", "Сегодня, ") : ""}${dm(day)}  ·  ${tr("${a.length} khoản", "Items: ${a.length}", "${a.length} 笔", "Операций: ${a.length}")}',
                   16,
                 ),
                 tap(
-                  txt(week ? 'Cả tháng' : 'Chi tiết ›', 13, green),
+                  txt(week ? tr('Cả tháng', 'Full month', '整月', 'За месяц') : tr('Chi tiết ›', 'Details ›', '详情 ›', 'Детали ›'), 13, green),
                   () => update(() => week = !week),
                 ),
               ),
               gap(),
               Row(
                 children: [
-                  stat('Thu', sum(a, 1), green),
-                  stat('Chi', -sum(a, -1), red),
-                  stat('Chênh lệch', sum(a), ink),
+                  stat(tr('Thu', 'Income', '收入', 'Доход'), sum(a, 1), green),
+                  stat(tr('Chi', 'Expenses', '支出', 'Расход'), -sum(a, -1), red),
+                  stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), sum(a), ink),
                 ],
               ),
               if (week || wide) ...[
                 gap(7),
-                if (a.isEmpty) button('Thêm giao dịch', () => startEntry(day)),
+                if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () => startEntry(day)),
                 ...a.map(transaction),
                 gap(6),
                 row(
@@ -1474,7 +1476,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : ink;
     final status =
         today
-            ? 'Hôm nay'
+            ? tr('Hôm nay', 'Today', '今天', 'Сегодня')
             : past
             ? 'Đã qua'
             : 'Sắp tới';
@@ -1597,7 +1599,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       transitionBuilder: StewardDesign.transition,
       child: KeyedSubtree(
         key: ValueKey((day.month, day.year)),
-        child: fit('Tháng ${day.month} · ${day.year}', 18),
+        child: fit(appLanguage == 'vi' ? 'Tháng ${day.month} · ${day.year}' : MaterialLocalizations.of(page).formatMonthYear(day), 18),
       ),
     ),
   );
@@ -1657,10 +1659,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         : e.done
                         ? e.cardPayment
                             ? e.raw['cardMethod'] == 'rollover' ? 'Không giảm dư nợ' : 'Không tính lại gốc vào chi'
-                            : paymentSource(e.raw) ?? 'Đã xong'
+                            : paymentSource(e.raw) ?? tr('Đã xong', 'Done', '已完成', 'Готово')
                         : positive
-                        ? 'Chờ thu'
-                        : 'Cần trả',
+                        ? tr('Chờ thu', 'Expected', '待收', 'К получению')
+                        : tr('Cần trả', 'Due', '待付', 'К оплате'),
                     11,
                     muted,
                   ),
@@ -1740,7 +1742,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     children: [
                       Flexible(
                         child: fit(
-                          'Tháng ${day.month} · ${day.year}',
+                          appLanguage == 'vi' ? 'Tháng ${day.month} · ${day.year}' : MaterialLocalizations.of(page).formatMonthYear(day),
                           15,
                           Colors.white,
                         ),
@@ -1755,7 +1757,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
               ),
               IconButton(
-                tooltip: 'Ẩn hoặc hiện số tiền',
+                tooltip: tr('Ẩn hoặc hiện số tiền', 'Toggle amounts', '显示或隐藏金额', 'Скрыть или показать суммы'),
                 onPressed: () => update(() => hide = !hide),
                 icon: Icon(
                   hide
@@ -1774,7 +1776,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    txt('Thu − chi đã ghi nhận', 13, Colors.white70),
+                    txt(tr('Thu − chi đã ghi nhận', 'Recorded net income', '已记录收支净额', 'Доходы минус расходы'), 13, Colors.white70),
                     fit(signed(net), 30, Colors.white),
                   ],
                 ),
@@ -1811,7 +1813,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      txt('Thu', 11, Colors.white70),
+                                      txt(tr('Thu', 'Income', '收入', 'Доход'), 11, Colors.white70),
                                       fit(
                                         '${(ratio * 100).round()}%',
                                         15,
@@ -1833,9 +1835,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           gap(13),
           Row(
             children: [
-              ledgerMetric('Đã thu', income, Icons.south_west_rounded, mint),
+              ledgerMetric(tr('Đã thu', 'Received', '已收', 'Получено'), income, Icons.south_west_rounded, mint),
               const SizedBox(width: 12),
-              ledgerMetric('Đã chi', expense, Icons.north_east_rounded, peach),
+              ledgerMetric(tr('Đã chi', 'Spent', '已支出', 'Потрачено'), expense, Icons.north_east_rounded, peach),
             ],
           ),
         ],
@@ -1847,15 +1849,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final d = DateTime.parse(date);
     final weekday =
         date == iso(b.today)
-            ? 'Hôm nay'
-            : const [
-              'Thứ Hai',
-              'Thứ Ba',
-              'Thứ Tư',
-              'Thứ Năm',
-              'Thứ Sáu',
-              'Thứ Bảy',
-              'Chủ nhật',
+            ? tr('Hôm nay', 'Today', '今天', 'Сегодня')
+            : [
+              tr('Thứ Hai', 'Monday', '星期一', 'Понедельник'),
+              tr('Thứ Ba', 'Tuesday', '星期二', 'Вторник'),
+              tr('Thứ Tư', 'Wednesday', '星期三', 'Среда'),
+              tr('Thứ Năm', 'Thursday', '星期四', 'Четверг'),
+              tr('Thứ Sáu', 'Friday', '星期五', 'Пятница'),
+              tr('Thứ Bảy', 'Saturday', '星期六', 'Суббота'),
+              tr('Chủ nhật', 'Sunday', '星期日', 'Воскресенье'),
             ][d.weekday - 1];
     final net = sum(entries);
     return Padding(
@@ -1900,7 +1902,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             selection: TextSelection.collapsed(offset: prompt.length));
       }
     }
-    sheet('Ví của tôi', [
+    sheet(tr('Ví của tôi', 'My wallets', '我的钱包', 'Мои кошельки'), [
       txt('Số dư theo giao dịch đã gán ví. Cập nhật từng ví không thay đổi số dư tổng.', 13, muted),
       gap(8),
       txt('Ví mặc định dùng khi bạn ghi một khoản hôm nay mà không nêu ví.', 13, muted),
@@ -1966,14 +1968,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       children: [
         Row(
           children: [
-            Expanded(child: txt('Thu chi', 25, ink, FontWeight.w700)),
+            Expanded(child: txt(tr('Thu chi', 'Finances', '收支', 'Финансы'), 25, ink, FontWeight.w700)),
             IconButton(
-              tooltip: 'Cài đặt',
+              tooltip: tr('Cài đặt', 'Settings', '设置', 'Настройки'),
               onPressed: settings,
               icon: const Icon(Icons.tune_rounded),
             ),
             IconButton.filled(
-              tooltip: 'Thêm giao dịch',
+              tooltip: tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'),
               onPressed: () => startEntry(b.today),
               icon: const Icon(Icons.add_rounded),
             ),
@@ -1989,7 +1991,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.account_balance_wallet_outlined),
-            title: const Text('Ví của tôi'),
+            title: Text(tr('Ví của tôi', 'My wallets', '我的钱包', 'Мои кошельки')),
             trailing: const Icon(Icons.chevron_right),
             onTap: wallets,
           ),
@@ -1997,7 +1999,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.savings_outlined),
-            title: const Text('Mục tiêu tiết kiệm'),
+            title: Text(tr('Mục tiêu tiết kiệm', 'Savings goals', '储蓄目标', 'Цели накоплений')),
             trailing: const Icon(Icons.chevron_right),
             onTap: savingsGoals,
           ),
@@ -2006,12 +2008,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         gap(20),
         Row(
           children: [
-            txt('Giao dịch', 20, ink, FontWeight.w700),
+            txt(tr('Giao dịch', 'Transactions', '交易', 'Операции'), 20, ink, FontWeight.w700),
             const SizedBox(width: 14),
             Expanded(
               child: TextField(
                 onChanged: (v) => update(() => query = v),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
                     vertical: 10,
@@ -2019,7 +2021,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                   prefixIconConstraints: BoxConstraints(minWidth: 36),
                   prefixIcon: Icon(Icons.search_rounded, size: 19),
-                  hintText: 'Tìm giao dịch',
+                  hintText: tr('Tìm giao dịch', 'Search transactions', '搜索交易', 'Поиск операций'),
                   hintStyle: TextStyle(fontSize: 13),
                 ),
               ),
@@ -2045,7 +2047,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       fontSize: 13,
                       color: filter == i ? Colors.white : ink,
                     ),
-                    label: Text(['Tất cả', 'Chờ thu', 'Cần trả', 'Đã xong'][i]),
+                    label: Text([tr('Tất cả', 'All', '全部', 'Все'), tr('Chờ thu', 'Expected', '待收', 'К получению'), tr('Cần trả', 'Due', '待付', 'К оплате'), tr('Đã xong', 'Done', '已完成', 'Готово')][i]),
                     selected: filter == i,
                     onSelected: (_) {
                       if (i != filter) {
@@ -2075,7 +2077,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 children: [
                   Icon(Icons.receipt_long_outlined, size: 34, color: muted),
                   gap(8),
-                  txt('Không có giao dịch phù hợp', 14, muted),
+                  txt(tr('Không có giao dịch phù hợp', 'No matching transactions', '没有匹配的交易', 'Операции не найдены'), 14, muted),
                 ],
               ),
             ),
@@ -2088,8 +2090,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               children: [
                 txt(
                   filter == 0 && a.any((e) => !e.done)
-                      ? 'Gồm cả dự kiến'
-                      : 'Tổng đã lọc',
+                      ? tr('Gồm cả dự kiến', 'Includes planned', '含计划交易', 'С учётом планов')
+                      : tr('Tổng đã lọc', 'Filtered total', '筛选合计', 'Итого по фильтру'),
                   11,
                   muted,
                 ),
@@ -2258,7 +2260,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   if (showOwl)
                     Semantics(
                       button: true,
-                      label: 'Chào Cú',
+                      label: tr('Chào Cú', 'Say hi', '打招呼', 'Поздороваться'),
                       child: holdOwl(
                         owlFlight(
                           compact ? 76 : (size.maxHeight * .24).clamp(96, 146),
@@ -2273,13 +2275,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   gap(10),
                   if (amount > 0) ...[
                     if (!compact) ...[
-                      txt('Cú đây!', 23, chatInk, FontWeight.w700),
+                      txt(tr('Cú đây!', 'Hi, it’s Cú!', '你好，我是 Cú！', 'Привет, это Cú!'), 23, chatInk, FontWeight.w700),
                       gap(10),
                     ],
                     txt(
                       due.isNotEmpty
                           ? 'Hôm nay có ${due.length} khoản cần trả'
-                          : 'Hôm nay bạn đã chi',
+                          : tr('Hôm nay bạn đã chi', 'Spent today', '今日支出', 'Расходы сегодня'),
                       16,
                       chatMuted,
                     ),
@@ -2319,7 +2321,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ),
                   ] else
                     Text(
-                      'Hôm nay mình tính gì?',
+                      tr('Hôm nay mình tính gì?', 'What’s on your mind?', '今天想算点什么？', 'Что посчитаем?'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 25,
@@ -2333,7 +2335,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       child: Text(
-                        'Giữ Cú để nói, thả tay để gửi.',
+                        tr('Giữ Cú để nói, thả tay để gửi.', 'Hold Cú to talk, release to send.', '按住 Cú 说话，松开发送。', 'Удерживайте Cú для записи, отпустите для отправки.'),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: chatMuted, fontSize: 14),
                       ),
@@ -2352,23 +2354,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               in [
                                 (
                                   Icons.receipt_long_outlined,
-                                  'Chi hôm nay',
-                                  'Hôm nay tôi tiêu gì rồi?',
+                                  tr('Chi hôm nay', 'Spent today', '今日支出', 'Расходы'),
+                                  tr('Hôm nay tôi tiêu gì rồi?', 'What did I spend today?', '今天我花了哪些钱？', 'На что я сегодня потратил деньги?'),
                                 ),
                                 (
                                   Icons.credit_card_rounded,
-                                  'Thẻ đến hạn',
-                                  'Thẻ nào sắp đến hạn?',
+                                  tr('Thẻ đến hạn', 'Cards due', '信用卡还款', 'Платежи'),
+                                  tr('Thẻ nào sắp đến hạn?', 'Which cards are due soon?', '哪些信用卡快到还款日了？', 'По каким картам скоро платить?'),
                                 ),
                                 (
                                   Icons.savings_outlined,
-                                  'Cuối tháng',
-                                  'Cuối tháng còn bao nhiêu?',
+                                  tr('Cuối tháng', 'Month end', '月末', 'Конец месяца'),
+                                  tr('Cuối tháng còn bao nhiêu?', 'How much will be left at month end?', '月底还剩多少钱？', 'Сколько останется к концу месяца?'),
                                 ),
                                 (
                                   b.demo ? Icons.south_west_rounded : Icons.account_balance_outlined,
-                                  b.demo ? 'Sắp thu' : 'Có thể chi',
-                                  b.demo ? 'Mình sắp thu về bao nhiêu?' : 'Còn bao nhiêu tiền tiêu được?',
+                                  b.demo ? tr('Sắp thu', 'Expected', '待收', 'Поступления') : tr('Có thể chi', 'Available', '可用金额', 'Доступно'),
+                                  b.demo ? tr('Mình sắp thu về bao nhiêu?', 'How much income is expected?', '预计收入多少？', 'Сколько денег поступит?') : tr('Còn bao nhiêu tiền tiêu được?', 'How much can I spend?', '还能花多少钱？', 'Сколько можно потратить?'),
                                 ),
                               ].take(compact ? 2 : 4).indexed)
                             TweenAnimationBuilder<double>(
@@ -2529,6 +2531,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
+    final photo = mine && value.startsWith('${prefix}[Ảnh] ');
     final style = TextStyle(
       fontSize: 16,
       height: mine ? 1.4 : 1.5,
@@ -2573,7 +2576,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : SelectableText(
               mine
                   ? value
-                      .substring(prefix.length)
+                      .substring(prefix.length + (photo ? '[Ảnh] '.length : 0))
                       .replaceFirst(
                         RegExp(
                           r'^Ghi giao dịch ngày \d{4}-\d{2}-\d{2}(?:, \d+ ₫)?: ',
@@ -2616,7 +2619,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      child: text,
+                      child: photo ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.image_outlined, size: 18, color: chatInk,
+                          semanticLabel: tr('Ảnh', 'Photo', '图片', 'Фото')),
+                        const SizedBox(width: 8),
+                        Flexible(child: text),
+                      ]) : text,
                     ),
                   ),
                 )
@@ -2707,9 +2715,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           ),
                           if (!b.demo && !hide)
                             TextButton.icon(
-                              onPressed: () => shareConversation(index),
-                              icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                              label: const Text('Chia sẻ & phản hồi'),
+                              onPressed: () => sendProductFeedback(through: index),
+                              icon: const Icon(Icons.feedback_outlined, size: 16),
+                              label: Text(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв')),
                             ),
                         ],
                       ),
@@ -2907,7 +2915,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Lịch sử trò chuyện',
+                  tr('Lịch sử trò chuyện', 'Chat history', '聊天记录', 'История чатов'),
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -3133,7 +3141,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             child: Row(
               children: [
                 IconButton(
-                  tooltip: 'Quay lại',
+                  tooltip: tr('Quay lại', 'Back', '返回', 'Назад'),
                   onPressed: () => go(beforeChat),
                   icon: Icon(
                     Icons.arrow_back_ios_new_rounded,
@@ -3164,7 +3172,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ),
                 if (!b.demo)
                   IconButton(
-                    tooltip: 'Lịch sử trò chuyện',
+                    tooltip: tr('Lịch sử trò chuyện', 'Chat history', '聊天记录', 'История чатов'),
                     onPressed:
                         aiBusy
                             ? null
@@ -3177,13 +3185,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 if (chat.isNotEmpty)
                   IconButton(
-                    tooltip: 'Cuộc trò chuyện mới',
+                    tooltip: tr('Cuộc trò chuyện mới', 'New chat', '新对话', 'Новый чат'),
                     onPressed: newChat,
                     icon: const Icon(Icons.edit_note_rounded, size: 26),
                     color: chatInk,
                   ),
                 IconButton(
-                  tooltip: 'Cài đặt',
+                  tooltip: tr('Cài đặt', 'Settings', '设置', 'Настройки'),
                   onPressed: () {
                     update(stopVoice);
                     settings();
@@ -3205,7 +3213,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ),
           Expanded(
             child:
-                chat.isEmpty && chatFiles.isNotEmpty
+                chat.isEmpty && photosOnly
+                    ? Center(child: Text(tr("Gửi ảnh cho Cú · Thêm mô tả nếu cần", "Send photos to Cú · Caption optional", "发送图片给 Cú，可添加说明", "Отправьте фото Cú · Подпись необязательна"), style: TextStyle(color: chatMuted)))
+                    : chat.isEmpty && chatFiles.isNotEmpty
                     ? documentWelcome()
                     : chat.isEmpty && !showPhoto && !hasReply
                     ? assistantWelcome()
@@ -3254,7 +3264,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     composerFocus.unfocus();
                     entry(date: date);
                   },
-                  child: const Text('Nhập thủ công'),
+                  child: Text(tr('Nhập thủ công', 'Manual entry', '手动输入', 'Ввести вручную')),
                 ),
               ],
             )
@@ -3306,8 +3316,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   IconButton(
                     tooltip:
                         dictating
-                            ? 'Hủy nhập giọng nói'
-                            : 'Thêm giao dịch hoặc đính kèm',
+                            ? tr('Hủy nhập giọng nói', 'Cancel dictation', '取消语音输入', 'Отменить диктовку')
+                            : tr('Thêm giao dịch hoặc đính kèm', 'Add transaction or attachment', '添加交易或附件', 'Добавить операцию или файл'),
                     onPressed:
                         dictating
                             ? () {
@@ -3347,7 +3357,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ...state.contextMenuButtonItems,
                                   if (!aiBusy && !dictating)
                                     ContextMenuButtonItem(
-                                      label: 'Dán ảnh',
+                                      label: tr('Dán ảnh', 'Paste image', '粘贴图片', 'Вставить фото'),
                                       onPressed: () {
                                         state.hideToolbar();
                                         readFile(clipboardImage);
@@ -3378,18 +3388,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       decoration: InputDecoration(
                         hintText:
                             dictating
-                                ? 'Đang nghe…'
+                                ? tr('Đang nghe…', 'Listening…', '正在听…', 'Слушаю…')
+                                : photosOnly
+                                ? tr('Nhắn Cú về ảnh…', 'Ask about the photo…', '询问图片内容…', 'Спросить о фото…')
                                 : chatFiles.isNotEmpty
                                 ? (fileMessages.isEmpty
-                                    ? 'Bạn muốn Cú làm gì?'
-                                    : 'Hỏi tiếp về tệp…')
+                                    ? tr('Bạn muốn Cú làm gì?', 'How can Cú help?', '需要 Cú 做什么？', 'Чем помочь?')
+                                    : tr('Hỏi tiếp về tệp…', 'Ask about the file…', '询问文件内容…', 'Спросить о файле…'))
                                 : entryPhoto != null
-                                ? 'Thu hay chi, cho việc gì?'
+                                ? tr('Thu hay chi, cho việc gì?', 'Income or expense? What for?', '收入还是支出？用途是什么？', 'Доход или расход? За что?')
                                 : entryDay != null
-                                ? 'Ví dụ: Ăn trưa 85k'
+                                ? tr('Ví dụ: Ăn trưa 85k', 'Example: Lunch 85k', '例如：午餐 85k', 'Например: обед 85k')
                                 : entryScope != null
-                                ? 'Nhập hoặc giữ Cú để nói…'
-                                : 'Nhắn Cú…',
+                                ? tr('Nhập hoặc giữ Cú để nói…', 'Type or hold Cú to talk…', '输入或按住 Cú 说话…', 'Введите текст или удерживайте Cú…')
+                                : tr('Nhắn Cú…', 'Message Cú…', '给 Cú 发消息…', 'Написать Cú…'),
                         hintStyle: TextStyle(
                           color: chatMuted,
                           fontSize: 16,
@@ -3417,7 +3429,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     value.text.trim().isEmpty));
                         if (mic) return voiceButton();
                         return IconButton.filled(
-                          tooltip: 'Gửi tin nhắn',
+                          tooltip: photosOnly && value.text.trim().isEmpty
+                              ? tr('Ghi sổ từ ảnh', 'Record from photo', '从图片记账', 'Записать по фото')
+                              : tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
                           onPressed: aiBusy || loadingFile ? null : () => ask(value.text),
                           style: IconButton.styleFrom(
                             minimumSize: const Size.square(48),
@@ -3963,6 +3977,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
+      if (fromFile && photosOnly) update(clearEntry);
       celebrate();
       await b.reload();
       if (!current()) return;
@@ -4097,7 +4112,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (row['wallet'] != null) 'wallet': row['wallet'],
     };
     final input =
-        bankEmail != null
+        photosOnly && bankEmail == null && raw.trim().isEmpty
+            ? '[Ảnh] Ghi sổ giao dịch trong ảnh.'
+            : bankEmail != null
             ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
             : file != null
             ? '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim().isEmpty ? "Phân tích nội dung. Nếu là biên lai hoặc bảng chi tiêu, nêu ngày, số tiền, mục đích và tổng thu chi. Hỏi lại phần chưa rõ, chưa ghi sổ." : raw.trim()}'
@@ -4452,6 +4469,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
+              if (file != null && chatFiles.isEmpty) return;
               turns.addAll([
                 {'role': 'user', 'content': input.trim()},
                 {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(2000))},

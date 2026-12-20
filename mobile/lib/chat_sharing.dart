@@ -1,6 +1,124 @@
 part of 'main.dart';
 
 extension ChatSharing on Home {
+  static final _feedbackPrivate = RegExp(
+    r'bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]+|[a-z0-9_-]{40,}|(?:\d[ .-]?){9,}|(?:otp|mật khẩu|password|mã pin|cvv)\s*[:=]?\s*\S+|https?://\S+',
+    caseSensitive: false,
+  );
+
+  void sendProductFeedback({int? through}) {
+    final generation = b.sessionGeneration, owner = b.userId;
+    bool current() =>
+        mounted &&
+        active &&
+        !hide &&
+        !deviceLocked &&
+        !obscured &&
+        b.isReminderSession(generation, owner);
+    if (!current()) return;
+    composerFocus.unfocus();
+    final end = math.min(through ?? chat.length - 1, chat.length - 1);
+    final first = math.max(0, end - 5);
+    final transcript = [
+      for (var i = first; i <= end; i++)
+        String.fromCharCodes(
+          chat[i].replaceAll(_feedbackPrivate, '[đã ẩn]').runes.take(1500),
+        ),
+    ].join('\n\n');
+    var message = '', failure = '';
+    var sending = false, sent = false;
+    sheet(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), [
+      StatefulBuilder(
+        builder: (context, refresh) {
+          bool live() =>
+              context.mounted &&
+              ModalRoute.isCurrentOf(context) == true &&
+              current();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (sent) ...[
+                txt(tr('Đã gửi góp ý. Cảm ơn bạn!', 'Thanks for your feedback!', '感谢你的反馈！', 'Спасибо за отзыв!'), 16, ink, FontWeight.w600),
+                gap(),
+                FilledButton(onPressed: close, child: Text(tr('Xong', 'Done', '完成', 'Готово'))),
+              ] else ...[
+                txt(
+                  transcript.isEmpty
+                      ? tr('Chỉ đội hỗ trợ của Cú nhận góp ý này.', 'Only the Cú support team will see this.', '仅 Cú 支持团队可见。', 'Отзыв увидит только поддержка Cú.')
+                      : tr('Kèm tối đa 6 tin nhắn để đội hỗ trợ hiểu lỗi. Không kèm tệp.', 'Support will also receive up to 6 messages, without files.', '支持团队还会收到最多 6 条消息，不含附件。', 'Поддержка также получит до 6 сообщений без файлов.'),
+                  14,
+                  muted,
+                ),
+                gap(),
+                TextFormField(
+                  enabled: !sending,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 1000,
+                  decoration: InputDecoration(
+                    labelText: tr('Nội dung góp ý', 'Feedback', '反馈内容', 'Отзыв'),
+                    hintText: tr('Bạn muốn Cú cải thiện điều gì?', 'What could Cú improve?', '你希望 Cú 改进什么？', 'Что улучшить в Cú?'),
+                  ),
+                  onChanged:
+                      (value) => refresh(() {
+                        message = value;
+                        failure = '';
+                      }),
+                ),
+                if (failure.isNotEmpty) txt(failure, 14, red),
+                gap(8),
+                FilledButton(
+                  onPressed:
+                      sending || sent || message.trim().isEmpty
+                          ? null
+                          : () async {
+                            if (!live() || sending || sent) return;
+                            refresh(() {
+                              sending = true;
+                              failure = '';
+                            });
+                            try {
+                              final result = await b.api(
+                                'ai/shares?owner=$owner',
+                                method: 'POST',
+                                body: {
+                                  'feedbackOnly': true,
+                                  'sendFeedback': true,
+                                  'feedback': message.trim(),
+                                  if (transcript.isNotEmpty)
+                                    'transcript': transcript,
+                                  'platform':
+                                      kIsWeb
+                                          ? 'Web'
+                                          : defaultTargetPlatform.name,
+                                },
+                              );
+                              if (result['sent'] != true)
+                                throw const FormatException();
+                              if (live()) refresh(() => sent = true);
+                            } catch (e) {
+                              if (live())
+                                refresh(
+                                  () =>
+                                      failure =
+                                          e is SessionApiError && appLanguage == "vi"
+                                              ? e.message
+                                              : tr('Chưa xác nhận được đã gửi. Vui lòng thử lại.', 'Delivery unconfirmed. Please try again.', '未能确认发送，请重试。', 'Отправка не подтверждена. Повторите попытку.'),
+                                );
+                            } finally {
+                              if (live()) refresh(() => sending = false);
+                            }
+                          },
+                  child: Text(sending ? tr('Đang gửi…', 'Sending…', '发送中…', 'Отправка…') : tr('Gửi', 'Send', '发送', 'Отправить')),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    ]);
+  }
+
   void shareConversation(int end) {
     final generation = b.sessionGeneration,
         owner = b.userId,
@@ -28,14 +146,10 @@ extension ChatSharing on Home {
     String preview(int start) =>
         lines.skip(start).join('\n\n').replaceAll(private, '[đã ẩn]');
     var start = math.max(0, lines.length - 6);
-    var transcript = preview(start),
-        feedback = '',
-        expected = '',
-        warning = '',
-        url = '';
+    var transcript = preview(start), warning = '', url = '';
     var sending = false, edited = false, copied = false;
     final platform = kIsWeb ? 'Web' : defaultTargetPlatform.name;
-    sheet('Chia sẻ & phản hồi', [
+    sheet('Chia sẻ hội thoại', [
       StatefulBuilder(
         builder: (context, refresh) {
           bool live() =>
@@ -49,9 +163,7 @@ extension ChatSharing on Home {
                 txt('Liên kết có hiệu lực 7 ngày', 16, ink, FontWeight.w700),
                 gap(8),
                 txt(
-                  feedback.trim().isNotEmpty || expected.trim().isNotEmpty
-                      ? 'Đã gửi phản hồi cho đội Cú. Bạn có thể dán link vào agent có quyền đọc web.'
-                      : 'Dán link vào agent có quyền đọc web hoặc gửi cho hỗ trợ.',
+                  'Dán link vào agent có quyền đọc web hoặc gửi cho hỗ trợ.',
                   14,
                   muted,
                 ),
@@ -102,27 +214,6 @@ extension ChatSharing on Home {
                 muted,
               ),
               gap(),
-              TextFormField(
-                enabled: !sending,
-                maxLines: 3,
-                minLines: 1,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: 'Cú gặp lỗi gì?',
-                  hintText: 'Ví dụ: Cú vẫn tính lãi dù mình nói không lãi',
-                ),
-                onChanged: (v) => feedback = v,
-              ),
-              TextFormField(
-                enabled: !sending,
-                maxLines: 3,
-                minLines: 1,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: 'Bạn mong đợi điều gì?',
-                ),
-                onChanged: (v) => expected = v,
-              ),
               if (lines.isNotEmpty) ...[
                 if (lines.length > 6)
                   SwitchListTile.adaptive(
@@ -167,8 +258,6 @@ extension ChatSharing on Home {
                 muted,
               ),
               gap(),
-              txt('Nếu bạn điền lỗi hoặc mong đợi, đội Cú và agent hỗ trợ sẽ nhận cả phản hồi và đoạn chat này.', 14, ink, FontWeight.w600),
-              gap(8),
               if (warning.isNotEmpty) txt(warning, 14, red),
               FilledButton(
                 onPressed:
@@ -176,12 +265,9 @@ extension ChatSharing on Home {
                         ? null
                         : () async {
                           if (!live()) return;
-                          if (feedback.trim().isEmpty &&
-                              transcript.trim().isEmpty && expected.trim().isEmpty) {
+                          if (transcript.trim().isEmpty) {
                             refresh(
-                              () =>
-                                  warning =
-                                      'Nhập phản hồi hoặc chọn đoạn chat nhé.',
+                              () => warning = 'Chọn đoạn chat để chia sẻ nhé.',
                             );
                             return;
                           }
@@ -195,10 +281,7 @@ extension ChatSharing on Home {
                               method: 'POST',
                               body: {
                                 'conversationId': thread,
-                                'sendFeedback': feedback.trim().isNotEmpty || expected.trim().isNotEmpty,
                                 'platform': platform,
-                                'feedback': feedback.trim(),
-                                'expected': expected.trim(),
                                 'transcript': transcript.trim(),
                               },
                             );

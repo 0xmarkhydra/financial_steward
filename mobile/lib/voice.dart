@@ -67,7 +67,7 @@ class _VoiceHighlightState extends State<_VoiceHighlight> {
 extension ChatVoice on Home {
   Widget voiceButton() {
     final recording = dictating && micReady;
-    final label = dictating ? 'Dừng nghe' : 'Cú lắng nghe';
+    final label = dictating ? tr('Dừng nghe', 'Stop listening', '停止收听', 'Остановить запись') : tr('Cú lắng nghe', 'Talk to Cú', '和 Cú 说话', 'Говорить с Cú');
     return holdOwl(
       Tooltip(
         triggerMode: TooltipTriggerMode.manual,
@@ -381,7 +381,7 @@ extension ChatVoice on Home {
       }
       await speech.listen(
         listenOptions: SpeechListenOptions(
-          localeId: 'vi-VN',
+          localeId: voiceLanguage,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(seconds: 45),
           pauseFor: Duration(seconds: kIsWeb ? 9 : 4),
@@ -448,8 +448,8 @@ extension ChatVoice on Home {
         if (current()) update(() => reading = null);
       });
       reader.setErrorHandler((_) => failed());
-      if ((kIsWeb && await reader.isLanguageAvailable('vi-VN') != true) ||
-          await reader.setLanguage('vi-VN') == 0) {
+      if ((kIsWeb && await reader.isLanguageAvailable(voiceLanguage) != true) ||
+          await reader.setLanguage(voiceLanguage) == 0) {
         failed();
         return;
       }

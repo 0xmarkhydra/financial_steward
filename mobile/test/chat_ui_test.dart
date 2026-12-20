@@ -139,8 +139,7 @@ void main() {
     expect(preview,contains('Ghi thu chi'));
     expect(preview, isNot(contains('example.org')));
     expect(preview, isNot(contains('tin sau')));
-    await t.enterText(fields.first,'Ghi sai');
-    await t.enterText(fields.at(1),'Chỉ hỏi');
+    expect(fields, findsOneWidget);
     await t.enterText(fields.last,'Bản đã sửa');
     expect(calls,isEmpty);
     await t.ensureVisible(find.text('Tạo liên kết'));
@@ -149,12 +148,60 @@ void main() {
     await t.pumpAndSettle();
     expect(calls.single.url.path,'/api/v1/ai/shares');
     final body = jsonDecode(utf8.decode(calls.single.bodyBytes));
-    expect(body['feedback'],'Ghi sai');
-    expect(body['sendFeedback'],isTrue);
-    expect(body['expected'],'Chỉ hỏi');
+    expect(body.containsKey('feedback'), isFalse);
+    expect(body.containsKey('sendFeedback'), isFalse);
     expect(body['transcript'],'Bản đã sửa');
     expect(h.chat.first,contains('abc@example.org'));
     expect(find.text('https://api.example.test/api/v1/shared/$key'),findsOneWidget);
+  });
+
+  testWidgets('Góp ý có một ô, gửi riêng tối đa 6 tin đã che', (t) async {
+    final calls = <http.Request>[];
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((req) async {
+        calls.add(req);
+        return http.Response('{"sent":true}',201);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true; book.token='test'; book.userId='user';
+      h.chat.addAll([
+        'Tin quá cũ',
+        'Tin 1', 'Tin 2', 'Tin 3', 'Tin 4',
+        'Bạn · abc@example.org, số 123456789',
+        'Cú · Đây là câu trả lời đang góp ý',
+        'Tin sau không liên quan',
+      ]);
+    });
+    await t.pumpAndSettle();
+    h.sendProductFeedback(through: 6);
+    await t.pumpAndSettle();
+    expect(find.byType(TextFormField), findsOneWidget);
+    final button = find.widgetWithText(FilledButton, 'Gửi');
+    expect(t.widget<FilledButton>(button).onPressed, isNull);
+    await t.enterText(find.byType(TextFormField), ' Cú hỏi quá nhiều ');
+    await t.pumpAndSettle();
+    await t.ensureVisible(button);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    final json = jsonDecode(utf8.decode(calls.single.bodyBytes));
+    expect(calls.single.url.path, '/api/v1/ai/shares');
+    expect(json['feedback'], 'Cú hỏi quá nhiều');
+    expect(json['feedbackOnly'], true);
+    expect(json['sendFeedback'], true);
+    final context = json['transcript'] as String;
+    expect(context.split('\n\n'), hasLength(6));
+    expect(context, contains('Đây là câu trả lời đang góp ý'));
+    expect(context, contains('[đã ẩn]'));
+    for (final text in ['example.org', '123456789', 'Tin quá cũ', 'Tin sau không liên quan']) {
+      expect(context, isNot(contains(text)));
+    }
+    expect(find.textContaining('Đây là câu trả lời đang góp ý').hitTestable(), findsNothing);
+    expect(json.containsKey('conversationId'), false);
+    expect(find.text('Đã gửi góp ý. Cảm ơn bạn!'), findsOneWidget);
+    expect(find.text('Sao chép liên kết'), findsNothing);
   });
 
   testWidgets('Kết nối ChatGPT: kiểm tra địa chỉ, đổi tài khoản, hủy và thu hồi quyền', (t) async {

@@ -2025,10 +2025,33 @@ func mergeBudgetTrial(prior, answers map[string]float64) map[string]float64 {
 }
 
 func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
-	return budgetTrialWithPrior(d, now, args, nil)
+	return budgetTrialWithPrior(d, now, args, nil, nil)
 }
 
-func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64) (aiProposal, bool) {
+func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64, bills []float64) (aiProposal, bool) {
+	if raw, edit := args["replaceBill"]; edit {
+		change, _ := raw.(map[string]any)
+		from, _ := change["from"].(float64)
+		to, _ := change["to"].(float64)
+		if _, full := args["unlistedBills"]; full || args["continueTrial"] != true || len(change) != 2 || from <= 0 || to <= 0 {
+			return aiProposal{}, false
+		}
+		values := make([]any, len(bills))
+		matches := 0
+		for i, amount := range bills {
+			values[i] = amount
+			if amount == from {
+				values[i] = to
+				matches++
+			}
+		}
+		if matches != 1 {
+			return aiProposal{}, false
+		}
+		args = maps.Clone(args)
+		delete(args, "replaceBill")
+		args["unlistedBills"] = values
+	}
 	fields := map[string]string{"reservePercent": "reservePercent", "trialIncome": planIncome, "trialEssentials": planLiving, "trialReserve": planReserve, "trialCash": planCash, "unlistedBills": planUnlisted}
 	answers := map[string]float64{}
 	for key, raw := range args {
@@ -2042,6 +2065,7 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 		values := []any{raw}
 		if key == "unlistedBills" {
 			values, ok = raw.([]any)
+			bills = nil
 			if !ok || len(values) > 50 {
 				return aiProposal{}, false
 			}
@@ -2051,6 +2075,9 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 			n, ok := v.(float64)
 			if !ok || n < 0 || n != math.Trunc(n) || n > 9e15-total {
 				return aiProposal{}, false
+			}
+			if key == "unlistedBills" {
+				bills = append(bills, n)
 			}
 			total += n
 		}
@@ -2072,6 +2099,7 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 		d.CashOpening = nil
 	}
 	reply := monthlyPlanReply(d, now, answers)
+	reply.snapshot.Bills = bills
 	reply.trial = answers
 	return reply, true
 }

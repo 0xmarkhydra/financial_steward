@@ -1845,6 +1845,12 @@ func TestMonthlyGoalCutIncludesPurchasesAlreadyMade(t *testing.T) {
 }
 
 func TestBudgetTrialTools(t *testing.T) {
+	edit := map[string]any{"continueTrial": true, "replaceBill": map[string]any{"from": 500000.0, "to": 700000.0}}
+	for _, bills := range [][]float64{nil, {3000000}, {500000, 500000}} {
+		if _, ok := budgetTrialWithPrior(finance.Empty(), time.Now(), edit, map[string]float64{}, bills); ok {
+			t.Fatal("accepted ambiguous or missing bill", bills)
+		}
+	}
 	d := finance.Empty()
 	d.CashOpening = &finance.CashOpening{Date: "2020-01-01", Amount: 20e6}
 	call := aiCall{Name: "suggest_spending_budget", Arguments: `{"trialIncome":12000000,"trialEssentials":4000000,"trialReserve":1000000,"trialCash":10000000,"unlistedBills":[3000000,500000]}`}

@@ -1977,6 +1977,12 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			if bytes.Contains(history, []byte("thu nhập 20 triệu")) {
 				args = map[string]any{"continueTrial": true, "trialIncome": 20000000}
 			}
+			if bytes.Contains(history, []byte("điện nước là 700")) {
+				if !bytes.Contains(req.Tools, []byte("replaceBill")) || !bytes.Contains(history, []byte("[3000000,500000]")) {
+					t.Error("previous itemized bills missing")
+				}
+				args = map[string]any{"continueTrial": true, "replaceBill": map[string]int{"from": 500000, "to": 700000}}
+			}
 			raw, _ := json.Marshal(args)
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", string(raw))
 		} else if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {

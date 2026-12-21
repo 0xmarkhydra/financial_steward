@@ -982,6 +982,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var monthArrears []string
 	budgetContext := false
 	var priorBudget map[string]float64
+	var priorBills []float64
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
@@ -1023,7 +1024,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			} else {
 				priorBudget = latest.Trial
 				financeContext = append(financeContext, "budgetTrial")
-				raw, _ := json.Marshal(latest.Trial)
+				priorBills = latest.Snapshot.Bills
+				raw, _ := json.Marshal(map[string]any{"assumptions": latest.Trial, "billAmounts": priorBills})
 				financeContext[0] = "previousBudgetTrial: " + string(raw)
 			}
 		} else if latest.Trial != nil && latest.Snapshot != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
@@ -1949,11 +1951,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			} else if len(assumptions) > 0 {
 				var ok bool
 				if assumptions["continueTrial"] != true {
-					priorBudget = nil
+					priorBudget, priorBills = nil, nil
 				}
-				proposal, ok = budgetTrialWithPrior(d, sentAt, assumptions, priorBudget)
+				proposal, ok = budgetTrialWithPrior(d, sentAt, assumptions, priorBudget, priorBills)
 				if !ok {
 					proposal = aiProposal{Message: "Bạn kiểm tra lại các khoản dự tính theo đồng Việt Nam nhé. Cú chưa thay đổi sổ."}
+					if priorBudget != nil {
+						proposal.trial, proposal.snapshot.Bills = priorBudget, priorBills
+						if _, edit := assumptions["replaceBill"]; edit {
+							proposal.Message = "Cú chưa xác định được đúng một hóa đơn nên vẫn giữ phương án cũ. Sau khi sửa, từng khoản chưa ghi là bao nhiêu?"
+						}
+					}
 				} else if proposal.report != nil {
 					proposal.report.Revision = revision
 				}
@@ -2093,7 +2101,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	if err == nil && input.Conversation != nil {
 		if proposal.trial != nil {
-			proposal.snapshot = budgetSnapshot{Revision: revision, Date: sentAt.In(spendZone).Format(time.DateOnly), Arrears: monthArrears}
+			proposal.snapshot = budgetSnapshot{Bills: proposal.snapshot.Bills, Revision: revision, Date: sentAt.In(spendZone).Format(time.DateOnly), Arrears: monthArrears}
 		}
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, reference, last, proposal, sentAt)
 		if saveErr != nil {

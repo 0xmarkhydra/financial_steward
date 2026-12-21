@@ -493,6 +493,8 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 
 func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Sprintf("%.0f ₫", n) }
 
+const monthlyLivingPrompt = "Để tính phần còn được chi, bạn dự trù bao nhiêu cho sinh hoạt cả tháng, gồm cả phần đã chi và không tính các khoản trong lịch trả?"
+
 func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	now = now.In(spendZone)
 	var room cashRoom
@@ -538,8 +540,8 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			if *room.FullPlanGap > 0 {
 				breakdown += "\n\nTheo kế hoạch, còn thiếu **" + vnd(*room.FullPlanGap) + "**."
 			} else if !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
-				breakdown += "\n\nChưa tính sinh hoạt thiết yếu nên chưa thể chốt mức chi linh hoạt."
-			} else if breakdown != "" {
+				breakdown += "\n\n" + monthlyLivingPrompt
+			} else {
 				breakdown += "\n\nCó thể chi linh hoạt **" + vnd(room.flexibleCash()) + "**."
 			}
 		}
@@ -571,7 +573,6 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			text = p.Sprintf("Trừ %.0f ₫ theo lịch trả tháng này, số dư còn **%.0f ₫**.", total, diff)
 		}
 	}
-	text += breakdown
 	if past > 0 {
 		if cash != nil {
 			text += p.Sprintf("\n\nMình đề xuất kiểm tra **%.0f ₫** đã qua ngày hẹn trước. Nếu bạn đã trả đủ phần đó, từ nay đến cuối tháng còn **%.0f ₫** theo lịch.", past, total-past)
@@ -579,7 +580,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 			text += p.Sprintf("\n\n- Đã qua ngày hẹn, chưa ghi nhận trả đủ: **%.0f ₫**\n- Từ hôm nay đến cuối tháng: **%.0f ₫**", past, total-past)
 		}
 	}
-	return text
+	return text + breakdown
 }
 
 var verificationLabels = map[string]string{

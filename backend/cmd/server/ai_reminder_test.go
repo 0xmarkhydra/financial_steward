@@ -2025,7 +2025,20 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		history, _ := json.Marshal(req.Messages)
 		if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
 			args, answer := `{"view":"monthly"}`, "Tháng tới bạn dự tính thu về bao nhiêu?"
-			if req.Messages[len(req.Messages)-1].Content == "Visa tháng tới tối thiểu 500k, hạn ngày 10" {
+			last := req.Messages[len(req.Messages)-1].Content
+			if last == "Nhầm, hạn Visa là ngày 20" || last == "Còn số tối thiểu Visa sửa thành 700k" {
+				if !bytes.Contains(history, []byte("previousSavingsTrial:")) || !bytes.Contains(history, []byte("Kết quả query_savings_goals")) && !bytes.Contains(req.Tools, []byte("continueSavings")) {
+					t.Error("missing prior savings trial")
+				}
+				now := time.Now().In(spendZone)
+				month := now.AddDate(0, 1, 1-now.Day()).Format("2006-01")
+				change := `"dueDate":"` + month + `-20"`
+				if strings.HasSuffix(last, "700k") {
+					change = `"amount":700000`
+				}
+				args = fmt.Sprintf(`{"continueSavings":true,"cardMinimums":[{"card":"Visa","month":"%s",%s}]}`, month, change)
+				answer = "Cần giữ 4 triệu trước ngày lương."
+			} else if last == "Visa tháng tới tối thiểu 500k, hạn ngày 10" {
 				now := time.Now().In(spendZone)
 				month := now.AddDate(0, 1, 1-now.Day()).Format("2006-01")
 				args = fmt.Sprintf(`{"view":"monthly","cardMinimums":[{"card":"Visa","month":"%s","amount":500000,"dueDate":"%s-10"}]}`, month, month)

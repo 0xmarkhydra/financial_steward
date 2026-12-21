@@ -890,6 +890,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	nextMonth := nextMonthQuestion.MatchString(question)
 	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
 	var goalArgs map[string]any
+	var previousSavings map[string]any
 	goalNotice := strings.HasPrefix(input.CheckIn, "Tiết kiệm · ")
 	goalContext := extended && input.Photo == nil && input.Batch == nil &&
 		(goalNotice || input.CheckIn == "" && latest.Report != nil && latest.Report.Type == "savings")
@@ -919,6 +920,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else {
 			raw, _ := json.Marshal(prior)
 			financeContext[0] = "previousSavingsCard: " + string(raw)
+			if snap := latest.Snapshot; !goalNotice && prior != nil && snap != nil && snap.Savings != nil && snap.Revision == revision && snap.Date == prior.Date {
+				previousSavings = snap.Savings
+				saved, _ := json.Marshal(previousSavings)
+				financeContext[0] += "\npreviousSavingsTrial: " + string(saved)
+				financeContext = append(financeContext, "savingsTrial")
+			}
 		}
 	}
 	monthlyGoals := goalArgs != nil || monthlyGoalQuestion.MatchString(question)
@@ -1687,6 +1694,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				err = errors.New("invalid arguments")
 				break
 			}
+			if reuse, exists := params["continueSavings"]; exists && tool == "query_savings_goals" {
+				if reuse != true || previousSavings == nil {
+					proposal = aiProposal{Message: "Kế hoạch tiết kiệm cũ không còn hiệu lực. Bạn muốn tính lại theo sổ hôm nay không?"}
+					break
+				}
+				delete(params, "continueSavings")
+				merged := mergeSavingsTrial(previousSavings, params)
+				raw, _ := json.Marshal(merged)
+				proposal.call.Arguments = string(raw)
+			}
 			if reuse, exists := params["continueScenario"]; exists && tool == "analyze_spending_behavior" {
 				if reuse != true || previousScenario == nil {
 					proposal = aiProposal{Message: "Kịch bản cũ không còn hiệu lực. Bạn cho Cú biết các giả định muốn dùng nhé."}
@@ -2179,7 +2196,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.report = report
 	}
 	if err == nil && input.Conversation != nil {
-		if proposal.trial != nil || proposal.snapshot.Scenario != nil {
+		if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil {
 			proposal.snapshot.Revision, proposal.snapshot.Date = revision, sentAt.In(spendZone).Format(time.DateOnly)
 			proposal.snapshot.Arrears = monthArrears
 		}

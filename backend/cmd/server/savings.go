@@ -91,6 +91,37 @@ func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any
 	return args
 }
 
+// Retain untouched card periods. trialGoalPlan validates the merged rows against the ledger.
+func mergeSavingsTrial(previous, changes map[string]any) map[string]any {
+	merged := maps.Clone(previous)
+	maps.Copy(merged, changes)
+	updates, _ := changes["cardMinimums"].([]any)
+	if len(updates) == 0 {
+		return merged
+	}
+	old, _ := previous["cardMinimums"].([]any)
+	rows := slices.Clone(old)
+	seen := map[int]bool{}
+	for _, item := range updates {
+		update, _ := item.(map[string]any)
+		name, _ := update["card"].(string)
+		i := slices.IndexFunc(old, func(raw any) bool {
+			row := raw.(map[string]any)
+			return row["month"] == update["month"] && spendKey(row["card"].(string)) == spendKey(name)
+		})
+		if i < 0 || seen[i] {
+			rows = append(rows, item)
+			continue
+		}
+		seen[i] = true
+		row := maps.Clone(old[i].(map[string]any))
+		maps.Copy(row, update)
+		rows[i] = row
+	}
+	merged["cardMinimums"] = rows
+	return merged
+}
+
 func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 	if args["view"] != "monthly" {
 		return nil, false

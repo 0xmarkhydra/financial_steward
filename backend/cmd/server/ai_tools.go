@@ -85,6 +85,12 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if extended && name == "query_savings_goals" && slices.Contains(lookedUp, "savingsTrial") {
+			props := schema["properties"].(map[string]any)
+			props["continueSavings"] = map[string]any{"type": "boolean", "enum": []bool{true}}
+			props["cardMinimums"].(map[string]any)["items"].(map[string]any)["required"] = []string{"card", "month"}
+			tool["description"] = "Use continueSavings=true only to revise previousSavingsTrial. Send only changed assumptions. Match cards by card and month; omit amount only when correcting the due date of a previously supplied minimum. For a new plan omit continueSavings. " + tool["description"].(string)
+		}
 		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {
 			schema["properties"].(map[string]any)["continueScenario"] = map[string]any{"type": "boolean", "enum": []bool{true}}
 			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. For the same purchase send purchasePrice when the price changes; omit continueScenario for a new item. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
@@ -1502,6 +1508,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			card := result["card"].(financeCard)
 			if monthlyGoals {
 				card = result["monthlyPlan"].(financeCard)
+				reply.snapshot.Savings = args
 			}
 			card.ShowAdvice = true
 			reply.report = &card

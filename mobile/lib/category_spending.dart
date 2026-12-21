@@ -1,6 +1,52 @@
 part of 'main.dart';
 
+const _categorySymbols = {
+  'ăn uống':'🍲', 'cafe':'☕', 'cà phê':'☕', 'ăn tiệm':'🍽️', 'đi chợ/siêu thị':'🛒',
+  'ăn sáng':'🥐', 'ăn trưa':'🍱', 'ăn tối':'🍜', 'đồ uống':'🥤', 'ăn vặt':'🍿',
+  'dịch vụ sinh hoạt':'💡', 'internet':'🌐', 'nước':'💧', 'điện':'⚡',
+  'điện thoại di động':'📱', 'gas':'🔥', 'thuê người giúp việc':'🧹',
+  'truyền hình':'📺', 'điện thoại cố định':'☎️',
+  'đi lại':'🚗', 'xăng xe':'⛽', 'xăng':'⛽', 'bảo hiểm xe':'🛡️', 'gửi xe':'🅿️',
+  'rửa xe':'🧽', 'sửa chữa, bảo dưỡng':'🔧', 'taxi/thuê xe':'🚕', 'taxi':'🚕',
+  'trang phục':'👕', 'quần áo':'👗', 'giày dép':'👟', 'phụ kiện khác':'🕶️',
+  'hưởng thụ':'🌴', 'vui chơi giải trí':'🎮', 'du lịch':'✈️', 'làm đẹp':'💅',
+  'mỹ phẩm':'💄', 'phim ảnh ca nhạc':'🎬',
+  'con cái':'🧸', 'học phí':'🎓', 'sách vở':'📚', 'sữa':'🥛', 'tiền tiêu vặt':'🪙',
+  'đồ chơi':'🪁', 'hiếu hỉ':'💐', 'biếu tặng':'🎁', 'cưới xin':'💍',
+  'ma chay':'🕯️', 'thăm hỏi':'💌', 'ngân hàng':'🏦', 'phí chuyển khoản':'💳',
+  'phí chuyển tiền':'💳', 'thanh toán trả góp':'📅',
+  'nhà cửa':'🏠', 'nhà ở':'🏠', 'mua sắm đồ đạc':'🛋️', 'sửa chữa nhà cửa':'🛠️',
+  'thuê nhà':'🔑', 'phát triển bản thân':'🌱', 'giao lưu, quan hệ':'🤝', 'học hành':'📖',
+  'sức khỏe':'🩺', 'khám chữa bệnh':'🏥', 'thuốc men':'💊', 'thể thao':'⚽',
+  'tiền ra':'💸', 'lương':'💵', 'lãi tiết kiệm':'🐷', 'thưởng':'🏅', 'tiền lãi':'📈',
+  'tiền vào':'📥', 'được cho/tặng':'🎁', 'khác':'🧩',
+  'cho vay':'🤝', 'đi vay':'👛', 'thu nợ':'📥', 'trả nợ':'📤',
+  'công việc':'💼', 'lương nhân viên':'👥', 'công cụ ai':'🤖', 'người yêu':'💗',
+  'đầu tư':'📊', 'crypto':'🪙', 'chưa phân loại':'🏷️',
+};
+
+String categorySymbol(String path) {
+  for (final part in path.toLowerCase().split('>').reversed) {
+    if (part.trim().startsWith('tiền ăn ')) return '🍱';
+    final symbol = _categorySymbols[part.trim()];
+    if (symbol != null) return symbol;
+  }
+  return '🏷️';
+}
+
 extension CategorySpending on Home {
+  Widget categoryBadge(String name, {double size = 32, Color? tint}) =>
+      ExcludeSemantics(child: Container(
+        width: size, height: size, alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: (tint ?? green).withAlpha(23),
+          borderRadius: BorderRadius.circular(size * .33),
+        ),
+        child: Text(categorySymbol(name), textScaler: TextScaler.noScaling,
+            style: TextStyle(fontSize: size * .58, height: 1.1)),
+      ));
+
+
   Widget categoryBar(
     String label,
     int amount,
@@ -24,6 +70,8 @@ extension CategorySpending on Home {
           children: [
             Row(
               children: [
+                categoryBadge(label, size: 28, tint: color),
+                const SizedBox(width: 8),
                 Expanded(child: txt(label, 14, ink, FontWeight.w600)),
                 if (share > 0) txt(share < .005 ? '<1%  ' : '${(share * 100).round()}%  ', 12, muted),
                 Flexible(
@@ -135,6 +183,8 @@ extension CategorySpending on Home {
                       children: [
                         Row(
                           children: [
+                            categoryBadge(name),
+                            const SizedBox(width: 8),
                             Expanded(child: title(name)),
                             IconButton(
                               tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'),

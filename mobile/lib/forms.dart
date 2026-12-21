@@ -2646,12 +2646,6 @@ extension Panels on Home {
       if (catalog.any((c)=>c['kind']==row['kind'] && c['name'].toString().toLowerCase()==row['name'].toString().toLowerCase())) continue;
       catalog.add(row);
     }
-    const badges = {
-      'Ăn uống':'🍲','Dịch vụ sinh hoạt':'💡','Đi lại':'🚕','Trang phục':'👕','Hưởng thụ':'🌴',
-      'Con cái':'🧸','Hiếu hỉ':'🎁','Ngân hàng':'🏦','Nhà cửa':'🏠','Phát triển bản thân':'📚',
-      'Sức khỏe':'🩺','Tiền ra':'💸','Lương':'💵','Thưởng':'🏅','Lãi tiết kiệm':'🏦','Tiền lãi':'📈',
-      'Tiền vào':'📥','Được cho/tặng':'🎁','Cho vay':'🤝','Đi vay':'👛','Trả nợ':'📤','Thu nợ':'📥',
-    };
     var kind = 'expense', query = '';
     var limit = 40;
     final expanded = <String>{};
@@ -2719,7 +2713,7 @@ extension Panels on Home {
                 crossAxisAlignment:CrossAxisAlignment.stretch,
                 children:[
                   Row(children:[
-                    Text(badges[name] ?? '🗂️',style:const TextStyle(fontSize:23)),
+                    categoryBadge(path, size: 36),
                     const SizedBox(width:10),
                     Expanded(child:TextButton(
                       style:TextButton.styleFrom(alignment:Alignment.centerLeft,padding:EdgeInsets.zero),
@@ -2735,7 +2729,7 @@ extension Panels on Home {
                       ActionChip(
                         label:Text(child.name,softWrap:true),
                         onPressed:child.entries.isEmpty ? ()=>createGroup('$path > ${child.name}') : ()=>manage(child.entries.last),
-                        avatar:child.children.isEmpty?null:const Icon(Icons.folder_outlined,size:16),
+                        avatar:categoryBadge('$path > ${child.name}', size: 22),
                       ),
                   ]),
                   if(branch && node.children.values.any((c)=>c.children.isNotEmpty)) ...[
@@ -2755,8 +2749,7 @@ extension Panels on Home {
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 minLeadingWidth: 24,
-                leading: Icon(branch ? (open ? Icons.expand_more_rounded : Icons.chevron_right)
-                    : Icons.folder_outlined, color: archived ? muted : green, size: 22),
+                leading: branch ? Icon(open ? Icons.expand_more_rounded : Icons.chevron_right, color: archived ? muted : green, size: 22) : categoryBadge(path),
                 title: txt(name, 15, archived ? muted : ink, branch ? FontWeight.w700 : FontWeight.w500),
                 subtitle: archived ? txt('Đã lưu trữ · Khôi phục với Cú', 12, muted) : null,
                 onTap: branch && query.isEmpty ? toggle : row == null ? null : () => manage(row),
@@ -3488,7 +3481,11 @@ extension Panels on Home {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             row(
-              txt(name, 16, ink, FontWeight.w700),
+              Row(children: [
+                categoryBadge(name, size: 28),
+                const SizedBox(width: 8),
+                Expanded(child: txt(name, 16, ink, FontWeight.w700)),
+              ]),
               fit(
                 '${remaining < 0 ? "Vượt" : "Còn"} ${cash(remaining.abs())}',
                 14,

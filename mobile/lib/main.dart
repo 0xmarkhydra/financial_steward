@@ -1629,6 +1629,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   );
   Widget transactionIcon(Event e) {
     final color = e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
+    if (!e.marker && e.kind == 'transactions' && e.spendingCategory != null) {
+      return categoryBadge(e.spendingCategory!, size: 40, tint: color);
+    }
     final name = e.name.toLowerCase();
     final icon = switch (name) {
       _ when e.marker => Icons.event_note_outlined,

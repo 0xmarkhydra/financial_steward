@@ -1348,6 +1348,8 @@ func TestFundContribution(t *testing.T) {
 	split := fundFollowup("7 tháng", partial.report, now)
 	combined := fundFollowup("đã để riêng 5 triệu, góp trong 7 tháng", target, now)
 	tool, ok := emergencyTool(d, now, map[string]any{"emergencyMonths": 6.0, "emergencySaved": 5e6, "contributionMonths": 7.0})
+	checkFundPlan(&split, d, now)
+	checkFundPlan(&combined, d, now)
 	if !ok || split.report == nil || split.Message != combined.Message || split.Message != tool.Message || split.report.Rows[2].Amount != 2714286 {
 		t.Fatal(split, combined, tool)
 	}
@@ -1361,5 +1363,20 @@ func TestFundContribution(t *testing.T) {
 	}
 	if a := fundFollowup("7 tháng", partial.report, now.AddDate(0, 0, 1)); a.report != nil {
 		t.Fatal("stale target")
+	}
+}
+
+func TestFundCapacity(t *testing.T) {
+	now := time.Date(2026, 12, 31, 21, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Reserve = 1e6
+	d.Preferences.Essentials = 4e6
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 33e5, Saved: 1e5, DueDate: "2027-01-31"}}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Amount: 1e6, DueDate: "2027-01-10", Status: "planned"}}
+	args := map[string]any{"emergencyMonths": 1.0, "emergencySaved": 1e6, "contributionMonths": 2.0}
+	r, ok := emergencyTool(d, now, args)
+	if !ok || r.report == nil || len(r.report.Rows) != 5 || r.report.Rows[4].Amount != 11e5 || !strings.Contains(r.Message, "thiếu nhiều nhất khi góp 1.100.000 ₫ vào tháng 01/2027") {
+		t.Fatal(r.Message)
 	}
 }

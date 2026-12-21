@@ -223,14 +223,10 @@ func spendingRoom(d finance.Data, now time.Time) cashRoom {
 	return cashRoom{EarlyDue: due, EarlyQuestion: q}.calculate(d, now)
 }
 
-func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
-	now = now.In(spendZone)
-	today := now.Format(time.DateOnly)
-	first := today[:7] + "-01"
-	r.Cash, r.Reserve, r.question = finance.CurrentCash(d, today), d.Preferences.Reserve, missingPaymentQuestion(d, now)
+func (r *cashRoom) allocateGoals(d finance.Data, today string, contributions []float64) {
 	start, _ := time.Parse(time.DateOnly, today)
-	var elapsed [3]int
-	for i := range elapsed {
+	elapsed := make([]int, len(contributions))
+	for i := range contributions {
 		until := time.Date(start.Year(), start.Month()+time.Month(i)+1, 1, 0, 0, 0, 0, time.UTC)
 		elapsed[i] = int(until.Sub(start) / (24 * time.Hour))
 	}
@@ -257,13 +253,21 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			if n < days {
 				target = math.Ceil(left * float64(n) / float64(days))
 			}
-			r.goalContributions[i] += target - prior
+			contributions[i] += target - prior
 			if n >= days {
 				break
 			}
 			prior = target
 		}
 	}
+}
+
+func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	first := today[:7] + "-01"
+	r.Cash, r.Reserve, r.question = finance.CurrentCash(d, today), d.Preferences.Reserve, missingPaymentQuestion(d, now)
+	r.allocateGoals(d, today, r.goalContributions[:])
 	r.GoalPlan = r.goalContributions[0]
 	r.applySchedule(d, today, paymentSchedule(d, now, true))
 	// A refund for a prior month changes cash, not this month's living needs.

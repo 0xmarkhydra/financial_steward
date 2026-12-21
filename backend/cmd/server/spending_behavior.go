@@ -558,6 +558,7 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	result := emergencyFund(d, now, int(raw), living)
 	if result.report != nil && saved != nil {
 		result = fundContribution(result.report, *saved, periods)
+		checkFundPlan(&result, d, now)
 	}
 	return result, true
 }
@@ -590,6 +591,11 @@ func fundContribution(prior *financeCard, saved float64, months int) aiProposal 
 	card := *prior
 	gap := max(0, *card.Amount-saved)
 	card.Rows = []cardRow{{"Đã để riêng", saved, "Chỉ tính tiền của quỹ này"}, {"Còn thiếu", gap, "So với mục tiêu"}}
+	for _, row := range prior.Rows {
+		if row.Label == "Thiết yếu mỗi tháng" {
+			card.Rows = append(card.Rows, row)
+		}
+	}
 	card.Detail = "Đã đủ mục tiêu theo ước tính này."
 	if gap > 0 {
 		card.Detail = "Còn thiếu " + vnd(gap) + ". "
@@ -598,11 +604,67 @@ func fundContribution(prior *financeCard, saved float64, months int) aiProposal 
 		} else {
 			payment := math.Ceil(gap / float64(months))
 			period := strconv.Itoa(months) + " tháng"
-			card.Rows = append(card.Rows, cardRow{"Cần góp mỗi tháng", payment, period})
-			card.Detail += "Để đủ trong " + period + ", cần góp khoảng " + vnd(payment) + "/tháng. Chưa tính lãi hay kiểm tra khả năng góp."
+			card.Rows = slices.Insert(card.Rows, 2, cardRow{"Cần góp mỗi tháng", payment, period})
+			card.Detail += "Để đủ trong " + period + ", cần góp khoảng " + vnd(payment) + "/tháng. Chưa tính lãi."
 		}
 	}
 	return aiProposal{Message: card.Title + " cần " + vnd(*card.Amount) + ". " + card.Detail, report: &card}
+}
+
+func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
+	c := reply.report
+	if c == nil || len(c.Rows) != 4 || c.Rows[2].Label != "Cần góp mỗi tháng" || c.Rows[3].Label != "Thiết yếu mỗi tháng" {
+		return
+	}
+	months, err := strconv.Atoi(strings.TrimSuffix(c.Rows[2].Detail, " tháng"))
+	if err != nil || months < 1 {
+		return
+	}
+	income := d.Preferences.MonthlyIncome
+	add := func(s string) { c.Detail += " " + s; reply.Message += " " + s }
+	if income <= 0 {
+		add("Chưa có thu nhập tháng để kiểm tra khả năng góp.")
+		return
+	}
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	first := now.AddDate(0, 0, 1-now.Day())
+	d = paymentsThrough(d, today)
+	horizon := min(months, 12)
+	var goals [13]float64
+	var room cashRoom
+	room.allocateGoals(d, today, goals[:horizon+1])
+	left := c.Rows[1].Amount
+	worst := math.Inf(1)
+	var when string
+	for i := 1; i <= horizon; i++ {
+		start := first.AddDate(0, i, 0)
+		due, ask := futureOutflow(d, start, today, nil)
+		if ask != "" {
+			add("Chưa đủ dữ liệu để kiểm tra khả năng góp. " + ask)
+			return
+		}
+		pay := min(left, c.Rows[2].Amount)
+		left -= pay
+		free := income - max(d.Preferences.Essentials, c.Rows[3].Amount) - d.Preferences.Reserve - due - goals[i] - pay
+		if free < worst {
+			worst = free
+			when = start.Format("01/2006")
+		}
+	}
+	label := "Còn ít nhất sau góp"
+	if worst < 0 {
+		label = "Thiếu nhiều nhất khi góp"
+	}
+	c.Rows = append(c.Rows, cardRow{label, math.Abs(worst), when})
+	add(fmt.Sprintf("Nếu thu đều %s/tháng trong %d tháng tới, %s %s vào tháng %s.", vnd(income), horizon, strings.ToLower(label), vnd(math.Abs(worst)), when))
+	if d.Preferences.Essentials > c.Rows[3].Amount {
+		add("Khi góp, dùng mức sinh hoạt đã khai cao hơn: " + vnd(d.Preferences.Essentials) + "/tháng.")
+	}
+	if worst < 0 {
+		add("Cân nhắc kéo dài thời gian góp hoặc giảm phần góp tháng đó.")
+	}
+	add("Đã giữ dự phòng và phần góp mục tiêu có hạn từ hôm nay. Chưa tính chi linh hoạt, mục tiêu quá hạn hoặc chưa có hạn.")
 }
 
 func emergencyFund(d finance.Data, now time.Time, months int, living *float64) aiProposal {
@@ -629,7 +691,7 @@ func emergencyFund(d finance.Data, now time.Time, months int, living *float64) a
 	title := fmt.Sprintf("Quỹ khẩn cấp %d tháng", months)
 	period := first.AddDate(0, 1, 0).Format("01/2006") + " – " + first.AddDate(0, months, 0).Format("01/2006")
 	detail := "Mục tiêu từ tháng sau, chưa trừ tiền đang có. Không tính thu nhập dự kiến hay nghĩa vụ tháng này."
-	card := financeCard{Version: 1, Type: "spendable", Title: title, Status: period, Date: today, Currency: "VND", Amount: &total, Detail: detail, Rows: []cardRow{{"Sinh hoạt thiết yếu", base, vnd(essentials) + "/tháng"}, {"Các khoản đến hạn", bills, period}}}
+	card := financeCard{Version: 1, Type: "spendable", Title: title, Status: period, Date: today, Currency: "VND", Amount: &total, Detail: detail, Rows: []cardRow{{"Sinh hoạt thiết yếu", base, vnd(essentials) + "/tháng"}, {"Các khoản đến hạn", bills, period}, {"Thiết yếu mỗi tháng", essentials, "Đã tính trong tổng sinh hoạt"}}}
 	return aiProposal{Message: title + " (" + period + ") cần khoảng " + vnd(total) + ", gồm " + vnd(base) + " sinh hoạt và " + vnd(bills) + " theo lịch trả. " + detail + " Bạn còn khoản bắt buộc nào chưa đưa vào lịch không?", report: &card}
 }
 

@@ -1433,6 +1433,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && contribution.report != nil {
+			checkFundPlan(&contribution, d, sentAt)
 			proposal, report = contribution, contribution.report
 		} else if direct && fundMonths > 0 {
 			proposal = emergencyFund(d, sentAt, fundMonths, fundLiving)

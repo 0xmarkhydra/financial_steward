@@ -1279,6 +1279,19 @@ func TestBillsBoundBothCashAndIncome(t *testing.T) {
 	if budget["unpaidCashPlansThroughMonthEnd"] != 4e6 || budget["minimumPaymentShortfall"] != 1e6 || budget["monthlyShortfallIncludingGoals"] != 2.5e6 || budget["discretionaryMonthlyBudget"] != 0.0 {
 		t.Fatal(budget)
 	}
+	d.CashOpening.Amount = 2e6
+	r := monthlyPlanReply(d, now, nil)
+	for _, want := range []string{"Thiếu theo kế hoạch: 2.500.000 ₫", "giảm phần góp mục tiêu tháng này 1.500.000 ₫", "vẫn thiếu 1.000.000 ₫", "Thiếu theo lịch 31/12: 2.000.000 ₫"} {
+		if !strings.Contains(r.Message, want) {
+			t.Fatal(want, r.Message)
+		}
+	}
+	d.Preferences.MonthlyIncome = 9e6
+	d.CashOpening.Amount = 20e6
+	r = monthlyPlanReply(d, now, nil)
+	if !strings.Contains(r.Message, "giảm phần góp mục tiêu tháng này 500.000 ₫, kế hoạch tháng sẽ cân bằng") || strings.Contains(r.Message, "Thiếu theo lịch") {
+		t.Fatal(r.Message)
+	}
 }
 
 func TestPartialBillReplay(t *testing.T) {

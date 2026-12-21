@@ -412,6 +412,25 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	if r.Incoming > 0 {
 		c.Rows = append(c.Rows, cardRow{"Dự thu", r.Incoming, "Chưa nhận"})
 	}
+	r.addGapRows(&c)
+	if !forecast && !r.Incomplete {
+		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})
+	}
+	if r.Gap != nil || r.ProtectedGap != nil && r.Due > 0 {
+		c.Detail += " " + priorityPrompt
+	}
+	if r.Incomplete {
+		c.Status = "Thiếu thông tin"
+		c.Title, c.Amount = "Cần kiểm tra lịch trả", nil
+		c.Detail = "Chưa đủ lịch trả để chốt số tiền có thể chi."
+		if forecast {
+			c.Detail = "Chưa đủ lịch trả để dự tính số dư cuối tháng."
+		}
+	}
+	return c
+}
+
+func (r cashRoom) addGapRows(c *financeCard) {
 	if gap := r.Gap; gap != nil {
 		c.Status = "Có nguy cơ thiếu tiền"
 		label := "Thiếu theo lịch " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7]
@@ -432,21 +451,6 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			c.Detail += " Ngày đầu cần bù " + vnd(gap.First) + ". Hụt nhiều nhất ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + "."
 		}
 	}
-	if !forecast && !r.Incomplete {
-		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})
-	}
-	if r.Gap != nil || r.ProtectedGap != nil && r.Due > 0 {
-		c.Detail += " " + priorityPrompt
-	}
-	if r.Incomplete {
-		c.Status = "Thiếu thông tin"
-		c.Title, c.Amount = "Cần kiểm tra lịch trả", nil
-		c.Detail = "Chưa đủ lịch trả để chốt số tiền có thể chi."
-		if forecast {
-			c.Detail = "Chưa đủ lịch trả để dự tính số dư cuối tháng."
-		}
-	}
-	return c
 }
 
 func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadline) {

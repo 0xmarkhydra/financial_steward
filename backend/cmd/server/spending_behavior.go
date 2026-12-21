@@ -1745,10 +1745,23 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 	c.Detail = "Đây là kế hoạch cả tháng, chưa trừ chi linh hoạt đã phát sinh. Chỉ tính thử, chưa đổi sổ."
 	if net < 0 {
 		c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
-		c.Detail += " Ưu tiên sinh hoạt và hạn trả trước khi góp thêm."
+		c.Status = "Thiếu theo kế hoạch"
+		if room.GoalPlan > 0 {
+			c.Detail += " Nếu giảm phần góp mục tiêu tháng này " + vnd(min(-net, room.GoalPlan)) + ", "
+			if gap := -net - room.GoalPlan; gap > 0 {
+				c.Detail += "vẫn thiếu " + vnd(gap) + " sau khi giữ dự phòng. Ưu tiên sinh hoạt và hạn trả."
+			} else {
+				c.Detail += "kế hoạch tháng sẽ cân bằng. Cần xem lại hạn mục tiêu."
+			}
+		} else {
+			c.Detail += " Ưu tiên sinh hoạt và hạn trả trước khi góp thêm."
+		}
 	}
 	if room.overdueGoals+room.undated > 0 {
 		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn."
+	}
+	if room.Due > 0 {
+		room.addGapRows(&c)
 	}
 	switch {
 	case room.EarlyQuestion != "":

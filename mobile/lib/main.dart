@@ -198,7 +198,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (blocked() || prefs.getString('$key.slot') == slot ||
           now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
       final debts = b.debtWindow(now);
-      final focus = debts.firstOrNull;
+      final focus = b.debtFocus(debts, iso(now));
       final stamp = focus == null ? null : '${iso(now)}:${focus.raw["id"]}:${focus.day}';
       final remind = focus != null && prefs.getString('$key.debt') != stamp;
       final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true);

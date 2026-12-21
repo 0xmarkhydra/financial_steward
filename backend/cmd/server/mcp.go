@@ -696,7 +696,7 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 		// Only explicitly interest-free payments can be projected entirely as principal.
 		project := projectsPrincipal(v)
 		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-		if project {
+		if project && anchor.Before(first) {
 			first = anchor
 		}
 		for ; v.Balance > 0; first = first.AddDate(0, 1, 0) {

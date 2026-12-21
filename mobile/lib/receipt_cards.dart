@@ -62,16 +62,17 @@ extension ReceiptConversation on Home {
     if (hide) return Text('Đang ẩn chi tiết tài chính', style: TextStyle(color: muted));
     final dues = report['dues'] as List<Event>;
     final today = report['date'] as String;
+    final focus = b.debtFocus(dues, today)!;
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
     final available = report['cash'] as int?;
-    final accent = dues.first.day == today ? red : design.accent;
+    final accent = dues.first.day.compareTo(today) <= 0 ? red : design.accent;
     final days = dues.map((e) => e.day).toSet();
     var remaining = available ?? 0;
     String? shortDay;
     for (final debt in dues) {
       remaining += debt.value;
-      if (remaining < 0) shortDay ??= dm(DateTime.parse(debt.day));
+      if (remaining < 0) shortDay ??= debt.day.compareTo(today) <= 0 ? "hôm nay" : dm(DateTime.parse(debt.day));
     }
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -83,7 +84,7 @@ extension ReceiptConversation on Home {
         Row(children: [
           Icon(Icons.event_available_rounded, size: 19, color: accent),
           const SizedBox(width: 7),
-          Expanded(child: txt('Dự kiến trả đến ${dues.last.day.substring(8)}/${dues.last.day.substring(5,7)}', 14, accent, FontWeight.w600)),
+          Expanded(child: txt(dues.first.day.compareTo(today) < 0 ? 'Lịch trả cần đối chiếu' : 'Dự kiến trả đến ${dues.last.day.substring(8)}/${dues.last.day.substring(5,7)}', 14, accent, FontWeight.w600)),
         ]),
         const SizedBox(height: 5),
         txt(cash(sum), 25, ink, FontWeight.w700),
@@ -95,8 +96,8 @@ extension ReceiptConversation on Home {
           txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
         for (final day in days) ...[
           Divider(height: 20, color: line),
-          txt(day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
-              13, day == today ? red : muted, FontWeight.w600),
+          txt(day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
+              13, day.compareTo(today) <= 0 ? red : muted, FontWeight.w600),
           for (final debt in dues.where((e) => e.day == day)) ...[
             spendingLine({'label': debt.name, 'amount': -debt.value}, pending: true),
             if (expensive(debt.raw)) rateBadge(debt.raw),
@@ -104,7 +105,7 @@ extension ReceiptConversation on Home {
         ],
         const SizedBox(height: 8),
         txt(dues.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
-            'Bạn đã trả ${paymentName(dues.first.name)} ngày ${dm(DateTime.parse(dues.first.day))} chưa?',
+            'Bạn đã trả ${paymentName(focus.name)} ngày ${dm(DateTime.parse(focus.day))} chưa?',
             15, ink, FontWeight.w600),
       ]),
     );

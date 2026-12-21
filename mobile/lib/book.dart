@@ -508,7 +508,7 @@ class Book {
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
-      final dueDays = debtWindow(vn, days: 9).map((e) => e.day).toSet();
+      final dueDays = debtWindow(vn, days: 9, lookback: 0).map((e) => e.day).toSet();
       for (var i = 0; i < 7 && reminders.length < 50; i++) {
         final early = [0, 1, 3].any((offset) =>
             dueDays.contains(iso(DateTime.utc(vn.year, vn.month, vn.day + i + offset))));
@@ -1722,11 +1722,12 @@ class Book {
     return null;
   }
 
-  List<Event> debtWindow(DateTime now, {int days = 3}) {
+  List<Event> debtWindow(DateTime now, {int days = 3, int lookback = 7}) {
+    final begin = DateTime.utc(now.year, now.month, now.day - lookback);
     final end = DateTime.utc(now.year, now.month, now.day + days);
-    final start = iso(now), last = iso(end);
+    final start = iso(begin), last = iso(end);
     return [
-      for (final month in [now, if (end.month != now.month) end])
+      for (final month in [if (begin.month != now.month) begin, now, if (end.month != now.month) end])
         for (final e in events(month, asOf: now))
           if (e.kind == 'debts' && !e.done && e.value < 0 &&
               e.day.startsWith(iso(month).substring(0, 7)) &&
@@ -1737,9 +1738,15 @@ class Book {
     });
   }
 
+  Event? debtFocus(List<Event> debts, String today) =>
+      debts.where((e) => e.day == today).firstOrNull ?? debts.firstOrNull;
+
   String debtPrompt(Event e, DateTime now) {
     final days = DateTime.parse('${e.day}T00:00:00Z')
         .difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    if (days < 0) {
+      return 'Theo lịch, ${e.name} đến hạn ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+    }
     final when = days == 0 ? 'hôm nay' : days == 1 ? 'ngày mai' : 'sau $days ngày';
     return 'Theo lịch, ${e.name} đến hạn $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
   }
@@ -1749,7 +1756,7 @@ class Book {
     final date = iso(now);
     final rows = events(now, asOf: now);
     if (!skipDebts) {
-      final debt = debtWindow(now).firstOrNull;
+      final debt = debtFocus(debtWindow(now), date);
       if (debt != null) return debtPrompt(debt, now);
     }
     if (now.hour < 12) {

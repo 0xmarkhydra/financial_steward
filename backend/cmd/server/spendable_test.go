@@ -9,6 +9,20 @@ import (
 )
 
 func TestDueCheckIn(t *testing.T) {
+	t.Run("prior year paid late", func(t *testing.T) {
+		now := time.Date(2027, 1, 7, 8, 0, 0, 0, spendZone)
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "bank", Name: "Bank", Balance: 9e6, Minimum: 2e6, DueDay: 31, CreatedAt: "2026-12-01", RepaymentType: "installment"}}
+		d.Payments = []finance.Payment{{DebtID: "bank", Date: "2027-01-02", Period: "2026-12", Principal: 5e5}}
+		const prompt = "Theo lịch, Bank đến hạn ngày 31/12/2026 · 1.500.000 ₫" + dueCheckIn
+		if got := dueReply(d, now, prompt, "partial", 0, ""); !strings.Contains(got, "31/12/2026") {
+			t.Fatal(got)
+		}
+		d.Payments[0].Principal = 2e6
+		if got := dueReply(d, now, prompt, "paid", 0, ""); !strings.Contains(got, "kiểm tra lại lịch") {
+			t.Fatal(got)
+		}
+	})
 	now := time.Date(2026, 12, 31, 8, 0, 0, 0, spendZone)
 	d := finance.Empty()
 	debt := finance.Debt{ID: "bank", Name: "Shinhan", Original: 50e6, Balance: 49.5e6, Minimum: 2e6, DueDay: 1, CreatedAt: "2026-12-12", RepaymentType: "installment"}

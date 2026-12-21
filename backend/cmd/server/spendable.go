@@ -123,7 +123,16 @@ const dueCheckIn = ". Bạn đã thanh toán khoản này chưa?"
 func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float64, follow string) string {
 	var match mcpDeadline
 	today, tomorrow := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
-	for _, row := range paymentSchedule(d, now, false) {
+	schedule := paymentSchedule(d, now, false)
+	earliest := now.AddDate(0, 0, -7)
+	if strings.Contains(prompt, " đến hạn ngày ") && !strings.Contains(prompt, " đến hạn ngày mai ") {
+		paid := paymentsThrough(d, today)
+		schedule = scheduleAsOf(paid, now, true, today)
+		if earliest.Month() != now.Month() {
+			schedule = append(schedule, scheduleAsOf(paid, earliest, true, today)...)
+		}
+	}
+	for _, row := range schedule {
 		when := "hôm nay"
 		if row.Date == tomorrow {
 			when = "ngày mai"
@@ -131,6 +140,8 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 			when = "sau 2 ngày"
 		} else if row.Date == now.AddDate(0, 0, 3).Format(time.DateOnly) {
 			when = "sau 3 ngày"
+		} else if row.Date < today && row.Date >= earliest.Format(time.DateOnly) && len(row.Date) == 10 {
+			when = "ngày " + row.Date[8:] + "/" + row.Date[5:7] + "/" + row.Date[:4]
 		} else if row.Date != today {
 			continue
 		}

@@ -9,6 +9,22 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Qua năm: đối chiếu kỳ cũ theo ngày trả thực tế, tối đa 7 ngày', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    b.data['debts'] = [{
+      'id':'bank','name':'Bank','balance':9000000,'minimum':2000000,
+      'createdAt':'2026-12-01','dueDay':31,'repaymentType':'installment',
+    }];
+    final payment = <String,dynamic>{'debtId':'bank','period':'2026-12',
+      'date':'2027-01-02','principal':500000};
+    b.data['payments'] = [payment];
+    expect(b.checkIn(DateTime.utc(2027,1,1,9)), contains('31/12/2026 · ${money(2000000)}'));
+    expect(b.checkIn(DateTime.utc(2027,1,7,9)), contains('31/12/2026 · ${money(1500000)}'));
+    expect(b.debtWindow(DateTime.utc(2027,1,8)), isEmpty);
+    payment['principal'] = 2000000;
+    expect(b.debtWindow(DateTime.utc(2027,1,2)), isEmpty);
+  });
   test('Dự báo trưa theo chi ròng, không ngoại suy hóa đơn đơn lẻ', () {
     final b = Book();
     addTearDown(b.dispose);
@@ -67,7 +83,7 @@ void main() {
       book.data = {
         'cashOpening': {'date':'2026-12-30','amount': 2000000},
         'debts': [
-          for (final day in [2,30,3])
+          for (final day in [2,30,3,29])
             {'id':'d$day','name':'Bank $day','apr':day == 2 ? 24 : 0,'balance':9000000,'minimum':1500000,
               'createdAt':'2026-12-10','dueDay':day,'repaymentType':'installment'},
         ],
@@ -80,8 +96,9 @@ void main() {
     expect(h.checkInPrompt, contains('Bank 30 đến hạn hôm nay'));
     expect(find.text('Bank 2'), findsOneWidget);
     expect(find.text('Bank 3'), findsNothing);
-    expect(find.textContaining('Thiếu 1.000.000'), findsOneWidget);
-    expect(find.textContaining('từ 2/1'), findsOneWidget);
+    expect(find.textContaining('Thiếu 2.500.000'), findsOneWidget);
+    expect(find.textContaining('Đã qua hạn · 29/12'), findsOneWidget);
+    expect(find.textContaining('Bạn đã trả Bank 30'), findsOneWidget);
     expect(find.textContaining('24%/năm'), findsOneWidget);
     expect(find.text('Ưu tiên 7 ngày'), findsOneWidget);
     expect(find.text('Chưa trả'), findsOneWidget);

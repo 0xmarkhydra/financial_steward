@@ -1275,3 +1275,31 @@ func TestBillsBoundBothCashAndIncome(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestPartialBillReplay(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.Essentials = 3e6
+	d.Preferences.MonthlyIncome = 10e6
+	d.Transactions = []finance.Transaction{
+		{ID: "a", Date: "2026-09-01", Type: "income", Amount: 10e6},
+		{ID: "b", Date: "2026-10-01", Type: "income", Amount: 10e6},
+		{ID: "c", Date: "2026-11-01", Type: "income", Amount: 10e6},
+		{ID: "rent", Date: "2026-12-02", Type: "expense", Amount: 1e6},
+		{ID: "refund", Date: "2026-12-04", Type: "income", Amount: 2e5, RefundOf: "rent"},
+	}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Status: "completed", Amount: 4e6, LinkedTransactionID: "rent"},
+		{Direction: "out", Status: "planned", Amount: 3e6, DueDate: "2026-12-10"},
+	}
+	for _, need := range []string{"", "essential", "flexible"} {
+		d.Transactions[3].Need = need
+		for _, day := range []int{3, 4} {
+			now := time.Date(2026, 12, day, 0, 0, 0, 0, spendZone)
+			r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+			want := 3e6 + float64(day-3)*2e5
+			if *r["lowIncomeAfterBillsAndGoals"].(*float64) != want || r["estimatedFlexibleRemaining"] != want || r["incomeReplay"].(*incomeReplay).Closing[0] != want {
+				t.Fatal(r)
+			}
+		}
+	}
+}

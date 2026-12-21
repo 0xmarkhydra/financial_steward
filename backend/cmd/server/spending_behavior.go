@@ -211,13 +211,16 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		net := low - essentials - r["monthlyBaseExcludingEssentials"].(float64)
 		c.Rows = append(c.Rows, cardRow{"Chi thiết yếu", essentials, ""}, cardRow{"Dự phòng, trả nợ và phường", r["monthlyBaseExcludingEssentials"].(float64), ""})
 		bills := r["unpaidCashPlansThroughMonthEnd"].(float64)
+		if room.PaidBills > 0 {
+			c.Rows = append(c.Rows, cardRow{"Hóa đơn đã trả", room.PaidBills, "Thực trả tháng này sau hoàn tiền"})
+		}
 		if bills > 0 {
 			c.Rows = append(c.Rows, cardRow{"Hóa đơn chưa trả", bills, "Gồm cả kế hoạch chi quá hạn"})
 		}
 		if room.GoalPlan > 0 {
 			c.Rows = append(c.Rows, cardRow{"Góp theo mục tiêu", room.GoalPlan, "Tiến độ tháng này"})
 		}
-		net -= bills + room.GoalPlan
+		net -= bills + room.PaidBills + room.GoalPlan
 		extra, fixed := answers["extraAmount"]
 		pct, percent := answers["extraPercent"]
 		note := "Mức cố định ngoài dự phòng và mục tiêu"
@@ -276,7 +279,7 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		} else {
 			c.Rows = append(c.Rows, cardRow{"Còn trước các khoản khác", net, ""})
 		}
-		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Đã tính kế hoạch chi chưa trả và tiến độ mục tiêu có hạn tháng này. Chưa tính chi ngoài kế hoạch. Đây không phải số tiền có thể tiêu ngay." + advice
+		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Đã tính hóa đơn đã trả trong tháng, phần còn đến hạn và tiến độ mục tiêu có hạn tháng này. Chưa tính chi ngoài kế hoạch. Đây không phải số tiền có thể tiêu ngay." + advice
 		if len(answers) > 0 {
 			c.Detail += " Chỉ tính thử, chưa thay đổi sổ hoặc ngân sách."
 		}
@@ -1009,6 +1012,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
 	scheduled := room.goalContributions
+	scheduled[0] += room.PaidBills
 	var ends [3]string
 	for i := range ends {
 		ends[i] = first.AddDate(0, i+1, -1).Format(time.DateOnly)
@@ -1030,7 +1034,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	// Cash and monthly income are independent ceilings. Reserve the same unpaid
 	// bills in each before taking the lower ceiling, never after the minimum.
-	flexibleCap := max(0, income-base-essentials-bills)
+	// Untagged and flexible bill payments are already in flexibleUsed.
+	flexibleCap := max(0, income-base-essentials-bills-room.paidEssentialBills)
 	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
 	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
 	lastDay := first.AddDate(0, 1, -1).Day()
@@ -1054,7 +1059,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
 		net := *lowIncome - essentials - base
 		lowNet = &net
-		after := net - bills - room.GoalPlan
+		after := net - scheduled[0]
 		lowAfter = &after
 		scenario := replayIncome(incomeByMonth, first, essentials, replayCosts, 0)
 		if replayQuestion == "" {
@@ -1256,7 +1261,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
 		"savingsNeededThroughMonthEnd": goalPlan, "dailyLimitAfterDatedGoals": afterGoals,
 		"savingsPlanGap": gap, "overdueGoals": room.overdueGoals, "undatedGoals": room.undated,
-		"monthlyPlanShortfall": max(0, base+essentials+bills-income),
+		"monthlyPlanShortfall": max(0, base+essentials+bills+room.paidEssentialBills-income),
 		"flexibleOverspend":    max(0, flexibleUsed+excessEssentials-flexibleCap),
 		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}

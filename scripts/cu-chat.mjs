@@ -581,6 +581,7 @@ async function run(id, owner, provider, login) {
       const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
       const cap = Math.floor(Math.max(0,t.dailyRoom)/days);
       if (t.dailyRow) assert.equal(r.report?.rows?.find(row=>row.label===t.dailyRow)?.amount,cap,t.dailyRow);
+      if (r.report?.title === "Chi linh hoạt tối đa mỗi ngày") assert.equal(r.report.amount,cap);
       const amount = cap.toLocaleString('vi-VN').replaceAll('.', '[., ]?');
       assert.match(message,new RegExp('(?<!\\d)'+amount+'\\s*(?:₫|đ|VND)','iu'));
     }

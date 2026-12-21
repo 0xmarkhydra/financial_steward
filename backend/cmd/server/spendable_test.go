@@ -521,7 +521,26 @@ func TestPriorityReply(t *testing.T) {
 	}
 	reply := priorityReply(d, now)
 	c := reply.report
+	if !strings.Contains(reply.Message, "Riêng hóa đơn, thiếu tối đa 3.000.000 ₫") || !strings.Contains(reply.Message, "không cộng lại") {
+		t.Fatal(reply.Message)
+	}
 	if c == nil || *c.Amount != 5e6 || len(c.Rows) != 4 || c.More != 1 || c.Rows[0].Label != "2026-11-30" || c.Rows[1].Label != "2026-12-22" || !strings.Contains(reply.Message, "4.000.000 ₫ ngày 31/12") || !strings.Contains(reply.Message, "từ 22/12") {
 		t.Fatal(reply.Message)
+	}
+}
+
+func TestPriorityProtectOnly(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	before := finance.Empty()
+	before.CashOpening = &finance.CashOpening{Date: "2026-12-21", Amount: 5e6}
+	before.Preferences.Reserve = 2e6
+	after := before
+	after.CashPlans = []finance.CashPlan{{Title: "Thuê nhà", Status: "planned", Direction: "out", Amount: 4e6, DueDate: "2026-12-23"}}
+	if msg := scheduleChangeNotice(before, after, now); !strings.HasSuffix(msg, priorityPrompt) {
+		t.Fatal(msg)
+	}
+	msg := priorityReply(after, now).Message
+	if !strings.Contains(msg, "đủ trả hóa đơn") || !strings.Contains(msg, "1.000.000 ₫ ngày 23/12") || strings.Contains(msg, "dời hạn") {
+		t.Fatal(msg)
 	}
 }

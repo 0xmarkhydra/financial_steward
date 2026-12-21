@@ -465,13 +465,23 @@ func priorityReply(d finance.Data, now time.Time) aiProposal {
 	gap := room.Gap
 	if room.ProtectedGap != nil {
 		gap = room.ProtectedGap
-		card.Detail += "Mức bù gồm cả dự phòng và tiết kiệm. "
+		if bill := room.Gap; bill != nil {
+			card.Detail += "Riêng hóa đơn, thiếu tối đa " + vnd(bill.Peak) + " ngày " + bill.PeakDate[8:] + "/" + bill.PeakDate[5:7] + ". Tổng dưới đây đã gồm khoản này, không cộng lại. "
+		} else {
+			card.Detail += "Theo lịch, đủ trả hóa đơn. "
+		}
+		card.Detail += "Để giữ cả dự phòng và tiết kiệm: "
 	}
 	if gap != nil {
 		if gap.FirstDate != gap.PeakDate {
 			card.Detail += "Nguy cơ hụt tiền từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + ". "
 		}
-		card.Detail += "Cần bù tối đa " + vnd(gap.Peak) + " ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + ". Tính chi trước thu cùng ngày. Nếu chưa đủ tiền, hãy trao đổi dời hạn trước kỳ trả."
+		card.Detail += "Cần bù tối đa " + vnd(gap.Peak) + " ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + ". Tính chi trước thu cùng ngày."
+		if room.Gap != nil {
+			card.Detail += " Nếu chưa đủ tiền, hãy trao đổi dời hạn trước kỳ trả."
+		} else {
+			card.Detail += " Kiểm tra giờ tiền về trước khi dùng quỹ."
+		}
 	} else if room.Cash == nil {
 		card.Detail += "Chưa có số dư để kiểm tra khả năng thanh toán."
 	}
@@ -519,7 +529,11 @@ func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
 	if next.Gap == nil {
 		if g := next.ProtectedGap; g != nil {
 			text := "Theo lịch mới, đủ trả hóa đơn nhưng có thể phải dùng tiền đã để riêng từ " + date(g.FirstDate) + "."
-			return text + " Để giữ dự phòng và tiết kiệm, cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + ". Cú tính chi trước thu cùng ngày."
+			text += " Để giữ dự phòng và tiết kiệm, cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + ". Cú tính chi trước thu cùng ngày."
+			if next.Due > 0 {
+				text += " " + priorityPrompt
+			}
+			return text
 		}
 		if old.ProtectedGap != nil {
 			return "Theo lịch mới, không còn ngày dự kiến hụt quỹ dự phòng và tiết kiệm trong tháng. Chưa tính chi ngoài lịch."
@@ -532,7 +546,7 @@ func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
 		text = "Có thể thiếu từ " + date(g.FirstDate) + ", nhiều nhất " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
 	}
 	if protected := next.ProtectedGap; protected != nil {
-		text += " Để giữ cả dự phòng và tiết kiệm, tổng cần bù là " + vnd(protected.Peak) + " (đã gồm phần thiếu trên)."
+		text += " Để giữ cả dự phòng và tiết kiệm, tổng cần bù là " + vnd(protected.Peak) + " ngày " + date(protected.PeakDate) + " (đã gồm phần thiếu trên)."
 	}
 	return text + " Cú tính chi trước thu cùng ngày. " + priorityPrompt
 }

@@ -1298,6 +1298,12 @@ void main() {
     await t.tap(find.text('Cân đối nhóm này'));
     await t.pumpAndSettle();
     expect(sent.last, 'Cân đối giúp mình');
+    home.update(() => home.chat.add('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?'));
+    await t.pumpAndSettle();
+    expect(find.text('Mai 9:00'), findsOneWidget);
+    await t.tap(find.text('Mai 14:00'));
+    await t.pumpAndSettle();
+    expect(sent.last, 'Ngày mai lúc 14h');
     home.update(() {
       home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé.');
     });

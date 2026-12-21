@@ -3183,7 +3183,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final income = question.startsWith('Để lập ngân sách tháng này, bạn dự kiến thực nhận');
     final reserve = question.startsWith('Tháng này bạn muốn để riêng bao nhiêu dự phòng');
     final missingIncome = question.endsWith('Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?');
+    final remindDebt = question.endsWith('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
     final choices = {
+      if (remindDebt) ...{
+        'Ngày mai lúc 9h': tr('Mai 9:00', 'Tomorrow 9:00', '明天 9:00', 'Завтра 9:00'),
+        'Ngày mai lúc 14h': tr('Mai 14:00', 'Tomorrow 14:00', '明天 14:00', 'Завтра 14:00'),
+      },
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if (month)
@@ -3227,6 +3232,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
     Widget reply(String key, String label) {
       final (tone, icon) = switch (key) {
+        'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, Icons.notifications_active_outlined),
         'Đã trả' => (success, Icons.check_circle_outline_rounded),
         'Chưa trả' => (pending, Icons.schedule_rounded),
         'Trả một phần' => (design.accent, Icons.pie_chart_outline_rounded),

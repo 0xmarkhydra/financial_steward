@@ -212,6 +212,32 @@ func installmentQuestion(name, period string, left float64) string {
 	return "Kỳ " + period + " của " + name + " còn " + vnd(left) + " chưa ghi nhận theo lịch. " + installmentPrompt
 }
 
+// Trial only: protect the prior installment in both the cash and income ceilings.
+func dailyWithArrears(d finance.Data, now time.Time, previous string) aiProposal {
+	snapshot := currentDebts(d, now.Format(time.DateOnly))
+	for i, v := range snapshot.Debts {
+		if v.Balance <= 0 || v.FixedPlan != nil || len(v.Installments) != 0 {
+			continue
+		}
+		period, left := priorShortfall(v, snapshot.Payments, now)
+		if left <= 0 || previous != installmentQuestion(v.Name, period, left) || len(namedDebts(snapshot, spendKey(v.Name), true)) != 1 {
+			continue
+		}
+		// Keep the current month's minimum; the previous cycle is covered by the trial reserve.
+		snapshot.Debts = slices.Clone(snapshot.Debts)
+		snapshot.Debts[i].RepaymentType = ""
+		snapshot.Preferences.Reserve += left
+		reply := dailyReply(snapshot, now)
+		if c := reply.report; c != nil && !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
+			c.Rows = append([]cardRow{{"Dành trả " + v.Name, left, "Kỳ " + period + " · đã trừ khi tính mức chi"}}, c.Rows...)
+			c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + installmentReminder
+			return reportReply(*c)
+		}
+		break
+	}
+	return aiProposal{Message: installmentFollowUp(d, now, previous, "unpaid", "")}
+}
+
 var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:(?:vẫn )?chưa(?: trả| thanh toán)?|không|ko|rồi|có|(?:đã |vừa |mới )?(?:trả|thanh toán)(?: được)?(?: hết| đủ| một phần| 1 phần)?(?: rồi)?|một phần|1 phần|không nhớ|ko nhớ|không rõ)$`)
 
 // An acknowledgement is not a transaction. Match the exact question against

@@ -26,6 +26,14 @@ func TestDailyPriorRecurringInstallment(t *testing.T) {
 	if got := installmentFollowUp(d, now, q, "unpaid", ""); !strings.Contains(got, "1.400.000") {
 		t.Fatal(got)
 	}
+	// 12m cash - 3m essentials - 2m this month - 1.4m previous, over 30 days.
+	c := dailyWithArrears(d, now, q).report
+	if c == nil || c.Amount == nil || *c.Amount != 186666 || c.Rows[0].Amount != 1400000 || !strings.HasSuffix(c.Detail, installmentReminder) {
+		t.Fatal(c)
+	}
+	if d.Debts[0].RepaymentType != "installment" || d.Preferences.Reserve != 0 || dailyWithArrears(d, now.AddDate(0, 0, 1), q).report != nil {
+		t.Fatal("trial mutated the ledger or reused a settled amount")
+	}
 	if p := dailyReply(d, now.AddDate(0, 0, 1)); p.report == nil {
 		t.Fatal(p)
 	}

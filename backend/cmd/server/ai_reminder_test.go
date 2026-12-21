@@ -1974,6 +1974,15 @@ func TestAgentSuggestionCLI(t *testing.T) {
 				t.Error("budget explanation must not have tools")
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
+		} else if req.Stream && bytes.Contains(history, []byte("Nếu mình nghỉ việc")) {
+			args := `{"jobLoss":true}`
+			switch req.Messages[len(req.Messages)-1].Content {
+			case "20 triệu":
+				args = `{"continueScenario":true,"trialCash":20000000}`
+			case "5 triệu":
+				args = `{"continueScenario":true,"jobLossEssentials":5000000}`
+			}
+			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Công ty báo sẽ chuyển lương")) {
 			args := `{"salaryDelayDays":3}`
 			if bytes.Contains(history, []byte("chỉ còn 1 triệu")) {
@@ -2065,7 +2074,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

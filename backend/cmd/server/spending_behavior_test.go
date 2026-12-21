@@ -706,6 +706,25 @@ func TestTrialBudgetCorrections(t *testing.T) {
 	}
 }
 
+func TestJobLossCashOverride(t *testing.T) {
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 12e6}
+	d.Preferences.Essentials = 3e6
+	d.Transactions = []finance.Transaction{{Type: "income", Date: "2026-12-22", Amount: 1e6}}
+	for _, cash := range []float64{0, 8e6} {
+		trial, ok := stressArgs(map[string]any{"jobLoss": true, "trialCash": cash})
+		r := stressProjection(d, time.Date(2026, 12, 22, 12, 0, 0, 0, spendZone), trial, false)
+		if !ok || r.report == nil || *r.report.Amount != cash-3e6 || d.CashOpening.Amount != 12e6 {
+			t.Fatal(r.Message)
+		}
+	}
+	for _, args := range []map[string]any{{"jobLoss": false}, {"trialCash": 0.0}, {"jobLoss": true, "trialCash": -1.0}, {"jobLoss": true, "salaryDelayDays": 3.0}} {
+		if _, ok := stressArgs(args); ok {
+			t.Fatal(args)
+		}
+	}
+}
+
 func TestStressWithLivingCovered(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)

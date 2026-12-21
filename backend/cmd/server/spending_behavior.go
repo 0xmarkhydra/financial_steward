@@ -905,11 +905,19 @@ var supportQuestion = regexp.MustCompile(`^(?:nếu |giả sử )(?:từ tháng 
 func stressArgs(args map[string]any) (stressTrial, bool) {
 	var t stressTrial
 	for key, raw := range args {
+		if key == "jobLoss" && raw == true {
+			continue
+		}
 		n, ok := raw.(float64)
 		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
 			return stressTrial{}, false
 		}
 		switch key {
+		case "trialCash":
+			if args["jobLoss"] != true {
+				return stressTrial{}, false
+			}
+			t.cash = &n
 		case "monthlySupport":
 			t.support = &n
 		case "jobLossEssentials":
@@ -1008,6 +1016,9 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 
 func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustment bool) aiProposal {
 	now = now.In(spendZone)
+	if trial.cash != nil {
+		d.CashOpening = nil
+	}
 	d = withTrialCash(d, now, trial.cash)
 	if trial.current != nil {
 		d.Preferences.Essentials = *trial.current

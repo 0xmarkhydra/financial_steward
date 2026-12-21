@@ -824,6 +824,26 @@ func TestFutureLivingPreservesCurrentDeficit(t *testing.T) {
 	}
 }
 
+func TestCashTrialDoesNotSetBook(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{Date: "2026-12-22", Type: "expense", Amount: 5e4}}
+	h := []aiMessage{{"user", "Nếu mất việc, mình trụ được bao lâu?"}}
+	for _, answer := range []string{"20 triệu", "5 triệu"} {
+		trial, _ := stressAnswers(h)
+		q := stressProjection(d, now, trial, false)
+		h = append(h, aiMessage{"assistant", q.Message}, aiMessage{"user", answer})
+	}
+	trial, ok := stressAnswers(h)
+	r := stressProjection(d, now, trial, false)
+	if !ok || d.CashOpening != nil || r.report == nil || *r.report.Amount != 15e6 {
+		t.Fatal(h, r)
+	}
+	if _, save, _ := contextualCash(h[:3]); save {
+		t.Fatal("trial saved")
+	}
+}
+
 func TestDailyTrialAnswers(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)

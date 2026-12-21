@@ -241,7 +241,7 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
 	if room.Cash == nil {
-		return aiProposal{Message: askCash}
+		return aiProposal{Message: paceCashPrompt}
 	}
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
@@ -398,6 +398,7 @@ const stressTitle = "Cuối tháng này nếu mất thu nhập"
 
 var stressAdjustment = regexp.MustCompile(`^(vậy )?(mỗi tháng |từ tháng sau )?(mình |tôi )?(phải |cần )?(giảm|bớt|bù|kiếm thêm)( chi)? bao nhiêu( tiền)?( mỗi tháng)?( để đủ)?$`)
 
+const stressCashPrompt = "Nếu mất thu nhập, bạn có bao nhiêu tiền hiện tại để xoay xở, gồm cả dự phòng và tiền đã dành? Con số này chỉ dùng để tính thử."
 const stressEssentials = "Nếu không còn thu nhập, mỗi tháng bạn vẫn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả?"
 
 var minimumPrompt = regexp.MustCompile(`Theo sao kê tháng [0-9]{2}/[0-9]{4}, mức trả tối thiểu của .+ là bao nhiêu[?]$`)
@@ -414,7 +415,17 @@ func supportArg(args map[string]any) *float64 {
 	return &n
 }
 
+// The answer is a current balance, so do not add today's movements again.
+func withTrialCash(d finance.Data, now time.Time, cash *float64) finance.Data {
+	today := now.In(spendZone).Format(time.DateOnly)
+	if cash != nil && finance.CurrentCash(d, today) == nil {
+		d.CashOpening = &finance.CashOpening{Date: today, Amount: *cash - finance.CashMovement(d, today, today).Net}
+	}
+	return d
+}
+
 type stressTrial struct {
+	cash            *float64
 	support         *float64
 	current, future float64
 	minimums        map[string]float64
@@ -431,10 +442,15 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 		answer := normalizedQuestion(reply.Content)
 		amount, ok := chatVND(answer, true)
 		ok = ok && !strings.ContainsAny(reply.Content, "?？")
+		if prompt.Content == stressCashPrompt && ok {
+			trial.cash = &amount
+			return trial, true
+		}
 		if strings.HasSuffix(prompt.Content, stressEssentials) {
 			if ok && amount > 0 {
 				trial.current = amount
-				return trial, true
+				active = true
+				continue
 			}
 			break
 		}
@@ -484,13 +500,14 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 
 func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustment bool) aiProposal {
 	now = now.In(spendZone)
+	d = withTrialCash(d, now, trial.cash)
 	if trial.current > 0 {
 		d.Preferences.Essentials = trial.current
 	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
 	if room.Cash == nil {
-		return aiProposal{Message: askCash}
+		return aiProposal{Message: stressCashPrompt}
 	}
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
@@ -585,6 +602,9 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	} else if full, ok := r["noIncomeScenario"].(map[string]any)["monthEndNetIfStatementsPaid"].(float64); ok {
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
 		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
+	}
+	if trial.cash != nil {
+		c.Detail += " Số dư chỉ dùng để tính thử, chưa ghi vào sổ."
 	}
 	if trial.future > 0 {
 		c.Detail += " Tính thử từ tháng sau với " + vnd(trial.future) + "/tháng cho sinh hoạt. Giữ nguyên tháng này và ngân sách đã lưu."

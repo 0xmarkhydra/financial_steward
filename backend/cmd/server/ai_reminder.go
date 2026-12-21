@@ -673,7 +673,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			pace := budgetPaceReply(d, budgetKey(latest.Report.Category), now)
 			reply.Message += "\n\n" + pace.Message
 			reply.report = pace.report
-		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
+		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || (input.Messages[n-2].Content == askCash || input.Messages[n-2].Content == paceCashPrompt || input.Messages[n-2].Content == stressCashPrompt) && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
 			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
 			var report aiProposal
 			if input.Messages[n-2].Content == askWorthCash {
@@ -1423,7 +1423,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = cutReply(d, sentAt)
 			report = proposal.report
 		} else if direct && daily {
-			scenario := d
+			scenario := withTrialCash(d, sentAt, trialCash)
 			if dailyIncome > 0 {
 				scenario.Preferences.MonthlyIncome = dailyIncome
 			}
@@ -1431,10 +1431,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				scenario.Preferences.Essentials = dailyLiving
 			}
 			if prior := latest.Report; dailyTrial && prior != nil && prior.Type == "spendable" && prior.Category != "" {
-				today := sentAt.In(spendZone).Format(time.DateOnly)
-				if trialCash != nil && finance.CurrentCash(d, today) == nil {
-					scenario.CashOpening = &finance.CashOpening{Date: today, Amount: *trialCash - finance.CashMovement(d, today, today).Net}
-				}
 				proposal = budgetPaceReply(scenario, budgetKey(prior.Category), sentAt)
 			} else {
 				proposal = dailyReply(scenario, sentAt)

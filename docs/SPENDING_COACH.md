@@ -170,3 +170,7 @@ Biên nhận từ chat, MCP và lô ảnh có thể nhắc kiểm tra một kho�
 ### Hoàn tiền khác tháng
 
 Chi ròng và hạn mức danh mục trừ tiền hoàn theo ngày nhận. Khi lập kế hoạch sinh hoạt, chỉ trừ hoàn cho món mua trong tháng tính tới hôm nay. Ví dụ mua thuốc tháng này 2 triệu, hoàn 500 nghìn và nhận lại 2 triệu cho đơn tháng trước: chi ròng âm 500 nghìn, nhưng đã dùng 1,5 triệu trong kế hoạch thiết yếu 3 triệu. Giữ lại 1,5 triệu cho phần còn lại. Tương tự, hoàn đơn cũ không xóa chi linh hoạt mới. Kiểm tra: essentialRefundReads và refundFallbackReads.
+
+### Tính thử khi chưa có số dư
+
+Khi hỏi mức chi mỗi ngày hoặc khả năng cầm cự nếu mất việc, Cú hỏi tổng tiền hiện có trước. Trả lời bằng số tiền chỉ dùng để tư vấn trong chuỗi hỏi đáp, không đặt số dư đầu kỳ. Số người dùng vừa báo đã bao gồm thu chi hôm nay. Nếu muốn cập nhật sổ, nói rõ “Lưu số dư hiện tại …”. Kiểm tra dailyCashTrialReads và stressCashTrialReads.

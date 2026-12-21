@@ -1781,6 +1781,8 @@ var planQuestion = regexp.MustCompile(`^(cú ơi,? )?(lập|gợi ý|lên|chia) 
 const planIncome = "Để lập ngân sách tháng này, bạn dự kiến thực nhận bao nhiêu tiền, không tính tiền vay?"
 const planLiving = "Trong ngân sách tháng này, bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch?"
 const planReserve = "Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé."
+const planPending = "Chưa thể đề xuất mức chi mỗi ngày. Khi biết tổng tiền nhà, hóa đơn và nợ còn thiếu, bạn nhắn số tiền hoặc “Không có” nhé."
+const planUnlisted = "Ngoài phần sinh hoạt vừa tính, từ nay đến cuối tháng bạn còn phải trả bao nhiêu tiền nhà, hóa đơn hoặc nợ chưa ghi? Bạn có thể trả lời tổng tiền, “Không có” hoặc “Chưa rõ”."
 const planCash = "Để tính thêm mức chi mỗi ngày, bạn đang có bao nhiêu tiền mặt và tiền trong tài khoản?"
 
 const incomeReferenceTitle = "Thu nhập tham khảo"
@@ -1815,6 +1817,23 @@ func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 			break
 		}
 		key := messages[i-1].Content
+		if strings.HasSuffix(key, planUnlisted) || strings.HasSuffix(key, planPending) {
+			if _, answered := answers[planUnlisted]; !answered {
+				switch q {
+				case "không có", "không", "không còn":
+					answers[planUnlisted] = 0
+				case "chưa rõ", "chưa biết":
+					answers[planUnlisted] = -1
+				default:
+					n, ok := chatVND(q, true)
+					if !ok {
+						return nil, nil
+					}
+					answers[planUnlisted] = n
+				}
+			}
+			continue
+		}
 		if strings.HasSuffix(key, installmentPrompt) && (q == "chưa trả" || q == "chưa" || q == "chưa thanh toán") {
 			prompts = append(prompts, key)
 			continue
@@ -1981,6 +2000,7 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64, prompts ...string) aiProposal {
 	p := &d.Preferences
+	newPlan := !p.PlanConfigured && p.MonthlyIncome == 0 && len(d.Debts) == 0 && len(d.CashPlans) == 0 && len(d.Transactions) == 0
 	for _, item := range []struct {
 		prompt string
 		value  *float64
@@ -2001,6 +2021,11 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	}
 	if cash, ok := answers[planCash]; ok {
 		d = withTrialCash(d, now, &cash)
+	}
+	// Reserve the full trial amount now; the user has not supplied due dates.
+	unlisted, answered := answers[planUnlisted]
+	if unlisted > 0 {
+		d.CashPlans = append(slices.Clone(d.CashPlans), finance.CashPlan{ID: "trial-unlisted", Title: "Khoản cần giữ lại", Direction: "out", Amount: unlisted, DueDate: now.In(spendZone).Format("2006-01-02"), Status: "planned"})
 	}
 	// Only the user's recurring reserve belongs in the editable settings row.
 	reserve := p.Reserve
@@ -2082,6 +2107,19 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	}
 	if room.Due > 0 {
 		room.addGapRows(&c)
+	}
+	if unlisted > 0 {
+		c.Detail += " Đã giữ riêng " + vnd(unlisted) + " trong dòng hóa đơn cho các khoản chưa ghi. Khoản này chỉ tính cho tháng này."
+	}
+	_, answeredCash := answers[planCash] // Older chats asked for cash directly.
+	if unlisted < 0 || (newPlan && !answered && !answeredCash && remaining > 0) {
+		c.Title = "Tạm tính trước các khoản chưa ghi"
+		if unlisted < 0 {
+			c.Detail += " " + planPending
+		} else {
+			c.Detail += " " + planUnlisted
+		}
+		return reportReply(c)
 	}
 	switch {
 	case room.EarlyQuestion != "":

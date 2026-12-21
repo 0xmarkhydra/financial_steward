@@ -79,10 +79,19 @@ function diagnose(result, reply) {
 const failureCounts=Object.create(null);
 let isolated = 0;
 const routes = {model:0,direct:0,unknown:0};
+// A conversation is the grading unit. Missing evidence must not inflate model scores.
+function pathFor(turns,result) {
+  const paths=new Set(turns.map(route));
+  if (!turns.length || paths.has('unknown') || result.turn>turns.length) return 'unknown';
+  return paths.size===2 ? 'mixed' : route(turns[0]);
+}
+const scores=Object.fromEntries(['model','direct','mixed','unknown'].map(k=>[k,{passed:0,failed:0}]));
 const afterReopen = {passed:0,failed:0};
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
   const turns = replies.get(id) ?? [];
+  const path=pathFor(turns,result);
+  scores[path][result.pass?'passed':'failed']++;
   const reply = result.turn ? turns[result.turn-1] : turns.at(-1);
   if (reply?.isolated===true) isolated++;
   const group = id.split('-')[0];
@@ -101,7 +110,7 @@ for (const [id,result] of results) {
     stats.failed++;
     const reason=diagnose(result,reply);
     failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
-    failures.push({id,reason,modelUsed:reply?.modelUsed,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,streamedText:reply?.streamedText,tools:reply?.tools,error:result.error});
+    failures.push({id,path,reason,modelUsed:reply?.modelUsed,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,streamedText:reply?.streamedText,tools:reply?.tools,error:result.error});
     if (result.replay) retry[id] = result.replay;
     else if (reply) retry[id] = turns.map(t=>t.expected);
   }
@@ -109,27 +118,34 @@ for (const [id,result] of results) {
 if (mode==='--compare') {
   const old=readRun(baseline);
   assert(old.header.suite===header.suite && old.header.total===header.total,'Different evaluation suites');
-  const regressions=[], fixes=[];
+  const regressions=[], fixes=[], changedRoutes=[];
   let compared=0, passedBefore=0, passedNow=0;
   for (const [id,row] of results) {
     const previous=old.results.get(id);
     if (!previous) continue;
+    const before=(old.replies.get(id) ?? []).map(route);
+    const now=(replies.get(id) ?? []).map(route);
+    if(before.some((r,i)=>i<now.length && r!==now[i])) changedRoutes.push({id,before,now});
     compared++;
     passedBefore+=Number(previous.pass);
     passedNow+=Number(row.pass);
     if (previous.pass!==row.pass) (row.pass ? fixes : regressions).push(id);
   }
   assert(compared,'No completed cases in common');
-  console.log(JSON.stringify({compared,uncompared:header.total-compared,passedBefore,passedNow,regressions,fixes}));
+  console.log(JSON.stringify({compared,uncompared:header.total-compared,passedBefore,passedNow,regressions,fixes,changedRoutes}));
   if (regressions.length) process.exitCode=1;
 } else if (mode==='--failed') {
   assert(failures.length && failures.length===Object.keys(retry).length,'No failures or incomplete replay data');
   console.log(JSON.stringify(retry));
 } else {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
+  for(const score of Object.values(scores)){
+    const n=score.passed+score.failed;
+    score.passRate=n ? score.passed/n : null;
+  }
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,scores,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,interruptionCounts,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

@@ -243,7 +243,7 @@ try {
   const compare = ()=>JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),path,'--compare',path+'.old']));
   writeFileSync(path+'.old',readFileSync(path));
   writeFileSync(path,[log[0],{id,pass:true}].map(e=>JSON.stringify(e)).join('\n')+'\n');
-  assert.deepEqual(compare(),{compared:1,uncompared:0,passedBefore:0,passedNow:1,regressions:[],fixes:[id]});
+  assert.deepEqual(compare(),{compared:1,uncompared:0,passedBefore:0,passedNow:1,regressions:[],fixes:[id],changedRoutes:[]});
   assert.throws(()=>execFileSync(process.execPath,[cli('cu-report.mjs'),path+'.old','--compare',path]),
     e=>e.status===1 && JSON.parse(e.stdout).regressions[0]===id);
   const session = [
@@ -280,6 +280,20 @@ try {
   assert.equal(recovered.routes.model,0);
   assert.equal(recovered.completed,1);
   assert.equal(recovered.failures[0].history.length,3);
+  assert.equal(recovered.scores.model.passRate,null);
+  assert.equal(recovered.scores.unknown.failed,1);
+  const routesLog=(first)=>[{origin,suite:'routing',total:6},
+    ...[[first,true],[true],[true,false],[false],[true,undefined]].flatMap((flags,i)=>[
+      ...flags.map(modelUsed=>({id:'case'+i,expected:{q:'test'},modelUsed})),
+      {id:'case'+i,pass:i!==1}
+    ]),{id:'setup',pass:false,stage:'setup',turn:1}].map(e=>JSON.stringify(e)).join('\n')+'\n';
+  writeFileSync(path+'.old',routesLog(false));
+  writeFileSync(path,routesLog(true));
+  assert.deepEqual(report().scores,{
+    model:{passed:1,failed:1,passRate:0.5},direct:{passed:1,failed:0,passRate:1},
+    mixed:{passed:1,failed:0,passRate:1},unknown:{passed:1,failed:1,passRate:0.5}
+  });
+  assert.deepEqual(compare().changedRoutes,[{id:'case0',before:['direct','model'],now:['model','model']}]);
   // Simulate account throttling before chat, without a network request.
   const mock=join(dir,'throttle.mjs');
   writeFileSync(mock,`globalThis.fetch=async url=>{

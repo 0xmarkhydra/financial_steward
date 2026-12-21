@@ -980,14 +980,30 @@ func TestEarlyCardUnknown(t *testing.T) {
 	}
 }
 
+func TestReplayScheduledAmounts(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2027, 12, 31, 23, 0, 0, 0, spendZone)
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 61001, DueDate: "2028-02-29"}}
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Status: "planned", Amount: 100, DueDate: "2027-11-25"},
+		{Direction: "out", Status: "planned", Amount: 200, DueDate: "2028-01-01"},
+		{Direction: "out", Status: "planned", Amount: 300, DueDate: "2028-02-29"},
+		{Direction: "out", Status: "planned", Amount: 400, DueDate: "2028-03-01"},
+	}
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	if r["billsAndGoalsByMonth"] != ([3]float64{1101, 31200, 29300}) || r["unpaidCashPlansThroughMonthEnd"] != 100.0 {
+		t.Fatal(r)
+	}
+}
+
 func TestReplayIncomeTiming(t *testing.T) {
 	first := time.Date(2027, 1, 1, 0, 0, 0, 0, spendZone)
 	months := map[string]float64{"2026-10": 0, "2026-11": 2e6, "2026-12": 18e6}
-	if r := replayIncome(months, first, 4e6, 1e6, 10); r != (incomeReplay{Opening: 7.2e6, EndNet: 5e6, Peak: 2}) {
+	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{Opening: 7.2e6, EndNet: 5e6, Peak: 2}) {
 		t.Fatal(r)
 	}
 	months["2026-10"], months["2026-12"] = 18e6, 0
-	if r := replayIncome(months, first, 4e6, 1e6, 10); r != (incomeReplay{EndNet: 5e6}) {
+	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{EndNet: 5e6}) {
 		t.Fatal(r)
 	}
 }

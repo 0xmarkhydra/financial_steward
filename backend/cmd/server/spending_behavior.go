@@ -122,22 +122,18 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 	return answers
 }
 
-// Replay three incomes in order, not as an average. Bills and the current
-// goal contribution are known only for the first month of this illustration.
+// Replay three incomes in order, not as an average.
 type incomeReplay struct {
 	Opening float64 `json:"minimumOpening"`
 	EndNet  float64 `json:"netWithoutOpening"`
 	Peak    int     `json:"peakShortfallMonth,omitempty"`
 }
 
-func replayIncome(months map[string]float64, first time.Time, monthly, once, percent float64) incomeReplay {
+func replayIncome(months map[string]float64, first time.Time, monthly float64, scheduled [3]float64, percent float64) incomeReplay {
 	var result incomeReplay
 	for i := 1; i <= 3; i++ {
 		income := months[first.AddDate(0, i-4, 0).Format("2006-01")]
-		result.EndNet += income - monthly - math.Ceil(income*percent/100)
-		if i == 1 {
-			result.EndNet -= once
-		}
+		result.EndNet += income - monthly - scheduled[i-1] - math.Ceil(income*percent/100)
 		if -result.EndNet > result.Opening {
 			result.Opening = -result.EndNet
 			result.Peak = i
@@ -216,14 +212,14 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 			}
 			net -= extra
 		}
-		if net < 0 {
-			replay := replayIncome(months, first, essentials+r["monthlyBaseExcludingEssentials"].(float64)+answers["extraAmount"], bills+room.GoalPlan, pct)
+		replay := replayIncome(months, first, essentials+r["monthlyBaseExcludingEssentials"].(float64)+answers["extraAmount"], r["billsAndGoalsByMonth"].([3]float64), pct)
+		if net < 0 || replay.Opening > 0 {
 			if replay.Opening > 0 {
-				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, không cộng với mức thiếu bên dưới", replay.Peak)})
+				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, tính riêng với kịch bản tháng thu thấp", replay.Peak)})
 			} else {
 				advice += " Nếu các tháng thu cao đến trước, giữ lại phần dư để bù tháng thấp."
 			}
-			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Chỉ tính hóa đơn và góp mục tiêu hiện tại một lần ở tháng đầu."
+			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Tính hóa đơn theo tháng đến hạn và góp mục tiêu theo số ngày, giữ mức trả nợ và đóng phường tháng này."
 			if replay.EndNet < 0 {
 				advice += " Sau 3 tháng, tổng chi theo kế hoạch vượt thu " + vnd(-replay.EndNet) + ". Cần giảm chi hoặc tăng thu để không phải rút quỹ liên tục."
 			}
@@ -952,11 +948,24 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		dayLimit = 0
 	}
 	base := reserve + minimumDebt + phuongDue
+	scheduled := room.goalContributions
+	var ends [3]string
+	for i := range ends {
+		ends[i] = first.AddDate(0, i+1, -1).Format(time.DateOnly)
+	}
 	var bills float64
-	end := first.AddDate(0, 1, -1).Format(time.DateOnly)
 	for _, p := range d.CashPlans {
-		if p.Direction == "out" && p.Status == "planned" && p.DueDate <= end {
-			bills += p.Amount
+		if p.Direction != "out" || p.Status != "planned" {
+			continue
+		}
+		for i, end := range ends {
+			if p.DueDate <= end {
+				scheduled[i] += p.Amount
+				if i == 0 {
+					bills += p.Amount
+				}
+				break
+			}
 		}
 	}
 	var replay *incomeReplay
@@ -966,7 +975,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		lowNet = &net
 		after := net - bills - room.GoalPlan
 		lowAfter = &after
-		scenario := replayIncome(incomeByMonth, first, essentials+base, bills+room.GoalPlan, 0)
+		scenario := replayIncome(incomeByMonth, first, essentials+base, scheduled, 0)
 		replay = &scenario
 	}
 	var noIncome map[string]any
@@ -1150,7 +1159,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":                compareMonthSpend(d, now),
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
-		"incomeReplay":          replay,
+		"incomeReplay": replay, "billsAndGoalsByMonth": scheduled,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,

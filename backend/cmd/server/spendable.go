@@ -39,6 +39,7 @@ type cashRoom struct {
 	StatementRoom         *float64     `json:"spendableIfStatementsPaid,omitempty"`
 	StatementCheck        bool         `json:"verifyStatementBalance,omitempty"`
 	GoalPlan              float64      `json:"savingsNeededThroughMonthEnd"`
+	goalContributions     [3]float64
 	overdueGoals, undated int
 
 	Gap           *scheduleGap `json:"scheduledCashGap,omitempty"`
@@ -219,8 +220,12 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 	today := now.Format(time.DateOnly)
 	first := today[:7] + "-01"
 	r.Cash, r.Reserve, r.question = finance.CurrentCash(d, today), d.Preferences.Reserve, missingPaymentQuestion(d, now)
-	daysLeft := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - now.Day() + 1
 	start, _ := time.Parse(time.DateOnly, today)
+	var elapsed [3]int
+	for i := range elapsed {
+		until := time.Date(start.Year(), start.Month()+time.Month(i)+1, 1, 0, 0, 0, 0, time.UTC)
+		elapsed[i] = int(until.Sub(start) / (24 * time.Hour))
+	}
 	for _, g := range d.SavingsGoals {
 		r.Saved += g.Saved
 		left := g.Target - g.Saved
@@ -237,12 +242,21 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			continue
 		}
 		days := 1 + int((end.Unix()-start.Unix())/86400)
-		if days <= daysLeft {
-			r.GoalPlan += left
-		} else {
-			r.GoalPlan += math.Ceil(left * float64(daysLeft) / float64(days))
+		// Round cumulative contributions, not each month independently.
+		var prior float64
+		for i, n := range elapsed {
+			target := left
+			if n < days {
+				target = math.Ceil(left * float64(n) / float64(days))
+			}
+			r.goalContributions[i] += target - prior
+			if n >= days {
+				break
+			}
+			prior = target
 		}
 	}
+	r.GoalPlan = r.goalContributions[0]
 	r.applySchedule(d, today, paymentSchedule(d, now, true))
 	// A refund for a prior month changes cash, not this month's living needs.
 	refunds := refundsThrough(d.Transactions, today)

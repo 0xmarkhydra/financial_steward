@@ -354,8 +354,11 @@ func budgetFocus(args map[string]any) (string, bool) {
 	key, valid := spendFilterKey(label)
 	if price, exists := args["purchasePrice"]; exists {
 		n, ok := price.(float64)
-		if len(args) != 2 || !ok || !(n >= 1 && n <= 9e15 && math.Trunc(n) == n) {
+		if len(args) > 2 || !ok || !(n >= 1 && n <= 9e15 && math.Trunc(n) == n) {
 			return "", false
+		}
+		if len(args) == 1 {
+			return "", true
 		}
 	} else if len(args) != 1 {
 		return "", false
@@ -372,6 +375,14 @@ func priceComparison(result, args map[string]any) {
 	}
 	advice := result["purchaseAdvice"].(map[string]any)
 	advice["purchasePrice"] = price
+	// A category cap is not the budget for all the remaining days.
+	days := float64(result["daysLeft"].(int))
+	if cap, _ := advice["overallCap"].(*float64); cap != nil {
+		advice["overallDailyAfterPurchase"] = math.Floor(max(0, *cap-price) / days)
+	}
+	if cap, _ := advice["overallCapIfStatementsPaid"].(*float64); cap != nil {
+		advice["overallDailyAfterPurchaseIfStatementsPaid"] = math.Floor(max(0, *cap-price) / days)
+	}
 	if cap, _ := advice["oneTimeFlexibleCap"].(*float64); cap != nil {
 		advice["roomAfterPurchase"] = *cap - price
 	}
@@ -908,7 +919,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		excess := max(0, *ceiling-income)
 		aboveIncome = &excess
 	}
-	var purchase map[string]any
+	purchase := map[string]any{"oneTimeFlexibleCap": flexible, "capIfStatementsPaid": fullFlexible, "categoryUnchecked": true}
 	selected := map[string]bool{}
 	if len(focus) > 0 && focus[0] != "" {
 		matches, shared := matchingBudgets(d.Budgets, focus[0])
@@ -932,6 +943,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		}
 		purchase = map[string]any{"capIfStatementsPaid": fullCap, "oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
 	}
+	purchase["overallCap"] = flexible
+	purchase["overallCapIfStatementsPaid"] = fullFlexible
 	limits := []budgetStatus{}
 	for _, b := range d.Budgets {
 		if !secretChat.MatchString(b.Category) {

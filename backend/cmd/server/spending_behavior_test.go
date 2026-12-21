@@ -243,7 +243,7 @@ func TestBudgetFocusOutsideTopTen(t *testing.T) {
 			t.Fatal(string(raw), r)
 		}
 	}
-	for _, args := range []map[string]any{{"category": "Cafe", "purchasePrice": 1.5}, {"purchasePrice": 1000.0}, {"category": "Cafe", "purchasePrice": 0.0}, {"category": 42}, {"category": ""}, {"category": "Nhà cửa", "amount": 1}} {
+	for _, args := range []map[string]any{{"category": "Cafe", "purchasePrice": 1.5}, {"purchasePrice": 1000.0, "other": 1}, {"category": "Cafe", "purchasePrice": 0.0}, {"category": 42}, {"category": ""}, {"category": "Nhà cửa", "amount": 1}} {
 		if _, ok := budgetFocus(args); ok {
 			t.Fatal(args)
 		}
@@ -466,6 +466,20 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 			t.Fatal(args)
 		}
 		priceComparison(r, args)
+		if a["overallDailyAfterPurchaseIfStatementsPaid"] != 0.0 {
+			t.Fatal(a)
+		}
+		priceOnly := map[string]any{"purchasePrice": 5e5}
+		key, ok := budgetFocus(priceOnly)
+		if !ok || key != "" {
+			t.Fatal(priceOnly)
+		}
+		overall := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
+		priceComparison(overall, priceOnly)
+		advice := overall["purchaseAdvice"].(map[string]any)
+		if advice["categoryUnchecked"] != true || advice["overallDailyAfterPurchaseIfStatementsPaid"] != max(0.0, tc.cash-9.5e6)/10 {
+			t.Fatal(tc, advice)
+		}
 		if a["roomAfterPurchase"] != tc.limit-1e6 || a["roomAfterPurchaseIfStatementsPaid"] != tc.full-1e6 {
 			t.Fatal(tc, a)
 		}

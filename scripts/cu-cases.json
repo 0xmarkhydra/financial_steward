@@ -1,4 +1,8 @@
 {
+  "categoryCatalogReads": [
+    {"fresh":true,"seed":{"budgets":[{"category":"Người yêu > Học phí","limit":10000000}],"transactions":[{"id":"ride","date":"{today}","type":"expense","category":"Taxi tiếp khách","amount":120000}]},"q":"Tóm lại là danh mục Cú có những cái gì?","noWrite":true,"tools":["list_financial_records"],"match":["Đi lại","Taxi/thuê xe","Ăn uống","Lương","Cho vay","Người yêu › Học phí"],"reopen":true},
+    {"q":"Xem toàn bộ danh mục thu chi","noWrite":true,"tools":["list_financial_records"],"match":["Người yêu › Học phí","Ăn sáng","Tiền lãi"],"reopen":true}
+  ],
   "suggestedExpense": [
     {"fresh":true,"seed":{"budgets":[{"category":"Ăn uống","limit":100000}]},"q":"Ghi chi ăn sáng hôm nay 85k vào Ăn uống > Ăn sáng","rows":[["expense",85000,"Ăn uống > Ăn sáng","{today}"]],"alert":["Ăn uống · Ngân sách tháng còn",15000],"suggestionTopic":"ăn|ngân sách|hạn mức|còn lại|cân đối","retry":true},
     {"q":"Xem ngân sách tháng này","noWrite":true,"tools":["query_spending"],"report":{"type":"budgets","rows":{"Ăn uống":15000}},"suggestionTopic":"chi|ăn|ngân sách|hạn mức|còn lại|cân đối|tiết kiệm"}

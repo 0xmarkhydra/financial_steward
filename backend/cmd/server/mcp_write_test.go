@@ -796,3 +796,30 @@ func TestTransactionCashPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestChatCatalogIsNotTransactionHistory(t *testing.T) {
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{Category: "Taxi tiếp khách", Type: "expense"}}
+	d.Preferences.Categories = []finance.Category{
+		{Kind: "expense", Name: "Thú cưng > Khám bệnh"},
+		{Kind: "expense", Name: "Đã ẩn", Archived: true},
+		{Kind: "expense", Name: "Tên cũ", MergedInto: "new"},
+		{Kind: "income", Name: "Tiền bản quyền"},
+	}
+	text := catalogReply(d)
+	for _, s := range []string{"Taxi/thuê xe", "Thú cưng › Khám bệnh", "Thu · Tiền bản quyền", "Cho vay"} {
+		if !strings.Contains(text, s) {
+			t.Fatal(s)
+		}
+	}
+	for _, s := range []string{"Taxi tiếp khách", "Đã ẩn", "Tên cũ"} {
+		if strings.Contains(text, s) {
+			t.Fatal(s)
+		}
+	}
+	for _, q := range []string{"Tạo danh mục Ăn vặt", "Xóa danh mục Cafe", "Danh mục nào tốn nhất?"} {
+		if catalogQuestion.MatchString(searchText(normalizedQuestion(q))) {
+			t.Fatal(q)
+		}
+	}
+}

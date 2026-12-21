@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"regexp"
 	"strings"
 )
 
@@ -79,4 +80,51 @@ func chatCatalog(d finance.Data) []categoryEntry {
 		rows = append(rows, categoryEntry{Name: name, Kind: "expense", Path: strings.Split(name, " > ")})
 	}
 	return rows
+}
+
+// A catalogue question is about available choices, not recent ledger labels.
+var catalogQuestion = regexp.MustCompile(`^(?:tom lai la |cu oi,? )?(?:(?:cho (?:toi|minh) )?(?:xem|liet ke) |danh sach )?(?:(?:tat ca|toan bo|cac) )?(?:cu |app |ung dung )?(?:co (?:nhung )?)?(?:danh|hang) muc(?: thu chi)?(?: (?:cua )?(?:cu|app|ung dung|toi|minh))?(?: (?:hien )?co)?(?: (?:nhung )?(?:cai )?(?:gi|nao))?$`)
+
+func catalogReply(d finance.Data) string {
+	lines := []string{"**Danh mục chi**"}
+	var income, debt []string
+	for _, g := range defaultGroups {
+		switch g.Kind {
+		case "expense":
+			line := "- **" + g.Name + "**"
+			if len(g.Items) > 0 {
+				line += ": " + strings.Join(g.Items, ", ")
+			}
+			lines = append(lines, line)
+		case "income":
+			income = append(income, g.Name)
+		case "debt":
+			debt = append(debt, g.Name)
+		}
+	}
+	lines = append(lines, "", "**Danh mục thu:** "+strings.Join(income, ", "), "", "**Nghiệp vụ nợ:** "+strings.Join(debt, ", ")+". Tiền gốc không tính vào thu chi.")
+	seen := map[string]bool{}
+	size := 0
+	for _, c := range chatCatalog(d) {
+		key := c.Kind + ":" + searchText(c.Name)
+		if c.Archived || secretChat.MatchString(c.Name) || seen[key] || strings.EqualFold(standardNames[key], c.Name) {
+			continue
+		}
+		seen[key] = true
+		if size == 0 {
+			lines = append(lines, "", "**Danh mục riêng**")
+		}
+		kind := "Chi"
+		if c.Kind == "income" {
+			kind = "Thu"
+		}
+		line := "- " + kind + " · " + strings.ReplaceAll(c.Name, ">", "›")
+		size += len([]rune(line)) + 1
+		if size > 3500 {
+			lines = append(lines, "Còn các mục khác trong Cài đặt › Danh mục thu chi.")
+			break
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }

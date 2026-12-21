@@ -893,6 +893,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthlyGoals := initialGoal != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
+	catalog := extended && input.Photo == nil && catalogQuestion.MatchString(searchText(question))
 	debtList := extended && input.Photo == nil && debtListQuestion.MatchString(question)
 	costKind, costPeriod := "", ""
 	var receivable []string
@@ -1014,7 +1015,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || costPeriod != "" || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || costPeriod != "" || catalog || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var datedCall *aiCall
 	if extended && standalone && input.Photo == nil && input.CheckIn == "" && !strings.ContainsAny(last, "?？") {
 		if m := datedExpenses.FindStringSubmatch(question); m != nil {
@@ -1121,6 +1122,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else if costPeriod != "" {
 			from, to := spendRange(sentAt, costPeriod)
 			proposal.call = &aiCall{Name: "list_financial_records", Arguments: fmt.Sprintf(`{"kind":"%s","fromDate":"%s","toDate":"%s"}`, costKind, from, to)}
+		} else if catalog {
+			proposal.call = &aiCall{Name: "list_financial_records", Arguments: `{"kind":"category"}`}
 		} else if debtList {
 			proposal.call.Name = "list_financial_records"
 			proposal.call.Arguments = `{"kind":"debt"}`
@@ -1679,13 +1682,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = aiProposal{Message: estimateFromTool(d, params, input.Messages, sentAt.In(spendZone))}
 				break
 			}
-			if direct && (costPeriod != "" || debtList || receivable != nil) && tool == "list_financial_records" {
+			if direct && (costPeriod != "" || catalog || debtList || receivable != nil) && tool == "list_financial_records" {
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
 					return
 				}
 				today := sentAt.In(spendZone).Format(time.DateOnly)
 				if costPeriod != "" {
 					proposal = financingReport(d, sentAt, costKind, costPeriod)
+				} else if catalog {
+					proposal = aiProposal{Message: catalogReply(d)}
 				} else if debtList {
 					proposal = debtOverview(d, today)
 				} else {

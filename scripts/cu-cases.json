@@ -4,7 +4,8 @@
     {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["mỗi ngày"],"suggestionTopic":"chi|tiết kiệm|ngày|tuần|tháng|hạn mức|khoản","noWrite":true,"reopen":true}
   ],
   "suggestedEmergency": [
-    {"fresh":true,"q":"How can I build an emergency fund on an irregular income? Give two options without changing my records.","requireModel":true,"match":["emergency|savings|reserve"],"suggestionTopic":"fund|sav|goal|income|budget|month|expense","noWrite":true,"reopen":true}
+    {"fresh":true,"q":"How can I build an emergency fund on an irregular income? Give two options without changing my records.","requireModel":true,"match":["emergency|savings|reserve"],"suggestionTopic":"fund|sav|goal|income|budget|month|expense","noWrite":true,"reopen":true},
+    {"q":"Changing topics: how do I compare two fixed-rate loan offers including fees? Do not record anything.","requireModel":true,"match":["loan|APR|fees"],"suggestionTopic":"APR|interest|fee|loan|cost|repay|term|rate","noWrite":true,"reopen":true}
   ],
   "suggestedChinese": [
     {"fresh":true,"q":"收入不稳定，怎么准备应急金？给两个建议，不记账。","requireModel":true,"match":["应急|储蓄|备用金"],"suggestionTopic":"储蓄|存|预算|收入|支出|应急|月|目标","noWrite":true,"reopen":true}

@@ -1748,9 +1748,11 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		var body string
 		if req.Stream {
-			text := "Save for emergencies in a reserve.␞What savings goal?|How much per month?"
+			text := "Save for emergencies in a reserve.␞What savings goal?|WHAT SAVINGS GOAL?|Other"
 			q := req.Messages[len(req.Messages)-1].Content
 			switch {
+			case strings.Contains(q, "fixed-rate loan"):
+				text = "Compare APR including fees.␞How do fees affect APR?|Compare repayment terms?"
 			case strings.Contains(q, "应急金"):
 				text = "准备应急金。␞每月存多少？|如何计算目标？"
 			case strings.Contains(q, "подушку"):
@@ -1758,7 +1760,12 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\n", text)
 		} else {
-			content, _ := json.Marshal(aiProposal{Message: "Xem chi tiết theo tuần?|Điều chỉnh dự phòng?"})
+			options := "Xem chi tiết theo tuần?|Điều chỉnh dự phòng?"
+			if strings.Contains(req.Messages[len(req.Messages)-1].Content, "Save for emergencies") {
+				// Only the merged pair meets both the topic and count requirements.
+				options = "What other options do I have?"
+			}
+			content, _ := json.Marshal(aiProposal{Message: options})
 			raw, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
 			body = string(raw)
 		}

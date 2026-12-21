@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"financialsteward/backend/internal/finance"
+	"golang.org/x/text/unicode/norm"
 )
 
 type aiProposal struct {
@@ -382,7 +383,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 
 	// Local reports and tool results have no model-authored completion.
 	enrich := func(reply *aiProposal) {
-		if !recommend || reply.Title != "" || len(reply.Suggestions) > 0 || reply.Message == "" || secretChat.MatchString(last) || secretChat.MatchString(reply.Message) {
+		if !recommend || reply.Title != "" || len(reply.Suggestions) >= 2 || reply.Message == "" || secretChat.MatchString(last) || secretChat.MatchString(reply.Message) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -398,7 +399,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		question := []rune(prior)
 		prior = string(question[max(0, len(question)-400):])
 		current := []rune(last)
-		text := string(current[:min(600, len(current))])
+		text := last
+		if len(current) > 600 {
+			text = string(current[:300]) + "…" + string(current[len(current)-300:])
+		}
 		answer := []rune(reply.Message)
 		if reply.Action != nil {
 			answer = []rune("Gợi ý bước phân tích tiếp theo sau khi ghi sổ thành công. Không yêu cầu ghi lại.")
@@ -409,7 +413,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		data, _ := json.Marshal([]string{prior, text, string(answer)})
 		suggested, err := a.converse(ctx, []aiMessage{{Role: "user", Content: string(data)}}, nil, "", nil, "", "suggestions")
 		if err == nil {
-			reply.Suggestions = cleanSuggestions(suggested.Message)
+			reply.Suggestions = cleanSuggestions(strings.Join(reply.Suggestions, "|") + "|" + suggested.Message)
 		}
 	}
 	finish := func(reply aiProposal, saved bool) {
@@ -2478,14 +2482,14 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	return decodeAIProposal(output)
 }
 
-const suggestionPrompt = "Viết 2–3 tin nhắn tiếp theo từ góc nhìn người dùng, mỗi tin tối đa 48 ký tự, đúng ngôn ngữ hội thoại. Ưu tiên trả lời câu vừa hỏi hoặc bước tài chính cụ thể sát hoàn cảnh, khác nhau. Không bịa số liệu, không lệnh ghi/xóa, không xác nhận thay người dùng, không URL, thông tin riêng, Markdown hay mục Khác."
+const suggestionPrompt = "Viết 2–3 tin nhắn tiếp theo từ góc nhìn người dùng, mỗi tin tối đa 48 ký tự, đúng ngôn ngữ hội thoại. Bám sát yêu cầu mới nhất, bỏ qua chủ đề cũ khi người dùng đổi ý. Nếu Cú vừa hỏi, đề xuất cách trả lời câu đó; nếu không, đề xuất các bước phân tích tài chính khác nhau, sát hoàn cảnh. Không bịa số liệu, không lệnh ghi/xóa, không xác nhận thay người dùng, không URL, thông tin riêng, Markdown hay mục Khác."
 
 var invalidSuggestion = regexp.MustCompile(`(?i)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>\[\]{}@␞]|https?://|www\.|^(khác|other|其他|другое)$`)
 
 func cleanSuggestions(text string) []string {
 	var out []string
 	for _, s := range strings.Split(text, "|") {
-		s = strings.TrimSpace(s)
+		s = norm.NFC.String(strings.TrimSpace(s))
 		if s == "" || utf8.RuneCountInString(s) > 48 || invalidSuggestion.MatchString(s) || secretChat.MatchString(s) ||
 			slices.ContainsFunc(out, func(prev string) bool { return strings.EqualFold(prev, s) }) {
 			continue

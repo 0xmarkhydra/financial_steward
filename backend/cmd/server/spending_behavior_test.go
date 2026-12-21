@@ -1537,3 +1537,32 @@ func TestPlanIncomeReserve(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestSavedZeroBudgetAndRecalculation(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 5e6}
+	if monthlyPlanReply(d, now, nil).Message != planIncome {
+		t.Fatal("missing income treated as zero")
+	}
+	_, err := applyMCPWrite(&d, "update_financial_preferences", map[string]any{"requestKey": "saved-zero-plan", "monthlyIncome": 0.0, "essentials": 0.0, "reserve": 0.0}, "plan", "2026-12-22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := monthlyPlanReply(d, now, nil).report; c == nil || *c.Amount != 0 {
+		t.Fatal(c)
+	}
+	if c := dailyReply(d, now).report; c == nil || *c.Amount != 500000 || strings.Contains(c.Detail, dailyLivingPrompt) {
+		t.Fatal(c)
+	}
+	d.Preferences.MonthlyIncome = 10e6
+	h := []aiMessage{{"user", "Tính lại ngân sách với số liệu mới"}}
+	for _, a := range []string{"15 triệu", "6 triệu", "20%"} {
+		q := monthlyPlanReply(d, now, planAnswers(h))
+		h = append(h, aiMessage{"assistant", q.Message}, aiMessage{"user", a})
+	}
+	c := monthlyPlanReply(d, now, planAnswers(h)).report
+	if c == nil || *c.Amount != 6e6 || d.Preferences.MonthlyIncome != 10e6 || d.Preferences.Reserve != 0 {
+		t.Fatal(c, d.Preferences)
+	}
+}

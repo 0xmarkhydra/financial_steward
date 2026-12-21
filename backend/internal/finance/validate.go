@@ -117,6 +117,7 @@ type Preferences struct {
 	Categories     []Category     `json:"categories,omitempty"`
 	ExpenseAliases []ExpenseAlias `json:"expenseAliases,omitempty"`
 	DefaultWallet  string         `json:"defaultWallet,omitempty"`
+	PlanConfigured bool           `json:"planConfigured,omitempty"`
 	MonthlyIncome  float64        `json:"monthlyIncome"`
 	Essentials     float64        `json:"essentials"`
 	Reserve        float64        `json:"reserve"`

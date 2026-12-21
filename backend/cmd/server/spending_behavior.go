@@ -203,7 +203,7 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		c.Detail = "Tháng " + missing + " chưa có khoản thu trong sổ. Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?"
 	case room.Incomplete:
 		c.Detail = room.question
-	case essentials == 0 && !provided:
+	case essentials == 0 && !provided && !d.Preferences.PlanConfigured:
 		c.Detail = essentialPrompt
 	default:
 		c.Title = trialTitle
@@ -329,6 +329,10 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 }
 
 func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
+	if d.Preferences.PlanConfigured {
+		zeroIncome = zeroIncome || d.Preferences.MonthlyIncome == 0
+		zeroLiving = zeroLiving || d.Preferences.Essentials == 0
+	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
 	if room.Cash == nil {
@@ -406,6 +410,10 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 }
 
 func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
+	if d.Preferences.PlanConfigured {
+		zeroIncome = zeroIncome || d.Preferences.MonthlyIncome == 0
+		zeroLiving = zeroLiving || d.Preferences.Essentials == 0
+	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
 	rows := r["recurringCategoryBudgets"].([]budgetStatus)
 	if len(rows) == 0 || budgetKey(rows[0].Category) != key {
@@ -780,7 +788,7 @@ func emergencyFund(d finance.Data, now time.Time, months int, living *float64, m
 	essentials := d.Preferences.Essentials
 	if living != nil {
 		essentials = *living
-	} else if essentials <= 0 {
+	} else if essentials <= 0 && !d.Preferences.PlanConfigured {
 		return aiProposal{Message: fmt.Sprintf("Để tính quỹ khẩn cấp %d tháng, mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả?", months)}
 	}
 	now = now.In(spendZone)
@@ -943,7 +951,7 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
 	}
-	if d.Preferences.Essentials <= 0 && trial.current == nil {
+	if d.Preferences.Essentials <= 0 && trial.current == nil && !d.Preferences.PlanConfigured {
 		return aiProposal{Message: stressEssentials}
 	}
 	// Freeze this month's net before applying a future-only living allowance.
@@ -1685,6 +1693,10 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 	answers := map[string]float64{}
 	for i := len(messages) - 1; i >= 0; i -= 2 {
 		q := normalizedQuestion(messages[i].Content)
+		if q == "tính lại ngân sách với số liệu mới" && messages[i].Role == "user" {
+			answers["recalculate"] = 1
+			return answers
+		}
 		if planQuestion.MatchString(q) {
 			return answers
 		}
@@ -1737,7 +1749,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 			p.Reserve = math.Ceil(p.MonthlyIncome * pct / 100)
 		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
-		} else if *item.value == 0 {
+		} else if answers["recalculate"] == 1 || *item.value == 0 && !p.PlanConfigured {
 			return aiProposal{Message: item.prompt}
 		}
 	}

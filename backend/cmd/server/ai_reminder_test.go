@@ -1590,7 +1590,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
-		if json.Unmarshal(raw, &saved) != nil || saved.Preferences.Reserve != want || saved.CashOpening != nil || len(saved.Transactions) != 0 {
+		if json.Unmarshal(raw, &saved) != nil || saved.Preferences.Reserve != want || saved.Preferences.PlanConfigured != (want != 0) || saved.CashOpening != nil || len(saved.Transactions) != 0 {
 			t.Fatal(saved)
 		}
 	}

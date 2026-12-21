@@ -3186,6 +3186,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final choices = {
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
+      if (month)
+        'Tính lại ngân sách với số liệu mới': tr('Thử số khác', 'Try new figures', '重新试算', 'Пересчитать'),
       if (income || month)
         'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
       if (income || missingIncome)

@@ -1302,6 +1302,9 @@ void main() {
     home.update(() => book.revision++);
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsNothing);
+    await t.tap(find.text('Thử số khác'));
+    await t.pumpAndSettle();
+    expect(sent.last, 'Tính lại ngân sách với số liệu mới');
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

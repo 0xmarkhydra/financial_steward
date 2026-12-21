@@ -1171,6 +1171,10 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			output = *p
 			break
 		}
+		// A confirmed complete plan distinguishes deliberate zeros from an empty book.
+		if args["monthlyIncome"] != nil && args["essentials"] != nil && args["reserve"] != nil {
+			p.PlanConfigured = true
+		}
 		changed := false
 		if _, ok := args["monthlyIncome"]; ok {
 			p.MonthlyIncome = n("monthlyIncome")

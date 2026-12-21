@@ -1007,3 +1007,26 @@ func TestSalarySplitReplies(t *testing.T) {
 		}
 	}
 }
+
+func TestStatementReviewProtectsOtherCards(t *testing.T) {
+	now := time.Date(2026, 12, 21, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.Essentials = 1e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-21"}
+	for _, id := range []string{"A", "B"} {
+		d.Debts = append(d.Debts, finance.Debt{ID: id, Name: id, CreatedAt: "2026-11-01", Kind: "card", Balance: 3e6, DueDay: 23, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-23", StatementBalance: 35e5, MinimumDue: 5e5, Method: "minimum"}}})
+		d.Payments = append(d.Payments, finance.Payment{DebtID: id, Date: "2026-12-19", Period: "2026-12", Principal: 5e5})
+	}
+	prompt := "Trong 7 ngày tới, sao kê A đến hạn ngày 23/12. Bạn đã trả đủ tối thiểu. Phần còn lại 3.000.000 ₫" + statementOffer
+	for cash, want := range map[float64]float64{2e6: 0, 5e6: 1e6, 10e6: 3e6} {
+		d.CashOpening.Amount = cash
+		p := statementReviewReply(d, now, prompt)
+		if p.report == nil || p.report.Amount == nil || *p.report.Amount != want {
+			t.Fatalf("cash %v: %s", cash, p.Message)
+		}
+	}
+	d.Debts[1].Name = "A"
+	if statementReviewReply(d, now, prompt).report != nil {
+		t.Fatal("ambiguous card")
+	}
+}

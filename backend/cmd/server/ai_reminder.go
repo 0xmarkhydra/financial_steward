@@ -918,7 +918,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		debtCash, debtLiving = debtTrialAnswers(input.Messages)
 		extraDebt = extraDebt || debtCash != nil || debtLiving != nil
 	}
-	room := extraDebt || roomQuestion.MatchString(question)
+	statementReview := false
+	if extended && input.Photo == nil && input.Batch == nil && strings.HasPrefix(input.CheckIn, weekIntro+"sao kê ") && strings.HasSuffix(input.CheckIn, statementOffer) {
+		switch question {
+		case "có", "ừ", "ok", "xem đi", "có, cho mình xem", "tính giúp mình":
+			statementReview = true
+		}
+	}
+	room := statementReview || extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	var monthlyCash, monthlyLiving *float64
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
@@ -1867,7 +1874,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
 			}
 		} else if (direct || extended) && tool == "suggest_spending_budget" {
-			if extraDebt {
+			if statementReview {
+				proposal = statementReviewReply(d, sentAt.In(spendZone), input.CheckIn)
+				if proposal.report != nil {
+					proposal.report.Revision = revision
+				}
+			} else if extraDebt {
 				scenario := withTrialCash(d, sentAt, debtCash)
 				if debtLiving != nil {
 					scenario.Preferences.Essentials = *debtLiving

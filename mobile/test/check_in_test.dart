@@ -10,6 +10,58 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Đối chiếu mức thử trong ngày, tiền hoàn không tăng mức chi', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    final now = DateTime.utc(2026,12,21,19);
+    final refund = <String,dynamic>{'type':'income','date':iso(now),'category':'Ăn sáng','refundOf':'old','amount':110000};
+    b.data['transactions'] = [
+      {'type':'expense','date':iso(now),'category':'Ăn trưa','amount':110000},
+      {'type':'expense','date':'2026-12-20','category':'Ăn sáng','amount':200000,'id':'old'},
+      refund,
+    ];
+    expect(b.checkIn(now), contains('nhận hoàn ${money(110000)}'));
+    refund['amount'] = 200000;
+    expect(b.checkIn(now, trial: 100000), contains('còn ${money(100000)}'));
+    refund['amount'] = 10000;
+    expect(b.checkIn(now, trial: 100000), contains('đã chạm mức'));
+    expect(b.checkIn(now, trial: 0), contains('đã vượt ${money(100000)}'));
+    expect(b.checkIn(now.add(const Duration(days: 1))), contains('chưa có khoản chi'));
+  });
+
+  testWidgets('Nhắc cuối ngày dùng mức thử mới nhất trong chat hôm nay', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    final now = DateTime.utc(2026,12,21,19);
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'trial';
+      book.data = {'transactions': [
+        {'type':'expense','date':iso(now),'category':'Ăn trưa','amount':120000},
+      ]};
+      h.aiGeneration = book.sessionGeneration;
+      for (final target in [200000, 150000]) {
+        h.linkReport({'report': {
+          'version':1,'date':iso(now),'currency':'VND','type':'spendable',
+          'title':'Còn lại theo mức dự tính hôm nay',
+          'rows':[{'label':'Mức bạn chọn','amount':target}],
+        }});
+        h.chat.add('Kết quả');
+      }
+    });
+    await h.offerCheckIn(at: now);
+    expect(h.checkInPrompt, contains('còn ${money(30000)}'));
+    await h.offerCheckIn(at: now.add(const Duration(days: 1)));
+    expect(h.checkInPrompt, contains('chưa có khoản chi'));
+    expect(h.checkInPrompt, isNot(contains('tính thử')));
+    await t.pumpAndSettle();
+  });
   test('Mở tối giao thừa vẫn nhắc hóa đơn, góp phường đúng kỳ, không cộng dự thu', () {
     final b = Book();
     addTearDown(b.dispose);

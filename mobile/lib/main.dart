@@ -205,7 +205,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final focus = b.debtFocus(debts, iso(now));
       final stamp = focus == null ? null : '${iso(now)}:${focus.raw["id"]}:${focus.day}';
       final remind = focus != null && prefs.getString('$key.debt') != stamp;
-      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true);
+      int? trial;
+      if (!remind && now.hour >= 12 && aiGeneration == generation) {
+        for (final card in reportCards.values.toList().reversed) {
+          if (card['date'] != iso(now) || card['type'] != 'spendable' ||
+              card['title'] != 'Còn lại theo mức dự tính hôm nay') continue;
+          if (card['rows'] case [{'label': 'Mức bạn chọn', 'amount': final int amount}, ...]) {
+            trial = amount;
+            break;
+          }
+        }
+      }
+      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true, trial: trial);
       final warning = now.hour < 18 && local?.startsWith('Theo lịch, ') != true &&
           prefs.getString('$key.week') != iso(now) ? await b.weekCheckIn(now) : null;
       if (blocked()) return;

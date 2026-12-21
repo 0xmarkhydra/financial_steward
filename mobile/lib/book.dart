@@ -1757,7 +1757,7 @@ class Book {
     return 'Theo lịch, $name $verb $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
   }
 
-  String? checkIn(DateTime now, {bool skipDebts = false}) {
+  String? checkIn(DateTime now, {bool skipDebts = false, int? trial}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     if (!skipDebts) {
@@ -1769,7 +1769,9 @@ class Book {
     }
     final expenses = events(now, asOf: now).where((e) => e.spent != 0 &&
         e.day.startsWith(date.substring(0, 7)) && e.day.compareTo(date) <= 0);
-    final spent = total(expenses.where((e) => e.day == date).map((e) => e.spent));
+    final todayItems = expenses.where((e) => e.day == date).map((e) => e.spent).toList();
+    final spent = total(todayItems);
+    final refunds = -total(todayItems.where((n) => n < 0));
     if (now.hour < 18) {
       // One afternoon slot, after savings reminders. Mirror the server's net pace.
       final lastDay = DateTime.utc(now.year, now.month + 1, 0).day;
@@ -1814,13 +1816,22 @@ class Book {
         }
       }
       if (warning != null) return warning;
-      return now.hour < 12
-          ? 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?'
-          : spent == 0 ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?' : null;
+      if (now.hour < 12) return 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?';
+      if (trial == null && todayItems.isNotEmpty) return null;
     }
-    return spent == 0
-        ? 'Hôm nay sổ chưa có khoản chi. Có khoản nào bạn muốn ghi trước khi kết ngày không?'
-        : 'Hôm nay mình đã ghi ${money(spent)} tiền chi. Còn khoản nào chưa vào sổ không?';
+    if (todayItems.isEmpty && trial == null) {
+      return now.hour < 18
+          ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?'
+          : 'Hôm nay sổ chưa có khoản chi. Có khoản nào bạn muốn ghi trước khi kết ngày không?';
+    }
+    final summary = refunds == 0
+        ? 'Hôm nay mình đã ghi ${money(spent)} tiền chi.'
+        : 'Hôm nay đã chi ${money(spent + refunds)}, nhận hoàn ${money(refunds)}.';
+    if (trial == null) return '$summary Còn khoản nào chưa vào sổ không?';
+    final left = trial - (spent > 0 ? spent : 0);
+    final status = left < 0 ? 'đã vượt ${money(-left)}'
+        : left == 0 ? 'đã chạm mức này' : 'còn ${money(left)}';
+    return '$summary So với mức tính thử ${money(trial)} hôm nay, bạn $status. Còn khoản nào chưa vào sổ không?';
   }
 
   Map<String, int?> walletBalances(DateTime date, List<Event> events) {

@@ -306,6 +306,14 @@ async function run(id, owner, provider, login) {
       assert.deepEqual(daily,{date:analysis.asOf,revision:before.revision,limit:analysis.recommendedDailyLimit,...(t.dailyReason ? {reason:t.dailyReason} : {})});
       assert.equal(analysis.recommendedDailyLimit,t.dailyRoom == null ? null : Math.floor(t.dailyRoom/analysis.daysLeft));
     }
+    if (t.installmentCheck) {
+      const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'estimate_installment_interest',arguments:{amount:50000000,fixedPayment:2000000,
+          remainingPayments:30,lastPayment:1000000,periodicFee:50000,feeIncluded:false,compareMonthlyBudget:true,trialIncome:t.installmentIncome,trialEssentials:t.installmentLiving}}});
+      assert(result && !result.isError,'MCP installment comparison unavailable');
+      const {message} = JSON.parse(result.content[0].text);
+      for (const expected of t.installmentCheck) assert(message.includes(expected),message);
+    }
     if (t.purchaseCheck) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',

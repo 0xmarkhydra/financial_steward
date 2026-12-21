@@ -1971,12 +1971,12 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("Mua xe trả trước 2 triệu")) {
 			if bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
-				if len(req.Tools) != 0 || !bytes.Contains(history, []byte("62.600.000 ₫")) || !bytes.Contains(history, []byte("10.600.000 ₫")) {
+				if len(req.Tools) != 0 || !bytes.Contains(history, []byte("Sau một kỳ: -50.000 ₫")) || !bytes.Contains(history, []byte("Nếu là kỳ cuối: 950.000 ₫")) || !bytes.Contains(history, []byte("62.600.000 ₫")) || !bytes.Contains(history, []byte("10.600.000 ₫")) {
 					t.Error("expected read-only installment breakdown")
 				}
-				body = `data: {"choices":[{"delta":{"content":"Mua xe hết 62.600.000 ₫, trong đó vay tốn 10.600.000 ₫.␞So với trả thẳng?|Đổi kỳ hạn?"},"finish_reason":"stop"}]}` + "\n\n"
+				body = `data: {"choices":[{"delta":{"content":"Mua xe hết 62.600.000 ₫, trong đó vay tốn 10.600.000 ₫. Kỳ thường thiếu 50.000 ₫.␞So với trả thẳng?|Đổi kỳ hạn?"},"finish_reason":"stop"}]}` + "\n\n"
 			} else {
-				args := `{"amount":50000000,"fixedPayment":2000000,"remainingPayments":30,"lastPayment":1000000,"periodicFee":50000,"feeIncluded":false,"downPayment":2000000,"upfrontFee":100000}`
+				args := `{"amount":50000000,"fixedPayment":2000000,"remainingPayments":30,"lastPayment":1000000,"periodicFee":50000,"feeIncluded":false,"downPayment":2000000,"upfrontFee":100000,"compareMonthlyBudget":true}`
 				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"estimate_installment_interest","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("Kết quả tính thử MCP")) {

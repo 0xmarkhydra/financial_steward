@@ -505,7 +505,7 @@ func budgetFocus(args map[string]any) (string, bool) {
 	return key, valid && key != "" && !secretChat.MatchString(label)
 }
 
-// Only called after budgetFocus validates a read-only purchase simulation.
+// Applies validated cash and budget assumptions to a read-only purchase or installment simulation.
 func purchaseScenario(d finance.Data, now time.Time, args map[string]any) finance.Data {
 	if cash, ok := args["trialCash"].(float64); ok {
 		today := now.In(spendZone).Format(time.DateOnly)

@@ -133,6 +133,9 @@ func estimateFromTool(d finance.Data, args map[string]any, turns []aiMessage, no
 	name, saved := args["debtName"].(string)
 	prefix := ""
 	if saved {
+		if args["compareMonthlyBudget"] == true {
+			return "Khoản vay đã có trong sổ. Hãy đối chiếu lịch trả hiện tại trước khi tính thêm kỳ mới."
+		}
 		if args["downPayment"] != nil || args["upfrontFee"] != nil {
 			return "Không cộng tiền trả trước hoặc phí ban đầu vào dư nợ còn lại."
 		}
@@ -174,7 +177,46 @@ func estimateFromTool(d finance.Data, args map[string]any, turns []aiMessage, no
 	if question != "" {
 		return prefix + strings.TrimSpace(summary+"\n"+question)
 	}
+	if args["compareMonthlyBudget"] == true {
+		summary += installmentBudget(d, now, args)
+	}
 	return prefix + summary + "\nƯớc tính với kỳ đầu sau một tháng. Chưa thay đổi sổ."
+}
+
+func installmentBudget(d finance.Data, now time.Time, args map[string]any) string {
+	d = purchaseScenario(d, now, args)
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	room := r["cashRoom"].(cashRoom)
+	switch {
+	case room.Incomplete:
+		return "\n" + room.question
+	case room.StatementCheck:
+		return "\nCần đối chiếu dư nợ sao kê trước khi tính ngân sách."
+	case r["configuredIncome"] != true && args["trialIncome"] == nil:
+		return "\nChưa biết thu nhập tháng."
+	case r["configuredEssentials"] != true && args["trialEssentials"] == nil:
+		return "\nChưa biết chi phí sinh hoạt thiết yếu ngoài hóa đơn."
+	}
+	net := r["monthlyNetAfterSpendingAndGoals"].(float64) - max(0, room.StatementExtra-room.EarlyStatementExtra)
+	payment := args["fixedPayment"].(float64)
+	last, ok := args["lastPayment"].(float64)
+	if !ok {
+		last = payment
+	}
+	if args["feeIncluded"] == false {
+		fee := args["periodicFee"].(float64)
+		payment += fee
+		last += fee
+	}
+	if args["remainingPayments"] == float64(1) {
+		payment = last
+	}
+	text := "\nSo từng kỳ riêng với kế hoạch tháng " + r["month"].(string) + " (không phải tiền mặt hay dự báo, chưa trừ trả trước và phí ban đầu)."
+	text += "\nTrước kỳ mới: " + vnd(net) + " · Sau một kỳ: " + vnd(net-payment)
+	if last != payment {
+		text += " · Nếu là kỳ cuối: " + vnd(net-last)
+	}
+	return text
 }
 
 func installmentAnswer(args map[string]any) string {

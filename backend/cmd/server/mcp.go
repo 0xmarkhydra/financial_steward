@@ -216,10 +216,12 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if p.Name == "estimate_installment_interest" {
 			if err := validateExtra(p.Name, p.Arguments); err != nil {
 				result = mcpToolResult(map[string]any{"error": err.Error()}, true)
-			} else {
-				result = mcpToolResult(map[string]any{"message": installmentAnswer(p.Arguments)}, false)
+				break
 			}
-			break
+			if p.Arguments["compareMonthlyBudget"] != true {
+				result = mcpToolResult(map[string]any{"message": installmentAnswer(p.Arguments)}, false)
+				break
+			}
 		}
 		if p.Name == "reconcile_ledger" {
 			if len(p.Arguments) > 0 {
@@ -243,7 +245,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			result = a.querySpending(r.Context(), s.user.ID, p.Arguments)
 			break
 		}
-		if isMCPExtra(p.Name) {
+		if p.Name != "estimate_installment_interest" && isMCPExtra(p.Name) {
 			if !oauthHasScope(s.scope, oauthWriteScope) {
 				result = mcpScopeChallenge(w, s.scope, oauthWriteScope)
 			} else {
@@ -262,7 +264,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			result = mcpToolResult(map[string]any{"error": "no arguments allowed"}, true)
 			break
 		}
-		if p.Name != "query_savings_goals" && p.Name != "query_net_worth" && p.Name != "get_financial_summary" && p.Name != "list_upcoming_payments" && p.Name != "suggest_spending_budget" && p.Name != "analyze_spending_behavior" {
+		if p.Name != "estimate_installment_interest" && p.Name != "query_savings_goals" && p.Name != "query_net_worth" && p.Name != "get_financial_summary" && p.Name != "list_upcoming_payments" && p.Name != "suggest_spending_budget" && p.Name != "analyze_spending_behavior" {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Unknown tool"}})
 			return
 		}
@@ -275,6 +277,10 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err != nil {
 			fail(w, 500, "Dữ liệu tài chính không hợp lệ.")
 			return
+		}
+		if p.Name == "estimate_installment_interest" {
+			result = mcpToolResult(map[string]any{"message": estimateFromTool(data, p.Arguments, nil, time.Now().In(spendZone))}, false)
+			break
 		}
 		if p.Name == "suggest_spending_budget" && len(p.Arguments) > 0 {
 			reply, ok := budgetTrial(data, time.Now(), p.Arguments)

@@ -58,6 +58,8 @@ func mcpExtraTools() []any {
 			props["includedPeriodicFee"] = map[string]any{"type": "integer", "minimum": 1, "description": "Flat VND fee included in EACH payment including the last, instead of includedFees. Only after confirming inclusion. If paid on top, add it to fixedPayment, minimum and lastPayment before saving."}
 		}
 		if name == "estimate_installment_interest" {
+			props["trialIncome"], props["trialEssentials"], props["trialReserve"] = money, money, money
+			props["compareMonthlyBudget"] = map[string]any{"type": "boolean", "description": "Only for a NEW proposed loan when the user asks if installments fit their budget. Compare one payment against the current month plan, not a future forecast or cash balance. Never use for existing debt. Optional trialIncome, trialEssentials (outside bills) and trialReserve replace only explicitly supplied monthly VND amounts for this comparison; repeat prior assumptions on follow-up."}
 			props["downPayment"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 9e15, "description": "New purchase only: upfront principal in VND, excluded from amount. Pass zero only if explicitly none."}
 			props["upfrontFee"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 9e15, "description": "New purchase only: one-time finance fee paid separately at purchase, never financed or included in installments. Pass zero only if explicitly none."}
 			props["periodicFee"] = map[string]any{"type": "integer", "minimum": 1, "description": "Flat fee in VND for EACH month including the last. Use instead of includedFees."}
@@ -318,6 +320,9 @@ func validateExtra(name string, args map[string]any) error {
 			return fmt.Errorf("use a positive includedPeriodicFee instead of includedFees")
 		}
 		if name == "estimate_installment_interest" {
+			if args["compareMonthlyBudget"] != true && (args["trialIncome"] != nil || args["trialEssentials"] != nil || args["trialReserve"] != nil) {
+				return fmt.Errorf("budget assumptions require compareMonthlyBudget")
+			}
 			if fee, ok := args["periodicFee"].(float64); ok {
 				if fee <= 0 || args["includedFees"] != nil {
 					return fmt.Errorf("use a positive periodicFee instead of includedFees")

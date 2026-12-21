@@ -23,7 +23,7 @@ func TestPhotoImportProblem(t *testing.T) {
 		if strings.Contains(tc.items, "items") {
 			call.Name = "record_transactions"
 		}
-		if msg := photoImportProblem("[Ảnh] "+tc.text, &call); (msg != "") != tc.block {
+		if msg := photoImportProblem("[Ảnh] "+tc.text, &call, finance.Empty()); (msg != "") != tc.block {
 			t.Errorf("%s %s: %q", tc.text, tc.items, msg)
 		}
 	}
@@ -186,6 +186,20 @@ func TestDatedExpenseRecovery(t *testing.T) {
 	call, issue := parse("Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k")
 	if issue != "" || call == nil || !strings.Contains(call.Arguments, "164000") || !strings.Contains(call.Arguments, "15000") || !strings.Contains(call.Arguments, "2026-12-20") {
 		t.Fatal(call, issue)
+	}
+	if c, msg := parse("Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k; Ăn sáng 179k"); c != nil || !strings.Contains(msg, "tổng") {
+		t.Fatal(c, msg)
+	}
+	d.Transactions = []finance.Transaction{{Date: "2026-12-20", Type: "expense", Amount: 179000}}
+	if c, msg := parse("Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k"); c != nil || !strings.Contains(msg, "hóa đơn") {
+		t.Fatal(c, msg)
+	}
+	if msg := photoImportProblem("[Ảnh] lưu đi", call, d); !strings.Contains(msg, "hóa đơn") {
+		t.Fatal(msg)
+	}
+	d.Transactions[0].Date = "2026-12-19"
+	if c, msg := parse("Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k"); c == nil || msg != "" {
+		t.Fatal(c, msg)
 	}
 	for _, q := range []string{"Ghi chi 31/11: Ăn tối 164k", "Ghi chi 22/12: Ăn tối 164k", "Ghi chi 20/12: Ăn tối 164k; Tổng 164k", "Ghi chi 20/12: Ăn tối 164 USD"} {
 		if call, _ := parse(q); call != nil {

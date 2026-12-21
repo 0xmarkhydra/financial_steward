@@ -30,10 +30,10 @@ func photoDateAnswer(turns []aiMessage) string {
 }
 
 // Called after statement validation has checked dates, amounts and batch size.
-func photoImportProblem(last string, call *aiCall) string {
+func photoImportProblem(last string, call *aiCall, d finance.Data) string {
 	type entry struct {
-		Date   string
-		Amount int64
+		Date, Type string
+		Amount     int64
 	}
 	var args struct {
 		entry
@@ -58,15 +58,32 @@ func photoImportProblem(last string, call *aiCall) string {
 			}
 		}
 	}
-	if len(rows) >= 3 {
-		var sum, largest int64
-		for _, row := range rows {
-			sum += row.Amount
-			largest = max(largest, row.Amount)
+	if len(rows) < 2 {
+		return ""
+	}
+	var sum, largest int64
+	day := rows[0].Date
+	for _, row := range rows {
+		sum += row.Amount
+		largest = max(largest, row.Amount)
+		if row.Date != day || row.Type != "expense" {
+			day = ""
 		}
-		if largest == sum-largest {
-			return "Chưa ghi sổ. Khoản " + vnd(float64(largest)) + " là tổng các khoản còn lại hay một giao dịch riêng?"
-		}
+	}
+	var seen map[movement]int
+	if day != "" {
+		seen, _ = cashCandidatesWithShares(d, true)
+	}
+	return expenseTotalProblem(len(rows), sum, largest, day, seen)
+}
+
+func expenseTotalProblem(count int, sum, largest int64, day string, seen map[movement]int) string {
+	if count >= 3 && largest == sum-largest {
+		return "Chưa ghi sổ. Khoản " + vnd(float64(largest)) + " là tổng các khoản còn lại hay một giao dịch riêng?"
+	}
+	if count > 1 && seen[movement{day, -sum}] > 0 {
+		date, _ := time.Parse(time.DateOnly, day)
+		return "Ngày " + date.Format("02/01/2006") + " đã có khoản chi " + vnd(float64(sum)) + ", bằng tổng các khoản này. Đây có phải cùng một hóa đơn không? Cú chưa ghi thêm."
 	}
 	return ""
 }
@@ -215,10 +232,15 @@ func datedExpenseCall(d finance.Data, m []string, now time.Time) (*aiCall, strin
 	catalog := chatCatalog(d)
 	seen, _ := cashCandidatesWithShares(d, true)
 	var items []map[string]any
+	var sum, largest int64
 	for _, part := range parts {
 		match := datedItem.FindStringSubmatch(strings.TrimSpace(part))
 		if match == nil {
 			return nil, "Chưa ghi sổ. Nhắn từng danh mục và số tiền, cách nhau bằng dấu chấm phẩy, không kèm dòng tổng nhé."
+		}
+		switch strings.TrimSpace(match[1]) {
+		case "tổng", "tổng cộng", "tổng tiền", "tổng chi", "thành tiền":
+			return nil, "Chưa ghi sổ. Bạn bỏ dòng tổng để Cú chỉ ghi các khoản chi tiết nhé."
 		}
 		amount, ok := chatVND(match[2], false)
 		if !ok || amount <= 0 {
@@ -231,7 +253,12 @@ func datedExpenseCall(d finance.Data, m []string, now time.Time) (*aiCall, strin
 		if issue := resolveChatCategory(catalog, row, "expense"); issue != "" {
 			return nil, "Chưa ghi sổ. " + issue
 		}
+		sum += int64(amount)
+		largest = max(largest, int64(amount))
 		items = append(items, row)
+	}
+	if issue := expenseTotalProblem(len(items), sum, largest, day, seen); issue != "" {
+		return nil, issue
 	}
 	name := "record_transactions"
 	args := map[string]any{"items": items}

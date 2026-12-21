@@ -1310,7 +1310,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				if dateAnswer != "" {
 					dateText = dateAnswer
 				}
-				problem = photoImportProblem(dateText, proposal.call)
+				problem = photoImportProblem(dateText, proposal.call, d)
 			}
 			if problem != "" {
 				proposal = aiProposal{Message: problem}

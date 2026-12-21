@@ -960,9 +960,38 @@ func salaryTrial(d finance.Data, now time.Time, days int, trial salaryAssumption
 	return reportReply(card)
 }
 
-func salaryDays(args map[string]any) (int, bool) {
-	n, ok := args["salaryDelayDays"].(float64)
-	return int(n), len(args) == 1 && ok && n >= 1 && n <= 30 && math.Trunc(n) == n
+func salaryTool(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	days, ok := args["salaryDelayDays"].(float64)
+	if !ok || days < 1 || days > 30 || math.Trunc(days) != days {
+		return aiProposal{}, false
+	}
+	now = now.In(spendZone)
+	var trial salaryAssumptions
+	for key, value := range args {
+		switch key {
+		case "salaryDelayDays":
+		case "salaryDate":
+			date, _ := value.(string)
+			if _, err := time.Parse(time.DateOnly, date); err != nil || date < now.Format(time.DateOnly) || date > now.AddDate(0, 0, 7).Format(time.DateOnly) {
+				return aiProposal{}, false
+			}
+			trial.date = date
+		case "salaryAmount", "trialCash":
+			n, ok := value.(float64)
+			if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n || key == "salaryAmount" && n == 0 {
+				return aiProposal{}, false
+			}
+			if key == "salaryAmount" {
+				trial.amount = n
+			} else {
+				d.CashOpening = nil
+				trial.cash = &n
+			}
+		default:
+			return aiProposal{}, false
+		}
+	}
+	return salaryTrial(d, now, int(days), trial), true
 }
 
 func weekNotice(d finance.Data, now time.Time) string {

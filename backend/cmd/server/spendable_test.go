@@ -942,12 +942,18 @@ func TestDelayedSalaryTrial(t *testing.T) {
 			t.Fatal(r.Message)
 		}
 	}
+	trial := d
+	trial.CashPlans = d.CashPlans[2:]
+	reply, ok := salaryTool(trial, now, map[string]any{"salaryDelayDays": 3.0, "salaryDate": "2026-12-31", "salaryAmount": 10e6, "trialCash": 2e6})
+	if !ok || reply.report == nil || !strings.Contains(reply.Message, "3.000.000") || !strings.Contains(reply.Message, "03/01") || d.CashOpening.Amount != 1e6 {
+		t.Fatal(reply.Message)
+	}
 	d.CashPlans[1].Title = "Lương tháng 13"
 	if r := salaryTrial(d, now, 2, salaryAssumptions{}); r.report != nil || !strings.Contains(r.Message, "kỳ nào") {
 		t.Fatal(r)
 	}
-	for _, args := range []map[string]any{{"salaryDelayDays": 1.5}, {"salaryDelayDays": 31.0}, {"salaryDelayDays": 1.0, "monthlySupport": 0.0}} {
-		if _, ok := salaryDays(args); ok {
+	for _, args := range []map[string]any{{"salaryDelayDays": 3.0, "salaryDate": "2027-01-07"}, {"salaryDelayDays": 3.0, "salaryAmount": -1.0}, {"salaryDelayDays": 1.5}, {"salaryDelayDays": 31.0}, {"salaryDelayDays": 1.0, "monthlySupport": 0.0}} {
+		if _, ok := salaryTool(d, now, args); ok {
 			t.Fatal(args)
 		}
 	}

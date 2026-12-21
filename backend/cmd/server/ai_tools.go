@@ -1405,10 +1405,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if reply, ok := emergencyTool(d, now, args); ok {
 			return reply, nil
 		}
-		if days, ok := salaryDays(args); ok {
-			reply := salaryTrial(d, now, days, salaryAssumptions{})
+		if reply, ok := salaryTool(d, now, args); ok {
 			if reply.report == nil {
-				reply.Message = "Nếu lương trễ " + strconv.Itoa(days) + " ngày: " + reply.Message
+				reply.Message = "Nếu lương trễ " + strconv.Itoa(int(args["salaryDelayDays"].(float64))) + " ngày: " + reply.Message
 			}
 			return reply, nil
 		}

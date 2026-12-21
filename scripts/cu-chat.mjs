@@ -481,7 +481,8 @@ async function run(id, owner, provider, login) {
       assert(result && !result.isError,'MCP stress simulation unavailable');
       const {card} = JSON.parse(result.content[0].text);
       assert(card && r.report,'missing simulation card');
-      assert.deepEqual(card,r.report,'MCP and chat disagree on stress scenario');
+      const {showAdvice, ...figures} = r.report;
+      assert.deepEqual(card,figures,'MCP and chat disagree on stress scenario');
     }
     if (t.goalTrialArgs) {
       const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',

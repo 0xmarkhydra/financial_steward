@@ -1471,6 +1471,12 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte("Kết quả tính thử MCP")) {
+			if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("3.000.000")) {
+				t.Error("missing salary shortfall or tools still enabled")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"message\":\"Trao đổi với chủ nhà trước hạn.\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}]}]}`))}, nil
+		}
 		if err != nil || !bytes.Contains(body, []byte("salaryDelayDays")) {
 			t.Fatal("missing tool schema", err)
 		}
@@ -1501,7 +1507,7 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 		Report         *financeCard
 		ConversationID string
 	}
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || !result.ModelUsed || result.Report == nil || result.ConversationID == "" || !strings.Contains(out.Body.String(), "3.000.000") {
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || !result.ModelUsed || result.Report == nil || !result.Report.ShowAdvice || !strings.Contains(out.Body.String(), "Trao đổi với chủ nhà") || result.ConversationID == "" || !strings.Contains(out.Body.String(), "3.000.000") {
 		t.Fatal(out.Code, out.Body)
 	}
 	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
@@ -1708,7 +1714,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	}
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		raw, _ := io.ReadAll(r.Body)
-		if bytes.Contains(raw, []byte("Kết quả suggest_spending_budget")) {
+		if bytes.Contains(raw, []byte("Kết quả tính thử MCP")) {
 			return nil, fmt.Errorf("advice unavailable")
 		}
 		if !bytes.Contains(raw, []byte("unlistedBills")) {
@@ -1963,11 +1969,13 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			} else {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
-		} else if req.Stream && bytes.Contains(history, []byte("Kết quả suggest_spending_budget")) {
+		} else if req.Stream && bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
 			if len(req.Tools) != 0 {
 				t.Error("budget explanation must not have tools")
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
+		} else if req.Stream && bytes.Contains(history, []byte("Công ty báo sẽ chuyển lương")) {
+			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
 			if bytes.Contains(req.Tools, []byte(`"continueTrial"`)) != bytes.Contains(history, []byte("previousBudgetTrial:")) {
 				t.Error("continuation option must match the active trial")
@@ -2047,7 +2055,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue", "agentGoal")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

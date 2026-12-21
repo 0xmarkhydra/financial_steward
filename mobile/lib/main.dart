@@ -3180,7 +3180,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final month = report?['title'] == 'Ngân sách linh hoạt cả tháng';
     final plan = schedule || budget || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
         report?['title'] == 'Khoản có thể cân nhắc giảm';
+    final income = question.startsWith('Để lập ngân sách tháng này, bạn dự kiến thực nhận');
+    final reserve = question.startsWith('Tháng này bạn muốn để riêng bao nhiêu dự phòng');
+    final missingIncome = question.endsWith('Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?');
     final choices = {
+      if (income || month)
+        'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
+      if (income || missingIncome)
+        'Không có thu nhập': tr('Không có thu nhập', 'No income', '没有收入', 'Нет дохода'),
+      if (reserve) ...{
+        '10% thu nhập': tr('10% thu nhập', '10% of income', '收入的10%', '10% дохода'),
+        '20% thu nhập': tr('20% thu nhập', '20% of income', '收入的20%', '20% дохода'),
+        '0 đồng': tr('Không để riêng', 'None', '不预留', 'Не откладывать'),
+      },
       if (large)
         'Cho mình xem': tr('Xem khoản lớn nhất', 'Top expenses', '大额支出', 'Крупные расходы'),
       if (pace || ranked || large)

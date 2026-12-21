@@ -1280,6 +1280,15 @@ void main() {
     await t.tap(find.text('Cân đối nhóm này'));
     await t.pumpAndSettle();
     expect(sent.last, 'Cân đối giúp mình');
+    home.update(() {
+      home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé.');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Khác'), findsOneWidget);
+    await t.tap(find.text('20% thu nhập'));
+    await t.pumpAndSettle();
+    expect(sent.last, '20% thu nhập');
+    expect(find.text('Không để riêng'), findsNothing);
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

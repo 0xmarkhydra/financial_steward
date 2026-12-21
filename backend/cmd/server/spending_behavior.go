@@ -1679,6 +1679,8 @@ const planLiving = "Trong ngân sách tháng này, bạn cần bao nhiêu cho si
 const planReserve = "Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé."
 const planCash = "Để tính thêm mức chi mỗi ngày, bạn đang có bao nhiêu tiền mặt và tiền trong tài khoản?"
 
+var reservePercent = regexp.MustCompile(`^(?:dự phòng |để riêng )?(100|[1-9]?[0-9]) ?%(?: thu nhập)?$`)
+
 func planAnswers(messages []aiMessage) map[string]float64 {
 	answers := map[string]float64{}
 	for i := len(messages) - 1; i >= 0; i -= 2 {
@@ -1689,11 +1691,24 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 		if i < 2 || messages[i].Role != "user" || messages[i-1].Role != "assistant" || strings.ContainsAny(messages[i].Content, "?？") {
 			break
 		}
+		key := messages[i-1].Content
+		if key == planReserve {
+			if match := reservePercent.FindStringSubmatch(q); match != nil {
+				if _, exists := answers["reservePercent"]; exists {
+					break
+				}
+				pct, _ := strconv.Atoi(match[1])
+				answers["reservePercent"] = float64(pct)
+				continue
+			}
+		}
+		if key == planIncome && (q == "không có thu nhập" || q == "tháng này không có thu nhập") {
+			q = "0 đồng"
+		}
 		n, ok := chatVND(q, true)
 		if !ok {
 			break
 		}
-		key := messages[i-1].Content
 		if strings.HasSuffix(key, planCash) {
 			key = planCash
 		}
@@ -1718,7 +1733,9 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 		prompt string
 		value  *float64
 	}{{planIncome, &p.MonthlyIncome}, {planLiving, &p.Essentials}, {planReserve, &p.Reserve}} {
-		if n, ok := answers[item.prompt]; ok {
+		if pct, ok := answers["reservePercent"]; ok && item.prompt == planReserve {
+			p.Reserve = math.Ceil(p.MonthlyIncome * pct / 100)
+		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
 		} else if *item.value == 0 {
 			return aiProposal{Message: item.prompt}
@@ -1737,6 +1754,9 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 	limit := max(0, net)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Ngân sách linh hoạt cả tháng", Amount: &limit, Status: "Tính thử"}
 	c.Rows = []cardRow{{"Thu nhập dự kiến", p.MonthlyIncome, "Không gồm tiền vay"}, {"Sinh hoạt thiết yếu", p.Essentials, "Ngoài hóa đơn"}, {"Dự phòng", p.Reserve, ""}}
+	if pct, ok := answers["reservePercent"]; ok {
+		c.Rows[2].Detail = fmt.Sprintf("%.0f%% thu nhập dự kiến", pct)
+	}
 	for _, row := range []cardRow{{"Nợ và phường", debt + phuong, "Theo lịch tháng này, thẻ tính tối thiểu"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
 		if row.Amount > 0 {
 			c.Rows = append(c.Rows, row)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1503,5 +1504,36 @@ func TestMonthlyPlanTrial(t *testing.T) {
 	r = monthlyPlanReply(d, now, nil)
 	if *r.report.Amount != 0 || !strings.Contains(r.Message, "Thiếu theo kế hoạch: 1.000.000 ₫") {
 		t.Fatal(r.Message)
+	}
+}
+
+func TestPlanIncomeReserve(t *testing.T) {
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	h := []aiMessage{{"user", "Lập ngân sách tháng này"}}
+	for _, answer := range []string{"15 triệu", "6 triệu", "20% thu nhập", "12 triệu"} {
+		q := monthlyPlanReply(d, now, planAnswers(h))
+		h = append(h, aiMessage{"assistant", q.Message}, aiMessage{"user", answer})
+	}
+	card := monthlyPlanReply(d, now, planAnswers(h)).report
+	if card == nil || *card.Amount != 6e6 || card.Rows[2].Amount != 3e6 || card.Rows[2].Detail != "20% thu nhập dự kiến" || d.Preferences.Reserve != 0 || d.CashOpening != nil {
+		t.Fatal(card)
+	}
+	for _, index := range []int{2, 4, 6, 8} {
+		copy := slices.Clone(h[:index+1])
+		copy[index].Content = "101%"
+		if planAnswers(copy) != nil {
+			t.Fatal("unexpected percentage", index)
+		}
+		if index != 6 {
+			copy[index].Content = "10%"
+			if planAnswers(copy) != nil {
+				t.Fatal("percentage outside reserve", index)
+			}
+		}
+	}
+	h[2].Content = "Không có thu nhập"
+	if c := monthlyPlanReply(d, now, planAnswers(h)).report; c == nil || c.Rows[2].Amount != 0 || c.Status != "Thiếu theo kế hoạch" {
+		t.Fatal(c)
 	}
 }

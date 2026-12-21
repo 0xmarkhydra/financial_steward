@@ -855,6 +855,10 @@ func TestChatMCPConfirm(t *testing.T) {
 				t.Fatal("missing local prompt before reply")
 			}
 			tool, args = "photo_record_transaction", `{"type":"expense","category":"Đi lại > Sửa chữa và bảo dưỡng"}`
+		case "Chuyển 90k sang ví tiền mặt":
+			tool, args = "photo_record_transfer", `{"from":"Ngân hàng","to":"Tiền mặt"}`
+		case "Tổng 90k chia đôi với Lan":
+			tool, args = "photo_record_shared_expense", `{"category":"Ăn uống","equal":true,"shares":[{"name":"Lan"}]}`
 		case "vé đó hết 25k", "vé đó hết 50k":
 			tool, args = "complete_expenses", `{"amount":25000}`
 		case "chuẩn luôn":
@@ -890,6 +894,12 @@ func TestChatMCPConfirm(t *testing.T) {
 	}
 	day := time.Now().In(spendZone).Format(time.DateOnly)
 	photo := pendingPhoto{87500, day, true}
+	for text, want := range map[string]string{"Chuyển 90k sang ví tiền mặt": "tiền gốc", "Tổng 90k chia đôi với Lan": "phần của từng người"} {
+		raw := pending(text, photo, nil, rev)
+		if strings.Contains(raw, `"action":`) || strings.Contains(raw, "resolvedPending") || !strings.Contains(raw, want) {
+			t.Fatal(raw)
+		}
+	}
 	if raw := pending("tiền sửa xe cho mẹ", photo, nil, rev); !strings.Contains(raw, `"resolvedPending":"photo"`) || !strings.Contains(raw, `"amount":87500`) || !strings.Contains(raw, day) {
 		t.Fatal(raw)
 	}

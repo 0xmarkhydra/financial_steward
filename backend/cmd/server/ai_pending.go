@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -45,6 +46,62 @@ func (b pendingBatch) valid() bool {
 	return true
 }
 
+var extraTransferFee = regexp.MustCompile(`(?:^|[ ,;])(?:phí(?: chuyển khoản)?(?: thêm| riêng| là)?|thêm phí|fee)[: ]+$`)
+var includedFee = regexp.MustCompile(`(?:gồm|bao|tính cả|cả|kèm) (?:cả )?phí|(?:including|includes) (?:the )?fee`)
+var photoGross = regexp.MustCompile(`(?:^|[ ,;])(?:tổng(?: cộng| tiền| bill| hóa đơn)?|hết|total)(?: là)?[: ]+$`)
+
+func photoAmountsMatch(name string, args map[string]any, photo pendingPhoto, text string) bool {
+	if foreignAmount.MatchString(text) {
+		return false
+	}
+	q := spendKey(text)
+	fee, _ := args["fee"].(float64)
+	feeSeen := false
+	shares, _ := args["shares"].([]any)
+	for _, span := range amountToken.FindAllStringIndex(q, -1) {
+		// "2 tô", "2 đứa" and "2 trái" are counts, not currency.
+		if next, _ := utf8.DecodeRuneInString(q[span[1]:]); unicode.IsLetter(next) {
+			continue
+		}
+		n, ok := chatVND(q[span[0]:span[1]], true)
+		if !ok {
+			continue
+		}
+		prefix := q[:span[0]]
+		if name == "photo_record_transfer" && extraTransferFee.MatchString(prefix) {
+			if fee != n || feeSeen || includedFee.MatchString(q) {
+				return false
+			}
+			feeSeen = true
+			continue
+		}
+		if n == float64(photo.Amount) {
+			continue
+		}
+		if name != "photo_record_shared_expense" || photoGross.MatchString(prefix) {
+			return false
+		}
+		if args["equal"] == true {
+			if n*float64(len(shares)+1) != float64(photo.Amount) {
+				return false
+			}
+			continue
+		}
+		matched := args["personalAmount"] == n
+		for _, v := range shares {
+			row, _ := v.(map[string]any)
+			if row["amount"] == n {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return fee == 0 || feeSeen
+}
+
 func resolvePending(call *aiCall, photo *pendingPhoto, batch *pendingBatch, text string) bool {
 	var args map[string]any
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil || args == nil {
@@ -55,18 +112,8 @@ func resolvePending(call *aiCall, photo *pendingPhoto, batch *pendingBatch, text
 		if photo == nil || args["amount"] != nil || args["date"] != nil || photo.Outgoing && args["type"] == "income" {
 			return false
 		}
-		if call.Name == "photo_record_transaction" {
-			q := spendKey(text)
-			for _, span := range amountToken.FindAllStringIndex(q, -1) {
-				token := q[span[0]:span[1]]
-				// "2 tô", "2 đứa" and "2 trái" are counts, not currency.
-				if next, _ := utf8.DecodeRuneInString(q[span[1]:]); unicode.IsLetter(next) {
-					continue
-				}
-				if amount, ok := chatVND(token, true); ok && amount != float64(photo.Amount) {
-					return false
-				}
-			}
+		if !photoAmountsMatch(call.Name, args, *photo, text) {
+			return false
 		}
 		args["amount"], args["date"] = photo.Amount, photo.Date
 		call.Name = strings.TrimPrefix(call.Name, "photo_")

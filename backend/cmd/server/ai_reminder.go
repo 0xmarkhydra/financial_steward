@@ -1098,7 +1098,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if strings.HasPrefix(proposal.call.Name, "photo_") || proposal.call.Name == "complete_expenses" {
 			name := proposal.call.Name
 			if !extended || input.Revision == nil || *input.Revision != revision || !resolvePending(proposal.call, input.Photo, input.Batch, last) {
-				proposal = aiProposal{Message: "Thông tin chưa khớp với khoản đang chờ. Cú chưa ghi sổ. Bạn kiểm tra lại giúp nhé."}
+				msg := "Thông tin chưa khớp với khoản đang chờ. Cú chưa ghi sổ. Bạn kiểm tra lại giúp nhé."
+				if input.Photo != nil && input.Revision != nil && *input.Revision == revision {
+					switch name {
+					case "photo_record_transfer":
+						msg = "Cú chưa ghi sổ. Ảnh ghi " + vnd(float64(input.Photo.Amount)) + ". Bạn chuyển bao nhiêu tiền gốc và trả thêm bao nhiêu phí?"
+					case "photo_record_shared_expense":
+						msg = "Cú chưa ghi sổ. Ảnh ghi " + vnd(float64(input.Photo.Amount)) + ". Tổng hóa đơn và phần của từng người là bao nhiêu?"
+					}
+				}
+				proposal = aiProposal{Message: msg}
 				break
 			}
 			if name == "complete_expenses" {

@@ -151,3 +151,27 @@ func TestPhotoComparison(t *testing.T) {
 		t.Fatal("personal share is not the transfer total")
 	}
 }
+
+func TestPhotoGrossAndParts(t *testing.T) {
+	p := pendingPhoto{Amount: 100000, Date: "2026-12-21", Outgoing: true}
+	for _, tc := range []struct {
+		name, args, text string
+		ok               bool
+	}{
+		{"transfer", `{"fee":2000}`, "Chuyển 100k, phí 2k", true},
+		{"transfer", `{"fee":2000}`, "Chuyển 90k, phí 2k", false},
+		{"transfer", `{"fee":2000}`, "Chuyển 100k đã gồm phí 2k", false},
+		{"transfer", `{"fee":2000}`, "Chuyển 100k", false},
+		{"transfer", `{}`, "Chuyển 100k, phí 2k", false},
+		{"transaction", `{"type":"expense"}`, "Ăn trưa 10 USD", false},
+		{"shared_expense", `{"equal":true,"shares":[{"name":"Lan"}]}`, "Chia đôi với Lan, mỗi người 50k", true},
+		{"shared_expense", `{"equal":true,"shares":[{"name":"Lan"}]}`, "Tổng 50k chia đôi với Lan", false},
+		{"shared_expense", `{"personalAmount":40000,"shares":[{"name":"Lan","amount":60000}]}`, "Tôi 40k, Lan 60k", true},
+		{"shared_expense", `{"personalAmount":40000,"shares":[{"name":"Lan","amount":60000}]}`, "Tôi 40k, Lan 70k", false},
+	} {
+		call := aiCall{Name: "photo_record_" + tc.name, Arguments: tc.args}
+		if resolvePending(&call, &p, nil, tc.text) != tc.ok {
+			t.Fatal(tc.text, call)
+		}
+	}
+}

@@ -162,7 +162,7 @@ func TestBudgetCeiling(t *testing.T) {
 		t.Fatal(msg)
 	}
 	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
-	if monthlyBudgetCeiling(d) != nil {
+	if ceiling, _ := monthlyBudgetPlan(d); ceiling != nil {
 		t.Fatal("ambiguous fuel budget")
 	}
 }
@@ -885,5 +885,21 @@ func TestTrialSavingShortfall(t *testing.T) {
 	msg := irregularReply(d, now, a).Message
 	if !strings.Contains(msg, "Thiếu theo kế hoạch: 1.500.000") || !strings.Contains(msg, "vẫn thiếu 1.000.000") {
 		t.Fatal(msg)
+	}
+}
+
+func TestNestedBudgetOverlap(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Budgets = []finance.Budget{
+		{Category: "Học tập", Limit: 3e6},
+		{Category: "Học tập > Ngoại ngữ", Limit: 2e6},
+		{Category: "Học tập > Ngoại ngữ > Tiếng Anh", Limit: 1.5e6},
+		{Category: "Học tập > Ngoại ngữ > Tiếng Trung", Limit: 1e6},
+		{Category: "Học tập > Tin học > Excel", Limit: 2e6},
+	}
+	total, rows := monthlyBudgetPlan(d)
+	if total == nil || *total != 3e6 || len(rows) != 2 || rows[0].Excess != 1e6 || rows[1].Excess != 5e5 || !strings.Contains(budgetPlanWarning(d), "vượt mức chung 1.000.000") {
+		t.Fatal(total, rows)
 	}
 }

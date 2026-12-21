@@ -66,10 +66,21 @@ func addBudgetSpend(spent map[string]int64, path []string, n int64) {
 	}
 }
 
-// Count outermost spending caps only. Bare labels can match multiple branches.
-func monthlyBudgetCeiling(d finance.Data) *float64 {
+type budgetOverlap struct {
+	Category string  `json:"category"`
+	Limit    float64 `json:"limit"`
+	Children float64 `json:"childLimits"`
+	Excess   float64 `json:"excess"`
+}
+
+func (b budgetOverlap) notice() string {
+	return fmt.Sprintf("%s có hạn mức chung %s. Các nhóm con có tổng hạn mức %s, vượt mức chung %s. Các nhóm con dùng chung ngân sách, không thể cùng dùng hết hạn mức. Đây chưa phải chi vượt.", b.Category, vnd(b.Limit), vnd(b.Children), vnd(b.Excess))
+}
+
+// Count each budget only against its closest capped ancestor.
+func monthlyBudgetPlan(d finance.Data) (*float64, []budgetOverlap) {
 	if len(d.Budgets) == 0 {
-		return nil
+		return nil, nil
 	}
 	paths := map[string]string{}
 	index := func(label string) {
@@ -107,6 +118,7 @@ func monthlyBudgetCeiling(d finance.Data) *float64 {
 		}
 	}
 	limits := map[string]float64{}
+	labels := map[string]string{}
 	for _, b := range d.Budgets {
 		key := budgetKey(b.Category)
 		if path, ok := paths[key]; ok {
@@ -115,39 +127,63 @@ func monthlyBudgetCeiling(d finance.Data) *float64 {
 			key = strings.Join(spendPath(key), " > ")
 		}
 		if _, exists := limits[key]; key == "" || exists {
-			return nil
+			return nil, nil
 		}
 		limits[key] = b.Limit
+		labels[key] = b.Category
 	}
 	var sum float64
+	children := map[string]float64{}
 outer:
 	for key, limit := range limits {
-		for i, sep := range key {
-			if sep == '>' && limits[strings.TrimSpace(key[:i])] > 0 {
+		for parent := key; ; {
+			i := strings.LastIndex(parent, " > ")
+			if i < 0 {
+				break
+			}
+			parent = parent[:i]
+			if limits[parent] > 0 {
+				children[parent] += limit
 				continue outer
 			}
 		}
 		sum += limit
 	}
-	return &sum
+	overlaps := []budgetOverlap{}
+	for key, total := range children {
+		if excess := total - limits[key]; excess > 0 && !secretChat.MatchString(labels[key]) {
+			overlaps = append(overlaps, budgetOverlap{labels[key], limits[key], total, excess})
+		}
+	}
+	slices.SortFunc(overlaps, func(a, b budgetOverlap) int {
+		if a.Excess != b.Excess {
+			return cmp.Compare(b.Excess, a.Excess)
+		}
+		return strings.Compare(a.Category, b.Category)
+	})
+	return &sum, overlaps
 }
 
 func budgetPlanWarning(d finance.Data) string {
 	if len(d.Budgets) == 0 {
 		return ""
 	}
-	total := monthlyBudgetCeiling(d)
+	total, overlaps := monthlyBudgetPlan(d)
 	if total == nil {
 		return "Có hạn mức trùng hoặc chưa rõ nhóm cha. Bạn muốn kiểm tra lại các nhóm không?"
 	}
+	warning := ""
+	if len(overlaps) > 0 {
+		warning = overlaps[0].notice()
+	}
 	income := d.Preferences.MonthlyIncome
 	if income <= 0 {
-		return "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú kiểm tra kế hoạch?"
+		return strings.TrimSpace(warning + " Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú kiểm tra kế hoạch?")
 	}
 	if *total <= income {
-		return ""
+		return warning
 	}
-	return fmt.Sprintf("Nếu dùng hết %s hạn mức mỗi tháng, bạn sẽ vượt thu nhập dự kiến %s. Bạn muốn Cú gợi ý nhóm có thể giảm không?", vnd(*total), vnd(*total-income))
+	return strings.TrimSpace(warning + " " + fmt.Sprintf("Nếu dùng hết %s hạn mức mỗi tháng, bạn sẽ vượt thu nhập dự kiến %s. Bạn muốn Cú gợi ý nhóm có thể giảm không?", vnd(*total), vnd(*total-income)))
 }
 
 // A child shares the remaining cap of each ancestor with its siblings.
@@ -208,14 +244,14 @@ func matchingBudgets(all []finance.Budget, key string) ([]finance.Budget, bool) 
 
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(data->'budgets','[]'::jsonb) FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT CASE WHEN $2 THEN data ELSE jsonb_build_object('budgets',data->'budgets') END FROM financial_states WHERE user_id=$1", owner, key == "").Scan(&raw); err != nil {
 		return "", nil, err
 	}
-	var budgets []finance.Budget
-	if err := json.Unmarshal(raw, &budgets); err != nil {
+	var d finance.Data
+	if err := json.Unmarshal(raw, &d); err != nil {
 		return "", nil, err
 	}
-	all := budgets
+	all := d.Budgets
 	budgets, shared := matchingBudgets(all, key)
 	if len(budgets) == 0 {
 		if key != "" {
@@ -267,6 +303,12 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		card.Rows = card.Rows[:10]
 	}
 	lines := []string{"Ngân sách tháng này · Chia đều từ hôm nay theo hạn mức, không cộng dồn các nhóm. Đây không phải số dư."}
+	if key == "" {
+		if _, overlaps := monthlyBudgetPlan(d); len(overlaps) > 0 {
+			card.Detail = overlaps[0].notice()
+			lines = append(lines, card.Detail)
+		}
+	}
 	if shared {
 		card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Theo ngân sách dùng chung, còn tối đa " + vnd(max(0, card.Rows[0].Amount)) + " cho nhóm này."
 		lines = append([]string{card.Detail}, lines...)

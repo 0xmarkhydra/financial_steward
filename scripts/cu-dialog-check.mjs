@@ -64,14 +64,22 @@ console.log({turns,tools,cleaned});
 
 // No fresh flag: a real photo write in one scenario must not affect the next.
 const spending = {q:'Hôm nay tôi đã chi bao nhiêu tiền rồi?',tools:['query_spending'],noWrite:true};
+const trial = {tools:['analyze_spending_behavior'],noWrite:true,match:['chưa có khoản thu']};
 const input = JSON.stringify({
+  historyReads:[
+    {...trial,fresh:true,q:'Thu nhập thất thường, nên lập ngân sách thế nào?'},
+    {...trial,q:'8 triệu',reopen:true},
+    {...trial,q:'12 triệu',reopen:true},
+    {...trial,q:'10 triệu',match:['sinh hoạt thiết yếu']}
+  ],
   firstReads:[{...spending,photos:[[70000,'Ăn sáng']],report:{type:'spending',amount:70000}}],
   secondReads:[{...spending,report:{type:'spending_limit',amount:0}}]
 });
 const output = execFileSync(process.execPath,[fileURLToPath(new URL('cu-chat.mjs',import.meta.url)),
   api,'--reads','--stdin'],{input,encoding:'utf8'});
 const events = output.trim().split('\n').map(line=>JSON.parse(line));
-assert.equal(events.at(-1).passed,2);
-assert.equal(events.filter(row=>row.freshAccount).length,2);
-assert.equal(events.filter(row=>row.cleanup).length,2);
-console.log({independentBooks:2});
+assert.equal(events.at(-1).passed,3);
+assert.equal(events.filter(row=>row.freshAccount).length,3);
+assert.equal(events.filter(row=>row.cleanup).length,3);
+assert.deepEqual(events.filter(row=>row.reopened).map(row=>row.turns),[2,3]);
+console.log({independentBooks:2,reopened:2});

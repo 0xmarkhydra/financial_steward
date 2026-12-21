@@ -80,7 +80,7 @@ Giữ tiến trình chạy; không chạy song song trên cùng nhật ký. Ch�
 
 Với `--stdin`, ca một lượt chỉ có `q`, `match` và tùy chọn `conclusion` bỏ hẳn `conversationId` để không nhận tóm tắt từ câu trước, không lưu hội thoại và không chấp nhận đề xuất ghi. Các ca vẫn dùng chung tài khoản thử. Báo cáo `isolated` đếm số câu đã chấm theo chế độ này. Nhật ký cũ không có cờ, không tính là đã cô lập. Dùng nhiều lượt hoặc `fresh:true` để kiểm tra trí nhớ của chat trong app.
 
-Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt chỉ có câu hỏi, đáp án `match` và `noWrite:true`. Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
+Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt chỉ có câu hỏi, đáp án `match` và `noWrite:true` (có thể thêm `reopen:true` để đăng nhập lại). Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
 Đọc tiến độ và các lỗi theo nhóm từ nhật ký, không gọi API. `p95ms` tính trên các lượt đã chấm, `firstTextP95ms` chỉ tính lượt có chữ qua stream. Câu sai có nguyên văn câu hỏi và phản hồi để kiểm tra cách viết số. Dùng `--failed` khi có lỗi để xuất lại riêng các câu sai; chạy lại trên một tài khoản tạm mới, không ghi đè kết quả cũ.
 
@@ -205,6 +205,15 @@ node scripts/cu-report.mjs /tmp/cu-dialogs.jsonl
 ```
 
 3.456 hội thoại, mỗi hội thoại 4 lượt, xen kẽ Việt, Anh, Trung, Nga. Lệnh trên chạy tối đa 4 hội thoại (16 lượt). Tài khoản mới cho từng hội thoại, giữ lịch sử trong cùng ca. Kiểm tra số dư có dấu trên dòng kết luận, sửa chi phí thay vì cộng thêm, học phí một lần không lặp tháng sau, không ghi sổ. Sai định dạng cũng bị chấm trượt; đọc phản hồi để phân biệt với sai phép tính. Nếu gián đoạn, chạy lại từ đầu hội thoại, không nối câu trả lời của hai tài khoản. Không dùng chung nhật ký với bộ câu đơn.
+
+Để tách trí nhớ máy chủ khỏi lịch sử do ứng dụng gửi, chạy lại cùng câu hỏi bằng nhật ký riêng:
+
+```sh
+node scripts/cu-matrix.mjs --reopen 0 3456 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-reopen.jsonl 4
+node scripts/cu-report.mjs /tmp/cu-reopen.jsonl
+```
+
+Sau lượt 2 và 3, agent đăng nhập lại, kiểm tra phiên cũ hết hiệu lực, đối chiếu lịch sử, xóa tin nhắn cục bộ rồi chỉ gửi câu tiếp theo với mã hội thoại. `afterReopen` đếm lượt được chấm ngay sau khi mở lại, không tính ca gián đoạn. Lỗi có thể do tính toán hoặc định dạng; đọc `failures` trước khi kết luận mất trí nhớ. Đây là cùng 3.456 hội thoại, không phải câu hỏi mới.
 
 ### So sánh chất lượng giữa hai lần chạy
 

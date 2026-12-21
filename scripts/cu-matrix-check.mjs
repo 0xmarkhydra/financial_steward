@@ -136,6 +136,11 @@ assert.equal(Object.keys(dialogs).length,3456);
 for (const turns of [...Object.values(mixed),...Object.values(dialogs)]) {
   for (const turn of turns) assert.match(turn.conclusion,new RegExp(turn.match[0],'iu'),turn.q);
 }
+const reopened = JSON.parse(execFileSync(process.execPath,[source,'--reopen','0','4']));
+for (const [id,turns] of Object.entries(reopened)) {
+  assert.deepEqual(turns.map(t=>Boolean(t.reopen)),[false,true,true,false]);
+  assert.deepEqual(turns.map(({reopen,...rest})=>rest),dialogs[id]);
+}
 const labels={dialogvi:'Còn',dialogen:'Net',dialogzh:'结余',dialogru:'Итог'};
 for (const [id,turns] of Object.entries(dialogs)) {
   const [lang,...values]=id.split('-');
@@ -200,6 +205,17 @@ try {
   assert.equal(graded.byGroup[0].p95ms,800);
   assert.equal(graded.failures[0].history[0].answer,'Income?');
   assert.equal(graded.failures[0].question,'12 million');
+  const memorySuite = createHash('sha256').update(JSON.stringify({origin,cases:reopened},
+    (key,value)=>key==='conclusion'?undefined:value)).digest('hex');
+  writeFileSync(path,[{origin,suite:memorySuite,total:4},...Object.keys(reopened).map(id=>({id,pass:true}))]
+    .map(e=>JSON.stringify(e)).join('\n')+'\n');
+  execFileSync(process.execPath,[cli('cu-chat.mjs'),origin,'--stdin','--resume',path,'4'],
+    {input:JSON.stringify(reopened),timeout:10000});
+  const resumed = [{id,started:true},{id,expected:turns[0]}, {id,expected:turns[1]},
+    {id,reopened:true,turns:2}, {id,expected:turns[2]}, {id,reopened:true,turns:3},
+    {id,expected:turns[3]}, {id,pass:false,turn:4,stage:'answer'}];
+  writeFileSync(path,[log[0],...resumed].map(e=>JSON.stringify(e)).join('\n')+'\n');
+  assert.deepEqual(report().afterReopen,{passed:1,failed:1});
   const scenarios = [
     ['sign','Còn: -2','Còn: 2'],
     ['value','Còn: -2','Còn: -3'],

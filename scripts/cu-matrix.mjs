@@ -1,7 +1,8 @@
 // Generate deterministic, read-only advice cases for cu-chat.mjs --stdin.
 import assert from 'node:assert/strict';
 
-const dialogs = process.argv[2]==='--dialogs';
+const reopen = process.argv[2]==='--reopen';
+const dialogs = reopen || process.argv[2]==='--dialogs';
 const mixed = process.argv[2]==='--mixed';
 const [offset = 0, size = 12] = process.argv.slice(mixed || dialogs ? 3 : 2).map(Number);
 assert(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(size) && size > 0);
@@ -132,7 +133,7 @@ if (dialogs) {
             for (const [lang,[label,...qs]] of Object.entries(prompts)) {
               const suffix=qs.pop();
               const turns=qs.map((q,i)=>({
-                ...(i===0?{fresh:true}:{}),q:q+' '+suffix,noWrite:true,conclusion:label+': '+answers[i],
+                ...(i===0?{fresh:true}:{}),...(reopen && (i===1 || i===2)?{reopen:true}:{}),q:q+' '+suffix,noWrite:true,conclusion:label+': '+answers[i],
                 match:['(?:^|\\n)[ *]*'+label+'[ *]*[:：][ *]*'+(answers[i]<0?'[-−]':'[+]?')+Math.abs(answers[i])+'[ *。.!]*\\s*$']
               }));
               entries.push([['dialog'+lang,income,rent,living,debt,saving].join('-'),turns]);

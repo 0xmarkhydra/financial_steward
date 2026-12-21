@@ -33,7 +33,7 @@ for (const [id, turns] of Object.entries(cases)) {
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
-    if (t.reopen) assert(turns[0].fresh && t.report && !t.tool,id);
+    if (t.reopen) assert(t.reopen===true && turns[0].fresh && (t.report || t.noWrite && t.match?.length) && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
       t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
@@ -75,7 +75,7 @@ if (ids[0]==='--stdin' && ids.length>1) {
   assert(Object.entries(cases).every(([id,turns])=>
     independent(id) ||
     turns[0].fresh && turns.every(t=>t.noWrite && t.match?.length &&
-      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite'].includes(k)))),
+      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite','reopen'].includes(k)))),
     'Resume requires isolated questions or fresh read-only dialogues');
   const suite = createHash('sha256').update(JSON.stringify({origin,cases},(k,v)=>k==="conclusion" && typeof v==="string" ? undefined : v)).digest('hex');
   const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';

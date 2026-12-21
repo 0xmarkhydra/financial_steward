@@ -16,12 +16,17 @@ function readRun(path) {
   assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
   const replies = new Map(), results = new Map();
   const interrupted = [];
-  const fresh = new Set();
+  const fresh = new Set(), reopened = new Map();
   let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
   for (const row of events) {
     if (row.started) {
       replies.delete(row.id);
+      reopened.delete(row.id);
       if (row.freshAccount) fresh.add(row.id);
+    }
+    if (row.reopened) {
+      if (!reopened.has(row.id)) reopened.set(row.id,new Set());
+      reopened.get(row.id).add(row.turns);
     }
     if (row.expected) {
       if (!replies.has(row.id)) replies.set(row.id,[]);
@@ -40,9 +45,9 @@ function readRun(path) {
       results.set(row.id,row);
     }
   }
-  return {header,results,replies,fresh,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
+  return {header,results,replies,fresh,reopened,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
 }
-const {header,results,replies,fresh,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
+const {header,results,replies,fresh,reopened,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
 // Diagnostic only. The strict grader remains authoritative.
 function diagnose(result, reply) {
   const expected=reply?.expected.conclusion;
@@ -62,6 +67,7 @@ function diagnose(result, reply) {
 }
 const failureCounts=Object.create(null);
 let isolated = 0;
+const afterReopen = {passed:0,failed:0};
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
   const turns = replies.get(id) ?? [];
@@ -72,6 +78,10 @@ for (const [id,result] of results) {
   for (const turn of turns) {
     if (turn.ms != null) stats.times.push(turn.ms);
     if (turn.firstTextMs != null) stats.first.push(turn.firstTextMs);
+  }
+  for (const n of reopened.get(id) ?? []) {
+    if (result.turn===n+1) afterReopen.failed++;
+    else if (turns.length>n && (result.pass || result.turn>n+1)) afterReopen.passed++;
   }
   if (result.pass) stats.passed++;
   else {
@@ -105,7 +115,7 @@ if (mode==='--compare') {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

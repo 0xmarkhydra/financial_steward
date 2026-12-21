@@ -189,6 +189,23 @@ func TestMonthlyPlanArrears(t *testing.T) {
 	}
 }
 
+func TestEstimatedExtraDebt(t *testing.T) {
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 10e6}
+	d.Preferences.Essentials = 1e6
+	d.Debts = []finance.Debt{{ID: "b", Name: "Vay", Balance: 8e6, Original: 8e6, Minimum: 1e6, DueDay: 20, CreatedAt: "2026-12-26", APR: 12}}
+	d.CashPlans = []finance.CashPlan{{ID: "p", Title: "Học phí (ngày và mức trả tạm tính)", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 2e6}}
+	for _, now := range []time.Time{time.Date(2026, 12, 30, 8, 0, 0, 0, spendZone), time.Date(2027, 1, 1, 8, 0, 0, 0, spendZone)} {
+		r := spendingRoom(d, now)
+		if r.Estimated+r.EarlyEstimated != 2e6 || r.FullPlanGap == nil || extraDebtRoom(r, true) != nil {
+			t.Fatalf("%+v", r)
+		}
+		if got := extraDebtPlan(d, now.Format(time.DateOnly), r, true).Message; !strings.Contains(got, "tạm tính") {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestEstimatedPayment(t *testing.T) {
 	now := time.Date(2026, 12, 22, 8, 0, 0, 0, spendZone)
 	const name = "Flexi (ngày và mức trả tạm tính)"

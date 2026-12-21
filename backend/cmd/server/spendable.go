@@ -38,6 +38,7 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 }
 
 type cashRoom struct {
+	EarlyEstimated        float64      `json:"nextMonthEstimatedIncluded,omitempty"`
 	EarlyDue              float64      `json:"nextMonthDueWithinWeek,omitempty"`
 	EarlyQuestion         string       `json:"nextMonthPaymentQuestion,omitempty"`
 	ProtectedGap          *scheduleGap `json:"gapToProtectReserveAndSavings,omitempty"`
@@ -402,8 +403,14 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 // Spending decisions protect imminent bills; calendar forecasts still stop at month end.
 func spendingRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
-	_, due, q := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
-	return cashRoom{EarlyDue: due, EarlyQuestion: q}.calculate(d, now)
+	rows, due, q := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
+	r := cashRoom{EarlyDue: due, EarlyQuestion: q}
+	for _, row := range rows {
+		if outflowLabels[row.Kind] != "" && estimatedPayment.MatchString(row.Name) {
+			r.EarlyEstimated += row.Amount
+		}
+	}
+	return r.calculate(d, now)
 }
 
 func (r *cashRoom) allocateGoals(d finance.Data, today string, contributions []float64) {
@@ -525,6 +532,13 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 	return r
 }
 
+func earlyPaymentRow(due, estimate float64) cardRow {
+	if estimate > 0 {
+		return cardRow{"Dự kiến đầu tháng", due, "Đã giữ riêng trong 7 ngày tới, gồm " + vnd(estimate) + " tạm tính"}
+	}
+	return cardRow{"Phải trả đầu tháng", due, "Trong 7 ngày tới, đã giữ riêng"}
+}
+
 func (r cashRoom) card(date string, forecast bool) financeCard {
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: date, Status: "Theo sổ", Title: "Có thể chi đến cuối tháng"}
 	if r.Cash == nil {
@@ -553,7 +567,7 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			return c
 		}
 		if r.EarlyDue > 0 {
-			c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", r.EarlyDue, "Trong 7 ngày tới, đã giữ riêng"})
+			c.Rows = append(c.Rows, earlyPaymentRow(r.EarlyDue, r.EarlyEstimated))
 		}
 		if r.Essentials > 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiết yếu còn lại", r.Essentials, "Ngoài các khoản đã lên lịch"})
@@ -893,6 +907,9 @@ func weekNotice(d finance.Data, now time.Time) string {
 	if g.FirstDate != g.PeakDate {
 		start += "Ngày đầu cần bù " + vnd(g.First) + ". Không cộng hai mức. "
 	}
+	if r.Estimated > 0 {
+		start += "Lịch có " + vnd(r.Estimated) + " tạm tính. Hãy đối chiếu ngày và số tiền trước khi trả. "
+	}
 	return start + "Cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + " nếu chi trước thu cùng ngày. " + priorityPrompt
 }
 
@@ -985,7 +1002,9 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 			card.Detail += "Cần bù " + vnd(gap.First) + " từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + ". Không cộng hai mức. "
 		}
 		card.Detail += "Cần bù tối đa " + vnd(gap.Peak) + " ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + ". Tính chi trước thu cùng ngày."
-		if room.Gap != nil {
+		if room.Estimated > 0 {
+			card.Detail += " Đối chiếu ngày và số tiền tạm tính trước khi quyết định bù tiền."
+		} else if room.Gap != nil {
 			card.Detail += " Nếu chưa đủ tiền, hãy trao đổi dời hạn trước kỳ trả."
 		} else {
 			card.Detail += " Kiểm tra giờ tiền về trước khi dùng quỹ."

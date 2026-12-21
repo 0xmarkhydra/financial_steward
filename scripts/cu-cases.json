@@ -137,6 +137,10 @@
     {"q":"3 triệu","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":3000000,"rows":{"Số dư hiện tại":8000000,"Sinh hoạt và dự phòng":5000000}},"match":["Minh trước","không thay đổi sổ"],"noWrite":true,"reopen":true},
     {"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"bao nhiêu tiền mặt","noWrite":true}
   ],
+  "estimatedDebtReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"essentials":3000000},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}],"cashPlans":[{"id":"fee","title":"Học phí (ngày và mức trả tạm tính)","direction":"out","dueDate":"{today}","status":"planned","amount":2000000}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"match":["2[.]000[.]000","tạm tính","ngày và số tiền"],"noWrite":true,"reopen":true},
+    {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"match":["tạm tính","ngày và số tiền"],"noWrite":true}
+  ],
   "extraDebtReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"essentials":3000000,"reserve":2000000},"debts":[
       {"id":"a","name":"Lan","kind":"personal","createdAt":"{today}","original":1000000,"balance":1000000,"repaymentType":"flexible","interestFree":true},

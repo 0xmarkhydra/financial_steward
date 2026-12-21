@@ -369,7 +369,7 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	}
 	earlyDue := r["nextMonthDueWithinWeek"].(float64)
 	if earlyDue > 0 {
-		c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", earlyDue, "Trong 7 ngày tới, đã trừ trước khi chia"})
+		c.Rows = append(c.Rows, earlyPaymentRow(earlyDue, room.EarlyEstimated))
 	}
 	short := *room.FullPlanGap
 	switch {
@@ -1559,7 +1559,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"repeatedFlexible30d":               cuts[:min(3, len(cuts))],
 		"dailyLimitAfterStatementsAndGoals": fullDaily,
 		"purchaseAdvice":                    purchase,
-		"nextMonthDueWithinWeek":            room.EarlyDue, "nextMonthPaymentQuestion": room.EarlyQuestion,
+		"nextMonthEstimatedIncluded":        room.EarlyEstimated, "estimatedIncluded": room.Estimated,
+		"nextMonthDueWithinWeek": room.EarlyDue, "nextMonthPaymentQuestion": room.EarlyQuestion,
 		"noIncomeScenario":      noIncome,
 		"categoryLimitOverlaps": overlaps, "categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),

@@ -1252,6 +1252,18 @@ void main() {
     await t.pumpAndSettle();
     expect(sent, ['Chưa trả']);
     expect(find.text('Khác'), findsNothing);
+    home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'deadlines', 'title':'Cần trả trong 7 ngày tới',
+        'status':'Theo hạn trả', 'date':'2026-12-21', 'amount':1900000,
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mức chi mỗi ngày'), findsOneWidget);
+    expect(find.text('Khác'), findsOneWidget);
+    await t.tap(find.text('Lập ngân sách'));
+    await t.pumpAndSettle();
+    expect(sent, ['Chưa trả', 'Lập ngân sách tháng này']);
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

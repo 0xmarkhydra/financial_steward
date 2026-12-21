@@ -3172,7 +3172,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
     final priority = question.endsWith('Bạn muốn xem những khoản cần ưu tiên không?');
     final cuts = question.endsWith('Bạn muốn xem khoản chi nào có thể giảm không?');
-    if (!payment && !schedule && !priority && !cuts) return child;
+    final plan = schedule || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
+        report?['title'] == 'Khoản có thể cân nhắc giảm';
+    if (!payment && !plan && !priority && !cuts) return child;
     final choices = {
       if (payment) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
@@ -3186,6 +3188,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
       if (schedule || priority)
         'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),
+      if (plan)
+        'Lập ngân sách tháng này': tr('Lập ngân sách', 'Plan budget', '制定预算', 'Составить бюджет'),
       if (schedule || cuts)
         'Nên giảm khoản chi nào?': tr('Tìm khoản có thể giảm', 'Find savings', '可节省开支', 'На чём сэкономить'),
       '': tr('Khác', 'Other', '其他', 'Другое'),

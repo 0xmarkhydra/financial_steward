@@ -13,6 +13,91 @@ import (
 var deleteGoalQuestion = regexp.MustCompile(`^(xóa|xoá|xoa) mục tiêu (tiết kiệm )?(.+)$`)
 var savingsQuestion = regexp.MustCompile(`^(xem |cho (tôi|mình) xem )?(tiến độ |các )?(tiến độ tiết kiệm|mục tiêu tiết kiệm|tiết kiệm được bao nhiêu|đã tiết kiệm được bao nhiêu)( của (tôi|mình))?( hiện tại| đến đâu rồi)?$`)
 
+var monthlyGoalQuestion = regexp.MustCompile(`^(mỗi tháng (mình |tôi |em )?|(mình |tôi |em )?mỗi tháng )(cần |nên )?(góp|để dành|tiết kiệm)( thêm)? bao nhiêu( tiền)? (để kịp|để đạt|cho) (tất cả |các |những )?mục tiêu( tiết kiệm)?( của mình)?$`)
+
+// Contributions arrive at the start of each month, including one today.
+// Each deadline must be covered by then, not just by the final month.
+func monthlyGoalPlan(d finance.Data, now time.Time) financeCard {
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: "Mức góp đều mỗi tháng", Status: "Ưu tiên hạn gần"}
+	due := map[string]float64{}
+	var dates []string
+	missing, late := 0, 0
+	for _, g := range d.SavingsGoals {
+		left := g.Target - g.Saved
+		if left <= 0 {
+			continue
+		}
+		if g.DueDate == "" {
+			missing++
+			continue
+		}
+		if g.DueDate < today {
+			late++
+			continue
+		}
+		if due[g.DueDate] == 0 {
+			dates = append(dates, g.DueDate)
+		}
+		due[g.DueDate] += left
+	}
+	slices.Sort(dates)
+	if len(dates) == 0 {
+		c.Detail = "Không có mục tiêu còn thiếu tiền với hạn từ hôm nay."
+	} else {
+		var total, monthly float64
+		var peak string
+		for _, date := range dates {
+			end, _ := time.Parse(time.DateOnly, date)
+			count := 12*(end.Year()-now.Year()) + int(end.Month()-now.Month()) + 1
+			total += due[date]
+			if n := math.Ceil(total / float64(count)); n > monthly {
+				monthly = n
+				peak = end.Format("02/01/2006")
+			}
+		}
+		c.Amount = &monthly
+		c.Rows = append(c.Rows, cardRow{"Tổng còn cần góp", total, "Đã trừ tiền dành riêng"})
+		left := monthly
+		for _, date := range dates {
+			if left <= 0 {
+				break
+			}
+			n := min(left, due[date])
+			if len(c.Rows) <= 5 {
+				c.Rows = append(c.Rows, cardRow{"Hạn " + date[8:] + "/" + date[5:7] + "/" + date[:4], n, "Phân bổ trong lần góp đầu"})
+			} else {
+				c.More++
+			}
+			left -= n
+		}
+		c.Detail = "Góp lần đầu hôm nay, sau đó vào đầu tháng, ưu tiên hạn gần và dừng khi đủ. Mốc quyết định mức góp: " + peak + ". Chưa ghi sổ."
+		room := spendingRoom(d, now)
+		switch {
+		case room.Cash == nil:
+			c.Detail += " Chưa có số dư để kiểm tra lần góp đầu."
+		case room.Incomplete:
+			c.Detail += " " + room.question
+		case room.EarlyQuestion != "":
+			c.Detail += " " + room.EarlyQuestion
+		case room.StatementCheck:
+			c.Detail += " Cần đối chiếu sao kê trước khi góp."
+		default:
+			available := *room.Left - room.StatementExtra
+			c.Rows = append(c.Rows, cardRow{"Có thể dành ngay", max(0, available), "Giữ dự phòng, thiết yếu và tiền trả các khoản đã biết"})
+			if available < monthly {
+				c.Detail += " Để góp ngay và giữ đủ các khoản dự trù, còn thiếu " + vnd(monthly-available) + "."
+			}
+		}
+	}
+	if missing+late > 0 {
+		c.Status = "Chỉ tính mục tiêu còn hạn"
+		c.Detail += fmt.Sprintf(" Chưa tính %d mục tiêu quá hạn và %d mục tiêu chưa có hạn. Bạn muốn đặt hạn nào?", late, missing)
+	}
+	return c
+}
+
 func changeGoal(d *finance.Data, args map[string]any, id, today string) (finance.SavingsGoal, error) {
 	name, _ := args["name"].(string)
 	op, _ := args["operation"].(string)

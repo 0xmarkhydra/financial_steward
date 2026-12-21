@@ -544,6 +544,13 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				t.Fatal(err, out)
 			}
 		}
+		monthly, err := call(token, "query_savings_goals", map[string]any{"view": "monthly"})
+		if err != nil || monthly["allocatedSavings"] != 2e6 || !strings.Contains(fmt.Sprint(monthly["card"]), "Mức góp đều") {
+			t.Fatal(monthly, err)
+		}
+		if _, err := call(token, "query_savings_goals", map[string]any{"view": "monthly", "amount": 1}); err == nil {
+			t.Fatal("unexpected write parameter")
+		}
 		del := map[string]any{"operation": "delete", "name": "Du lịch", "requestKey": "del-goal", "confirmed": false}
 		preview, err := call(token, "manage_savings_goal", del)
 		if err != nil || !strings.Contains(fmt.Sprint(preview["preview"]), "2.000.000 ₫") {

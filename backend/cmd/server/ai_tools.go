@@ -1287,8 +1287,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	focus, validFocus := budgetFocus(args)
 	for _, raw := range mcpReadTools() {
+		monthlyGoals := call.Name == "query_savings_goals" && len(args) == 1 && args["view"] == "monthly"
 		next := call.Name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
-		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next && !(call.Name == "analyze_spending_behavior" && validFocus)) {
+		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next && !monthlyGoals && !(call.Name == "analyze_spending_behavior" && validFocus)) {
 			continue
 		}
 		summary := financeContext[0]

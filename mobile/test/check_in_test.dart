@@ -175,10 +175,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     var paid = 500000;
+    var offline = true;
     late final Book book;
     book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async {
         expect(r.url.path, endsWith('/state'));
+        if (offline) return http.Response('{}', 503);
         return http.Response(jsonEncode({'revision':book.revision + 1,'data':{
           ...book.data, 'payments':[{'debtId':'d21','period':'2026-12','date':'2026-12-20','principal':paid}],
         }}), 200, headers: {'content-type':'application/json; charset=utf-8'});
@@ -203,6 +205,17 @@ void main() {
     await t.tap(find.text('Bank 21'));
     await t.pumpAndSettle();
     await h.resumeCheckIn();
+    await t.pumpAndSettle();
+    expect(find.text('Đồng bộ lại'), findsOneWidget);
+    expect(find.text('Chưa trả'), findsNothing);
+    expect(find.text('Bank 21'), findsNothing);
+    h.message.text = 'Đã trả';
+    h.submitText(h.message.text);
+    await t.pumpAndSettle();
+    expect(h.message.text, 'Đã trả');
+    expect(h.chat, hasLength(1));
+    offline = false;
+    await t.tap(find.text('Đồng bộ lại'));
     await t.pumpAndSettle();
     expect(h.checkInPrompt, contains('Bank 21 đến hạn ngày mai · ${money(1000000)}'));
     expect(find.text('2.500.000 ₫'), findsOneWidget);

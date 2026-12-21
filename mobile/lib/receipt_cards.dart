@@ -81,6 +81,23 @@ extension ReceiptConversation on Home {
 
   Widget debtWindowView(J report, {required bool latest}) {
     if (hide) return Text('Đang ẩn chi tiết tài chính', style: TextStyle(color: muted));
+    if (report['syncing'] != null) {
+      if (!latest) return txt('Lịch trả chưa được đồng bộ.', 13, muted);
+      if (report['syncing'] == true) return txt('Đang cập nhật lịch trả…', 14, muted);
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt('Chưa cập nhật được lịch trả. Số tiền có thể đã thay đổi.', 14, ink),
+        Wrap(children: [
+          TextButton.icon(onPressed: resumeCheckIn, icon: const Icon(LucideIcons.refreshCw),
+              label: const Text('Đồng bộ lại')),
+          TextButton(onPressed: () => update(() {
+            if (reportCards[chat.length - 1] != report) return;
+            reportCards.remove(chat.length - 1);
+            checkInPrompt = null;
+            chat.removeLast();
+          }), child: const Text('Bỏ nhắc lần này')),
+        ]),
+      ]);
+    }
     final dues = report['dues'] as List<Event>;
     final today = report['date'] as String;
     final focus = report['focus'] as Event? ?? b.debtFocus(dues, today)!;

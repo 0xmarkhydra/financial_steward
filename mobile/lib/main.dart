@@ -196,6 +196,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         tab != 2 || dictating || message.text.isNotEmpty || entryScope != null ||
         entryDay != null || chatFiles.isNotEmpty || pendingPhotos.isNotEmpty ||
         pendingExpenses != null || queuedMessages.isNotEmpty || loadingFile ||
+        reportCards[chat.length - 1]?['syncing'] != null ||
         reportCards[chat.length - 1]?['type'] == 'photo_draft' ||
         composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
       final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
@@ -471,18 +472,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Future<void> resumeCheckIn() async {
     if (deviceLocked || obscured || !active || busy || aiBusy) return;
-    if (checkInPrompt != null && reportCards[chat.length - 1]?['type'] == 'debtWindow') {
+    final card = reportCards[chat.length - 1];
+    if (checkInPrompt != null && card != null && card['type'] == 'debtWindow') {
+      if (card['syncing'] == true) return;
       final owner = b.userId, generation = b.sessionGeneration;
+      update(() => card['syncing'] = true);
       try {
         await b.reload();
       } catch (_) {
-        if (mounted && b.isReminderSession(generation, owner) && checkInPrompt != null) {
-          update(() => error = 'Chưa đồng bộ được lịch trả. Kiểm tra lại trước khi ghi.');
+        if (mounted && b.isReminderSession(generation, owner)) {
+          update(() => card['syncing'] = false);
         }
         return;
       }
       if (!mounted || !b.isReminderSession(generation, owner)) return;
-      update(() {});
+      update(() => card.remove('syncing'));
       return;
     }
     await offerCheckIn();
@@ -3239,6 +3243,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         chat[index].startsWith('Bạn · ')) return child;
     final question = (reportCards[index]?['detail'] ?? chat[index]).toString().trimRight();
     final report = reportCards[index];
+    if (report?['syncing'] != null) return child;
     final payment = question.endsWith('Bạn đã thanh toán khoản này chưa?') ||
         question.endsWith('Bạn đã trả khoản này chưa?');
     final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
@@ -4829,6 +4834,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final prompt = checkInPrompt;
         final replying = prompt != null && chat.lastOrNull == prompt;
         final prior = reportCards[chat.length - 1];
+        if (replying && prior?['syncing'] != null && file == null && scope == null && photo == null) {
+          if (voice && message.text.isEmpty) message.text = raw;
+          ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+            content: Text('Hãy đồng bộ lại hoặc bỏ nhắc trước khi gửi.')));
+          return;
+        }
         final upload = !queued && !viewingHistory && file == null && scope == null &&
             photo == null && date == null && pending == null && !replying &&
             prior?['type'] == 'photo_draft' ? prior : null;

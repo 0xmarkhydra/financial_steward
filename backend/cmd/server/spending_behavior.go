@@ -1930,7 +1930,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
 	}
-	debt, phuong := r["minimumDebtPayments"].(float64), r["phuongCommitmentThisMonth"].(float64)
+	debt, phuong := r["monthlyDebtAllocation"].(float64), r["phuongCommitmentThisMonth"].(float64)
 	net := room.monthBeforeGoals(*p, debt, phuong) - room.GoalPlan
 	limit := max(0, net)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Ngân sách linh hoạt cả tháng", Amount: &limit, Status: "Tính thử"}
@@ -1939,7 +1939,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	if pct, ok := answers["reservePercent"]; ok {
 		c.Rows[2].Detail = fmt.Sprintf("%.0f%% thu nhập dự kiến", pct)
 	}
-	for _, row := range []cardRow{{"Nợ và phường", debt + phuong, "Theo lịch tháng này, thẻ tính tối thiểu"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
+	for _, row := range []cardRow{{"Nợ và phường", debt + phuong, "Vay đã trả và còn đến hạn, thẻ theo phương án sao kê"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
 		if row.Amount > 0 {
 			c.Rows = append(c.Rows, row)
 		}

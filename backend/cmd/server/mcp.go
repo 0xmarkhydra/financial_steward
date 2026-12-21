@@ -358,19 +358,31 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	today := now.Format("2006-01-02")
 	loans, cards, receivable, future := balancesAt(d, today)
 	principalThisMonth := map[string]float64{}
+	paidForPeriod, interestForPeriod := map[string]float64{}, map[string]float64{}
+	paidByDate := map[string]float64{}
 	for _, p := range d.Payments {
 		if p.Date > today {
 			continue
 		}
+		if strings.HasPrefix(p.Date, today[:7]) {
+			paidByDate[p.DebtID] += p.Principal + p.Interest + p.Fee
+		}
 		if p.Period == today[:7] || (p.Period == "" && strings.HasPrefix(p.Date, today[:7])) {
 			principalThisMonth[p.DebtID] += p.Principal
+			paidForPeriod[p.DebtID] += p.Principal + p.Interest + p.Fee
+			interestForPeriod[p.DebtID] += p.Interest
 		}
 	}
-	minTotal := 0.0
+	minTotal, debtPlan := 0.0, 0.0
 	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
 	missingStatementCount := 0
 	for _, v := range d.Debts {
 		v.Balance += future[v.ID]
+		// Loan cash left on the payment date, including closed loans and payments
+		// for another period. Card purchases already enter spending separately.
+		if v.Kind != "card" && v.CreatedAt <= today {
+			debtPlan += paidByDate[v.ID]
+		}
 		if v.Balance <= 0 || v.CreatedAt > today {
 			continue
 		}
@@ -384,18 +396,30 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 				}
 				cardPlannedCash += planned
 				minTotal += planned
+				debtPlan += planned
 			} else {
 				missingStatementCount++
 				if len(v.CardStatements) == 0 {
-					minTotal += v.MonthlyDue(now, principalThisMonth[v.ID])
+					due := v.MonthlyDue(now, principalThisMonth[v.ID])
+					minTotal += due
+					debtPlan += due
 				}
 			}
 			continue
 		}
-		minTotal += v.MonthlyDue(now, principalThisMonth[v.ID])
+		due := v.MonthlyDue(now, principalThisMonth[v.ID])
+		minTotal += due
+		covered := paidForPeriod[v.ID]
+		if v.RepaymentType == "interest_only" {
+			covered = interestForPeriod[v.ID]
+		}
+		debtPlan += max(0, due-covered)
 	}
 	if tool == "analyze_spending_behavior" {
-		return spendingBehaviorMCP(d, now, minTotal, focus...)
+		result := spendingBehaviorMCP(d, now, debtPlan, focus...).(map[string]any)
+		result["minimumDebtPayments"] = minTotal
+		result["monthlyDebtAllocation"] = debtPlan
+		return result
 	}
 	if tool == "get_financial_summary" {
 		var income, expense, paid, principalPaid, refunds, cardSpend float64
@@ -483,13 +507,13 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	if tool == "suggest_spending_budget" {
 		room := spendingRoom(d, now)
 		phuong := monthlyPhuongCommitment(d, now)
-		beforeGoals := room.monthBeforeGoals(d.Preferences, minTotal, phuong)
+		beforeGoals := room.monthBeforeGoals(d.Preferences, debtPlan, phuong)
 		afterGoals := beforeGoals - room.GoalPlan
 		return map[string]any{
 			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": room, "extraDebtRoom": extraDebtRoom(room, d.Preferences.Essentials > 0 || d.Preferences.PlanConfigured), "debtStrategy": d.Preferences.Strategy,
-			"essentialsAssumed":               d.Preferences.Essentials,
-			"reserveAssumed":                  d.Preferences.Reserve,
-			"minimumDebtPayments":             minTotal,
+			"essentialsAssumed":   d.Preferences.Essentials,
+			"reserveAssumed":      d.Preferences.Reserve,
+			"minimumDebtPayments": minTotal, "monthlyDebtAllocation": debtPlan,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"phuongCommitmentThisMonth":      phuong,
 			"unpaidCashPlansThroughMonthEnd": room.unpaidBills, "paidBillsThisMonth": room.PaidBills, "savingsNeededThroughMonthEnd": room.GoalPlan,

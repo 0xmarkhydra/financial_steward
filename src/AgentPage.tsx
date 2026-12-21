@@ -3,27 +3,28 @@ import { Bot, ShieldCheck, AlertTriangle, TrendingDown } from 'lucide-react';
 import type { FinanceData } from './types';
 import { financeReminders } from './debtCommand';
 import { analyzeSpending } from './spendingCoach';
-import { loansThrough, annualLabel, debtPeriod, daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
+import { loansThrough, annualLabel, daysUntil, debtOrder, forecast, localISO, money, monthStats, thisMonth } from './finance';
 type Finding={level:'high'|'medium'|'info';title:string;detail:string};
 export function analyzeFinance(data:FinanceData):Finding[]{
  data=loansThrough(data);
  const today=localISO(), month=thisMonth(), stats=monthStats(data,month);
  const active=data.debts.filter(d=>d.balance>0);
- const minimum=active.reduce((s,d)=>s+debtPeriod(data,d,month).due,0);
- const budget=Math.max(0,data.preferences.monthlyIncome-data.preferences.essentials-data.preferences.reserve);
  const findings:Finding[]=[];
  const coach=analyzeSpending(data,today);
  for(const item of coach.alerts){findings.push({level:item.level,title:item.title,detail:item.detail});}
  if(coach.configured)findings.push({level:'info',title:'Hạn mức chi linh hoạt mỗi ngày',detail:'Để bảo vệ quỹ dự phòng và nghĩa vụ trả nợ, tham khảo mức '+money(coach.dailyFlexible)+'/ngày trong '+coach.daysLeft+' ngày còn lại của tháng. Số liệu dựa trên thu chi bạn tự nhập.'});
- const free=data.preferences.monthlyIncome-data.preferences.essentials-data.preferences.reserve-minimum;
- if(data.preferences.monthlyIncome>0){findings.push({level:free<0?'high':'info',title:'Ngân sách chi tiêu linh hoạt',detail:free<0?'Ngân sách dự kiến thiếu '+money(-free)+' sau khi giữ tiền sinh hoạt, dự phòng và trả nợ tối thiểu. Không nên tăng chi tiêu tùy ý.':'Có thể phân bổ tối đa '+money(free)+' trong tháng cho các khoản không thiết yếu, trước khi trừ các khoản phát sinh khác. Đây không phải số dư tài khoản thực tế.'});}
+ if(coach.configured)findings.push({
+  level:coach.planShortfall?'high':'info',title:'Ngân sách chi tiêu linh hoạt',
+  detail:coach.planShortfall?'Kế hoạch tháng này thiếu '+money(coach.planShortfall)+'. Kiểm tra các khoản đến hạn trước khi chi thêm.':
+    'Hạn mức cả tháng '+money(coach.flexibleCap)+'. Còn '+money(coach.freeFlexible)+' theo kế hoạch sau các khoản đã chi. Đây không phải số dư tài khoản.'
+ });
  for(const r of financeReminders(data,today)){
   if(r.debtId&&r.days!==undefined&&r.days>=0&&r.days<=3&&r.amount)
    findings.push({level:'medium',title:'Sắp đến hạn · '+r.title,detail:r.date+' · Còn '+money(r.amount)+'. '+r.detail});
  }
  if(!data.transactions.length)findings.push({level:'medium',title:'Chưa có lịch sử thu chi',detail:'Chưa thể dự báo dòng tiền thực tế. Hãy ghi lại thu nhập và chi tiêu để Agent đưa ra hạn mức chính xác hơn.'});
  if(!active.length){findings.push({level:'info',title:'Chưa có khoản nợ',detail:'Bạn có thể theo dõi chi tiêu và ngân sách; thêm khoản nợ nếu có để được cảnh báo ngày trả.'});return findings;}
- if(minimum>budget)findings.push({level:'high',title:'Thiếu ngân sách trả nợ tối thiểu',detail:'Thiếu '+money(minimum-budget)+' mỗi tháng so với mức trả tối thiểu đã khai báo. Hãy xem lại ngân sách hoặc liên hệ tổ chức cho vay để trao đổi phương án hợp lệ.'});
+ if(coach.configured && coach.minimumDebt>coach.debtBudget)findings.push({level:'high',title:'Thiếu ngân sách trả nợ tối thiểu',detail:'Thiếu '+money(coach.minimumDebt-coach.debtBudget)+' tháng này so với mức trả tối thiểu đã khai báo. Hãy xem lại ngân sách hoặc liên hệ tổ chức cho vay để trao đổi phương án hợp lệ.'});
  const due=(data.rollovers||[]).filter(r=>r.status==='planned'&&daysUntil(r.dueDate,today)<=7);
  for(const r of due){const d=data.debts.find(x=>x.id===r.debtId);findings.push({level:daysUntil(r.dueDate,today)<0?'high':'medium',title:'Đáo hạn: '+(d?.name||'Khoản vay'),detail:(daysUntil(r.dueDate,today)<0?'Đã quá hạn':'Sắp đến hạn')+' '+r.dueDate+' · '+money(r.amount)+' · phí dự kiến '+money(r.fee)+'. Cần xác minh nguồn tiền và điều khoản ngân hàng.'});}
  const repeats=new Map<string,number>();
@@ -32,9 +33,10 @@ export function analyzeFinance(data:FinanceData):Finding[]{
  if(stats.remaining<0)findings.push({level:'high',title:'Dòng tiền tháng này âm',detail:'Thu nhập trừ sinh hoạt và trả nợ đang âm '+money(-stats.remaining)+'. Tránh dùng khoản vay mới để che thiếu hụt mà không có kế hoạch trả rõ ràng.'});
  const priority=debtOrder(active,data.preferences.strategy)[0];
  if(priority)findings.push({level:'info',title:'Ưu tiên theo chiến lược đã chọn',detail:priority.name+' ('+annualLabel(priority)+', dư nợ '+money(priority.balance)+') đứng đầu danh sách theo '+(data.preferences.strategy==='avalanche'?'lãi suất cao':'dư nợ nhỏ')+'. Đây là gợi ý, không thay thế điều khoản thực tế.'});
- const projection=forecast(data.debts,data.preferences.monthlyIncome,data.preferences.essentials,data.preferences.reserve,data.preferences.strategy,data.payments);
+ if(!coach.configured)return findings;
+ const projection=forecast(data.debts,coach.debtBudget,data.preferences.strategy,data.payments);
  if(projection.reason)findings.push({level:'medium',title:'Cần kiểm tra kế hoạch trả nợ',detail:projection.reason});
- if(projection.months!==null&&projection.shortfall===0)findings.push({level:'info',title:'Mô phỏng trả hết nợ',detail:'Theo giả định lãi suất cố định và ngân sách khai báo, ước tính '+projection.months+' tháng. Kết quả không phải cam kết từ ngân hàng.'});
+ if(projection.months!==null&&projection.shortfall===0)findings.push({level:'info',title:'Mô phỏng trả hết nợ',detail:'Theo giả định lãi suất cố định và giữ nguyên ngân sách trả nợ tháng này, ước tính '+projection.months+' tháng. Kết quả không phải cam kết từ ngân hàng.'});
  return findings;
 }
 export default function AgentPage({data}:{data:FinanceData}){

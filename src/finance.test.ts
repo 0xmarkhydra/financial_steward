@@ -16,7 +16,7 @@ describe('financial accounting',()=>{
   expect(annualLabel({...loan,fixedPlan,apr:12.5})).toBe('12,5%/năm');
   const card:Debt={...loan,kind:'card',original:1000000,interestExpected:50000};
   expect(annualLabel(card)).toBe('Chưa rõ lãi suất (%/năm)');
-  expect(forecast([card],3000000,0,0,'avalanche').months).toBeNull();
+  expect(forecast([card],3000000,'avalanche').months).toBeNull();
   expect(annualLabel({...card,apr:24})).toBe('24%/năm');
  });
  it('counts a card purchase on purchase date and cash only on repayment',()=>{
@@ -69,23 +69,29 @@ describe('financial accounting',()=>{
  });
  it('forecasts interest-free payoff',()=>{
  const loan=debt('a',1200000,0,0);
- expect(forecast([loan],600000,0,0,'avalanche').months).toBeNull();
- expect(forecast([{...loan,interestFree:true}],600000,0,0,'avalanche').months).toBe(2);
+ expect(forecast([loan],600000,'avalanche').months).toBeNull();
+ expect(forecast([{...loan,interestFree:true}],600000,'avalanche').months).toBe(2);
  });
  it('keeps the agreed term and subtracts prior payments, including fees',()=>{
    const loan={...debt('Shinhan',50000000,0,2000000),
     fixedPlan:{firstDueDate:'2026-01-31',months:30,lastPayment:2000000,fees:0,estimatedAnnualRate:14.63}};
-   expect(forecast([loan],3000000,0,0,'avalanche',[],'2026-01')).toMatchObject({months:30,interest:10000000,paid:60000000});
-   expect(forecast([loan],3000000,0,0,'avalanche',[],'2026-02').reason).toContain('đối chiếu');
+   expect(forecast([loan],3000000,'avalanche',[],'2026-01')).toMatchObject({months:30,interest:10000000,paid:60000000});
+   expect(forecast([loan],3000000,'avalanche',[],'2026-02').reason).toContain('đối chiếu');
    const first={id:'first',debtId:loan.id,date:'2026-01-31',principal:1400000,interest:550000,fee:50000,note:''};
    const rest={...loan,balance:48600000,fixedPlan:{...loan.fixedPlan,fees:500000,lastPayment:1500000}};
-   expect(forecast([rest],2000000,0,0,'avalanche',[first],'2026-02')).toMatchObject({months:29,interest:8450000,paid:57500000});
-   expect(forecast([rest],1900000,0,0,'avalanche',[first],'2026-02').shortfall).toBe(100000);
+   expect(forecast([rest],2000000,'avalanche',[first],'2026-02')).toMatchObject({months:29,interest:8450000,paid:57500000});
+   expect(forecast([rest],1900000,'avalanche',[first],'2026-02').shortfall).toBe(100000);
+ });
+ it('uses only the unspent portion of the first month for another loan',()=>{
+   const other={...debt('other',1800000,0,500000),interestFree:true};
+   const paid={id:'pay',debtId:'closed',date:'2026-12-02',principal:800000,interest:80000,fee:20000,note:''};
+   expect(forecast([other],1500000,'avalanche',[paid],'2026-12').schedule[0].paid).toBe(600000);
+   expect(forecast([other],1200000,'avalanche',[paid],'2026-12').shortfall).toBe(200000);
  });
  it('reserves scheduled payments before spending extra on flexible debt',()=>{
    const plan={...debt('fixed',1000000,0,0),installments:[{date:'2026-02-28',principal:1000000,interest:10000,fee:20000}]};
    const loan={...debt('other',2000000,0,0),interestFree:true};
-   expect(forecast([plan,loan],1500000,0,0,'avalanche',[],'2026-01')).toMatchObject({months:3,interest:10000,paid:3030000});
+   expect(forecast([plan,loan],1500000,'avalanche',[],'2026-01')).toMatchObject({months:3,interest:10000,paid:3030000});
  });
  it('restores a renewed loan and charges only open periods, even when prepaid',()=>{
    const priorPaid={principal:1000000,interest:120000,fee:30000};
@@ -97,14 +103,14 @@ describe('financial accounting',()=>{
    const backup={format:'financial-steward-finance',version:2,finance};
    const restored=parseData(backup,EMPTY_DATA);
    expect(restored.debts[0].fixedPlan?.priorPaid).toEqual(priorPaid);
-   expect(forecast(restored.debts,1100000,0,0,'avalanche',restored.payments,'2026-03'))
+   expect(forecast(restored.debts,1100000,'avalanche',restored.payments,'2026-03'))
      .toMatchObject({months:1,interest:90000,paid:1100000});
-   expect(forecast([loan],1100000,0,0,'avalanche',[early],'2026-03').reason).toContain('đối chiếu');
+   expect(forecast([loan],1100000,'avalanche',[early],'2026-03').reason).toContain('đối chiếu');
    for(const key of ['principal','interest','fee'] as const){
      expect(()=>parseData({...backup,finance:{...finance,payments:[{...old,[key]:old[key]+1},early]}},EMPTY_DATA)).toThrow('lịch cũ');
    }
  });
- it('reports a minimum payment shortfall',()=>{expect(forecast([debt('a',1200000,0,1000000)],400000,0,0,'avalanche').shortfall).toBe(600000)});
+ it('reports a minimum payment shortfall',()=>{expect(forecast([debt('a',1200000,0,1000000)],400000,'avalanche').shortfall).toBe(600000)});
  it('handles month-end due date correctly',()=>{expect(dueDate(debt('a',10000,0),'2026-02-20')).toBe('2026-02-28');expect(daysUntil('2026-03-01','2026-02-28')).toBe(1)});
  it('rejects malformed backup and invalid debt references',()=>{
  expect(()=>parseData({version:2})).toThrow();
@@ -122,6 +128,20 @@ describe('agent and rollover business cases',()=>{
   expect(warnings).toContain('Thiếu ngân sách trả nợ tối thiểu');
   expect(warnings.some(x=>x.includes('Đáo hạn'))).toBe(true);
   expect(warnings).toContain('Ngân sách chi tiêu linh hoạt');
+ });
+ it('does not promise a payoff when bills and a goal leave less than the minimum',()=>{
+  const today=localISO();
+  const data:FinanceData={...structuredClone(EMPTY_DATA),
+   debts:[debt('card',5000000,24,3000000)],
+   preferences:{monthlyIncome:10000000,essentials:3000000,reserve:1000000,strategy:'avalanche'},
+   cashPlans:[{id:'rent',title:'Rent',direction:'out',status:'planned',dueDate:today,amount:2000000,note:''}],
+   savingsGoals:[{id:'school',name:'School',target:2000000,saved:0,dueDate:today}]
+  };
+  const findings=analyzeFinance(data);
+  expect(findings.find(x=>x.title==='Ngân sách chi tiêu linh hoạt')?.detail).toContain('thiếu 1.000.000 ₫');
+  expect(findings.some(x=>x.title==='Mô phỏng trả hết nợ')).toBe(false);
+  data.savingsGoals=[];
+  expect(analyzeFinance(data).find(x=>x.title==='Ngân sách chi tiêu linh hoạt')?.detail).toContain('Còn 1.000.000 ₫');
  });
  it('validates a rollover debt reference',()=>{
   const record={id:'rollover',debtId:'missing',kind:'card',dueDate:'2026-10-10',amount:100000,fee:0,funding:'own',status:'planned',completedAt:'',note:''};

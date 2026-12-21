@@ -15,7 +15,7 @@ export default function SpendingCoachPage({data,onRecord,onSettings,onApplyBudge
   return <>
     <div className="page-heading"><div><div className="eyebrow">CHI TIÊU THÔNG MINH · SỔ TAY HÀNH VI</div><h1>Quản gia hiểu cách bạn chi tiêu</h1><p>Ghi chép cả <strong>lý do chi tiền</strong> để phát hiện thói quen và lựa chọn mức chi phù hợp, không chỉ thống kê giao dịch.</p></div><button className="btn primary" type="button" onClick={onRecord}><Plus size={17}/> Ghi khoản chi</button></div>
     <section className="spending-metrics">
-      <div className="panel spending-metric"><span>Hạn mức linh hoạt đề xuất / tháng</span><strong>{advice.configured?money(advice.flexibleCap):'Chưa đủ dữ liệu'}</strong><small>Đã trừ dự phòng, sinh hoạt, nợ, phường và hóa đơn đến hạn</small></div>
+      <div className="panel spending-metric"><span>Hạn mức linh hoạt đề xuất / tháng</span><strong>{advice.configured?money(advice.flexibleCap):'Chưa đủ dữ liệu'}</strong><small>Đã trừ dự phòng, sinh hoạt, nợ, phường, hóa đơn và phần góp mục tiêu</small></div>
       <div className="panel spending-metric"><span>Chi linh hoạt còn lại</span><strong>{advice.configured?money(advice.freeFlexible):'—'}</strong><small>Đã trừ chi linh hoạt, khoản chưa phân loại và phần chi thiết yếu vượt kế hoạch</small></div>
       <div className="panel spending-metric"><span>Mức chi tham khảo mỗi ngày</span><strong>{advice.configured?money(advice.dailyFlexible):'—'}</strong><small>Chia số tiền còn lại cho {advice.daysLeft} ngày kể cả hôm nay; không phải số dư ngân hàng</small></div>
     </section>

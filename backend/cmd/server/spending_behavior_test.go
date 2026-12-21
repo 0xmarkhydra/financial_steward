@@ -1694,3 +1694,29 @@ func TestAdviceReservesGoalsAndExcludesSettledBills(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 }
+
+func TestLoanBudgetUsesCashDateAndOpenPeriod(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	for _, tc := range []struct {
+		date, period             string
+		balance, principal, want float64
+	}{
+		{"2026-12-02", "", 0, 3e6, 3.1e6},
+		{"2026-12-02", "", 6e6, 4e5, 1e6},
+		{"2026-12-02", "", 6e6, 2e6, 2.1e6},
+		{"2026-12-02", "2026-11", 6e6, 9e5, 2e6},
+		{"2026-11-30", "2026-12", 6e6, 9e5, 0},
+		{"2026-12-20", "", 0, 3e6, 1e6},
+	} {
+		d := finance.Empty()
+		d.Preferences.MonthlyIncome = 10e6
+		d.Debts = []finance.Debt{{ID: "loan", Kind: "bank", Balance: tc.balance, Minimum: 1e6, DueDay: 25, CreatedAt: "2026-11-01"}}
+		d.Payments = []finance.Payment{{DebtID: "loan", Date: tc.date, Period: tc.period, Principal: tc.principal, Interest: 8e4, Fee: 2e4}}
+		for _, tool := range []string{"suggest_spending_budget", "analyze_spending_behavior"} {
+			r := mcpFinanceOutputAt(d, tool, now).(map[string]any)
+			if r["monthlyDebtAllocation"] != tc.want || (tool == "suggest_spending_budget" && r["discretionaryMonthlyBudget"] != 10e6-tc.want) {
+				t.Fatalf("%s %+v: %v", tool, tc, r["monthlyDebtAllocation"])
+			}
+		}
+	}
+}

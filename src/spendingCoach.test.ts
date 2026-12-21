@@ -41,6 +41,16 @@ describe('financial spending coach',()=>{
   expect(v.categoryGuidance[0].suggestedLimit).toBe(1000000);
   expect(v.currentFlexibleOrUnclassified).toBe(0);
  });
+ it('keeps a closed loan in the payment month without counting the next card statement',()=>{
+  const d=scenario();
+  d.debts[0].balance=0;
+  d.payments=[{id:'paid',debtId:'loan',date:'2026-10-05',period:'2026-09',principal:3000000,interest:80000,fee:20000,note:''}];
+  d.debts.push({...d.debts[0],id:'card',kind:'card',balance:5000000,cardStatements:[
+   {period:'2026-10',dueDate:'2026-10-25',statementBalance:5000000,minimumDue:500000,method:'rollover',rolloverFee:100000}
+  ]});
+  expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(6800000);
+  expect(analyzeSpending(d,'2026-11-01').flexibleCap).toBe(10000000);
+ });
  it('keeps prior refunds out of current room and caps suggestions at observed spending',()=>{
   const d=scenario();
   const old=tx('old',2000000,'2026-09-01');

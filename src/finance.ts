@@ -38,7 +38,7 @@ export function priorMatches(d:Debt,history:FinanceData['payments']){
   const closed=history.filter(p=>closedPeriod(d,p));
   return (['principal','interest','fee'] as const).every(k=>total(closed.map(p=>p[k]))===prior[k]);
 }
-export function debtPeriod(data:FinanceData,d:Debt,month:string){
+export function debtPeriod(data:Pick<FinanceData,'payments'>,d:Debt,month:string){
   const payments=data.payments.filter(p=>p.debtId===d.id&&(p.period||monthKey(p.date))===month);
   const interest=total(payments.map(p=>p.interest));
   const principal=total(payments.map(p=>p.principal));
@@ -125,9 +125,8 @@ export function annualLabel(d:Debt){
 }
 export function debtOrder(debts:Debt[],strategy:Strategy):Debt[] { return [...debts].filter(d=>d.balance>0).sort((a,b)=>strategy==='avalanche' ? ((annualRate(b)??0)-(annualRate(a)??0))||(a.balance-b.balance) : (a.balance-b.balance)||(b.apr-a.apr)); }
 export interface Forecast { months: number|null; interest: number; paid: number; schedule: {month:number; remaining:number; paid:number}[]; shortfall: number; reason?:string; }
-export function forecast(debts:Debt[], income:number, essentials:number, reserve:number, strategy:Strategy, payments:FinanceData['payments']=[], start=thisMonth()):Forecast {
+export function forecast(debts:Debt[], budget:number, strategy:Strategy, payments:FinanceData['payments']=[], start=thisMonth()):Forecast {
   const active=debtOrder(debts,strategy);
-  const budget=Math.max(0,income-essentials-reserve);
   const flexible=active.filter(d=>!d.fixedPlan&&!d.installments?.length);
   const minimum=total(flexible.map(d=>d.repaymentType==='interest_only'?d.minimum:Math.min(d.minimum,d.balance)));
   const fixed=new Map<string,number>();
@@ -161,25 +160,33 @@ export function forecast(debts:Debt[], income:number, essentials:number, reserve
       fixed.set(month,(fixed.get(month)||0)+amount);
     }
   }
+  const cashUsed=total(payments.filter(p=>monthKey(p.date)===start).map(p=>p.principal+p.interest+p.fee));
+  const firstPeriod=new Map(flexible.map(d=>[d.id,debtPeriod({payments},d,start)]));
   const balances=new Map(flexible.map(d=>[d.id,d.balance]));
   const schedule:Forecast['schedule']=[];
   for(let month=1;month<=600;month++) {
     const period=addMonths(start,month-1);
+    const available=month===1?Math.max(0,budget-cashUsed):budget;
     let periodPaid=fixed.get(period)||0;
     committed-=periodPaid;
     let required=periodPaid;
+    const minimums=new Map<string,number>();
     for(const d of flexible){
       const bal=balances.get(d.id)||0;
       if(bal<=0)continue;
-      const cost=d.repaymentType==='interest_only'?d.minimum:d.interestExpected||bal*d.apr/1200;
+      const prior=month===1?firstPeriod.get(d.id):undefined;
+      const expected=d.repaymentType==='interest_only'?d.minimum:d.interestExpected||bal*d.apr/1200;
+      const cost=Math.max(0,expected-(prior?.interest??0));
       balances.set(d.id,bal+cost);
       interest+=cost;
-      required+=Math.min(bal+cost,d.minimum);
+      const due=Math.min(bal+cost,Math.max(0,d.minimum-(prior?.paid??0)));
+      minimums.set(d.id,due);
+      required+=due;
     }
-    if(required>budget)return unavailable('Tháng '+period+' vượt ngân sách trả nợ.',required);
+    if(required>available)return unavailable('Tháng '+period+' vượt ngân sách trả nợ.',required+budget-available);
     for(const minimumOnly of [true,false])for(const d of flexible){
       const bal=balances.get(d.id)||0;
-      const installment=Math.min(bal,minimumOnly?d.minimum:budget-periodPaid);
+      const installment=Math.min(bal,minimumOnly?minimums.get(d.id)??0:available-periodPaid);
       balances.set(d.id,bal-installment);
       periodPaid+=installment;
     }

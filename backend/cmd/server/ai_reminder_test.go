@@ -1442,7 +1442,7 @@ func TestDueChatFollowup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ ask, answer, status, want string }{
-		{"Hôm nay tôi đã chi những gì", "Chưa", "unpaid", "chưa ghi thanh toán"},
+		{"Hôm nay tôi đã có những khoản chi", "Chưa", "unpaid", "chưa ghi thanh toán"},
 		{"Hôm nay chi bao nhiêu?", "Trả rồi", "paid", "bao nhiêu"},
 		{"Hôm nay tôi đã chi những gì", "Trả một phần", "partial", "một phần"},
 	} {

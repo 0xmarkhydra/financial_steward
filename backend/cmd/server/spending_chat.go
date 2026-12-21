@@ -50,7 +50,7 @@ func morningTarget(checkIn, text string, prior *financeCard, now time.Time) (flo
 var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tuần trước": "last_week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
 var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
-var todayItems = regexp.MustCompile(`(?:^| )hôm nay (?:tôi |mình )?(?:đã )?(?:chi|tiêu|xài|thi được|chi được) (?:những )?gì(?: rồi)?$`)
+var todayItems = regexp.MustCompile(`(?:^| )hôm nay (?:tôi |mình )?(?:đã )?(?:(?:chi|tiêu|xài|thi được|chi được) (?:những )?gì|(?:có )?(?:những|các) khoản chi(?: tiêu)?(?: nào| gì)?)(?: rồi)?$`)
 
 var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước)$`)
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
@@ -444,7 +444,6 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		}
 		defer rows.Close()
 		var n int
-		var lines []string
 		for rows.Next() {
 			var category string
 			var value int64
@@ -457,15 +456,14 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 				category = "Hoàn " + category
 				value = -value
 			}
-			lines = append(lines, category+" · "+vnd(float64(value)))
+			card.Rows = append(card.Rows, cardRow{Label: category, Amount: float64(value)})
 		}
 		if err = rows.Err(); err != nil {
 			return "", nil, err
 		}
-		if n > len(lines) {
-			lines = append(lines, fmt.Sprintf("Còn %d khoản khác.", n-len(lines)))
+		if n > len(card.Rows) {
+			card.Detail = fmt.Sprintf("Còn %d khoản khác.", n-len(card.Rows))
 		}
-		card.Detail = strings.Join(lines, "\n")
 		return reportReply(*card).Message, card, nil
 	}
 	if c.op == "query" {
@@ -506,6 +504,9 @@ func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg strin
 	for _, row := range paymentSchedule(d, local, true) {
 		if row.Date == today && outflowLabels[row.Kind] != "" && row.Amount > 0 {
 			due = append(due, row.Name+" · "+vnd(row.Amount))
+			if len(due) <= 5 {
+				card.DueToday = append(card.DueToday, cardRow{Label: row.Name, Amount: row.Amount})
+			}
 		}
 	}
 	if len(due) == 0 {

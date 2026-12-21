@@ -13,6 +13,8 @@ import (
 
 func TestSpendCommand(t *testing.T) {
 	for text, want := range map[string]spendCommand{
+		"Hôm nay tôi đã có những khoản chi":                             {"items", "day", "", 0},
+		"Hôm nay có những khoản chi nào?":                               {"items", "day", "", 0},
 		"Lại là hôm nay tôi đã chi những gì":                            {"items", "day", "", 0},
 		"Sao mà phức tạp thế nhở thế hôm nay tôi thi được những gì rồi": {"items", "day", "", 0},
 		"Ngân sách ăn uống tháng này còn bao nhiêu?":                    {"budgets", "month", "ăn uống", 0},
@@ -311,7 +313,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 			t.Fatal(err)
 		}
 		msg, card, err := a.spendReply(ctx, owner, items, now)
-		if err != nil || !strings.Contains(msg, "phí đáo thẻ") || strings.Count(msg, "670.000") != 1 {
+		if err != nil || len(card.Rows) == 0 || card.Rows[0].Amount != 670000 || !strings.Contains(msg, "phí đáo thẻ") || strings.Count(msg, "670.000") != 1 {
 			t.Fatal(before, msg, card, err)
 		}
 	}
@@ -364,7 +366,7 @@ func TestTodaySeparatesPendingDebt(t *testing.T) {
 	paid := float64(670000)
 	card := financeCard{Amount: &paid, Detail: "Phí đáo thẻ"}
 	msg := includeDueToday(d, now, &card, "Đã chi 670.000")
-	if !strings.Contains(msg, "FE Credit · 1.900.000") || !strings.Contains(card.Detail, "chưa tính vào chi") || paid != 670000 {
+	if len(card.DueToday) != 1 || card.DueToday[0].Amount != 1900000 || !strings.Contains(msg, "FE Credit · 1.900.000") || !strings.Contains(card.Detail, "chưa tính vào chi") || paid != 670000 {
 		t.Fatal(msg)
 	}
 	question := card.Detail[strings.LastIndex(card.Detail, "\n")+1:]

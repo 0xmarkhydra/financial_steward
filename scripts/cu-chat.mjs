@@ -290,6 +290,13 @@ async function run(id, owner, provider, login) {
       assert(result && !result.isError,'MCP spending budget unavailable');
       assert.partialDeepStrictEqual(JSON.parse(result.content[0].text),t.monthlyBudgetCheck);
     }
+    if (t.checkDailyMCP) {
+      const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'analyze_spending_behavior',arguments:{}}});
+      assert(result && !result.isError,'MCP daily estimate unavailable');
+      const analysis = JSON.parse(result.content[0].text);
+      assert.equal(analysis.recommendedDailyLimit,t.dailyRoom == null ? null : Math.floor(t.dailyRoom/analysis.daysLeft));
+    }
     if (t.purchaseCheck) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',

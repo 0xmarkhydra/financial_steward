@@ -359,7 +359,9 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 		return aiProposal{Message: dailyIncomePrompt}
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
-	if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
+	if recommended := r["recommendedDailyLimit"].(*float64); recommended != nil {
+		daily = recommended
+	} else if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 		daily = full
 	}
 	if bills := r["unpaidCashPlansThroughMonthEnd"].(float64); bills > 0 {
@@ -1458,6 +1460,17 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			fullFlexible = &full
 		}
 	}
+	// A zero-income month can use existing cash, never an expected deposit.
+	// Do not present an unconfigured living allowance as zero.
+	var recommendedDaily *float64
+	if knownLiving && flexible != nil {
+		available := *flexible
+		if fullFlexible != nil {
+			available = *fullFlexible
+		}
+		n := math.Floor(available / float64(daysLeft))
+		recommendedDaily = &n
+	}
 	source := "completedMonths"
 	sampleMonths := len(historyCount)
 	if len(historySum) == 0 {
@@ -1618,8 +1631,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	return map[string]any{
 		"repeatedFlexible30d":               cuts[:min(3, len(cuts))],
 		"dailyLimitAfterStatementsAndGoals": fullDaily,
-		"purchaseAdvice":                    purchase,
-		"nextMonthEstimatedIncluded":        room.EarlyEstimated, "estimatedIncluded": room.Estimated,
+		"recommendedDailyLimit":             recommendedDaily, "configuredEssentials": knownLiving,
+		"purchaseAdvice":             purchase,
+		"nextMonthEstimatedIncluded": room.EarlyEstimated, "estimatedIncluded": room.Estimated,
 		"nextMonthDueWithinWeek": room.EarlyDue, "nextMonthPaymentQuestion": room.EarlyQuestion,
 		"noIncomeScenario":      noIncome,
 		"categoryLimitOverlaps": overlaps, "categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),

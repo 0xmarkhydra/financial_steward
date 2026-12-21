@@ -1,4 +1,12 @@
 {
+  "recommendedDailyReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":2000000,"reserve":1000000},"cashPlans":[{"id":"pay","title":"Lương","amount":20000000,"direction":"in","dueDate":"{today}","status":"planned"}],"debts":[
+      {"id":"card","name":"Thẻ xanh","kind":"card","createdAt":"{month-1}-01","original":5000000,"balance":5000000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]}
+    ]},"q":"Hôm nay mình nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"checkDailyMCP":true,"dailyRoom":1000000,"match":["không có thu nhập","Trả thêm để hết sao kê"],"noWrite":true,"reopen":true}
+  ],
+  "unknownLivingReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"monthlyIncome":12000000}},"q":"Hôm nay mình nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"checkDailyMCP":true,"match":["chưa phải mức chi an toàn","sinh hoạt thiết yếu"],"noWrite":true}
+  ],
   "statementTrialReads": [
     {"fresh":true,"seed":{"debts":[
       {"id":"card","name":"Thẻ xanh","kind":"card","createdAt":"{month-1}-01","original":5000000,"balance":4500000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]}

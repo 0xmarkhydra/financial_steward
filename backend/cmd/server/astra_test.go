@@ -49,8 +49,8 @@ func TestAstraFallback(t *testing.T) {
 
 func TestAstraLive(t *testing.T) {
 	key := os.Getenv("CU_ASTRA_TEST_KEY")
-	if key == "" {
-		t.Skip("requires isolated live key")
+	if mode := os.Getenv("STEWARD_LIVE_AI"); key == "" || (mode != "astra" && mode != "1") {
+		t.Skip("requires explicit live mode and isolated key")
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	emit := func(string) error { return nil }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -811,6 +812,38 @@ func TestReminderAPI(t *testing.T) {
 	})
 }
 
+func astraOnlyConfig(key string) []string {
+	return []string{"OPENAI_API_KEY=" + key, "OPENAI_MODEL=gpt-6.3-astra",
+		"OPENAI_BASE_URL=" + strings.TrimSuffix(astraEndpoint, "/chat/completions"),
+		"OPENAI_API_MODE=chat_completions", "AI_PROVIDER_LABEL=CodeLocal: GPT-6.3 Astra (APIShop)"}
+}
+
+func TestAstraOnlyRouting(t *testing.T) {
+	t.Setenv("AI_REMINDERS_ENABLED", "1")
+	t.Setenv("APISHOP_API_KEY", "")
+	for _, pair := range astraOnlyConfig("isolated") {
+		k, v, _ := strings.Cut(pair, "=")
+		t.Setenv(k, v)
+	}
+	var a server
+	a.configureAI()
+	if a.aiEndpoint != astraEndpoint || a.aiProvider() == "" || a.aiKey != "isolated" || a.aiModel != "gpt-6.3-astra" || a.astraKey != "" {
+		t.Fatal("expected a single Astra provider")
+	}
+	calls := 0
+	a.aiClient.Transport = testRoundTrip(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.String() != astraEndpoint || req.Header.Get("Authorization") != "Bearer isolated" {
+			t.Fatal("unexpected provider")
+		}
+		return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
+	})
+	_, err := a.converse(context.Background(), []aiMessage{{"user", "Lập ngân sách giúp tôi"}}, nil, "", nil, "", "agent")
+	if calls != 1 || err != errAstraUnavailable {
+		t.Fatalf("unexpected fallback: %d calls, %v", calls, err)
+	}
+}
+
 // Run the agent against the real router and a disposable, socket-only database.
 func TestAgentChatAPI(t *testing.T) {
 	cases := strings.Fields(os.Getenv("CU_TEST_CASES"))
@@ -823,7 +856,15 @@ func TestAgentChatAPI(t *testing.T) {
 		}
 	}
 	cfg := []string{"AI_REMINDERS_ENABLED=1"}
-	if os.Getenv("STEWARD_LIVE_AI") == "1" {
+	switch os.Getenv("STEWARD_LIVE_AI") {
+	case "astra":
+		key := strings.TrimSpace(os.Getenv("CU_ASTRA_TEST_KEY"))
+		if key == "" {
+			t.Fatal("Astra-only runs require CU_ASTRA_TEST_KEY")
+		}
+		cfg = append(cfg, astraOnlyConfig(key)...)
+		t.Log("Astra only; no fallback")
+	case "1":
 		if os.Getenv("CU_TEST_API_KEY") == "" || os.Getenv("CU_TEST_MODEL") == "" {
 			t.Fatal("live runs require CU_TEST_API_KEY and CU_TEST_MODEL")
 		}
@@ -832,9 +873,11 @@ func TestAgentChatAPI(t *testing.T) {
 		}
 		cfg = append(cfg, "OPENAI_API_KEY="+os.Getenv("CU_TEST_API_KEY"), "OPENAI_MODEL="+os.Getenv("CU_TEST_MODEL"),
 			"OPENAI_BASE_URL="+os.Getenv("CU_TEST_BASE_URL"), "OPENAI_API_MODE="+os.Getenv("CU_TEST_API_MODE"))
-	} else {
+	case "", "0":
 		cfg = append(cfg, "OPENAI_API_MODE=chat_completions", "OPENAI_API_KEY=offline", "OPENAI_MODEL=offline", "OPENAI_BASE_URL=https://127.0.0.1:1", "AI_PROVIDER_LABEL=Local test")
 		cases = append([]string{"--reads"}, cases...)
+	default:
+		t.Fatal("STEWARD_LIVE_AI must be 0, 1 or astra")
 	}
 	base, _ := isolatedServer(t, cfg...)
 	cmd := exec.Command("node", append([]string{"../../../scripts/cu-chat.mjs", base}, cases...)...)

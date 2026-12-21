@@ -300,6 +300,16 @@ REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="monthGapReads monthPlanReads billC
 
 Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL` qua môi trường, tùy chọn `CU_TEST_BASE_URL` và `CU_TEST_API_MODE` (mặc định OpenAI Responses). Đặt `STEWARD_LIVE_AI=1` và chọn tên ca như `expense missing`. Chỉ dùng ngân sách thử nghiệm. Lượt gọi thực tế có phí.
 
+### Chỉ đo Astra
+
+Cấp riêng `CU_ASTRA_TEST_KEY` qua môi trường. Chạy với tài khoản tạm, API và PostgreSQL cục bộ. Chỉ gửi dữ liệu giả lập của kịch bản tới APIShop; có phí. Không cần khóa thứ hai. Không dùng mô hình dự phòng khi Astra lỗi.
+
+```sh
+STEWARD_LIVE_AI=astra REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="purchaseDialogue suggestedExpense suggestedBudget" go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v
+```
+
+Kiểm tra riêng công cụ và thị giác bằng `STEWARD_LIVE_AI=astra go -C backend test ./cmd/server -run '^TestAstraLive$' -count=1 -v`. Chỉ đặt khóa không kích hoạt thử thật. `TestAstraOnlyRouting` dùng phản hồi 429 mô phỏng để kiểm tra không chuyển nhà cung cấp; không tính là đánh giá chất lượng mô hình.
+
 ### Gợi ý theo lượt
 
 Ứng dụng gửi `recommendations: true` cùng `provider` và quyền chia sẻ trong `POST /api/v1/ai/chat`. Đọc `proposal.suggestions` (tối đa 3 chuỗi, mỗi chuỗi tối đa 48 ký tự) ở gói cuối, hoặc `suggestions` của tin trợ lý khi mở lại. `suggestionTones` ánh xạ từng gợi ý sang nhãn AI chọn: positive, caution, plan hoặc detail. Thiếu nhãn thì dùng biểu tượng chung. Không tự ghép câu trả lời khi thiếu gợi ý. Không nối vào Markdown, không dùng làm lệnh. Chạm để soạn; chỉ hiển thị gợi ý đi kèm giao dịch khi đã lưu. Các thao tác có xác nhận và nút Khác do ứng dụng quản lý.

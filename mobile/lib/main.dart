@@ -2835,12 +2835,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           gap(8),
                           text,
                         ],
-                      ) : photo ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(LucideIcons.image, size: 18, color: chatInk,
-                          semanticLabel: tr('Ảnh', 'Photo', '图片', 'Фото')),
-                        const SizedBox(width: 8),
-                        Flexible(child: text),
-                      ]) : text,
+                      ) : photo ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(LucideIcons.image, size: 16, color: chatInk),
+                            const SizedBox(width: 6),
+                            Flexible(child: Text(tr(
+                              'Ảnh không khả dụng trong cuộc trò chuyện này',
+                              'Photo unavailable in this conversation',
+                              '此对话中的图片不可用',
+                              'Фото недоступно в этом диалоге',
+                            ), style: style.copyWith(fontSize: 12))),
+                          ]),
+                          gap(6),
+                          text,
+                        ],
+                      ) : text,
                     ),
                   ),
                 )

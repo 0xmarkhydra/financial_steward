@@ -56,6 +56,29 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('Ảnh chat không còn trong bộ nhớ được báo rõ', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      home.chat.add('Bạn · [Ảnh] Xem giúp tôi');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh không khả dụng trong cuộc trò chuyện này'), findsOneWidget);
+    expect(find.text('Xem giúp tôi'), findsOneWidget);
+
+    home.update(() {
+      home.sentPhotos[home.chat.length - 1] = [base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')];
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh không khả dụng trong cuộc trò chuyện này'), findsNothing);
+    expect(find.byType(Image), findsWidgets);
+  });
+
   test('Category icons prefer the leaf, then the parent', () {
     expect(categorySymbol('Công việc > Công cụ AI'), LucideIcons.bot);
     expect(categorySymbol('Người yêu > Học Phí'), LucideIcons.graduationCap);

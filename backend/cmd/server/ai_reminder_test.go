@@ -174,6 +174,17 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	if out.Code != 422 || calls != 0 {
 		t.Fatal(out.Code, calls)
 	}
+	a.production = true
+	req = httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Cu-Evaluation", "1")
+	out = httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	var reservations int
+	if err := db.QueryRow("SELECT count(*) FROM ai_global_quota").Scan(&reservations); err != nil || reservations != 0 || out.Code != 403 || calls != 0 {
+		t.Fatal(err, reservations, out.Code, calls)
+	}
+	a.production = false
 	for i := -1; i <= dailyAIRequests; i++ {
 		req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
 		req.Header.Set("Authorization", "Bearer "+token)

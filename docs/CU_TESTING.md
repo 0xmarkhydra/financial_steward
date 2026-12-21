@@ -8,11 +8,11 @@ Trong `--interactive`, gõ từng lệnh trên dòng riêng:
 
 Hai lệnh kiểm tra không gửi tin nhắn, không tính lượt AI. Chỉ tính câu trả lời có `modelUsed:true` khi đánh giá mô hình.
 
-Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Ưu tiên môi trường thử nghiệm.
+Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Chỉ chạy mô hình trên máy chủ thử nghiệm có cơ sở dữ liệu và ngân sách riêng. Máy chủ người dùng chỉ cho kiểm thử không gọi mô hình: `--reads` hoặc `--interactive --no-model`.
 
 ```sh
 node scripts/cu-chat.mjs --list
-API=https://api-quan-gia.codelocal.cloud
+API=http://localhost:8080
 # Agent tương tác từng lượt, nhận công cụ và nội dung ngay khi có
 node scripts/cu-chat.mjs "$API" --interactive
 # Kiểm thử hội thoại thích ứng trên API, không gọi mô hình
@@ -76,7 +76,7 @@ Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh d�
 node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-eval.jsonl 12
 ```
 
-CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm. Lỗi chuẩn bị tài khoản ghi ở `stage:account`, không tính là AI trả lời sai. Nếu xóa tài khoản lỗi, đợt chạy dừng trước khi tạo tài khoản tiếp theo.
+Trên môi trường thử nghiệm, CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm. Lỗi chuẩn bị tài khoản ghi ở `stage:account`, không tính là AI trả lời sai. Nếu xóa tài khoản lỗi, đợt chạy dừng trước khi tạo tài khoản tiếp theo.
 
 Để agent tự chạy **một đợt** sau thời điểm `waitingUntil` do API trả về, thêm `--wait` sau số câu. Ví dụ:
 

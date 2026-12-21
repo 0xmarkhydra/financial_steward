@@ -905,6 +905,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "suggest_spending_budget"
 		}
 	} else {
+		if evaluation && a.production && !input.NoModel {
+			fail(w, http.StatusForbidden, "Kiểm thử AI chỉ chạy trên máy chủ thử nghiệm. Hãy dùng chế độ không gọi mô hình.")
+			return
+		}
 		if input.NoModel {
 			fail(w, 422, "Câu này cần mô hình AI.")
 			return

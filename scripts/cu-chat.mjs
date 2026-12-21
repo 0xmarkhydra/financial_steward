@@ -77,6 +77,11 @@ if (!origin || origin === '--list') {
 }
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
+const noModel = reads || interactive && ids[1]==='--no-model';
+if (!noModel && api.hostname==='api-quan-gia.codelocal.cloud') {
+  console.error('Máy chủ dùng chung: chỉ dùng --reads hoặc --interactive --no-model. Chạy mô hình trên API thử nghiệm riêng.');
+  process.exit(1);
+}
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 let selected = ask ? names : reads ? (readInput ? names : ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
 if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id].every(t=>!t.requireModel && (t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
@@ -168,7 +173,6 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   return {...result,streamed,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
-const noModel = reads || interactive && ids[1]==='--no-model';
 let requested = 0;
 async function* dialogue(inspect) {
   const input = createInterface({input:process.stdin,terminal:false});

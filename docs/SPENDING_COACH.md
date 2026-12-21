@@ -266,3 +266,8 @@ Khi hụt ngân sách tháng, Cú tính thử giảm phần góp mục tiêu t�
 **Mức tự chọn buổi sáng:** trừ chi ròng hôm nay khỏi mức người dùng chọn; tiền hoàn vượt chi không tăng trần. Nếu sổ cùng phiên bản và có recommendedDailyLimit, hiển thị mức thấp hơn giữa phần tự chọn còn lại và trần linh hoạt theo kế hoạch. Không trừ khoản đã chi thêm lần nữa. Khi chưa đủ dữ liệu chỉ nêu phần tự chọn, không xác nhận khả năng chi. Không thay đổi nhắc chi tiêu. Kiểm tra --reads morningPlanReads morningReads.
 
 **Đối chiếu cuối ngày:** Khi có mức thử dương trong chat hôm nay và số dư đầu kỳ, app đọc state?view=daily-check-in kèm owner. Chỉ dùng limit nếu ngày và phiên bản sổ khớp, lấy mức nhỏ hơn giữa trần linh hoạt và phần tự chọn còn lại. Nếu thiếu dữ liệu hoặc ngoại tuyến thì không hứa còn tiền chi thêm. Không gọi mô hình. Kiểm tra --reads recommendedDailyReads unknownLivingReads.
+
+
+## Khả năng góp thực tế
+
+Mức góp đều để kịp hạn khác số có thể dành ngay. Nếu có số dư nhưng chưa khai sinh hoạt, Cú hỏi tổng sinh hoạt cả tháng ngoài lịch trả. Khi người dùng trả lời, chỉ tính thử và giữ phương án góp vừa nêu. Kiểm tra `goalLivingReads` qua cả lần mở lại trò chuyện. Nếu sổ thay đổi, cần tính lại. Lịch hoàn tất có liên kết giao dịch không tồn tại, sai chiều, trỏ vào khoản hoàn hoặc dùng chung một giao dịch sẽ chặn tư vấn cho đến khi đối chiếu. Sổ cũ chưa có liên kết vẫn đọc được.

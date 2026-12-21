@@ -696,6 +696,38 @@ func (r *cashRoom) includePending(row mcpDeadline, today string) {
 	}
 }
 
+const billLinkQuestion = "Lịch thu chi đã hoàn tất có giao dịch bị thiếu, trùng hoặc sai chiều. Bạn kiểm tra lại giao dịch đã thu hoặc trả giúp Cú nhé."
+
+func billLinksMatch(d finance.Data) bool {
+	// Older plans can lack a link. Actual settlements may differ from estimates.
+	expected := map[string]string{}
+	for _, p := range d.CashPlans {
+		id := p.LinkedTransactionID
+		if id == "" || p.Status != "completed" {
+			continue
+		}
+		if expected[id] != "" {
+			return false
+		}
+		expected[id] = "expense"
+		if p.Direction == "in" {
+			expected[id] = "income"
+		}
+	}
+	if len(expected) == 0 {
+		return true
+	}
+	for _, tx := range d.Transactions {
+		if want, linked := expected[tx.ID]; linked {
+			if tx.Type != want || tx.RefundOf != "" {
+				return false
+			}
+			delete(expected, tx.ID)
+		}
+	}
+	return len(expected) == 0
+}
+
 func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadline) {
 	first := today[:7] + "-01"
 	for _, p := range d.CashPlans {
@@ -705,6 +737,9 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 			r.Due += p.Amount
 			r.includePending(mcpDeadline{Name: p.Title, Date: p.DueDate, Amount: p.Amount}, today)
 		}
+	}
+	if r.question == "" && !billLinksMatch(d) {
+		r.question = billLinkQuestion
 	}
 	if r.question == "" {
 		r.question = checkPaymentMarkers(rows)

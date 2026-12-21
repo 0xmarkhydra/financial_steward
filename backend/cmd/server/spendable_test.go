@@ -1030,3 +1030,40 @@ func TestStatementReviewProtectsOtherCards(t *testing.T) {
 		t.Fatal("ambiguous card")
 	}
 }
+
+func TestBillLinksBeforeAdvice(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 12e6
+	d.Preferences.Essentials = 2e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 10e6}
+	d.Transactions = []finance.Transaction{
+		{ID: "paid", Type: "expense", Date: "2026-12-21", Amount: 1e6},
+		{ID: "refund", Type: "income", Date: "2026-12-22", Amount: 2e5, RefundOf: "paid"},
+	}
+	paid := finance.CashPlan{Direction: "out", SeriesID: "rent", Status: "completed", LinkedTransactionID: "paid", Amount: 1e6}
+	d.CashPlans = []finance.CashPlan{paid,
+		{Direction: "out", SeriesID: "rent", Status: "planned", DueDate: "2026-12-23", Amount: 3e6},
+		{Direction: "in", Status: "completed"}, // Legacy record with no transaction link.
+	}
+	if r := spendingRoom(d, now); r.Incomplete || r.PaidBills != 8e5 || r.Spendable == nil || *r.Spendable != 4.2e6 {
+		t.Fatal(r)
+	}
+	for _, bad := range []finance.CashPlan{
+		paid,
+		{Direction: "out", Status: "completed", LinkedTransactionID: "lost"},
+		{Direction: "in", Status: "completed", LinkedTransactionID: "refund"},
+	} {
+		d.CashPlans[2] = bad
+		if got := dailyReply(d, now); got.report != nil || got.Message != billLinkQuestion {
+			t.Fatal(got)
+		}
+		if r, _ := weekSchedule(d, now); !r.Incomplete || r.question != billLinkQuestion {
+			t.Fatal(r)
+		}
+	}
+	d.CashPlans = []finance.CashPlan{{Direction: "in", Status: "completed", LinkedTransactionID: "paid"}}
+	if r := calculateRoom(d, now); !r.Incomplete || r.Spendable != nil || r.Forecast != nil {
+		t.Fatal(r)
+	}
+}

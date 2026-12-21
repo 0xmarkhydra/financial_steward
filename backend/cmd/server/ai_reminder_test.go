@@ -1716,6 +1716,26 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		reply := `{"status":"completed","output":[{"type":"function_call","name":"suggest_spending_budget","arguments":"{\"trialReserve\":1000000,\"unlistedBills\":[3000000,500000]}"}]}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
 	})}
+	provider := a.aiClient
+	empty, _ := json.Marshal(finance.Empty())
+	if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", empty, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := chat("Thử lập kế hoạch có hóa đơn chưa ghi 3 triệu và 500k, dự phòng 1 triệu"); got.Message != planIncome {
+		t.Fatal(got)
+	}
+	a.aiClient = offline
+	if got := chat("15 triệu"); got.Message != planLiving {
+		t.Fatal(got)
+	}
+	if got := chat("6 triệu"); !strings.Contains(got.Message, "4.500.000 ₫") || !strings.Contains(got.Message, "Hóa đơn: 3.500.000 ₫") {
+		t.Fatal(got)
+	}
+	if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.aiClient = provider
+	thread = ""
 	if got := chat("Tính thử giúp mình, dự phòng 1 triệu, tiền nhà 3 triệu, điện nước 500 nghìn chưa ghi"); got.Action != nil || !strings.Contains(got.Message, "4.500.000 ₫") {
 		t.Fatal(got)
 	}

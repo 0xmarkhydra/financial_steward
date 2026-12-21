@@ -25,6 +25,7 @@ import (
 )
 
 type aiProposal struct {
+	snapshot        budgetSnapshot
 	trial           map[string]float64
 	budgetContext   string
 	Suggestions     []string          `json:"suggestions,omitempty"`
@@ -887,11 +888,38 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	nextMonth := nextMonthQuestion.MatchString(question)
 	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
-	var initialGoal *float64
+	var initialGoal, goalLiving *float64
 	if extended && input.Photo == nil && input.CheckIn == "" {
 		initialGoal = goalTrial(question, latest.Report, sentAt)
+		if prior := latest.Report; prior != nil && prior.Type == "savings" && prior.Title == monthlyGoalTitle && input.Batch == nil {
+			if strings.HasSuffix(prior.Detail, goalLivingPrompt) && !strings.ContainsAny(last, "?？") {
+				if n, ok := chatVND(question, true); ok {
+					goalLiving = &n
+					for _, row := range prior.Rows {
+						if row.Label == "Thử góp tháng này" {
+							initialGoal = &row.Amount
+						}
+					}
+				}
+			} else if initialGoal != nil {
+				for _, row := range prior.Rows {
+					if row.Label == "Sinh hoạt tính thử" {
+						goalLiving = &row.Amount
+					}
+				}
+			}
+			if goalLiving != nil {
+				if !loadBook() {
+					return
+				}
+				if prior.Revision != revision || prior.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+					finish(aiProposal{Message: "Sổ đã thay đổi. Bạn hỏi lại mức góp hằng tháng để Cú tính theo số mới nhé."}, false)
+					return
+				}
+			}
+		}
 	}
-	monthlyGoals := initialGoal != nil || monthlyGoalQuestion.MatchString(question)
+	monthlyGoals := goalLiving != nil || initialGoal != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
 	catalog := extended && input.Photo == nil && catalogQuestion.MatchString(searchText(question))
@@ -975,13 +1003,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(reply, false)
 			return
 		}
-		if latest.Trial != nil && latest.Report != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
+		if latest.Snapshot == nil && latest.Trial != nil && latest.Report != nil {
+			latest.Snapshot = &budgetSnapshot{Revision: latest.Report.Revision, Date: latest.Report.Date}
+		}
+		if latest.Trial != nil && latest.Snapshot != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
 			monthAnswers, monthArrears = resumeMonthlyPlan(input.Messages, latest.Trial)
 			if monthAnswers != nil {
 				if !loadBook() {
 					return
 				}
-				if latest.Report.Revision != revision || latest.Report.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+				monthArrears = append(latest.Snapshot.Arrears, monthArrears...)
+				if latest.Snapshot.Revision != revision || latest.Snapshot.Date != sentAt.In(spendZone).Format(time.DateOnly) {
 					finish(aiProposal{Message: "Sổ đã thay đổi. Bạn nhắn “Lập ngân sách tháng này” để tính lại với số liệu mới nhé. Cú chưa ghi gì."}, false)
 					return
 				}
@@ -1854,7 +1886,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				break
 			}
 			if args["view"] == "monthly" {
-				c = monthlyGoalPlan(d, sentAt, initial)
+				scenario := d
+				if goalLiving != nil {
+					scenario.Preferences.Essentials = *goalLiving
+					scenario.Preferences.PlanConfigured = true
+				}
+				c = monthlyGoalPlan(scenario, sentAt, initial)
+				c.Revision = revision
+				if goalLiving != nil {
+					c.Rows = append(c.Rows, cardRow{"Sinh hoạt tính thử", *goalLiving, "Cả tháng, ngoài các khoản theo lịch. Chưa lưu."})
+				}
 			}
 			proposal = reportReply(c)
 			report = &c
@@ -2016,6 +2057,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.report = report
 	}
 	if err == nil && input.Conversation != nil {
+		if proposal.trial != nil {
+			proposal.snapshot = budgetSnapshot{Revision: revision, Date: sentAt.In(spendZone).Format(time.DateOnly), Arrears: monthArrears}
+		}
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, reference, last, proposal, sentAt)
 		if saveErr != nil {
 			result["historySaved"] = false

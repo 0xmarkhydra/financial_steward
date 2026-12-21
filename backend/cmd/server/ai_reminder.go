@@ -25,6 +25,7 @@ import (
 )
 
 type aiProposal struct {
+	trial           map[string]float64
 	budgetContext   string
 	Suggestions     []string          `json:"suggestions,omitempty"`
 	SuggestionTones map[string]string `json:"suggestionTones,omitempty"`
@@ -974,7 +975,21 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(reply, false)
 			return
 		}
-		monthAnswers, monthArrears = monthlyPlanThread(input.Messages)
+		if latest.Trial != nil && latest.Report != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
+			monthAnswers, monthArrears = resumeMonthlyPlan(input.Messages, latest.Trial)
+			if monthAnswers != nil {
+				if !loadBook() {
+					return
+				}
+				if latest.Report.Revision != revision || latest.Report.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+					finish(aiProposal{Message: "Sổ đã thay đổi. Bạn nhắn “Lập ngân sách tháng này” để tính lại với số liệu mới nhé. Cú chưa ghi gì."}, false)
+					return
+				}
+			}
+		} else {
+			latest.Trial = nil
+			monthAnswers, monthArrears = monthlyPlanThread(input.Messages)
+		}
 		fundMonths, fundLiving, fundMinimums = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
 		if contribution.report == nil {
@@ -1768,7 +1783,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && monthAnswers != nil {
-			proposal = monthlyPlanReply(d, sentAt, monthAnswers, monthArrears...)
+			scenario := d
+			if _, ok := monthAnswers[planCash]; ok && latest.Trial != nil {
+				scenario.CashOpening = nil
+			}
+			proposal = monthlyPlanReply(scenario, sentAt, monthAnswers, monthArrears...)
 			report = proposal.report
 			if report != nil {
 				report.Revision = revision
@@ -1777,6 +1796,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					report.Detail = compareMonthlyPlans(old, report) + report.Detail
 					proposal = reportReply(*report)
 				}
+			}
+			if latest.Trial != nil {
+				proposal.trial = monthAnswers
 			}
 		} else if direct && contribution.report != nil {
 			checkFundPlan(&contribution, d, sentAt, fundIncome, fundPlanMinimums(input.Messages))

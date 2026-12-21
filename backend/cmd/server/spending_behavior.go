@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -1800,9 +1801,25 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 }
 
 func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
+	return resumeMonthlyPlan(messages, nil)
+}
+
+func resumeMonthlyPlan(messages []aiMessage, prior map[string]float64) (map[string]float64, []string) {
 	answers := map[string]float64{}
 	var prompts []string
 	for i := len(messages) - 1; i >= 0; i -= 2 {
+		if prior != nil && i == len(messages)-3 {
+			// The model supplied the previous assumptions, not a fixed sequence of prompts.
+			merged := maps.Clone(prior)
+			if _, fixed := answers[planReserve]; fixed {
+				delete(merged, "reservePercent")
+			}
+			if _, percent := answers["reservePercent"]; percent {
+				delete(merged, planReserve)
+			}
+			maps.Copy(merged, answers)
+			return merged, prompts
+		}
 		q := normalizedQuestion(messages[i].Content)
 		if q == "tính lại ngân sách với số liệu mới" && messages[i].Role == "user" {
 			answers["recalculate"] = 1
@@ -2032,7 +2049,9 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 	if _, ok := answers[planCash]; ok {
 		d.CashOpening = nil
 	}
-	return monthlyPlanReply(d, now, answers), true
+	reply := monthlyPlanReply(d, now, answers)
+	reply.trial = answers
+	return reply, true
 }
 
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64, prompts ...string) aiProposal {

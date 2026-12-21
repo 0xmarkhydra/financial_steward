@@ -31,9 +31,10 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 type chatReceipt struct {
-	Report      *financeCard `json:"report,omitempty"`
-	Card        *financeCard `json:"card"`
-	DeletionKey string       `json:"deletionKey"`
+	Trial       map[string]float64 `json:"budgetTrial,omitempty"`
+	Report      *financeCard       `json:"report,omitempty"`
+	Card        *financeCard       `json:"card"`
+	DeletionKey string             `json:"deletionKey"`
 }
 
 // One snapshot for local rules and the model. File turns have a separate context.
@@ -183,6 +184,9 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 			reply["suggestionTones"] = proposal.SuggestionTones
 		}
 	}
+	if proposal.trial != nil && proposal.report != nil {
+		reply["budgetTrial"] = proposal.trial
+	}
 	if proposal.report != nil {
 		reply["report"] = proposal.report
 	}
@@ -278,13 +282,14 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 503, "Không thể truy cập lịch sử.")
 		return
 	}
-	if bytes.Contains(raw, []byte("Ảnh giao dịch ngày ")) {
+	if bytes.Contains(raw, []byte("Ảnh giao dịch ngày ")) || bytes.Contains(raw, []byte(`"budgetTrial"`)) {
 		var messages []map[string]json.RawMessage
 		if json.Unmarshal(raw, &messages) != nil {
 			fail(w, 503, "Không thể tải lịch sử.")
 			return
 		}
 		for _, m := range messages {
+			delete(m, "budgetTrial")
 			var content string
 			if string(m["role"]) == `"user"` && json.Unmarshal(m["content"], &content) == nil && photoQuestionPrefix.MatchString(content) {
 				m["content"], _ = json.Marshal(photoQuestionPrefix.ReplaceAllString(content, ""))

@@ -317,7 +317,7 @@ Kiểm tra riêng công cụ và thị giác bằng `STEWARD_LIVE_AI=astra go -C
 Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai gợi ý sau khi lọc trùng, kể cả báo cáo tính tại máy chủ, có thể gọi bổ sung tối đa 3 giây bằng câu trước của Cú, tin người dùng và trả lời rút gọn, không kèm công cụ, ảnh hoặc bản gốc tài liệu. Bỏ qua nếu thiếu đồng ý, chế độ noModel, X-Cu-Evaluation trên máy chủ production hoặc không nhận được gợi ý hợp lệ. Kiểm thử nhà cung cấp mô phỏng: `TestSuggestedRepliesStream`, `TestReportSuggestionsReopen`; Flutter: `flutter test test/chat_ui_test.dart --plain-name 'Gợi ý AI'`.
 
 
-Agent kiểm tra 11 lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng, đổi chủ đề từ dự phòng sang phí vay và tính thử mua hàng qua ba lượt) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian purchaseDialogue`. Không chạy các ca này trên dịch vụ dùng chung.
+Agent kiểm tra 15 lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng, đổi chủ đề từ dự phòng sang phí vay và tính thử mua hàng qua ba lượt) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian purchaseDialogue billDialogue`. Không chạy các ca này trên dịch vụ dùng chung.
 
 `purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì còn 100.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
 
@@ -349,3 +349,6 @@ Dòng cuối của cu-chat có scores cho lần chạy này. cu-report cộng sk
 `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestConcurrentBudgetChats$' -parallel 32 -count=1 -v`
 
 Máy chủ và PostgreSQL tạm trên máy. Đăng ký tuần tự, sau đó chạy song song 32 tài khoản, mỗi tài khoản 6 lượt chỉ gửi câu mới nhất. Kiểm tra trần chi theo thu nhập riêng trước và sau khi sửa hóa đơn, mở lại đủ 12 tin đúng thứ tự cho từng người. Không đo tốc độ mô hình hay sức tải máy chủ công khai.
+
+
+`billDialogue` kiểm tra lập dự toán bằng công cụ AI, mở lại sau từng lượt và thay đổi giả định mà không ghi sổ. Sổ có thu nhập 15 triệu, sinh hoạt 6 triệu. Dự phòng 1 triệu và hóa đơn 3,5 triệu để lại trần 4,5 triệu; nếu đang có 12 triệu thì chỉ còn 1,5 triệu từ số dư. Đổi dự phòng thành 10% rồi tăng thu nhập lên 20 triệu phải cập nhật dự phòng lên 2 triệu và giữ nguyên hóa đơn. Chạy bằng mô hình riêng với `CU_TEST_CASES=billDialogue` theo hướng dẫn trên. Kiểm tra từ chối bản tính cũ khi sổ thay đổi bằng `TestMonthlyPlanConfirmation`.

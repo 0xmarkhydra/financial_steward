@@ -86,6 +86,26 @@ func installmentQuote(args map[string]any) (summary, question string) {
 	if different && last != payment {
 		summary += " (kỳ cuối " + vnd(last) + ")"
 	}
+	down, hasDown := args["downPayment"].(float64)
+	upfront, hasFee := args["upfrontFee"].(float64)
+	if hasDown || hasFee {
+		if total+down+upfront > 9e15 {
+			return "", mismatchPrompt
+		}
+		summary += "\nMỗi kỳ thường: " + vnd(payment)
+		if hasDown {
+			summary += "\nTrả trước vào gốc: " + vnd(down)
+		}
+		if hasFee {
+			summary += "\nPhí ban đầu: " + vnd(upfront) + " · Tổng chi phí vay: " + vnd(total-principal+upfront)
+			if hasDown {
+				summary += "\nTổng tiền mua trả góp: " + vnd(total+down+upfront)
+			}
+		}
+		if upfront > 0 {
+			summary += "\nTỷ lệ năm dưới đây chưa gồm phí ban đầu."
+		}
+	}
 	if !known {
 		summary += "\nChênh lệch gốc: " + vnd(total-principal) + " (lãi và phí)"
 		if total > principal {
@@ -113,6 +133,9 @@ func estimateFromTool(d finance.Data, args map[string]any, turns []aiMessage, no
 	name, saved := args["debtName"].(string)
 	prefix := ""
 	if saved {
+		if args["downPayment"] != nil || args["upfrontFee"] != nil {
+			return "Không cộng tiền trả trước hoặc phí ban đầu vào dư nợ còn lại."
+		}
 		delete(args, "debtName")
 		snapshot := currentDebts(d, now.Format(time.DateOnly))
 		rows := namedDebts(snapshot, spendKey(name), false)

@@ -57,6 +57,9 @@ func TestCardProtocol(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, tc := range []struct{ extra, want string }{
+		{`"downPayment":2000000,"upfrontFee":100000,"periodicFee":50000,"feeIncluded":false`, "Tổng tiền mua trả góp: 62.600.000 ₫"},
+		{`"downPayment":2000000,"upfrontFee":100000,"periodicFee":50000,"feeIncluded":false`, "Tổng chi phí vay: 10.600.000 ₫"},
+		{`"downPayment":-1`, `"isError":true`},
 		{`"periodicFee":50000`, "hay phải trả thêm"},
 		{`"periodicFee":50000,"feeIncluded":true`, "11,30%/năm"},
 		{`"periodicFee":50000,"feeIncluded":false`, "13,45%/năm"},

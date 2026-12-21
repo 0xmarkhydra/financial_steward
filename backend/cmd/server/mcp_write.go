@@ -58,6 +58,8 @@ func mcpExtraTools() []any {
 			props["includedPeriodicFee"] = map[string]any{"type": "integer", "minimum": 1, "description": "Flat VND fee included in EACH payment including the last, instead of includedFees. Only after confirming inclusion. If paid on top, add it to fixedPayment, minimum and lastPayment before saving."}
 		}
 		if name == "estimate_installment_interest" {
+			props["downPayment"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 9e15, "description": "New purchase only: upfront principal in VND, excluded from amount. Pass zero only if explicitly none."}
+			props["upfrontFee"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 9e15, "description": "New purchase only: one-time finance fee paid separately at purchase, never financed or included in installments. Pass zero only if explicitly none."}
 			props["periodicFee"] = map[string]any{"type": "integer", "minimum": 1, "description": "Flat fee in VND for EACH month including the last. Use instead of includedFees."}
 			props["feeIncluded"] = map[string]any{"type": "boolean", "description": "Only with periodicFee: true if included in quoted payments, false if paid on top. Omit if unknown; ask the user."}
 		}

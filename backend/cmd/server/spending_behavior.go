@@ -168,24 +168,32 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 	return reportReply(c)
 }
 
+const paceCashPrompt = "Để tính thử, bạn đang có tổng cộng bao nhiêu trong ví và tài khoản? Cú chưa lưu số dư khi bạn chỉ gửi con số."
 const dailyIncomePrompt = "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"
 const dailyLivingPrompt = "Cả tháng này bạn cần bao nhiêu cho sinh hoạt thiết yếu, gồm cả phần đã chi, ngoài các khoản trong lịch trả?"
 
-func dailyAnswers(messages []aiMessage) (income, living float64) {
+func dailyAnswers(messages []aiMessage) (income, living float64, cash *float64) {
 	for i := len(messages) - 1; i >= 2; i -= 2 {
 		prompt, answer := messages[i-1], messages[i]
 		if prompt.Role != "assistant" || answer.Role != "user" || strings.ContainsAny(answer.Content, "?？") {
 			break
 		}
 		amount, ok := chatVND(normalizedQuestion(answer.Content), true)
-		if !ok || amount <= 0 {
+		if !ok {
 			break
 		}
-		if strings.HasSuffix(prompt.Content, dailyIncomePrompt) {
+		if strings.HasSuffix(prompt.Content, paceCashPrompt) {
+			cash = &amount
+			break
+		}
+		if amount <= 0 {
+			break
+		}
+		if strings.HasSuffix(prompt.Content, dailyIncomePrompt) && income == 0 {
 			income = amount
-			break
+			continue
 		}
-		if !strings.HasSuffix(prompt.Content, dailyLivingPrompt) || living > 0 {
+		if !strings.HasSuffix(prompt.Content, dailyLivingPrompt) || living > 0 || income > 0 {
 			break
 		}
 		living = amount
@@ -269,7 +277,7 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 	case room.Incomplete:
 		card.Detail = room.question
 	case room.Cash == nil:
-		card.Detail = "Hạn mức không phải số dư. " + askCash
+		card.Detail = "Hạn mức không phải số dư. " + paceCashPrompt
 	case b.Purchase == nil:
 		card.Detail = dailyIncomePrompt
 	default:

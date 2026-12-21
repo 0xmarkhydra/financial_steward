@@ -663,6 +663,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		reply := aiProposal{Message: "Mình đã cập nhật số dư của bạn thành **" + vnd(cash) + "**."}
 		if n := len(input.Messages); n >= 3 && monthlyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) {
 			reply.Message += "\n\n" + monthlyReply(d, now, &cash)
+		} else if n >= 3 && latest.Report != nil && latest.Report.Type == "spendable" && latest.Report.Category != "" && strings.HasSuffix(input.Messages[n-2].Content, paceCashPrompt) {
+			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
+			pace := budgetPaceReply(d, budgetKey(latest.Report.Category), now)
+			reply.Message += "\n\n" + pace.Message
+			reply.report = pace.report
 		} else if n >= 3 && (input.Messages[n-2].Content == askWorthCash || input.Messages[n-2].Content == askCash && (roomQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || dailyQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)) || stressQuestion.MatchString(normalizedQuestion(input.Messages[n-3].Content)))) {
 			d.CashOpening = &finance.CashOpening{Date: date, Amount: opening}
 			var report aiProposal
@@ -758,10 +763,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
 	var dailyIncome, dailyLiving float64
+	var trialCash *float64
 	if extended && input.Photo == nil {
-		dailyIncome, dailyLiving = dailyAnswers(input.Messages)
+		dailyIncome, dailyLiving, trialCash = dailyAnswers(input.Messages)
 	}
-	daily := extended && (dailyQuestion.MatchString(question) || dailyIncome > 0 || dailyLiving > 0)
+	dailyTrial := dailyIncome > 0 || dailyLiving > 0 || trialCash != nil
+	daily := extended && (dailyQuestion.MatchString(question) || dailyTrial)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
@@ -1387,12 +1394,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if dailyLiving > 0 {
 				scenario.Preferences.Essentials = dailyLiving
 			}
-			if prior := latest.Report; (dailyIncome > 0 || dailyLiving > 0) && prior != nil && prior.Type == "spendable" && prior.Category != "" {
+			if prior := latest.Report; dailyTrial && prior != nil && prior.Type == "spendable" && prior.Category != "" {
+				today := sentAt.In(spendZone).Format(time.DateOnly)
+				if trialCash != nil && finance.CurrentCash(d, today) == nil {
+					scenario.CashOpening = &finance.CashOpening{Date: today, Amount: *trialCash - finance.CashMovement(d, today, today).Net}
+				}
 				proposal = budgetPaceReply(scenario, budgetKey(prior.Category), sentAt)
 			} else {
 				proposal = dailyReply(scenario, sentAt)
 			}
-			if dailyIncome > 0 || dailyLiving > 0 {
+			if dailyTrial {
 				proposal.Message = "Chỉ tính thử, chưa đổi thiết lập.\n\n" + proposal.Message
 			}
 			report = proposal.report

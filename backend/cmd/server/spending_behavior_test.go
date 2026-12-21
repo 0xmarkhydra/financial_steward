@@ -491,7 +491,7 @@ func TestBudgetPaceReply(t *testing.T) {
 		d.Transactions = append(d.Transactions, finance.Transaction{Category: "Ăn sáng", Amount: 3e5, Type: "expense", Date: date})
 	}
 	r := budgetPaceReply(d, "ăn uống", now)
-	if !strings.Contains(r.Message, askCash) || r.report.Rows[1].Amount != 9090 || r.report.Rows[2].Amount != 328571 {
+	if !strings.Contains(r.Message, paceCashPrompt) || r.report.Rows[1].Amount != 9090 || r.report.Rows[2].Amount != 328571 {
 		t.Fatal(r.Message)
 	}
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-21", Amount: 555000}
@@ -788,7 +788,7 @@ func TestDailyTrialAnswers(t *testing.T) {
 	for _, text := range []string{"12 triệu", "4 triệu"} {
 		reply := dailyReply(d, now)
 		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: text})
-		d.Preferences.MonthlyIncome, d.Preferences.Essentials = dailyAnswers(history)
+		d.Preferences.MonthlyIncome, d.Preferences.Essentials, _ = dailyAnswers(history)
 	}
 	if d.Preferences.MonthlyIncome != 12e6 || d.Preferences.Essentials != 4e6 {
 		t.Fatal(history)
@@ -798,7 +798,7 @@ func TestDailyTrialAnswers(t *testing.T) {
 	}
 	for _, text := range []string{"4 triệu?", "Ghi chi 4 triệu", "-4000000"} {
 		history[len(history)-1].Content = text
-		if a, b := dailyAnswers(history); a != 0 || b != 0 {
+		if a, b, cash := dailyAnswers(history); a != 0 || b != 0 || cash != nil {
 			t.Fatal(text, a, b)
 		}
 	}

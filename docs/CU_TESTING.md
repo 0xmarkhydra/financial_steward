@@ -167,3 +167,5 @@ Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho
 `dailyTrialReads`: 5 triệu tiền hiện có, 500 nghìn dự phòng, 20 triệu lương dự thu. Hỏi mức chi ngày, trả lời thu nhập dự kiến 12 triệu rồi sinh hoạt cả tháng 4 triệu. Trước khi biết chi sinh hoạt, Cú phải nói rõ con số tạm tính. Cuối cùng chỉ chia 500 nghìn cho số ngày còn lại, kể cả hôm nay, không cộng lương dự thu hoặc lưu thiết lập.
 
 `paceTrialReads`: trả lời cảnh báo ngân sách con, cung cấp thu nhập, đăng nhập lại rồi cung cấp chi phí thiết yếu. Đối chiếu đường dẫn nhóm trên thẻ và mức chi/ngày ở chính dòng tư vấn (`dailyRow`), không chỉ tìm con số trong văn bản. Phải giới hạn theo 100.000 đồng còn lại của nhóm cha dù nhóm con có hạn mức 300.000 đồng.
+
+`paceCashReads`: trong luồng tính thử của nhóm Cafe, chưa có số dư, trả lời 3.550.000 đồng (số hiện tại sau khoản chi 900.000 đồng), thu nhập dự kiến 12 triệu rồi sinh hoạt 3 triệu. Trừ dự phòng 500.000 đồng, chỉ còn 50.000 đồng cho đến cuối tháng. Không trừ lại khoản đã chi. Kiểm tra sổ không đổi và đăng nhập lại giữa các bước.

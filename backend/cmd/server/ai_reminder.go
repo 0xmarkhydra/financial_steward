@@ -758,6 +758,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
 	cuts := extended && cutQuestion.MatchString(question)
 	week := extended && input.Photo == nil && strings.HasPrefix(input.CheckIn, weekIntro) && strings.HasSuffix(input.CheckIn, priorityPrompt)
+	var priorPayments *financeCard
+	if prior := latest.Report; extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.Type == "deadlines" && prior.Status == "Theo hạn trả" && (prior.Title == "Cần trả trong 7 ngày tới" || prior.Title == "Cần trả đến cuối tháng") {
+		switch question {
+		case "xem tiếp", "tiếp", "xem thêm", "các khoản còn lại", "xem các khoản còn lại":
+			priority, week, priorPayments = true, prior.Title == "Cần trả trong 7 ngày tới", prior
+		}
+	}
 	if n := len(input.Messages); week || extended && n >= 3 && input.Photo == nil && input.CheckIn == "" {
 		switch question {
 		case "có", "ừ", "ok", "xem đi", "có, cho mình xem":
@@ -1425,11 +1432,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && priority {
-			if week {
-				room, rows := weekSchedule(d, sentAt)
-				proposal = priorityCard(d, sentAt.In(spendZone).Format(time.DateOnly), room, rows, "trong 7 ngày tới")
-			} else {
-				proposal = priorityReply(d, sentAt)
+			proposal = priorityReply(d, sentAt, week, priorPayments, revision)
+			if proposal.report != nil && proposal.report.More > 0 {
+				proposal.report.Detail += " Còn " + strconv.Itoa(proposal.report.More) + " khoản. Nhắn “Xem tiếp” để xem thêm."
+				proposal = reportReply(*proposal.report)
 			}
 			report = proposal.report
 		} else if direct && contribution.report != nil {

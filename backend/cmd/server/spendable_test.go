@@ -519,7 +519,7 @@ func TestPriorityReply(t *testing.T) {
 	for _, day := range []string{"2026-12-31", "2026-12-25", "2026-11-30", "2026-12-28", "2026-12-22", "2027-01-01"} {
 		d.CashPlans = append(d.CashPlans, finance.CashPlan{Title: day, Status: "planned", Direction: "out", Amount: 1e6, DueDate: day})
 	}
-	reply := priorityReply(d, now)
+	reply := priorityReply(d, now, false, nil, 1)
 	c := reply.report
 	if !strings.Contains(reply.Message, "Riêng hóa đơn, thiếu tối đa 3.000.000 ₫") || !strings.Contains(reply.Message, "không cộng lại") {
 		t.Fatal(reply.Message)
@@ -527,6 +527,17 @@ func TestPriorityReply(t *testing.T) {
 	if c == nil || *c.Amount != 5e6 || len(c.Rows) != 4 || c.More != 1 || c.Rows[0].Label != "2026-11-30" || c.Rows[1].Label != "2026-12-22" || !strings.Contains(reply.Message, "4.000.000 ₫ ngày 31/12") || !strings.Contains(reply.Message, "từ 22/12") {
 		t.Fatal(reply.Message)
 	}
+	next := priorityReply(d, now, false, c, 1)
+	if next.report == nil || len(next.report.Rows) != 1 || next.report.Rows[0].Label != "2026-12-31" || *next.report.Amount != 5e6 || next.report.More != 0 {
+		t.Fatal(next.Message)
+	}
+	if done := priorityReply(d, now, false, next.report, 1); !strings.Contains(done.Message, "đã xem hết") {
+		t.Fatal(done.Message)
+	}
+	if reset := priorityReply(d, now, false, c, 2); !strings.Contains(reset.Message, "lại từ đầu") || reset.report.Rows[0] != c.Rows[0] {
+		t.Fatal(reset.Message)
+	}
+
 }
 
 func TestPriorityProtectOnly(t *testing.T) {
@@ -539,7 +550,7 @@ func TestPriorityProtectOnly(t *testing.T) {
 	if msg := scheduleChangeNotice(before, after, now); !strings.HasSuffix(msg, priorityPrompt) {
 		t.Fatal(msg)
 	}
-	msg := priorityReply(after, now).Message
+	msg := priorityReply(after, now, false, nil, 1).Message
 	if !strings.Contains(msg, "đủ trả hóa đơn") || !strings.Contains(msg, "1.000.000 ₫ ngày 23/12") || strings.Contains(msg, "dời hạn") {
 		t.Fatal(msg)
 	}

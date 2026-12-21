@@ -206,3 +206,7 @@ Sau thẻ quỹ cùng ngày: “Mình đã để riêng 5 triệu” rồi “7 
 Nếu có thu nhập tháng đã khai, Cú so mức góp với ngân sách từng tháng từ tháng sau (tối đa 12 tháng), không cộng thu dự kiến lần nữa. Giữ mức cao hơn giữa sinh hoạt đã khai và sinh hoạt giả định, dự phòng, các khoản đến hạn, phần góp cho mục tiêu có hạn từ hôm nay theo tỷ lệ ngày. Hiển thị tháng thiếu nhiều nhất hoặc dư ít nhất, không tự chuyển dư giữa tháng. Chưa tính chi linh hoạt, mục tiêu quá hạn hoặc chưa có hạn; không dự báo khả năng thanh toán theo ngày. Kỳ cuối chỉ góp phần còn thiếu.
 
 Khi góp đều gây hụt trong kỳ tối đa 12 tháng, Cú thử giới hạn các tháng hẹp theo số tiền còn lại rồi chia phần chưa đủ cho các tháng khác. Làm tròn lên ở kỳ sớm, tổng không vượt mục tiêu. Nếu tổng khả dụng không đủ thì báo phần còn thiếu; nếu tháng nào âm trước góp thì ưu tiên khoản bắt buộc. Đây là phương án thay thế, không tự tạo giao dịch.
+
+### Xem tiếp khoản cần ưu tiên
+
+Sau khi mở cảnh báo 7 ngày hoặc hỏi “Mình nên trả khoản nào trước?”, nhắn “Xem tiếp” để xem tối đa 4 khoản kế tiếp theo hạn. Tổng luôn tính cho cả kỳ. Giữ phạm vi tuần hoặc tháng khi đăng nhập lại. Sổ đổi phiên bản hoặc sang ngày khác thì bắt đầu lại nếu còn lịch. Không áp dụng cho mô phỏng lương trễ. Ca `weekPagesReads`.

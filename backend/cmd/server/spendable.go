@@ -662,7 +662,7 @@ func salaryTrial(d finance.Data, now time.Time, days int, trial salaryAssumption
 	if room.Cash == nil {
 		return aiProposal{Message: salaryCash}
 	}
-	reply := priorityCard(d, today, room, rows, "trong 7 ngày tới")
+	reply := priorityCard(d, today, room, rows, "trong 7 ngày tới", nil, 0)
 	if reply.report == nil {
 		return reply
 	}
@@ -699,13 +699,17 @@ func weekNotice(d finance.Data, now time.Time) string {
 
 const priorityPrompt = "Bạn muốn xem những khoản cần ưu tiên không?"
 
-func priorityReply(d finance.Data, now time.Time) aiProposal {
+func priorityReply(d finance.Data, now time.Time, week bool, prior *financeCard, revision int64) aiProposal {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
-	return priorityCard(d, today, calculateRoom(d, now), paymentSchedule(d, now, true), "đến cuối tháng")
+	if week {
+		room, rows := weekSchedule(d, now)
+		return priorityCard(d, today, room, rows, "trong 7 ngày tới", prior, revision)
+	}
+	return priorityCard(d, today, calculateRoom(d, now), paymentSchedule(d, now, true), "đến cuối tháng", prior, revision)
 }
 
-func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadline, period string) aiProposal {
+func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadline, period string, prior *financeCard, revision int64) aiProposal {
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
 	}
@@ -720,10 +724,30 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 		}
 		slices.SortStableFunc(rows, func(a, b mcpDeadline) int { return strings.Compare(a.Date, b.Date) })
 	}
-	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả " + period, Amount: &room.Due, Status: "Theo hạn trả"}
+	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả " + period, Amount: &room.Due, Status: "Theo hạn trả", Revision: revision}
+	offset := 0
+	if prior != nil {
+		if prior.Revision != revision || prior.Date != today {
+			card.Detail = "Sổ hoặc ngày đã thay đổi. Cú hiển thị lại từ đầu. "
+		} else if prior.More == 0 {
+			return aiProposal{Message: "Bạn đã xem hết các khoản cần trả " + period + "."}
+		} else {
+			for _, r := range rows {
+				if outflowLabels[r.Kind] != "" && r.Amount > 0 {
+					offset++
+				}
+			}
+			offset -= prior.More
+		}
+	}
+	skip := offset
 	for _, r := range rows {
 		label := outflowLabels[r.Kind]
 		if label == "" || r.Amount <= 0 {
+			continue
+		}
+		if skip > 0 {
+			skip--
 			continue
 		}
 		if len(card.Rows) >= 4 {
@@ -735,8 +759,8 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 		}
 		card.Rows = append(card.Rows, cardRow{r.Name, r.Amount, r.Date + " · " + label})
 	}
-	if card.More > 0 {
-		card.Detail = "Hiển thị 4 khoản đến hạn sớm nhất. Tổng đã gồm các khoản còn lại. "
+	if card.More > 0 || offset > 0 {
+		card.Detail += "Khoản " + strconv.Itoa(offset+1) + "–" + strconv.Itoa(offset+len(card.Rows)) + ". Tổng tính cho cả kỳ. "
 	}
 	if room.Overdue > 0 {
 		card.Detail += "Kiểm tra khoản quá hạn đã trả chưa để tránh trả hai lần. "

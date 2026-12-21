@@ -626,7 +626,7 @@ func TestStressTrial(t *testing.T) {
 		t.Fatal("missing essentials")
 	}
 	reply := stressProjection(d, now, stressTrial{current: 8e6}, false)
-	if !strings.Contains(reply.Message, "ít nhất 3 tháng") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
+	if !strings.Contains(reply.Message, "đủ thêm 3 tháng") || !strings.Contains(reply.Message, "Thiếu lần đầu 05/2028: 8.000.000") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
 		t.Fatal(reply.Message)
 	}
 }
@@ -921,5 +921,37 @@ func TestSharedBudgetSplit(t *testing.T) {
 		if len(rows) != 2 || rows[0].Split[0].Amount != float64(tc.first) || rows[0].Split[1].Amount != float64(tc.second) || rows[1].Split[0].Amount != float64(tc.leaf) {
 			t.Fatal(tc, rows)
 		}
+	}
+}
+
+func TestExtendedRunway(t *testing.T) {
+	first := time.Date(2027, 12, 1, 0, 0, 0, 0, spendZone)
+	for i := 4; i <= 13; i++ {
+		d := finance.Empty()
+		d.CashPlans = []finance.CashPlan{
+			{Title: "Học phí", Direction: "out", Status: "planned", DueDate: first.AddDate(0, i, 0).Format(time.DateOnly), Amount: 15e6},
+			{Title: "Lương", Direction: "in", Status: "planned", DueDate: first.AddDate(0, 4, 0).Format(time.DateOnly), Amount: 100e6},
+		}
+		r := incomeStress(d, first, "2027-12-31", 12e6, 1e6, nil)
+		run := r["runway"].(map[string]any)
+		if r["gapForThreeMoreMonths"] != float64(0) || r["minimumMonthlyTopUp"] != float64(0) || run["coveredMonths"] != float64(i-1) {
+			t.Fatal(i, r)
+		}
+		if i == 13 {
+			if run["firstShortMonth"] != nil {
+				t.Fatal(run)
+			}
+			continue
+		}
+		gap := float64(3e6 + i*1e6)
+		if run["firstShortfall"] != gap || run["topUpThroughShortMonth"] != float64((int(gap)+i-1)/i) {
+			t.Fatal(i, r)
+		}
+	}
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Name: "Visa", Balance: 3e6, CreatedAt: "2028-04-01"}}
+	run := incomeStress(d, first, "2027-12-31", 12e6, 1e6, nil)["runway"].(map[string]any)
+	if run["incompleteFrom"] != "2028-04" || run["firstShortMonth"] != nil || run["coveredMonths"] != float64(3) {
+		t.Fatal(run)
 	}
 }

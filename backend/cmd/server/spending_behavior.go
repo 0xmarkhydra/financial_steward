@@ -468,7 +468,19 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 		question = "Bạn còn hóa đơn nào chưa đưa vào lịch không?"
 		months := int(plan["fullMonthsAfterThisMonth"].(float64))
 		if months == 3 {
-			c.Detail = "Đủ ít nhất 3 tháng trọn vẹn sau tháng này."
+			run := plan["runway"].(map[string]any)
+			months = int(run["coveredMonths"].(float64))
+			c.Status = "Dự tính tối đa 12 tháng"
+			c.Detail = fmt.Sprintf("Sau tháng này, đủ ít nhất %d tháng trọn vẹn.", months)
+			if m, ok := run["firstShortMonth"].(string); ok {
+				c.Detail = fmt.Sprintf("Sau tháng này, đủ thêm %d tháng trọn vẹn.", months)
+				c.Rows = append(c.Rows, cardRow{"Thiếu lần đầu " + m[5:] + "/" + m[:4], run["firstShortfall"].(float64), "Sau khi dùng cả dự phòng"})
+				c.Rows = append(c.Rows, cardRow{"Cần bù đều mỗi tháng", run["topUpThroughShortMonth"].(float64), "Từ đầu tháng sau đến hết " + m[5:] + "/" + m[:4]})
+			} else if q, ok := run["question"].(string); ok {
+				question = q
+				adjustment = false
+				c.Detail += " Chưa đủ dữ liệu để tính tiếp."
+			}
 		} else {
 			if months == 0 {
 				c.Detail = "Không đủ cho một tháng trọn vẹn nữa."
@@ -490,6 +502,15 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	}
 	if adjustment && plan["minimumMonthlyTopUp"] != nil {
 		extra := plan["minimumMonthlyTopUp"].(float64)
+		if run, ok := plan["runway"].(map[string]any); ok {
+			if m, ok := run["firstShortMonth"].(string); ok {
+				extra = run["topUpThroughShortMonth"].(float64)
+				if extra >= d.Preferences.Essentials {
+					c.Detail += " Chỉ giảm sinh hoạt là không khả thi. Cần thêm nguồn thu hoặc thương lượng dời hạn."
+				}
+				c.Detail += " Mức bù này chỉ tính đến hết " + m[5:] + "/" + m[:4] + "."
+			}
+		}
 		c.Title = adjustmentTitle
 		c.Amount = &extra
 		c.Rows = []cardRow{{"Chi thiết yếu mỗi tháng", d.Preferences.Essentials, "Ngoài lịch trả"}}
@@ -528,7 +549,9 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 	if net < 0 {
 		short = today[:7]
 	}
-	for i := 1; i <= 3; i++ {
+	var runway map[string]any
+	var gapThree float64
+	for i := 1; i <= 12; i++ {
 		start := first.AddDate(0, i, 0)
 		month := start.Format("2006-01")
 		snapshot := d
@@ -564,6 +587,20 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		if question == "" {
 			question = checkPaymentMarkers(rows)
 		}
+		if i > 3 {
+			if question != "" {
+				runway["incompleteFrom"], runway["question"] = month, question
+				break
+			}
+			left -= essentials + assumed + upcomingOutflows(rows)[month]
+			if left < 0 {
+				runway["firstShortMonth"], runway["firstShortfall"] = month, -left
+				runway["topUpThroughShortMonth"] = math.Ceil(-left / float64(i))
+				break
+			}
+			runway["coveredMonths"] = float64(i)
+			continue
+		}
 		if question != "" {
 			return map[string]any{"monthEndNetIncludingReserve": net, "costsByMonth": costs, "firstShortMonth": short, "firstShortfall": firstGap, "incompleteFrom": month, "question": question}
 		}
@@ -577,15 +614,23 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 			short = month
 			firstGap = -left
 		}
+		if i == 3 {
+			gapThree = max(0, -left)
+			if left < 0 {
+				break
+			}
+			runway = map[string]any{"coveredMonths": covered}
+		}
 	}
 	return map[string]any{
+		"runway":                      runway,
 		"monthEndNetIncludingReserve": net,
 		"costsByMonth":                costs,
 		"firstShortfall":              firstGap,
 		"firstShortMonth":             short,
 		"fullMonthsAfterThisMonth":    covered,
-		"gapForThreeMoreMonths":       max(0, -left), "minimumMonthlyTopUp": monthlyTopUp,
-		"assumptions": "Three-month horizon only. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
+		"gapForThreeMoreMonths":       gapThree, "minimumMonthlyTopUp": monthlyTopUp,
+		"assumptions": "Three-month budget. If covered, runway checks up to 12 months until a shortfall or missing data. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
 	}
 }
 

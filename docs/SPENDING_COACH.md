@@ -87,7 +87,7 @@ Khi nhiều mục tiêu trong 7 ngày tới cùng cần tiền, Cú báo tổng 
 
 `analyze_spending_behavior.noIncomeScenario` giả định dùng được cả dự phòng trong số dư, giữ nguyên tiền đã dành, ngừng góp mới và không có khoản thu nào nữa. Cuối tháng còn số dư trừ tiền đã dành, khoản phải trả và chi thiết yếu ngoài lịch còn lại. Nếu âm, báo thiếu ngay tháng này. Thiếu số dư, chi thiết yếu hoặc lịch trả chưa rõ thì trả null.
 
-Ba tháng tiếp theo dùng chi thiết yếu ngoài lịch cộng nghĩa vụ từng tháng theo lịch đã ghi. Không cộng lại mức trả nợ tháng hiện tại. Báo tháng đầu thiếu và số tiền thiếu tại thời điểm đó, tách khỏi tổng thiếu để đủ ba tháng. Nếu đủ cả ba, không suy ra ngày hết tiền. Khi thiếu sao kê hoặc cần đối soát, chỉ báo phần đã biết trước `incompleteFrom`, hỏi theo `question`.
+Ba tháng tiếp theo dùng chi thiết yếu ngoài lịch cộng nghĩa vụ từng tháng theo lịch đã ghi. Không cộng lại mức trả nợ tháng hiện tại. Báo tháng đầu thiếu và số tiền thiếu tại thời điểm đó, tách khỏi tổng thiếu để đủ ba tháng. Nếu đủ cả ba, `runway` xét tiếp từng tháng tới tối đa 12 tháng sau tháng này. Dừng khi thiếu tiền hoặc thiếu lịch thẻ. `coveredMonths` là số tháng trọn vẹn đã kiểm tra; không suy ra ngày hết tiền. Khi thiếu sau tháng thứ ba, `topUpThroughShortMonth` là mức bù từ đầu mỗi tháng đến hết tháng đầu thiếu, không phải mức bảo đảm cho các tháng sau. Kiểm tra `longRunwayReads` và `TestExtendedRunway`. Khi thiếu sao kê hoặc cần đối soát, chỉ báo phần đã biết trước `incompleteFrom`, hỏi theo `question`.
 
 Với khoản vay xác nhận không lãi, có mức trả mỗi tháng nhưng không có bảng trả góp riêng, lịch dự kiến giảm dần gốc sau mỗi kỳ. Ví dụ còn 2,5 triệu, kỳ tháng này còn trả 1,5 triệu: tháng sau chỉ dự tính 1 triệu, các tháng sau nữa không trừ tiếp. Giả định trả đúng lịch, không ghi thanh toán thật. Không suy diễn miễn lãi khi chưa rõ lãi suất.
 
@@ -133,7 +133,7 @@ Khi vừa xem kịch bản, có thể sửa riêng mức thiết yếu (“Nhầ
 
 ### Mất thu nhập
 
-“Nếu mất việc, mình trụ được bao lâu?” kiểm tra số dư, lịch trả và chi thiết yếu. Nếu thiếu mức thiết yếu, câu trả lời bằng số tiền chỉ dùng cho phép tính. Hiển thị cuối tháng này và chi phí tối đa 3 tháng tiếp theo. Không cộng khoản thiếu đầu tiên vào tổng thiếu. Không khẳng định trụ được bao lâu nếu thiếu sao kê. Ca `stressReads` kiểm tra học phí, bỏ qua lương dự kiến và không ghi thiết lập.
+“Nếu mất việc, mình trụ được bao lâu?” kiểm tra số dư, lịch trả và chi thiết yếu. Nếu thiếu mức thiết yếu, câu trả lời bằng số tiền chỉ dùng cho phép tính. Hiển thị số dư cuối tháng này, chi phí 3 tháng tiếp theo và thời gian đủ tiền tối đa 12 tháng. Không cộng khoản thiếu đầu tiên vào tổng thiếu. Không khẳng định trụ được bao lâu nếu thiếu sao kê. Ca `stressReads` kiểm tra học phí, bỏ qua lương dự kiến và không ghi thiết lập.
 
 Sau kịch bản mất thu nhập, hỏi “Mỗi tháng phải giảm bao nhiêu để đủ?”. `minimumMonthlyTopUp` là mức bù đều từ đầu mỗi tháng trong 3 tháng sau. Bù riêng phần thiếu tháng này trước. Tại từng mốc, lấy thiếu lũy kế chia số lần bù đã đến, làm tròn lên rồi chọn giá trị lớn nhất. Không cộng phương án bù đều với tổng thiếu. Nếu mức này bằng hoặc vượt chi thiết yếu, không khuyên cắt hết chi sinh hoạt. Khi chưa đủ lịch, không chốt mức bù. Kiểm tra `stressReads` và `frontLoadedReads`.
 

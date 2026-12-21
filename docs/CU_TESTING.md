@@ -305,6 +305,12 @@ REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="monthGapReads monthPlanReads billC
 
 Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL` qua môi trường, tùy chọn `CU_TEST_BASE_URL` và `CU_TEST_API_MODE` (mặc định OpenAI Responses). Đặt `STEWARD_LIVE_AI=1` và chọn tên ca như `expense missing`. Chỉ dùng ngân sách thử nghiệm. Lượt gọi thực tế có phí.
 
+### Đánh giá độc lập bằng Codex
+
+`TestCodexFinanceAgent` chỉ chạy khi chọn tên ca giả lập qua `CU_CODEX_CASES` và cho phép gửi hướng dẫn nội bộ, định nghĩa công cụ và tin nhắn thử qua `CU_ALLOW_CODEX_PROMPT=1`. Dùng PostgreSQL tạm với `REMINDER_TEST_LOCAL_POSTGRES=1`. Không đưa dữ liệu thật vào bộ ca. Mỗi lần suy luận dùng một phiên Codex riêng, tính vào hạn mức Codex.
+
+Codex nhận yêu cầu mô hình, không nhận đáp án. Máy chủ cục bộ thực thi công cụ và chấm kết quả. Luồng trả lời được đóng gói thành một đoạn, không dùng để đo tốc độ hiển thị hay chất lượng Astra.
+
 ### Chỉ đo Astra
 
 Cấp riêng `CU_ASTRA_TEST_KEY` qua môi trường. Chạy với tài khoản tạm, API và PostgreSQL cục bộ. Chỉ gửi dữ liệu giả lập của kịch bản tới APIShop; có phí. Không cần khóa thứ hai. Không dùng mô hình dự phòng khi Astra lỗi.

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -1929,15 +1930,89 @@ func TestReportSuggestionsReopen(t *testing.T) {
 	}
 }
 
-func TestAgentSuggestionCLI(t *testing.T) {
+func agentTestAPI(t *testing.T, transport testRoundTrip) string {
+	t.Helper()
 	base, dsn := reminderTestServer(t)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	a := &server{db: db, aiEndpoint: "https://api.openai.com/v1/chat/completions", aiModel: "test", aiKey: "test"}
-	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+	t.Cleanup(func() { db.Close() })
+	a := &server{db: db, aiEndpoint: "https://api.openai.com/v1/chat/completions", aiModel: "test", aiKey: "test", aiClient: &http.Client{Transport: transport}}
+	upstream, _ := url.Parse(base)
+	mux := http.NewServeMux()
+	mux.Handle("/", httputil.NewSingleHostReverseProxy(upstream))
+	mux.HandleFunc("/api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
+	mux.HandleFunc("/api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
+	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
+	api := httptest.NewServer(mux)
+	t.Cleanup(api.Close)
+	return api.URL
+}
+
+// Opt-in blind evaluation: the CLI sees only the synthetic model request, never the assertions.
+func TestCodexFinanceAgent(t *testing.T) {
+	cases := strings.Fields(os.Getenv("CU_CODEX_CASES"))
+	if len(cases) == 0 {
+		t.Skip("set CU_CODEX_CASES to synthetic scenario names")
+	}
+	if os.Getenv("CU_ALLOW_CODEX_PROMPT") != "1" {
+		t.Fatal("Codex receives the internal prompt, tool definitions and synthetic conversation; explicit opt-in required")
+	}
+	for _, name := range cases {
+		if strings.HasPrefix(name, "-") {
+			t.Fatal("expected scenario names")
+		}
+	}
+	dir := t.TempDir()
+	base := agentTestAPI(t, func(r *http.Request) (*http.Response, error) {
+		var req struct {
+			Stream          bool
+			Messages, Tools json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		cmd := exec.CommandContext(r.Context(), "codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-c", `model_reasoning_effort="low"`, "-")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(`Act as the assistant for this synthetic chat completion request. Do not access files or execute any tools. Return only JSON: {"name":"function_name","arguments":{...}} for one requested function, or {"content":"assistant text"} for a final answer. If JSON is requested inside the answer, encode it as a string in content. Messages: ` + string(req.Messages) + " Functions: " + string(req.Tools))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Errorf("Codex: %v", err)
+			return nil, err
+		}
+		var answer struct {
+			Name, Content string
+			Arguments     json.RawMessage
+		}
+		if err := json.Unmarshal(out, &answer); err != nil {
+			t.Errorf("invalid agent output: %v", err)
+			return nil, err
+		}
+		message := map[string]any{"content": answer.Content}
+		reason, field := "stop", "message"
+		if answer.Name != "" {
+			reason = "tool_calls"
+			message = map[string]any{"tool_calls": []any{map[string]any{"index": 0, "type": "function", "function": map[string]string{"name": answer.Name, "arguments": string(answer.Arguments)}}}}
+		}
+		if req.Stream {
+			field = "delta"
+		}
+		body, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{field: message, "finish_reason": reason}}})
+		if req.Stream {
+			body = []byte("data: " + string(body) + "\n\ndata: [DONE]\n\n")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})
+	cmd := exec.Command("node", append([]string{"../../../scripts/cu-chat.mjs", base}, cases...)...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentSuggestionCLI(t *testing.T) {
+	api := agentTestAPI(t, func(r *http.Request) (*http.Response, error) {
 		var req struct {
 			Tools    json.RawMessage
 			Stream   bool
@@ -2097,16 +2172,8 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			body = string(raw)
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}
-	upstream, _ := url.Parse(base)
-	mux := http.NewServeMux()
-	mux.Handle("/", httputil.NewSingleHostReverseProxy(upstream))
-	mux.HandleFunc("/api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
-	mux.HandleFunc("/api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
-	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
-	api := httptest.NewServer(mux)
-	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "vehicleQuote", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
+	})
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "vehicleQuote", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

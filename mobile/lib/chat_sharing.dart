@@ -2,7 +2,7 @@ part of 'main.dart';
 
 extension ChatSharing on Home {
   static final _feedbackPrivate = RegExp(
-    r'bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]+|[a-z0-9_-]{40,}|(?:\d[ .-]?){9,}|(?:otp|mật khẩu|password|mã pin|cvv)\s*[:=]?\s*\S+|https?://\S+',
+    r'bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]+|https?://\S+|data:[^,]+;base64(?:,\S*)?|cu-[0-9a-f]{32}|(?:^|\s)[0-9a-f]{32}(?=\s|$)|[a-z0-9_-]{40,}|(?:\d[ .-]?){9,}|(?:otp|mã xác thực|ma xac thuc|mã xác minh|ma xac minh|mã đăng nhập|ma dang nhap|mã đặt lại mật khẩu|mã khôi phục|mã bảo mật|mã pin|ma pin|cvv|cvc)\s*(?:(?:của tôi|cua toi|của bạn|cua ban)\s*)?(?:là|la)?\s*[:=]?\s*\d(?:[ -]?\d){2,}|(?:otp|mật khẩu|mat khau|password|mã pin|ma pin|api[ _.-]?key|mã xác thực|ma xac thuc|mã xác minh|ma xac minh|mã đăng nhập|ma dang nhap|mã đặt lại mật khẩu|mã khôi phục|mã bảo mật|cvv|cvc)\s*(?:(?:của tôi|cua toi|của bạn|cua ban)\s*)?(?:(?:là|la)\s+|[:=]\s*)\S+|(?:otp|mật khẩu|mat khau|password|mã pin|ma pin|api[ _.-]?key|mã xác thực|ma xac thuc|mã xác minh|ma xac minh|mã đăng nhập|ma dang nhap|mã đặt lại mật khẩu|mã khôi phục|mã bảo mật|cvv|cvc)\s+(?!(?:không|khong|chưa|chua)(?:\s|$))\S+',
     caseSensitive: false,
   );
 

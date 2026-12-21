@@ -286,7 +286,7 @@ void main() {
       h.chat.addAll([
         'Tin quá cũ',
         'Tin 1', 'Tin 2', 'Tin 3', 'Tin 4',
-        'Bạn · abc@example.org, số 123456789',
+        'Bạn · abc@example.org, số 123456789; mã xác thực của tôi là 841237; ma xac thuc: 293746; CVC: 471; mã đăng nhập là 72 83 64; OTP: AB7CD; mat khau: secret987; mật khẩu của bạn là hidden987; API key: mysecretkey123; cu-0123456789abcdef0123456789abcdef; mã xác thực không gửi được; bình thường: cà phê 45k',
         'Cú · Đây là câu trả lời đang góp ý',
         'Tin sau không liên quan',
       ]);
@@ -310,8 +310,10 @@ void main() {
     final context = json['transcript'] as String;
     expect(context.split('\n\n'), hasLength(6));
     expect(context, contains('Đây là câu trả lời đang góp ý'));
+    expect(context, contains('bình thường: cà phê 45k'));
+    expect(context, contains('mã xác thực không gửi được'));
     expect(context, contains('[đã ẩn]'));
-    for (final text in ['example.org', '123456789', 'Tin quá cũ', 'Tin sau không liên quan']) {
+    for (final text in ['example.org', '123456789', '841237', '293746', '471', '72 83 64', 'AB7CD', 'secret987', 'hidden987', 'mysecretkey123', '0123456789abcdef0123456789abcdef', 'Tin quá cũ', 'Tin sau không liên quan']) {
       expect(context, isNot(contains(text)));
     }
     expect(find.textContaining('Đây là câu trả lời đang góp ý').hitTestable(), findsNothing);

@@ -10,8 +10,10 @@ const interactive = ids[0]==='--interactive';
 const ask = interactive || ids[0]==='--ask';
 if (interactive) assert(ids.length===1 || ids.length===2 && ids[1]==='--no-model','--interactive [--no-model]');
 else if (ask) assert(ids.length>1,'--ask QUESTION [FOLLOW_UP ...]');
+const readInput = ids[0]==='--reads' && ids[1]==='--stdin';
+if (readInput) assert(ids.length===2,'--reads --stdin');
 const cases = interactive ? {dialog:[]} : ask ? {dialog:ids.slice(1).map(q=>({q}))}
-  : JSON.parse(readFileSync(ids[0] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
+  : JSON.parse(readFileSync(readInput || ids[0] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const reads = ids[0]==='--reads';
 const journal = ids[0]==='--stdin' && ids[1]==='--resume' ? ids[2] : undefined;
 function log(row) {
@@ -57,7 +59,7 @@ if (!origin || origin === '--list') {
 const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
-let selected = ask ? names : reads ? (ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
+let selected = ask ? names : reads ? (readInput ? names : ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
 if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id][0]?.fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();

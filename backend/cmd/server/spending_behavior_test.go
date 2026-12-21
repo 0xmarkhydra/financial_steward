@@ -980,6 +980,63 @@ func TestEarlyCardUnknown(t *testing.T) {
 	}
 }
 
+// Same financial grid as scripts/cu-books.mjs. Compare the actual advice and
+// MCP output with the minimum opening balance required at each deadline.
+func TestIncomeReplayGrid(t *testing.T) {
+	now := time.Date(2027, 12, 31, 12, 0, 0, 0, spendZone)
+	first := now.AddDate(0, 0, 1-now.Day())
+	incomes := []float64{1e6, 3e6, 5e6, 8e6, 12e6, 20e6}
+	for idx := 0; idx < 13824; idx++ {
+		k := (idx*7919 + 101) % 13824
+		pick := func(values []float64) float64 {
+			v := values[k%len(values)]
+			k /= len(values)
+			return v
+		}
+		a, b, c := pick(incomes), pick(incomes), pick(incomes)
+		living := pick([]float64{2e6, 4e6, 6e6, 9e6})
+		bill := pick([]float64{500001, 2e6, 7e6, 15e6})
+		due := k - 1
+		d := finance.Empty()
+		d.Preferences.Essentials = living
+		for i, n := range []float64{a, b, c} {
+			d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Amount: n, Date: first.AddDate(0, i-3, 0).Format(time.DateOnly)})
+		}
+		d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: bill, DueDate: first.AddDate(0, due, 0).Format(time.DateOnly)}}
+		need1, need2, need3 := living-a, 2*living-a-b, 3*living+bill-a-b-c
+		if due <= 0 {
+			need1 += bill
+		}
+		if due <= 1 {
+			need2 += bill
+		}
+		want := incomeReplay{Opening: max(0, need1, need2, need3), EndNet: -need3}
+		if want.Opening > 0 {
+			for i, need := range []float64{need1, need2, need3} {
+				if need == want.Opening {
+					want.Peak = i + 1
+					break
+				}
+			}
+		}
+		r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+		got := r["incomeReplay"].(*incomeReplay)
+		if got == nil || *got != want {
+			t.Fatalf("case %d: got %+v want %+v", idx, got, want)
+		}
+		card := irregularReply(d, now, nil).report
+		var opening float64
+		for _, row := range card.Rows {
+			if row.Label == "Cần có từ đầu kỳ" {
+				opening = row.Amount
+			}
+		}
+		if opening != want.Opening || *card.Amount != min(a, b, c) {
+			t.Fatalf("case %d: %+v", idx, card)
+		}
+	}
+}
+
 func TestReplayScheduledAmounts(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2027, 12, 31, 23, 0, 0, 0, spendZone)

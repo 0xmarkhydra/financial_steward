@@ -217,3 +217,15 @@ Chỉ tính ca đã chấm ở cả hai lần. Xem uncompared trước khi kết
 ### Kiểm tra phân loại cùng số tiền
 
 Mỗi phần tử `rows` là [loại, số tiền, danh mục, ngày]. Tên đơn khớp một cấp; đường dẫn có dấu > phải khớp nguyên nhánh. Mỗi dòng thực tế chỉ được dùng một lần, không phụ thuộc thứ tự trả về. Ca `samePriceBranches` dùng mô hình thật: hai hóa đơn 50.000 đồng cùng ngày cho hai nhánh Cafe, gửi lại xác nhận, kiểm tra tổng vẫn là 100.000 đồng. Chạy `node scripts/cu-matrix-check.mjs` để kiểm tra bộ chấm ngoại tuyến.
+
+### 13.824 tổ hợp thu nhập và hóa đơn
+
+Ba tháng, mỗi tháng 6 mức thu; 4 mức sinh hoạt, 4 giá trị hóa đơn, 4 kỳ hạn (quá hạn, tháng này, tháng sau, tháng kế tiếp). Cùng chỉ số ca ở backend và API, từ 0. Kiểm tra toàn bộ tại máy; dùng API để đối chiếu mẫu hoặc tái hiện lỗi.
+
+```sh
+go -C backend test ./cmd/server -run '^TestIncomeReplayGrid$' -count=1
+node scripts/cu-books.mjs 0 8 | node scripts/cu-chat.mjs "$API" --reads --stdin > /tmp/cu-books.jsonl
+node scripts/cu-report.mjs /tmp/cu-books.jsonl
+```
+
+Thay 0 bằng chỉ số lỗi và 8 bằng 1 để chạy riêng một ca. Mỗi lần sinh tối đa 50 sổ giả; mỗi sổ dùng tài khoản tạm riêng. Kiểm tra mức thu thấp nhất, tiền còn lại tháng thấp, mức hụt lũy kế lớn nhất, thời điểm hụt, tổng ba tháng và thẻ chat. Cả hai đường đều không gọi mô hình. Đây là các biến thể số liệu của một câu hỏi, không phải 13.824 cách diễn đạt.

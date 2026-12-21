@@ -17,6 +17,8 @@ var monthlyGoalQuestion = regexp.MustCompile(`^(mỗi tháng (mình |tôi |em )?
 
 const monthlyGoalTitle = "Mức góp đều mỗi tháng"
 const goalCashPrompt = "Để tính thử lần góp đầu, bạn đang có tổng cộng bao nhiêu tiền mặt và tiền trong tài khoản, kể cả tiền đã để riêng?"
+const goalIncomePrompt = "Tháng sau bạn dự kiến nhận bao nhiêu thu nhập sau thuế, không tính tiền vay? Nếu không có thu nhập, bạn trả lời 0 đồng nhé."
+const goalIncomeRow = "Thu nhập tháng sau tính thử"
 const goalCashRow = "Số dư tính thử"
 const goalReserveRow = "Dự phòng tính thử"
 const goalReservePrompt = "Ngoài tiền dành cho mục tiêu, bạn muốn giữ lại bao nhiêu để dự phòng tháng này? Nếu không cần, bạn trả lời 0 đồng nhé."
@@ -46,11 +48,16 @@ func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any
 	if first := goalTrial(q, prior, now); first != nil {
 		args["firstContribution"] = *first
 	} else {
+		if strings.HasSuffix(prior.Detail, goalIncomePrompt) && (q == "tháng sau không có thu nhập" || q == "không có thu nhập") {
+			q = "0"
+		}
 		n, ok := chatVND(q, true)
 		if !ok || strings.ContainsAny(text, "?？") {
 			return nil
 		}
 		switch {
+		case strings.HasSuffix(prior.Detail, goalIncomePrompt):
+			args["trialIncome"] = n
 		case strings.HasSuffix(prior.Detail, goalCashPrompt):
 			args["trialCash"] = n
 		case strings.HasSuffix(prior.Detail, goalLivingPrompt):
@@ -66,6 +73,8 @@ func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any
 	}
 	for _, row := range prior.Rows {
 		switch row.Label {
+		case goalIncomeRow:
+			args["trialIncome"] = row.Amount
 		case goalCashRow:
 			args["trialCash"] = row.Amount
 		case goalReserveRow:
@@ -97,7 +106,7 @@ func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 		switch key {
 		case "firstContribution":
 			first = &n
-		case "trialCash", "trialEssentials", "trialReserve":
+		case "trialCash", "trialEssentials", "trialReserve", "trialIncome":
 		default:
 			return nil, false
 		}
@@ -119,7 +128,10 @@ func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[strin
 	if hasReserve {
 		d.Preferences.Reserve = reserve
 	}
-	c := goalPlan(d, now, first, hasLiving, hasReserve)
+	c := goalPlan(d, now, first, goalBudgetQuestion(d.Preferences, hasLiving, hasReserve), args)
+	if income, ok := args["trialIncome"].(float64); ok {
+		c.Rows = append(c.Rows, cardRow{goalIncomeRow, income, "Sau thuế, không gồm tiền vay. Chưa lưu."})
+	}
 	if hasCash {
 		c.Rows = append(c.Rows, cardRow{goalCashRow, cash, "Gồm tiền đã để riêng. Chưa lưu."})
 	}
@@ -133,7 +145,7 @@ func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[strin
 }
 
 func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard {
-	return goalPlan(d, now, first, false, false)
+	return goalPlan(d, now, first, goalBudgetQuestion(d.Preferences, false, false), nil)
 }
 
 func goalBudgetQuestion(p finance.Preferences, living, reserve bool) string {
@@ -150,7 +162,7 @@ func goalBudgetQuestion(p finance.Preferences, living, reserve bool) string {
 
 // Contributions arrive at the start of each month, including one today.
 // Each deadline must be covered by then, not just by the final month.
-func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReserve bool) financeCard {
+func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget string, args map[string]any) financeCard {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
 	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: monthlyGoalTitle, Status: "Ưu tiên hạn gần"}
@@ -209,7 +221,6 @@ func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReser
 		c.Detail = "Góp lần đầu hôm nay, sau đó vào đầu tháng, ưu tiên hạn gần và dừng khi đủ. Mốc quyết định mức góp: " + peak + ". Chưa ghi sổ."
 		room := spendingRoom(d, now)
 		var cash *float64
-		missingBudget := goalBudgetQuestion(d.Preferences, hasLiving, hasReserve)
 		switch {
 		case room.Cash == nil:
 			question = goalCashPrompt
@@ -277,13 +288,17 @@ func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReser
 				p := d.Preferences
 				required := nextContribution + dueNext + p.Essentials + p.Reserve
 				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
-				if p.MonthlyIncome > 0 || p.PlanConfigured {
+				income, trial := args["trialIncome"].(float64)
+				if trial {
+					p.MonthlyIncome = income
+				}
+				if trial || p.MonthlyIncome > 0 || p.PlanConfigured {
 					if gap := required - p.MonthlyIncome; gap > 0 {
 						c.Rows = append(c.Rows, cardRow{"Thiếu so với thu nhập tháng sau", gap, "Chưa dùng số dư chuyển sang"})
 						c.Detail += " Thu nhập dự kiến tháng sau thấp hơn mức cần " + vnd(gap) + ". Nếu không dùng tiền tích lũy, bạn có thể lùi hạn hoặc giảm mục tiêu."
 					}
 				} else {
-					c.Detail += " Chưa biết thu nhập tháng sau nên chưa thể kết luận bạn góp được mức này."
+					question = goalIncomePrompt
 				}
 			}
 		}

@@ -128,7 +128,7 @@ extension ReceiptConversation on Home {
         if (available == null)
           txt('Chưa có số dư để kiểm tra khả năng trả.', 13, muted)
         else if (shortDay != null)
-          txt('Thiếu ${cash(sum - available)} cho cả lịch nợ này. Bắt đầu thiếu từ $shortDay nếu chưa có tiền về.', 13, red, FontWeight.w600)
+          txt('Thiếu ${cash(sum - available)} nếu chưa có tiền về. Cần bù từ $shortDay.', 13, red, FontWeight.w600)
         else
           txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
         for (final day in days) ...[

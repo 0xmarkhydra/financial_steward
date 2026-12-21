@@ -3222,27 +3222,51 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
     if (choices.length == 1) return child;
+    final success = dark ? const Color(0xff74e4bd) : const Color(0xff006447);
+    final pending = dark ? const Color(0xffffc474) : const Color(0xff954000);
+    final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
+    Widget reply(String key, String label) {
+      final (tone, icon) = switch (key) {
+        'Đã trả' => (success, Icons.check_circle_outline_rounded),
+        'Chưa trả' => (pending, Icons.schedule_rounded),
+        'Trả một phần' => (design.accent, Icons.pie_chart_outline_rounded),
+        'Không nhớ' => (muted, Icons.help_outline_rounded),
+        'Ưu tiên trả khoản nào trong 7 ngày tới?' => (planning, Icons.date_range_rounded),
+        'Áp dụng kế hoạch này cho các tháng' => (success, Icons.event_repeat_rounded),
+        'Lập ngân sách tháng này' => (planning, Icons.calendar_month_rounded),
+        'Tính lại ngân sách với số liệu mới' => (planning, Icons.calculate_outlined),
+        'Lập ngân sách cho thu nhập thất thường' => (planning, Icons.show_chart_rounded),
+        'Không có thu nhập' || '0 đồng' => (muted, Icons.remove_circle_outline_rounded),
+        '10% thu nhập' || '20% thu nhập' || 'Nên giảm khoản chi nào?' => (success, Icons.savings_outlined),
+        'Cân đối giúp mình' => (planning, Icons.tune_rounded),
+        'Mỗi ngày nên chi bao nhiêu?' => (design.accent, Icons.account_balance_wallet_outlined),
+        'Xem tiếp' => (design.accent, Icons.expand_more_rounded),
+        '' => (muted, Icons.edit_outlined),
+        _ => (design.accent, Icons.bar_chart_rounded),
+      };
+      return OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: tone, iconColor: tone,
+          backgroundColor: tone.withAlpha(dark ? 24 : 15),
+          side: BorderSide(color: tone.withAlpha(dark ? 70 : 43)),
+          textStyle: const TextStyle(fontFamily: 'Roboto', fontSize: 13, fontWeight: FontWeight.w600),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        onPressed: () {
+          if (key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
+            composerFocus.requestFocus();
+          } else if (!aiBusy && index == chat.length - 1) {
+            submitText(key);
+          }
+        },
+        icon: Icon(icon, size: 17),
+        label: Text(label),
+      );
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       child,
       Wrap(spacing: 6, children: [
-        for (final choice in choices.entries)
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: choice.key.isEmpty ? chatMuted : design.accent,
-              backgroundColor: choice.key.isEmpty ? null : design.accent.withAlpha(15),
-              side: BorderSide(color: choice.key.isEmpty ? line : design.accent.withAlpha(45)),
-              textStyle: const TextStyle(fontFamily: 'Roboto', fontSize: 13, fontWeight: FontWeight.w600),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-            ),
-            onPressed: () {
-              if (choice.key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
-                composerFocus.requestFocus();
-              } else if (!aiBusy && index == chat.length - 1) {
-                submitText(choice.key);
-              }
-            },
-            child: Text(choice.value),
-          ),
+        for (final choice in choices.entries) reply(choice.key, choice.value),
       ]),
     ]);
   }

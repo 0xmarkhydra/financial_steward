@@ -171,6 +171,48 @@ func reminderThread(messages []aiMessage) (active, monthly bool) {
 type suggestKey struct{}
 type replyLanguageKey struct{}
 type astraConsentKey struct{}
+type messagePrefixKey struct{}
+
+// messageContext describes UI context separately from the user's 5,000 characters.
+type messageContext struct {
+	Kind string `json:"kind"`
+	Date string `json:"date,omitempty"`
+}
+
+func messageContextPrefix(c *messageContext, document bool, tool string) (string, bool) {
+	if c == nil {
+		return "", true
+	}
+	if c.Kind == "date" && c.Date != "" && validDraftDate(c.Date) && !document && tool == "" {
+		return "Ghi giao dịch ngày " + c.Date + ": ", true
+	}
+	if c.Date != "" {
+		return "", false
+	}
+	if document && tool == "" {
+		switch c.Kind {
+		case "image":
+			return "[Ảnh] ", true
+		case "document":
+			return "[Tài liệu] ", true
+		}
+	}
+	if !document && c.Kind == "tool" {
+		// ponytail: Keep these labels in sync with mobile's toolLabels until the
+		// clients send a versioned tool identifier without a display prefix.
+		labels := map[string]string{
+			"record_transaction": "Ghi thu chi", "record_transfer": "Chuyển nội bộ", "record_loan_given": "Cho vay", "set_budget": "Đặt ngân sách tháng", "create_cash_plan": "Lập kế hoạch",
+			"set_wallet_balance": "Số dư từng ví", "correct_transaction": "Sửa giao dịch", "record_refund": "Ghi hoàn tiền", "record_debt": "Thêm khoản nợ", "create_phuong_group": "Tạo dây phường", "record_debt_payment": "Trả nợ", "record_shared_expense": "Chia hóa đơn", "record_card_purchase": "Chi bằng thẻ tín dụng", "set_card_statement": "Sao kê thẻ", "create_rollover": "Lịch đáo hạn", "record_loan_repayment": "Thu hồi khoản vay", "record_phuong_entry": "Ghi kỳ phường",
+		}
+		if label := labels[tool]; label != "" {
+			return label + ": ", true
+		}
+	}
+	if !document && tool == "" && c.Kind == "reminder" {
+		return "Tạo lời nhắc: ", true
+	}
+	return "", false
+}
 
 func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s session) {
 	first, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
@@ -181,27 +223,28 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	sentAt := time.Now()
 	var input struct {
-		Photo            *pendingPhoto `json:"pendingPhoto"`
-		Batch            *pendingBatch `json:"pendingBatch"`
-		MonthlyReminders bool          `json:"monthlyReminders"`
-		LastReceiptID    string        `json:"lastReceiptId"`
-		CheckIn          string        `json:"checkIn"`
-		DueChoice        *cardRow      `json:"dueChoice"`
-		Agent            bool          `json:"agent"`
-		Recommendations  bool          `json:"recommendations"`
-		NoModel          bool          `json:"noModel"`
-		Images           [][]byte      `json:"images"`
-		Document         string        `json:"document"`
-		Revision         *int64        `json:"revision"`
-		EntryTool        string        `json:"entryTool"`
-		Target           string        `json:"targetId"`
-		ToolEvents       bool          `json:"toolEvents"`
-		Conversation     *string       `json:"conversationId"`
-		Consent          bool          `json:"consent"`
-		Provider         *string       `json:"provider"`
-		Messages         []aiMessage   `json:"messages"`
-		Owner            string        `json:"owner"`
-		Mode             string        `json:"mode"`
+		Photo            *pendingPhoto   `json:"pendingPhoto"`
+		Batch            *pendingBatch   `json:"pendingBatch"`
+		MonthlyReminders bool            `json:"monthlyReminders"`
+		LastReceiptID    string          `json:"lastReceiptId"`
+		CheckIn          string          `json:"checkIn"`
+		DueChoice        *cardRow        `json:"dueChoice"`
+		Agent            bool            `json:"agent"`
+		Recommendations  bool            `json:"recommendations"`
+		NoModel          bool            `json:"noModel"`
+		Images           [][]byte        `json:"images"`
+		Document         string          `json:"document"`
+		Revision         *int64          `json:"revision"`
+		EntryTool        string          `json:"entryTool"`
+		Target           string          `json:"targetId"`
+		ToolEvents       bool            `json:"toolEvents"`
+		Conversation     *string         `json:"conversationId"`
+		Consent          bool            `json:"consent"`
+		Provider         *string         `json:"provider"`
+		Messages         []aiMessage     `json:"messages"`
+		MessageContext   *messageContext `json:"messageContext"`
+		Owner            string          `json:"owner"`
+		Mode             string          `json:"mode"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -222,10 +265,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, http.StatusServiceUnavailable, "Trợ lý AI chưa được kích hoạt.")
 		return
 	}
-	if !validAIConversation(input.Messages) {
-		fail(w, http.StatusBadRequest, "Tin nhắn không hợp lệ.")
-		return
-	}
 	if input.Mode != "" && input.Mode != "finance" && input.Mode != "mcp" && input.Mode != "chat" {
 		fail(w, http.StatusBadRequest, "Chế độ AI không hợp lệ.")
 		return
@@ -239,6 +278,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		return
 	}
 	document := input.Document != ""
+	prefix := ""
+	if input.MessageContext != nil {
+		var ok bool
+		prefix, ok = messageContextPrefix(input.MessageContext, document, input.EntryTool)
+		if !ok || input.Mode != "chat" || input.Photo != nil || input.Batch != nil {
+			fail(w, 400, "Ngữ cảnh tin nhắn không hợp lệ.")
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), messagePrefixKey{}, prefix))
+	}
+	if !validAIConversationPrefix(input.Messages, prefix) {
+		fail(w, http.StatusBadRequest, "Tin nhắn không hợp lệ.")
+		return
+	}
 	if input.Photo != nil || input.Batch != nil {
 		if !input.Agent || input.Mode != "chat" || document || input.EntryTool != "" || input.Revision == nil ||
 			input.Photo != nil && (input.Batch != nil || !validDraftDate(input.Photo.Date) || input.Photo.Amount <= 0 || input.Photo.Amount > 9e15) ||
@@ -2215,11 +2268,21 @@ func requestAIProposal(ctx context.Context, client *http.Client, endpoint, key, 
 }
 
 func validAIConversation(messages []aiMessage) bool {
+	return validAIConversationPrefix(messages, "")
+}
+
+func validAIConversationPrefix(messages []aiMessage, prefix string) bool {
 	if len(messages) == 0 || len(messages) > 11 || len(messages)%2 == 0 {
 		return false
 	}
 	total := 0
 	for i, message := range messages {
+		if i == len(messages)-1 && prefix != "" {
+			if !strings.HasPrefix(message.Content, prefix) {
+				return false
+			}
+			message.Content = strings.TrimPrefix(message.Content, prefix)
+		}
 		role := "user"
 		if i%2 == 1 {
 			role = "assistant"
@@ -2452,7 +2515,8 @@ var otherIntent = regexp.MustCompile(`\b(the|vay|no|gop|hoan|chuyen|xoa|nham|kho
 func aiConversation(ctx context.Context, client *http.Client, endpoint, key, model string, messages []aiMessage, emit func(string) error, memory string, images [][]byte, financeContext ...string) (aiProposal, error) {
 	var result aiProposal
 	invalid := errors.New("AI proposal unavailable")
-	if key == "" || model == "" || !validAIConversation(messages) {
+	prefix, _ := ctx.Value(messagePrefixKey{}).(string)
+	if key == "" || model == "" || !validAIConversationPrefix(messages, prefix) {
 		return result, invalid
 	}
 	properties := map[string]any{}

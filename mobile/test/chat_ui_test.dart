@@ -2673,6 +2673,45 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  testWidgets('giới hạn 5000 ký tự không tính ngày hoặc tệp', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final sent = <J>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response('{"proposal":{"title":"","message":"OK","dueAt":"","timeZone":""}}',200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active = true; h.tab = 2; book.token = 'session'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    final text = List.filled(5000, 'ắ').join();
+    h.update(() => h.startEntry(DateTime(2026, 12, 15)));
+    h.message.text = text;
+    h.ask(text);
+    await t.pumpAndSettle();
+    expect(sent.single['messageContext'], {'kind':'date','date':'2026-12-15'});
+    expect(sent.single['messages'].last['content'], 'Ghi giao dịch ngày 2026-12-15: $text');
+    h.message.text = 'Nói tiếp';
+    h.ask(h.message.text);
+    await t.pumpAndSettle();
+    final prior = sent.last['messages'].first['content'] as String;
+    expect(prior, startsWith('Ghi giao dịch ngày 2026-12-15: '));
+    expect(prior, endsWith('[nội dung đã rút gọn; không suy đoán phần thiếu]'));
+    expect(prior.runes.length, 5000);
+    h.selectFiles([(name:'file.txt',text:'nội dung',image:null)]);
+    h.message.text = text;
+    h.ask(text);
+    await t.pumpAndSettle();
+    expect(sent.last['messageContext'], {'kind':'document'});
+    expect(sent.last['messages'].last['content'], '[Tài liệu] $text');
+    h.message.text = '${text}ắ';
+    h.ask(h.message.text);
+    await t.pumpAndSettle();
+    expect(sent,hasLength(3));
+  });
+
   testWidgets('không gửi tin, tệp trước khi đồng ý; thu hồi và đổi tài khoản hỏi lại', (t) async {
     SharedPreferences.setMockInitialValues({});
     final sent = <J>[];

@@ -4671,6 +4671,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : date == null
             ? purpose
             : 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}';
+    // ponytail: Legacy servers may reject a full-length message with UI metadata;
+    // keep the combined text so they never silently lose the selected date.
+    final J? messageContext = input.trim().runes.length <= 5000 || raw.trim().isEmpty || bankEmail != null ? null
+        : file != null && input == '[${chatFiles.every((f) => f.image != null) ? "Ảnh" : "Tài liệu"}] ${raw.trim()}'
+            ? {'kind': chatFiles.every((f) => f.image != null) ? 'image' : 'document'}
+        : scope != null && input == '${toolLabels[scope.tool]}: ${raw.trim()}'
+            ? {'kind': scope.tool == 'reminder' ? 'reminder' : 'tool'}
+        : date != null && input == 'Ghi giao dịch ngày ${iso(date)}: ${raw.trim()}'
+            ? {'kind': 'date', 'date': iso(date)}
+        : null;
+    final requestInput = messageContext == null ? input.trim() : raw.trim();
+    // ponytail: Client-only fallback is capped at 5000; when saved, the server
+    // retains the full turn. Mark truncation so Cú doesn't invent missing details.
+    const shortened = ' [nội dung đã rút gọn; không suy đoán phần thiếu]';
+    final historyInput = input.trim().runes.length > 5000
+        ? '${String.fromCharCodes(input.trim().runes.take(5000 - shortened.runes.length))}$shortened'
+        : input.trim();
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
     aiGeneration = b.sessionGeneration;
@@ -4697,7 +4714,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
       return;
     }
-    if (input.trim().runes.length > 5000) {
+    if (requestInput.runes.length > 5000) {
       update(
         () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.'),
       );
@@ -4896,7 +4913,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           while (turns.length > 10 ||
               (turns.isNotEmpty &&
                   turns.fold<int>(
-                        input.trim().runes.length,
+                        requestInput.runes.length,
                         (total, item) =>
                             total + (item['content'] as String).runes.length,
                       ) >
@@ -4957,6 +4974,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
+              if (messageContext != null) 'messageContext': messageContext,
               'revision': scope?.paymentRevision ?? b.revision,
               'owner': owner,
               'messages': [
@@ -5059,7 +5077,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 b.isReminderSession(generation, owner)) {
               if (file != null && chatFiles.isEmpty) return;
               turns.addAll([
-                {'role': 'user', 'content': input.trim()},
+                {'role': 'user', 'content': historyInput},
                 {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(5000))},
               ]);
             }
@@ -5093,7 +5111,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             markdownReplies.add(chat.length);
             aiGeneration = generation;
             (images.isEmpty ? turns : aiMessages).addAll([
-              {'role': 'user', 'content': input.trim()},
+              {'role': 'user', 'content': historyInput},
               {
                 'role': 'assistant',
                 'content': String.fromCharCodes(reply.runes.take(5000)),

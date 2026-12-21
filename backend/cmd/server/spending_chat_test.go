@@ -111,6 +111,16 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	coffee := expense("initial-coffee", 100000)["record"].(map[string]any)["id"]
 	ask(token, 100000)
 	ask(read, 0)
+	for _, limit := range []int64{0, 50000, 100000, 250000} {
+		msg, card, err := a.spendReply(ctx, owner, spendCommand{op: "trial", period: "day", amount: limit}, now)
+		if err != nil || card == nil || card.Amount == nil || *card.Amount != float64(max(0, limit-100000)) {
+			t.Fatal(msg, err)
+		}
+	}
+	var rules int
+	if err := a.db.QueryRow("SELECT count(*) FROM spend_rules WHERE user_id=$1", owner).Scan(&rules); err != nil || rules != 0 {
+		t.Fatal(rules, err)
+	}
 	rule := spendCommand{"set", "day", "ăn uống", 150000}
 	chat := &server{db: a.db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid", aiClient: http.DefaultClient}
 	body := `{"mode":"chat","consent":true,"owner":"` + owner + `","conversationId":"","messages":[{"role":"user","content":"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày"}]}`

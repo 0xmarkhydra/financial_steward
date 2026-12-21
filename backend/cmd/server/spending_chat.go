@@ -259,7 +259,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 	// Only rebuilds and rule changes need to serialize with financial writes.
 	var tx *sql.Tx
 	var err error
-	if cmd.op == "query" || cmd.op == "list" || cmd.op == "budgets" {
+	if cmd.op == "query" || cmd.op == "trial" || cmd.op == "list" || cmd.op == "budgets" {
 		tx, err = a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return "", nil, err
@@ -348,6 +348,22 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		if sum < 0 {
 			status += " · Tiền hoàn vượt chi"
 		}
+	}
+	if c.op == "trial" {
+		remaining := float64(max(0, c.amount-max(0, sum)))
+		card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: end, Amount: &remaining, Title: "Còn lại theo mức dự tính hôm nay", Status: status,
+			Rows:   []cardRow{{"Mức bạn chọn", float64(c.amount), ""}, {"Chi ròng hôm nay", float64(sum), ""}},
+			Detail: "Chỉ tính thử theo mức bạn chọn, chưa kiểm tra số dư hoặc thay đổi nhắc chi tiêu."}
+		if sum < 0 {
+			card.Detail += " Tiền hoàn vượt chi không làm tăng mức bạn chọn."
+		}
+		if sum > c.amount {
+			card.Rows = append(card.Rows, cardRow{"Đã vượt", float64(sum - c.amount), ""})
+		}
+		if limit > 0 && limit != c.amount {
+			card.Rows = append(card.Rows, cardRow{"Mức nhắc mỗi ngày đang dùng", float64(limit), ""})
+		}
+		return reportReply(card).Message, &card, nil
 	}
 	if c.op == "query" && (categoryKey(c.key) == "ăn ngoài" || categoryKey(c.key) == "ăn nhà") {
 		var unknown int

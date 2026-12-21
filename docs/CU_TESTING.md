@@ -188,3 +188,5 @@ Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho
 Báo cáo hội thoại nhiều lượt (không cần `--resume`): lưu stdout của `node scripts/cu-chat.mjs "$API" --reads > /tmp/cu-reads.jsonl`, sau khi lệnh dừng chạy `node scripts/cu-report.mjs /tmp/cu-reads.jsonl`. Xem `failures` để đọc lịch sử trước lượt sai, câu hỏi, phản hồi và các công cụ; `interrupted` là các lỗi gián đoạn, không chấm sai. `responses` đếm phản hồi có độ trễ của các ca đã chấm. Chạy lại bằng ID kịch bản gốc để giữ bối cảnh và dữ liệu mẫu; `--failed` chỉ dành cho nhật ký câu đơn.
 
 `reservePlan` cần mô hình. Kiểm tra cảnh báo khi tạo và hủy lịch thuê nhà trong bản xem trước, biên nhận cùng lịch sử. Không trừ tiền mặt cho dự chi. `TestMCPPostgresIntegration/reserve_warning` kiểm tra ghi và gửi lại yêu cầu qua MCP với PostgreSQL, không dùng mô hình.
+
+`morningReads` kiểm tra trả lời câu hỏi mức chi sáng bằng số tiền. Sau 150.000 đồng chi hôm nay, trả lời “200k” còn 50.000 đồng theo mức dự tính, “100k” vượt 50.000 đồng, “0 đồng” vượt 150.000 đồng. Không ghi chi, không đặt nhắc. Đây không phải số dư khả dụng.

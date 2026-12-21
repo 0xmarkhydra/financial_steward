@@ -782,6 +782,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
+		if input.CheckIn == "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?" && input.Photo == nil && !strings.ContainsAny(last, "?？") {
+			if amount, ok := chatVND(question, true); ok {
+				spendRead, direct = spendCommand{op: "trial", period: "day", amount: int64(amount)}, true
+			}
+		}
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
 			spendRead, direct = spendCommand{op: "largest", period: "month", key: key}, true
 		}

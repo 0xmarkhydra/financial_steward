@@ -170,6 +170,41 @@ func replayIncome(months map[string]float64, first time.Time, monthly float64, s
 	return result
 }
 
+func irregularTool(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	if args["irregularIncome"] != true {
+		return aiProposal{}, false
+	}
+	first := now.In(spendZone)
+	first = first.AddDate(0, 0, 1-first.Day())
+	answers := map[string]float64{}
+	for key, raw := range args {
+		if key == "irregularIncome" {
+			continue
+		}
+		n, ok := raw.(float64)
+		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+			return aiProposal{}, false
+		}
+		switch key {
+		case "incomeLastMonth", "incomeTwoMonthsAgo", "incomeThreeMonthsAgo":
+			offset := map[string]int{"incomeLastMonth": -1, "incomeTwoMonthsAgo": -2, "incomeThreeMonthsAgo": -3}[key]
+			answers[first.AddDate(0, offset, 0).Format("01/2006")] = n
+		case "trialEssentials":
+			answers["essentials"] = n
+		case "extraSaving":
+			answers["extraAmount"] = n
+		case "extraSavingPercent":
+			if n > 100 || args["extraSaving"] != nil {
+				return aiProposal{}, false
+			}
+			answers["extraPercent"] = n
+		default:
+			return aiProposal{}, false
+		}
+	}
+	return irregularReply(d, now, answers), true
+}
+
 func irregularReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
 	now = now.In(spendZone)
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
@@ -209,8 +244,9 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 	default:
 		c.Title = trialTitle
 		c.Amount = &low
-		net := low - essentials - r["monthlyBaseExcludingEssentials"].(float64)
-		c.Rows = append(c.Rows, cardRow{"Chi thiết yếu", essentials, ""}, cardRow{"Dự phòng, trả nợ và phường", r["monthlyBaseExcludingEssentials"].(float64), ""})
+		base := r["monthlyBaseExcludingEssentials"].(float64) - d.Preferences.Reserve + d.Preferences.ReserveFor(low)
+		net := low - essentials - base
+		c.Rows = append(c.Rows, cardRow{"Chi thiết yếu", essentials, ""}, cardRow{"Dự phòng, trả nợ và phường", base, ""})
 		bills := r["unpaidCashPlansThroughMonthEnd"].(float64)
 		if room.PaidBills > 0 {
 			c.Rows = append(c.Rows, cardRow{"Hóa đơn đã trả", room.PaidBills, "Thực trả tháng này sau hoàn tiền"})
@@ -242,6 +278,11 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 			net -= extra
 		}
 		costs := r["replayCostsByMonth"].([3]float64)
+		reserves := r["replayReservesByMonth"].([3]float64)
+		for i := range costs {
+			// A clarified income replaces the initial estimate for that month only.
+			costs[i] += d.Preferences.ReserveFor(months[first.AddDate(0, i-3, 0).Format("2006-01")]) - reserves[i]
+		}
 		question := r["replayQuestion"].(string)
 		if question != "" && len(answers) > 0 {
 			before := r["debtByMonth"].([3]float64)
@@ -1503,14 +1544,16 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	debt, replayQuestion := replayDebt(d, first, today, minimumDebt, nil)
 	replayCosts := scheduled
+	var replayReserves [3]float64
 	for i := range replayCosts {
-		replayCosts[i] += reserve + debt[i] + phuong[i]
+		replayReserves[i] = d.Preferences.ReserveFor(incomeByMonth[first.AddDate(0, i-3, 0).Format("2006-01")])
+		replayCosts[i] += replayReserves[i] + debt[i] + phuong[i]
 	}
 	var replay *incomeReplay
 	var lowNet, lowAfter *float64
 	knownLiving := essentials > 0 || d.Preferences.PlanConfigured
 	if lowIncome != nil && knownLiving && !room.Incomplete {
-		net := *lowIncome - essentials - base
+		net := *lowIncome - essentials - minimumDebt - phuongDue - d.Preferences.ReserveFor(*lowIncome)
 		lowNet = &net
 		after := net - scheduled[0]
 		lowAfter = &after
@@ -1734,7 +1777,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":                compareMonthSpend(d, now),
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
-		"incomeReplay": replay, "replayQuestion": replayQuestion, "debtByMonth": debt, "replayCostsByMonth": replayCosts, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
+		"incomeReplay": replay, "replayQuestion": replayQuestion, "debtByMonth": debt, "replayCostsByMonth": replayCosts, "replayReservesByMonth": replayReserves, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0 || d.Preferences.PlanConfigured, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
@@ -2199,9 +2242,13 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 		value  *float64
 	}{{planIncome, &p.MonthlyIncome}, {planLiving, &p.Essentials}, {planReserve, &p.Reserve}} {
 		if pct, ok := answers["reservePercent"]; ok && item.prompt == planReserve {
+			p.ReservePercent = int(pct)
 			p.Reserve = finance.PercentReserve(p.MonthlyIncome, int(pct))
 		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
+			if item.prompt == planReserve {
+				p.ReservePercent = 0
+			}
 		} else if answers["recalculate"] == 1 || *item.value == 0 && !p.PlanConfigured {
 			if item.prompt == planIncome {
 				return incomeReference(d, now)

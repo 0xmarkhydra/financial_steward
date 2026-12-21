@@ -2044,6 +2044,15 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			} else {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
+		} else if req.Stream && bytes.Contains(history, []byte("Lương mình không đều")) && !bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
+			args := `{"irregularIncome":true,"incomeLastMonth":10000000,"extraSavingPercent":10}`
+			if bytes.Contains(history, []byte("đổi thành 500k")) {
+				if !bytes.Contains(history, []byte("previousScenario:")) || !bytes.Contains(req.Tools, []byte("continueScenario")) {
+					t.Error("missing variable-income context")
+				}
+				args = `{"continueScenario":true,"extraSaving":500000}`
+			}
+			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Mua xe trả trước 2 triệu")) {
 			if bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
 				if len(req.Tools) != 0 || !bytes.Contains(history, []byte("Sau một kỳ: -50.000 ₫")) || !bytes.Contains(history, []byte("Nếu là kỳ cuối: 950.000 ₫")) || !bytes.Contains(history, []byte("62.600.000 ₫")) || !bytes.Contains(history, []byte("10.600.000 ₫")) {
@@ -2173,7 +2182,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "vehicleQuote", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

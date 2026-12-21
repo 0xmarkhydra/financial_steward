@@ -129,11 +129,16 @@ func PercentReserve(income float64, percent int) float64 {
 	return float64((int64(income)*int64(percent) + 99) / 100)
 }
 
+func (p Preferences) ReserveFor(income float64) float64 {
+	if p.ReservePercent > 0 {
+		return PercentReserve(income, p.ReservePercent)
+	}
+	return p.Reserve
+}
+
 func (p *Preferences) SetMonthlyIncome(income float64) {
 	p.MonthlyIncome = income
-	if p.ReservePercent > 0 {
-		p.Reserve = PercentReserve(income, p.ReservePercent)
-	}
+	p.Reserve = p.ReserveFor(income)
 }
 
 type Rollover struct {

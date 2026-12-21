@@ -1694,6 +1694,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 				merged := maps.Clone(previousScenario)
 				delete(params, "continueScenario")
+				if params["extraSaving"] != nil {
+					delete(merged, "extraSavingPercent")
+				}
+				if params["extraSavingPercent"] != nil {
+					delete(merged, "extraSaving")
+				}
 				if rawUpdates, exists := params["cardMinimums"]; exists {
 					updates, _ := rawUpdates.([]any)
 					old, _ := previousScenario["cardMinimums"].([]any)

@@ -161,8 +161,7 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   }
   accept(pending);
   if (!result) throw Error('missing final chat response');
-  if (deltas) assert.equal(streamed.trim(),result.proposal.message.trim(),'stream differs from final reply');
-  return {...result,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
+  return {...result,streamed,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
 const noModel = reads || interactive && ids[1]==='--no-model';
@@ -295,6 +294,16 @@ async function run(id, owner, provider, login) {
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
+    const {message,action} = r.proposal;
+    const tool = action?.name ?? null;
+    const args = action?.arguments;
+    const {ms,firstTextMs,toolMs,deltas} = r;
+    if (firstTextMs != null) textTimes.push(firstTextMs);
+    latencies.push(ms);
+    log({id,modelUsed:r.modelUsed,...(isolated ? {isolated:true} : {}),...(deltas && r.streamed.trim()!==message?.trim() ? {streamedText:r.streamed} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
+      ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    activeTurn.stage='stream';
+    if (deltas) assert.equal(r.streamed.trim(),message?.trim(),'stream differs from final reply');
     activeTurn.stage='photo';
     if (t.pendingPhoto && t.rows) {
       assert.equal(r.resolvedPending,'photo');
@@ -303,14 +312,6 @@ async function run(id, owner, provider, login) {
       assert.equal(r.proposal.action?.arguments?.date,today);
       assert.equal(r.proposal.action?.arguments?.type,'expense');
     } else if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
-    const {message,action} = r.proposal;
-    const tool = action?.name ?? null;
-    const args = action?.arguments;
-    const {ms,firstTextMs,toolMs,deltas} = r;
-    if (firstTextMs != null) textTimes.push(firstTextMs);
-    latencies.push(ms);
-    log({id,modelUsed:r.modelUsed,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
-      ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='response';
     if (t.requireModel) assert.equal(r.modelUsed,true,'expected a verified model call');
     if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
@@ -653,7 +654,7 @@ async function evaluate() {
       for (const id of group) {
         try {
           activeTurn=undefined;
-          if (!ask && !independent(id)) log({id,started:true,freshAccount:true});
+          if (!ask && (journal || !independent(id))) log({id,started:true,freshAccount:!independent(id)});
           await run(id,owner,provider,login);
           if (ask) return;
           passed++;
@@ -667,7 +668,7 @@ async function evaluate() {
           }
           failures.push(id);
           done.set(id,false);
-          log({id,...activeTurn,pass:false,error:e.message});
+          log({id,...activeTurn,pass:false,error:e.message,...(journal ? {replay:cases[id]} : {})});
           process.exitCode = 1;
         }
       }

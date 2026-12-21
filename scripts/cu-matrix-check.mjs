@@ -256,6 +256,27 @@ try {
   assert.equal(blocked.failed,0);
   assert.equal(blocked.cleaned,1);
   assert(Date.parse(blocked.waitingUntil)>Date.now());
+  assert.equal(blocked.interruptionCounts.rateLimit,1);
+  // Mismatched streams must retain both texts and replay the entire scenario.
+  writeFileSync(mock,`let email;
+    globalThis.fetch=async (url,opts)=>{
+      const path=new URL(url).pathname.slice('/api/v1/'.length);
+      if(path==='auth/register') email=JSON.parse(opts.body).email;
+      if(path==='ai/chat') return new Response(JSON.stringify({delta:'wrong'})+'\\n'+
+        JSON.stringify({modelUsed:true,proposal:{message:'final'}}));
+      if(path==='account') return Response.json({deleted:true});
+      return Response.json({token:'fake',revision:0,user:{id:'test',email}});
+    };`);
+  const broken=path+'.stream';
+  const full=Object.fromEntries(Object.entries(clarification).slice(0,1));
+  assert.throws(()=>execFileSync(process.execPath,['--import',mock,cli('cu-chat.mjs'),origin,'--stdin','--resume',broken,'1'],
+    {input:JSON.stringify(full)}),e=>e.status===1);
+  const mismatch=JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),broken]));
+  assert.equal(mismatch.received.model,1);
+  assert.equal(mismatch.failureCounts.stream,1);
+  assert.equal(mismatch.failures[0].answer,'final');
+  assert.equal(mismatch.failures[0].streamedText,'wrong');
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),broken,'--failed'])),full);
   const scenarios = [
     ['sign','Còn: -2','Còn: 2'],
     ['value','Còn: -2','Còn: -3'],

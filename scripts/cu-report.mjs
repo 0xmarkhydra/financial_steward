@@ -17,6 +17,7 @@ function readRun(path) {
   assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
   const replies = new Map(), results = new Map();
   const interrupted = [];
+  const interruptionCounts = Object.create(null);
   const received = {model:0,direct:0,unknown:0};
   const fresh = new Set(), reopened = new Map();
   let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
@@ -40,7 +41,13 @@ function readRun(path) {
     if ((row.interrupted || row.cleanup===false) && Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
     if (row.interrupted) {
       interruptions++;
-      interrupted.push({id:row.id,stage:row.stage,turn:row.turn,question:row.question,error:row.error,
+      const reason = / HTTP 429$/.test(row.error) ? 'rateLimit'
+        : row.stage==='account' || /^auth\//.test(row.error) ? 'account'
+        : /HTTP 5\d\d$/.test(row.error) ? 'server'
+        : /fetch failed|timed out|timeout|aborted/i.test(row.error) ? 'network'
+        : 'other';
+      interruptionCounts[reason]=(interruptionCounts[reason] ?? 0)+1;
+      interrupted.push({id:row.id,reason,stage:row.stage,turn:row.turn,question:row.question,error:row.error,
         retryAt:row.retryAt,responses:replies.get(row.id)?.length ?? 0});
       replies.delete(row.id);
     }
@@ -49,9 +56,9 @@ function readRun(path) {
       results.set(row.id,row);
     }
   }
-  return {header,results,replies,fresh,reopened,received,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
+  return {header,results,replies,fresh,reopened,received,interruptions,interrupted,interruptionCounts,cleaned,cleanupFailures,retryAt};
 }
-const {header,results,replies,fresh,reopened,received,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
+const {header,results,replies,fresh,reopened,received,interruptions,interrupted,interruptionCounts,cleaned,cleanupFailures,retryAt}=readRun(path);
 // Diagnostic only. The strict grader remains authoritative.
 function diagnose(result, reply) {
   const expected=reply?.expected.conclusion;
@@ -86,7 +93,7 @@ for (const [id,result] of results) {
     if (turn.firstTextMs != null) stats.first.push(turn.firstTextMs);
   }
   for (const n of reopened.get(id) ?? []) {
-    if (result.turn===n+1) afterReopen.failed++;
+    if (!result.pass && result.turn===n+1) afterReopen.failed++;
     else if (turns.length>n && (result.pass || result.turn>n+1)) afterReopen.passed++;
   }
   if (result.pass) stats.passed++;
@@ -94,8 +101,9 @@ for (const [id,result] of results) {
     stats.failed++;
     const reason=diagnose(result,reply);
     failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
-    failures.push({id,reason,modelUsed:reply?.modelUsed,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
-    if (reply) retry[id] = turns.map(t=>t.expected);
+    failures.push({id,reason,modelUsed:reply?.modelUsed,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,streamedText:reply?.streamedText,tools:reply?.tools,error:result.error});
+    if (result.replay) retry[id] = result.replay;
+    else if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
 if (mode==='--compare') {
@@ -122,6 +130,6 @@ if (mode==='--compare') {
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
   console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
-    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
+    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,interruptionCounts,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

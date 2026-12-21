@@ -194,7 +194,7 @@ Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho
 
 `paceCashReads`: trong luồng tính thử của nhóm Cafe, chưa có số dư, trả lời 3.550.000 đồng (số hiện tại sau khoản chi 900.000 đồng), thu nhập dự kiến 12 triệu rồi sinh hoạt 3 triệu. Trừ dự phòng 500.000 đồng, chỉ còn 50.000 đồng cho đến cuối tháng. Không trừ lại khoản đã chi. Kiểm tra sổ không đổi và đăng nhập lại giữa các bước.
 
-Báo cáo hội thoại nhiều lượt (không cần `--resume`): lưu stdout của `node scripts/cu-chat.mjs "$API" --reads > /tmp/cu-reads.jsonl`, sau khi lệnh dừng chạy `node scripts/cu-report.mjs /tmp/cu-reads.jsonl`. Xem `failures` để đọc lịch sử trước lượt sai, câu hỏi, phản hồi và các công cụ; `interrupted` là các lỗi gián đoạn, không chấm sai. `responses` đếm phản hồi có độ trễ của các ca đã chấm. Chạy lại bằng ID kịch bản gốc để giữ bối cảnh và dữ liệu mẫu; `--failed` của nhật ký resume xuất từ lượt đầu tới lượt sai, không có các lượt chưa chạy.
+Báo cáo hội thoại nhiều lượt (không cần `--resume`): lưu stdout của `node scripts/cu-chat.mjs "$API" --reads > /tmp/cu-reads.jsonl`, sau khi lệnh dừng chạy `node scripts/cu-report.mjs /tmp/cu-reads.jsonl`. Xem `failures` để đọc lịch sử trước lượt sai, câu hỏi, phản hồi và các công cụ; `interrupted` là các lỗi gián đoạn, không chấm sai. `responses` đếm phản hồi có độ trễ của các ca đã chấm. Chạy lại bằng ID kịch bản gốc để giữ bối cảnh và dữ liệu mẫu; `--failed` của nhật ký resume xuất trọn hội thoại gốc nếu có trường `replay`; nhật ký cũ chỉ xuất đến lượt sai.
 
 `reservePlan` cần mô hình. Kiểm tra cảnh báo khi tạo và hủy lịch thuê nhà trong bản xem trước, biên nhận cùng lịch sử. Không trừ tiền mặt cho dự chi. `TestMCPPostgresIntegration/reserve_warning` kiểm tra ghi và gửi lại yêu cầu qua MCP với PostgreSQL, không dùng mô hình.
 
@@ -258,3 +258,5 @@ node scripts/cu-report.mjs /tmp/cu-clarify.jsonl
 ```
 
 1.440 biến thể của hai tình huống thiếu thu nhập hoặc tiền thuê nhà, bằng bốn ngôn ngữ. Tám ca đầu phủ cả hai tình huống trong từng ngôn ngữ. Mỗi ca tối đa 5 lượt, bắt buộc API xác nhận gọi mô hình từng lượt và không đổi sổ. Kiểm tra câu hỏi bằng từ khóa, không hỏi lại khoản đã biết, rồi kiểm tra kết quả sau khi bổ sung, sửa chi phí, thêm học phí một lần và chuyển tháng. Đăng nhập lại giữa các lượt. Chạy lại cùng lệnh để tiếp tục, không chạy đồng thời với đợt khác. Kiểm tra ngoại tuyến bằng `node scripts/cu-matrix-check.mjs` chỉ xác nhận bộ đề và đáp án. Đọc lại phản hồi trong nhật ký để kiểm tra lời tư vấn ngoài dòng kết quả.
+
+`interruptionCounts` tách HTTP 429 (`rateLimit`), lỗi tài khoản (`account`), HTTP 5xx (`server`), lỗi kết nối (`network`) và lỗi khác. Đây là lượt gián đoạn, không tính là câu trả lời sai. Khi luồng chữ khác câu cuối, xem `failures[].streamedText` và `answer`. Nhật ký mới đặt lại các lượt của ca khi chạy lại sau khi bị dừng, kể cả câu độc lập.

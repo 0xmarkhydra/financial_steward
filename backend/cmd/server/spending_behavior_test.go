@@ -1303,3 +1303,35 @@ func TestPartialBillReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestEmergencyFund(t *testing.T) {
+	now := time.Date(2026, 12, 31, 21, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Amount: 1e6, DueDate: "2026-12-31", Status: "planned"},
+		{Direction: "in", Amount: 10e6, DueDate: "2027-01-01", Status: "planned"},
+		{Direction: "out", Amount: 3e6, DueDate: "2027-06-30", Status: "planned"},
+		{Direction: "out", Amount: 9e6, DueDate: "2027-07-01", Status: "planned"},
+	}
+	m := []aiMessage{{"user", "Quỹ khẩn cấp 6 tháng cần bao nhiêu?"}}
+	n, living := emergencyContext(m)
+	prompt := emergencyFund(d, now, n, living)
+	m = append(m, aiMessage{"assistant", prompt.Message}, aiMessage{"user", "4 triệu"})
+	n, living = emergencyContext(m)
+	if n != 6 || living == nil || *living != 4e6 {
+		t.Fatal(m)
+	}
+	got := emergencyFund(d, now, n, living)
+	if got.report == nil || *got.report.Amount != 27e6 {
+		t.Fatal(got.Message)
+	}
+	for _, args := range []map[string]any{{"emergencyMonths": 0.0}, {"emergencyMonths": 1.5}, {"emergencyMonths": 13.0}, {"emergencyMonths": 3.0, "monthlySupport": 1e6}} {
+		if _, ok := emergencyTool(d, now, args); ok {
+			t.Fatal(args)
+		}
+	}
+	d.Debts = []finance.Debt{{Kind: "card", Name: "Visa", Balance: 7e6}}
+	if a := emergencyFund(d, now, n, living); a.report != nil || !strings.Contains(a.Message, "Visa") {
+		t.Fatal(a.Message)
+	}
+}

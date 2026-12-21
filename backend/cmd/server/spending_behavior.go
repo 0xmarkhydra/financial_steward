@@ -504,6 +504,71 @@ func priceComparison(result, args map[string]any) {
 	}
 }
 
+var emergencyQuestion = regexp.MustCompile(`^(?:mình |tôi )?(?:cần |nên )?(?:để dành |chuẩn bị )?(?:bao nhiêu (?:tiền )?cho )?quỹ (?:khẩn cấp|dự phòng) (?:cho )?([1-9]|1[0-2]) tháng(?: (?:cần |là )?bao nhiêu(?: tiền)?)?$`)
+var emergencyPrompt = regexp.MustCompile(`^Để tính quỹ khẩn cấp ([1-9]|1[0-2]) tháng, mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả\?$`)
+
+func emergencyContext(messages []aiMessage) (int, *float64) {
+	i := len(messages) - 1
+	q := normalizedQuestion(messages[i].Content)
+	if m := emergencyQuestion.FindStringSubmatch(q); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n, nil
+	}
+	if i >= 2 && !strings.ContainsAny(messages[i].Content, "?？") {
+		if m := emergencyPrompt.FindStringSubmatch(messages[i-1].Content); m != nil {
+			if amount, ok := chatVND(q, true); ok {
+				n, _ := strconv.Atoi(m[1])
+				return n, &amount
+			}
+		}
+	}
+	return 0, nil
+}
+
+func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	raw, ok := args["emergencyMonths"].(float64)
+	if !ok || raw < 1 || raw > 12 || math.Trunc(raw) != raw {
+		return aiProposal{}, false
+	}
+	var living *float64
+	if len(args) > 1 {
+		n, ok := args["jobLossEssentials"].(float64)
+		if len(args) != 2 || !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+			return aiProposal{}, false
+		}
+		living = &n
+	}
+	return emergencyFund(d, now, int(raw), living), true
+}
+
+func emergencyFund(d finance.Data, now time.Time, months int, living *float64) aiProposal {
+	essentials := d.Preferences.Essentials
+	if living != nil {
+		essentials = *living
+	} else if essentials <= 0 {
+		return aiProposal{Message: fmt.Sprintf("Để tính quỹ khẩn cấp %d tháng, mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả?", months)}
+	}
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	first := now.AddDate(0, 0, 1-now.Day())
+	d = paymentsThrough(d, today)
+	var bills float64
+	for i := 1; i <= months; i++ {
+		cost, ask := futureOutflow(d, first.AddDate(0, i, 0), today, nil)
+		if ask != "" {
+			return aiProposal{Message: ask}
+		}
+		bills += cost
+	}
+	base := essentials * float64(months)
+	total := base + bills
+	title := fmt.Sprintf("Quỹ khẩn cấp %d tháng", months)
+	period := first.AddDate(0, 1, 0).Format("01/2006") + " – " + first.AddDate(0, months, 0).Format("01/2006")
+	detail := "Mục tiêu từ tháng sau, chưa trừ tiền đang có. Không tính thu nhập dự kiến hay nghĩa vụ tháng này."
+	card := financeCard{Version: 1, Type: "spendable", Title: title, Status: period, Date: today, Currency: "VND", Amount: &total, Detail: detail, Rows: []cardRow{{"Sinh hoạt thiết yếu", base, vnd(essentials) + "/tháng"}, {"Các khoản đến hạn", bills, period}}}
+	return aiProposal{Message: title + " (" + period + ") cần khoảng " + vnd(total) + ", gồm " + vnd(base) + " sinh hoạt và " + vnd(bills) + " theo lịch trả. " + detail + " Bạn còn khoản bắt buộc nào chưa đưa vào lịch không?", report: &card}
+}
+
 var stressQuestion = regexp.MustCompile(`^(nếu |giả sử )?(mình |tôi )?(mất việc|mất thu nhập|không có (thêm )?thu nhập|không còn thu nhập)( từ hôm nay)?[,]? (thì )?(mình |tôi )?(trụ|cầm cự|sống) được (bao lâu|mấy tháng|bao nhiêu tháng)$`)
 
 const adjustmentTitle = "Mức bù mỗi tháng từ tháng sau"

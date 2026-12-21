@@ -1295,6 +1295,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}
 	if call.Name == "analyze_spending_behavior" {
+		if reply, ok := emergencyTool(d, now, args); ok {
+			return reply, nil
+		}
 		if days, ok := salaryDays(args); ok {
 			reply := salaryTrial(d, now, days, salaryAssumptions{})
 			if reply.report == nil {

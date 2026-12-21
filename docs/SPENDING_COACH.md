@@ -196,3 +196,7 @@ Trong `incomeReplay`, `cumulativeNetByMonth` là ba số dư lũy kế chưa c�
 Ca `salaryContextReads` đăng nhập lại giữa ba lượt: hỏi lương trễ, bổ sung “10 triệu ngày mai”, trả lời “Mình còn 2 triệu”. Chỉ dùng số dư này để tính thử, không cộng lại thu nhập trong ngày. Nếu có nhiều kỳ lương, có thể chọn theo ngày hoặc số tiền kèm ngày.
 
 `salaryDateReads` và `salaryAmountReads`: khi người dùng trả lời từng phần, chỉ hỏi phần chưa rõ. Nếu mô hình chọn công cụ mô phỏng, câu hỏi đầu ghi rõ số ngày trễ để người dùng kiểm tra và Cú giữ đúng giả định sau khi mở lại chat.
+
+### Mục tiêu quỹ khẩn cấp
+
+“Quỹ khẩn cấp 6 tháng cần bao nhiêu?” hoặc `analyze_spending_behavior({"emergencyMonths":6})`. Tính 1–12 tháng trọn vẹn từ tháng sau: sinh hoạt thiết yếu ngoài lịch nhân số tháng cộng các khoản phải trả từng tháng. Không trừ số dư, thu nhập hay tiền đã dành; đây là mục tiêu, không phải số thiếu. Chưa có mức sinh hoạt thì hỏi, hoặc truyền `jobLossEssentials` để tính thử. Nếu thiếu sao kê thì hỏi trước khi tính tổng. Ca `emergencyReads` so sánh thẻ chat và MCP sau khi đăng nhập lại.

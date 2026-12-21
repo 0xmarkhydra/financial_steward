@@ -757,7 +757,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		trial, stress = stressAnswers(input.Messages)
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
-	daily := extended && dailyQuestion.MatchString(question)
+	var dailyIncome, dailyLiving float64
+	if extended && input.Photo == nil {
+		dailyIncome, dailyLiving = dailyAnswers(input.Messages)
+	}
+	daily := extended && (dailyQuestion.MatchString(question) || dailyIncome > 0 || dailyLiving > 0)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
@@ -1376,7 +1380,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = cutReply(d, sentAt)
 			report = proposal.report
 		} else if direct && daily {
-			proposal = dailyReply(d, sentAt)
+			scenario := d
+			if dailyIncome > 0 {
+				scenario.Preferences.MonthlyIncome = dailyIncome
+			}
+			if dailyLiving > 0 {
+				scenario.Preferences.Essentials = dailyLiving
+			}
+			proposal = dailyReply(scenario, sentAt)
+			if dailyIncome > 0 || dailyLiving > 0 {
+				proposal.Message = "Chỉ tính thử, chưa đổi thiết lập.\n\n" + proposal.Message
+			}
 			report = proposal.report
 		} else if direct && spendRead.op == "pace" {
 			proposal = budgetPaceReply(d, spendRead.key, sentAt)

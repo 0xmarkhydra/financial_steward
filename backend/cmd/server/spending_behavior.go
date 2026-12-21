@@ -168,6 +168,31 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 	return reportReply(c)
 }
 
+const dailyIncomePrompt = "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"
+const dailyLivingPrompt = "Cả tháng này bạn cần bao nhiêu cho sinh hoạt thiết yếu, gồm cả phần đã chi, ngoài các khoản trong lịch trả?"
+
+func dailyAnswers(messages []aiMessage) (income, living float64) {
+	for i := len(messages) - 1; i >= 2; i -= 2 {
+		prompt, answer := messages[i-1], messages[i]
+		if prompt.Role != "assistant" || answer.Role != "user" || strings.ContainsAny(answer.Content, "?？") {
+			break
+		}
+		amount, ok := chatVND(normalizedQuestion(answer.Content), true)
+		if !ok || amount <= 0 {
+			break
+		}
+		if strings.HasSuffix(prompt.Content, dailyIncomePrompt) {
+			income = amount
+			break
+		}
+		if !strings.HasSuffix(prompt.Content, dailyLivingPrompt) || living > 0 {
+			break
+		}
+		living = amount
+	}
+	return
+}
+
 func dailyReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
@@ -182,7 +207,7 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	}
 	daily := r["dailyLimitAfterDatedGoals"].(*float64)
 	if daily == nil {
-		return aiProposal{Message: "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"}
+		return aiProposal{Message: dailyIncomePrompt}
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
 	if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
@@ -204,7 +229,14 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	case *daily == 0:
 		c.Detail += " Với số dư và kế hoạch hiện tại, nên tạm hoãn chi linh hoạt."
 	}
-	if room.overdueGoals+room.undated > 0 {
+	if *daily > 0 && d.Preferences.Essentials <= 0 {
+		c.Title = "Tạm tính mỗi ngày, chưa trừ sinh hoạt còn lại"
+		c.Detail = fmt.Sprintf("Chia đều tiền hiện có sau các khoản đã biết cho %d ngày, kể cả hôm nay. Đây chưa phải mức chi an toàn.", r["daysLeft"])
+		if room.overdueGoals+room.undated > 0 {
+			c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn."
+		}
+		c.Detail += " " + dailyLivingPrompt
+	} else if room.overdueGoals+room.undated > 0 {
 		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn. Bạn muốn đặt hạn nào cho các mục tiêu này?"
 	}
 	if *daily == 0 && room.overdueGoals+room.undated == 0 {

@@ -163,3 +163,5 @@ Sau báo cáo thu nhập hoặc tiền vay, `Còn tháng trước?` lấy toàn 
 Trong cùng ca `stressCardReads`, trả lời lần lượt 500k, 400k, 300k cho ba kỳ rồi hỏi mức bù mỗi tháng. Kiểm tra tổng thiếu 7.700.000 đ, mức bù 2.566.667 đ và sổ không đổi sau mỗi lượt. `TestStressTrialCardHistory` còn kiểm tra nhớ mức sinh hoạt giả định và không dùng câu hỏi “500k?” như số đã chốt.
 
 `stressReads` chạy 8 lượt. Lượt 7 vượt cửa sổ 11 tin nhắn của client, sau đó đổi phiên iOS và tải lại lịch sử. Lượt 8 chỉ gửi câu hỏi mới với ID hội thoại. Phải nhớ mức sinh hoạt tháng này 8 triệu, từ tháng sau 4 triệu và học phí 18 triệu. Mức bù đều 1.666.667 đồng. Đây là thử phiên qua API, không chạy ứng dụng trên máy thật.
+
+`dailyTrialReads`: 5 triệu tiền hiện có, 500 nghìn dự phòng, 20 triệu lương dự thu. Hỏi mức chi ngày, trả lời thu nhập dự kiến 12 triệu rồi sinh hoạt cả tháng 4 triệu. Trước khi biết chi sinh hoạt, Cú phải nói rõ con số tạm tính. Cuối cùng chỉ chia 500 nghìn cho số ngày còn lại, kể cả hôm nay, không cộng lương dự thu hoặc lưu thiết lập.

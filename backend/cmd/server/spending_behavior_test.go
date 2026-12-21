@@ -778,3 +778,28 @@ func TestFutureLivingPreservesCurrentDeficit(t *testing.T) {
 		t.Fatal(reply.Message)
 	}
 }
+
+func TestDailyTrialAnswers(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 5e6}
+	d.Preferences.Reserve = 5e5
+	history := []aiMessage{{Role: "user", Content: "Hôm nay mình nên chi bao nhiêu?"}}
+	for _, text := range []string{"12 triệu", "4 triệu"} {
+		reply := dailyReply(d, now)
+		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: text})
+		d.Preferences.MonthlyIncome, d.Preferences.Essentials = dailyAnswers(history)
+	}
+	if d.Preferences.MonthlyIncome != 12e6 || d.Preferences.Essentials != 4e6 {
+		t.Fatal(history)
+	}
+	if reply := dailyReply(d, now); reply.report == nil || *reply.report.Amount != 50000 {
+		t.Fatal(reply.Message)
+	}
+	for _, text := range []string{"4 triệu?", "Ghi chi 4 triệu", "-4000000"} {
+		history[len(history)-1].Content = text
+		if a, b := dailyAnswers(history); a != 0 || b != 0 {
+			t.Fatal(text, a, b)
+		}
+	}
+}

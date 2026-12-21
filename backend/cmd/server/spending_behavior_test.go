@@ -1249,3 +1249,29 @@ func TestTrialIncomeCorrection(t *testing.T) {
 		}
 	}
 }
+
+func TestBillsBoundBothCashAndIncome(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Essentials = 3e6
+	d.Preferences.Reserve = 1e6
+	d.CashPlans = []finance.CashPlan{
+		{Direction: "out", Status: "planned", Amount: 3e6, DueDate: "2026-12-31"},
+		{Direction: "out", Status: "planned", Amount: 1e6, DueDate: "2026-11-20"},
+		{Direction: "out", Status: "completed", Amount: 2e6, DueDate: "2026-12-10"},
+		{Direction: "in", Status: "planned", Amount: 20e6, DueDate: "2026-12-31"},
+		{Direction: "out", Status: "planned", Amount: 7e6, DueDate: "2027-01-30"},
+	}
+	for cash, want := range map[float64]float64{20e6: 1e6, 10e6: 1e6, 9e6: 5e5, 7e6: 0} {
+		d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: cash}
+		r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+		if r["estimatedFlexibleRemaining"] != 2e6 || *r["dailyLimitWithinCashAndPlan"].(*float64) != want {
+			t.Fatal(cash, r)
+		}
+	}
+	d.Preferences.MonthlyIncome = 7e6
+	if r := spendingBehaviorMCP(d, now, 0).(map[string]any); r["monthlyPlanShortfall"] != 1e6 {
+		t.Fatal(r)
+	}
+}

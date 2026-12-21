@@ -351,6 +351,9 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 		daily = full
 	}
+	if bills := r["unpaidCashPlansThroughMonthEnd"].(float64); bills > 0 {
+		c.Rows = append(c.Rows, cardRow{"Hóa đơn chưa trả", bills, "Đã trừ đến cuối tháng, gồm cả khoản quá hạn"})
+	}
 	if room.StatementExtra > 0 {
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Đã trừ khi tính mức chi"})
 	}
@@ -1003,22 +1006,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	essentials := d.Preferences.Essentials
 	phuong := phuongCommitments(d, now)
 	phuongDue := phuong[0]
-	available := math.Max(0, income-reserve-minimumDebt-phuongDue)
-	flexibleCap := math.Max(0, available-essentials)
 	room := spendingRoom(d, now)
-	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
-	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
-	lastDay := first.AddDate(0, 1, -1).Day()
-	daysLeft := lastDay - now.Day() + 1
-	if daysLeft < 1 {
-		daysLeft = 1
-	}
-	dayLimit := math.Floor(remaining / float64(daysLeft))
-	if income <= 0 {
-		flexibleCap = 0
-		remaining = 0
-		dayLimit = 0
-	}
 	base := reserve + minimumDebt + phuongDue
 	scheduled := room.goalContributions
 	var ends [3]string
@@ -1039,6 +1027,22 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				break
 			}
 		}
+	}
+	// Cash and monthly income are independent ceilings. Reserve the same unpaid
+	// bills in each before taking the lower ceiling, never after the minimum.
+	flexibleCap := max(0, income-base-essentials-bills)
+	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
+	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
+	lastDay := first.AddDate(0, 1, -1).Day()
+	daysLeft := lastDay - now.Day() + 1
+	if daysLeft < 1 {
+		daysLeft = 1
+	}
+	dayLimit := math.Floor(remaining / float64(daysLeft))
+	if income <= 0 {
+		flexibleCap = 0
+		remaining = 0
+		dayLimit = 0
 	}
 	debt, replayQuestion := replayDebt(d, first, today, minimumDebt, nil)
 	replayCosts := scheduled
@@ -1252,8 +1256,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
 		"savingsNeededThroughMonthEnd": goalPlan, "dailyLimitAfterDatedGoals": afterGoals,
 		"savingsPlanGap": gap, "overdueGoals": room.overdueGoals, "undatedGoals": room.undated,
-		"monthlyPlanShortfall": max(0, reserve+essentials+minimumDebt+phuongDue-income),
-		"flexibleOverspend":    max(0, flexibleSpent+excessEssentials-flexibleCap),
+		"monthlyPlanShortfall": max(0, base+essentials+bills-income),
+		"flexibleOverspend":    max(0, flexibleUsed+excessEssentials-flexibleCap),
 		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}
 }

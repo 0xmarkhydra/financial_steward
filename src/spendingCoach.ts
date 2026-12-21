@@ -50,7 +50,9 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const {monthlyIncome,essentials,reserve}=data.preferences;
   const phuongCommitment=phuongMonthlyCommitment(data,month,asOf);
   const configured=monthlyIncome>0;
-  const monthlyLivingCap=Math.max(0,monthlyIncome-reserve-minimumDebt-phuongCommitment);
+  const bills=total((data.cashPlans??[]).filter(p=>p.status==='planned' && p.direction==='out' && monthKey(p.dueDate)<=month).map(p=>p.amount));
+  const committed=reserve+minimumDebt+phuongCommitment+bills;
+  const monthlyLivingCap=Math.max(0,monthlyIncome-committed);
   const flexibleCap=Math.max(0,monthlyLivingCap-essentials);
   // Essential overspend must reduce the remaining flexible allowance as well.
   const excessEssential=Math.max(0,sum(essential)-essentials);
@@ -82,7 +84,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
     });
   const alerts:SpendingAdvice['alerts']=[];
   if(!configured)alerts.push({level:'medium',title:'Thiết lập thu nhập để tính hạn mức',detail:'Điền thu nhập tháng, chi thiết yếu và quỹ dự phòng trong Cài đặt. Quản gia chưa thể đề xuất một mức chi an toàn khi thiếu thu nhập.'});
-  if(configured && monthlyIncome<reserve+minimumDebt+phuongCommitment+essentials)alerts.push({level:'high',title:'Thu nhập chưa đủ các khoản ưu tiên',detail:'Dự phòng, sinh hoạt, trả nợ tối thiểu và cam kết góp phường vượt thu nhập dự kiến. Chưa nên tăng khoản chi không bắt buộc.'});
+  if(configured && monthlyIncome<committed+essentials)alerts.push({level:'high',title:'Thu nhập chưa đủ các khoản ưu tiên',detail:'Dự phòng, sinh hoạt, hóa đơn, trả nợ tối thiểu và cam kết góp phường vượt thu nhập dự kiến. Chưa nên tăng khoản chi không bắt buộc.'});
   if(configured && sum(flexible)+excessEssential>flexibleCap)alerts.push({level:'high',title:'Đã vượt mức chi linh hoạt',detail:'Chi vượt hạn mức an toàn theo số liệu khai báo. Rà soát các khoản có thể hoãn trong phần nhật ký chi tiêu.'});
   const paceForecast=Math.round(sum(flexible)*daysInMonth/Math.max(1,day));
   if(configured && flexibleCap>0 && paceForecast>flexibleCap && sum(flexible)<=flexibleCap)alerts.push({level:'medium',title:'Tốc độ chi đang nhanh',detail:'Nếu duy trì mức chi từ đầu tháng, chi linh hoạt có thể vượt hạn mức trước cuối tháng. Đây là ước tính theo nhịp chi hiện tại.'});

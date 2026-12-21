@@ -24,6 +24,13 @@ describe('financial spending coach',()=>{
   expect(v.impulseTotal).toBe(2000000);
   expect(v.alerts.some(a=>a.title.includes('cảm xúc'))).toBe(true);
  });
+ it('holds unpaid bills through month end without counting paid or future bills',()=>{
+  const d=scenario();
+  const bill={id:'rent',title:'Rent',direction:'out',status:'planned',dueDate:'2026-10-31',amount:4000000,note:''} as const;
+  d.cashPlans=[bill,{...bill,id:'late',dueDate:'2026-09-30',amount:1000000},
+   {...bill,id:'next',dueDate:'2026-11-01'},{...bill,id:'paid',status:'completed'},{...bill,id:'salary',direction:'in'}];
+  expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(1000000);
+ });
  it('protects against essential overrun and does not recommend extra borrowing',()=>{
   const d=scenario();
   d.transactions=[tx('over',8500000,'2026-10-02','essential','planned'),tx('other',5000000,'2026-10-10','flexible','social')];

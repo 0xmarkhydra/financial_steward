@@ -4,7 +4,7 @@
 - Khi ghi **khoản chi**, người dùng có thể phân loại `thiết yếu/linh hoạt` và động lực `đã lên kế hoạch / bốc đồng / khuyến mãi / cảm xúc / giao tiếp xã hội`. Hai trường tùy chọn để tương thích giao dịch cũ.
 - Trang **Thói quen chi tiêu** trong sidebar và thanh điều hướng điện thoại, liên kết nhanh từ trang Tổng quan.
 - Phân tích tiền chi thiết yếu, tiền chi linh hoạt và khoản chưa gắn nhãn (tạm tính vào linh hoạt để không đề xuất quá nhiều), cùng lượng chi do mua bốc đồng/cảm xúc/khuyến mãi.
-- Hạn mức ước tính hàng tháng = `max(0, thu nhập khai báo - dự phòng - trả nợ tối thiểu - chi thiết yếu dự kiến)`.
+- Hạn mức ước tính hàng tháng = `max(0, thu nhập khai báo - dự phòng - trả nợ tối thiểu - đóng phường - chi thiết yếu ngoài lịch - hóa đơn chưa trả đến cuối tháng)`. Gồm cả khoản quá hạn. So với tiền mặt đã trừ nghĩa vụ và chọn mức thấp hơn; không trừ hóa đơn lần nữa. Ca `billCapReads` kiểm tra số dư cao hơn thu nhập tháng.
 - Tiền chi linh hoạt còn lại = hạn mức trừ chi linh hoạt, khoản chưa phân loại, và phần chi thiết yếu vượt dự kiến. Chia số còn lại cho ngày còn lại **kể cả hôm nay** để có giá trị tham khảo/ngày.
 - Theo dõi nhịp chi trong tháng và cảnh báo khi tốc độ chi có thể vượt mức; cảnh báo thiếu thu nhập dự kiến cho các khoản ưu tiên.
 - Gợi ý hạn mức theo tỉ lệ danh mục từ tối đa **ba tháng hoàn tất**; nếu chưa có lịch sử dùng số liệu tháng đang chạy và báo rõ ít dữ liệu.

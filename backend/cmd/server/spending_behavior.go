@@ -507,22 +507,40 @@ func priceComparison(result, args map[string]any) {
 var emergencyQuestion = regexp.MustCompile(`^(?:mình |tôi )?(?:cần |nên )?(?:để dành |chuẩn bị )?(?:bao nhiêu (?:tiền )?cho )?quỹ (?:khẩn cấp|dự phòng) (?:cho )?([1-9]|1[0-2]) tháng(?: (?:cần |là )?bao nhiêu(?: tiền)?)?$`)
 var emergencyPrompt = regexp.MustCompile(`^Để tính quỹ khẩn cấp ([1-9]|1[0-2]) tháng, mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài lịch trả\?$`)
 
-func emergencyContext(messages []aiMessage) (int, *float64) {
-	i := len(messages) - 1
-	q := normalizedQuestion(messages[i].Content)
-	if m := emergencyQuestion.FindStringSubmatch(q); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n, nil
-	}
-	if i >= 2 && !strings.ContainsAny(messages[i].Content, "?？") {
-		if m := emergencyPrompt.FindStringSubmatch(messages[i-1].Content); m != nil {
-			if amount, ok := chatVND(q, true); ok {
-				n, _ := strconv.Atoi(m[1])
-				return n, &amount
-			}
+const fundCardPrompt = "Để tính thử quỹ khẩn cấp, Cú cần mức trả từng kỳ. "
+
+func emergencyContext(messages []aiMessage) (int, *float64, map[string]float64) {
+	var minimums map[string]float64
+	for i := len(messages) - 1; i >= 0; i -= 2 {
+		q := normalizedQuestion(messages[i].Content)
+		if m := emergencyQuestion.FindStringSubmatch(q); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n, nil, minimums
+		}
+		if i < 2 || messages[i].Role != "user" || messages[i-1].Role != "assistant" || strings.ContainsAny(messages[i].Content, "?？") {
+			break
+		}
+		amount, ok := chatVND(q, true)
+		if !ok {
+			break
+		}
+		prompt := messages[i-1].Content
+		if m := emergencyPrompt.FindStringSubmatch(prompt); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n, &amount, minimums
+		}
+		key, found := strings.CutPrefix(prompt, fundCardPrompt)
+		if !found || minimumPrompt.FindString(key) != key || key == "" {
+			break
+		}
+		if minimums == nil {
+			minimums = map[string]float64{}
+		}
+		if _, exists := minimums[key]; !exists {
+			minimums[key] = amount
 		}
 	}
-	return 0, nil
+	return 0, nil, nil
 }
 
 func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
@@ -557,10 +575,10 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	if periods > 0 && saved == nil || trialIncome != nil && periods == 0 {
 		return aiProposal{}, false
 	}
-	result := emergencyFund(d, now, int(raw), living)
+	result := emergencyFund(d, now, int(raw), living, nil)
 	if result.report != nil && saved != nil {
 		result = fundContribution(result.report, *saved, periods)
-		checkFundPlan(&result, d, now, trialIncome)
+		checkFundPlan(&result, d, now, trialIncome, nil)
 	}
 	return result, true
 }
@@ -615,18 +633,44 @@ func fundContribution(prior *financeCard, saved float64, months int) aiProposal 
 
 const fundIncomePrompt = "Để tính thử khả năng góp, mỗi tháng bạn thực nhận bao nhiêu? Cú chỉ dùng số này cho kế hoạch này."
 
-func fundIncomeAnswer(text string, prior *financeCard, now time.Time) (aiProposal, *float64) {
-	if prior == nil || !strings.HasSuffix(prior.Detail, fundIncomePrompt) || len(prior.Rows) != 5 || strings.ContainsAny(text, "?？") {
+func fundPlanAnswer(text string, prior *financeCard, now time.Time) (aiProposal, *float64) {
+	if prior == nil || len(prior.Rows) < 4 || strings.ContainsAny(text, "?？") {
 		return aiProposal{}, nil
 	}
 	amount, ok := chatVND(normalizedQuestion(text), true)
 	if !ok {
 		return aiProposal{}, nil
 	}
+	if len(prior.Rows) == 4 && minimumPrompt.MatchString(prior.Detail) {
+		return fundFollowup(prior.Rows[2].Detail, prior, now), nil
+	}
+	if len(prior.Rows) != 5 || !strings.HasSuffix(prior.Detail, fundIncomePrompt) {
+		return aiProposal{}, nil
+	}
 	return fundFollowup(prior.Rows[2].Detail, prior, now), &amount
 }
 
-func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time, trialIncome *float64) {
+func fundPlanMinimums(messages []aiMessage) map[string]float64 {
+	extra := map[string]float64{}
+	for len(messages) >= 3 && strings.HasPrefix(messages[len(messages)-2].Content, "Quỹ khẩn cấp ") {
+		prompt, reply := messages[len(messages)-2], messages[len(messages)-1]
+		if key := minimumPrompt.FindString(prompt.Content); key != "" && !strings.ContainsAny(reply.Content, "?？") {
+			if amount, ok := chatVND(normalizedQuestion(reply.Content), true); ok {
+				if _, exists := extra[key]; !exists {
+					extra[key] = amount
+				}
+			}
+		}
+		messages = messages[:len(messages)-2]
+	}
+	_, _, minimums := emergencyContext(messages)
+	for key, value := range minimums {
+		extra[key] = value
+	}
+	return extra
+}
+
+func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time, trialIncome *float64, minimums map[string]float64) {
 	c := reply.report
 	if c == nil || len(c.Rows) != 4 || c.Rows[2].Label != "Cần góp mỗi tháng" || c.Rows[3].Label != "Thiết yếu mỗi tháng" {
 		return
@@ -654,7 +698,7 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time, trialIncome
 	var when string
 	for i := 1; i <= horizon; i++ {
 		start := first.AddDate(0, i, 0)
-		due, ask := futureOutflow(d, start, today, nil)
+		due, ask := futureOutflow(d, start, today, minimums)
 		if ask != "" {
 			add("Chưa đủ dữ liệu để kiểm tra khả năng góp. " + ask)
 			return
@@ -732,7 +776,7 @@ func redistributeFund(c *financeCard, first time.Time, capacity []float64, gap f
 	return "Thay vì góp đều, có thể chia như sau: " + strings.Join(parts, "; ") + "."
 }
 
-func emergencyFund(d finance.Data, now time.Time, months int, living *float64) aiProposal {
+func emergencyFund(d finance.Data, now time.Time, months int, living *float64, minimums map[string]float64) aiProposal {
 	essentials := d.Preferences.Essentials
 	if living != nil {
 		essentials = *living
@@ -745,8 +789,11 @@ func emergencyFund(d finance.Data, now time.Time, months int, living *float64) a
 	d = paymentsThrough(d, today)
 	var bills float64
 	for i := 1; i <= months; i++ {
-		cost, ask := futureOutflow(d, first.AddDate(0, i, 0), today, nil)
+		cost, ask := futureOutflow(d, first.AddDate(0, i, 0), today, minimums)
 		if ask != "" {
+			if minimumPrompt.MatchString(ask) {
+				ask = fundCardPrompt + ask
+			}
 			return aiProposal{Message: ask}
 		}
 		bills += cost
@@ -756,6 +803,9 @@ func emergencyFund(d finance.Data, now time.Time, months int, living *float64) a
 	title := fmt.Sprintf("Quỹ khẩn cấp %d tháng", months)
 	period := first.AddDate(0, 1, 0).Format("01/2006") + " – " + first.AddDate(0, months, 0).Format("01/2006")
 	detail := "Mục tiêu từ tháng sau, chưa trừ tiền đang có. Không tính thu nhập dự kiến hay nghĩa vụ tháng này."
+	if len(minimums) > 0 {
+		detail += " Mức trả thẻ bạn vừa cung cấp chỉ dùng để tính thử. Trả tối thiểu có thể phát sinh lãi."
+	}
 	card := financeCard{Version: 1, Type: "spendable", Title: title, Status: period, Date: today, Currency: "VND", Amount: &total, Detail: detail, Rows: []cardRow{{"Sinh hoạt thiết yếu", base, vnd(essentials) + "/tháng"}, {"Các khoản đến hạn", bills, period}, {"Thiết yếu mỗi tháng", essentials, "Đã tính trong tổng sinh hoạt"}}}
 	return aiProposal{Message: title + " (" + period + ") cần khoảng " + vnd(total) + ", gồm " + vnd(base) + " sinh hoạt và " + vnd(bills) + " theo lịch trả. " + detail + " Bạn còn khoản bắt buộc nào chưa đưa vào lịch không?", report: &card}
 }
@@ -1027,7 +1077,7 @@ func futureOutflow(d finance.Data, start time.Time, today string, minimums map[s
 					break
 				}
 				// Replace any recurring estimate for this card only; never manufacture a statement or payment.
-				if assumed == 0 {
+				if len(snapshot.Debts) == len(d.Debts) {
 					snapshot.Debts = slices.Clone(snapshot.Debts)
 				}
 				snapshot.Debts = slices.DeleteFunc(snapshot.Debts, func(v finance.Debt) bool { return v.ID == debt.ID })

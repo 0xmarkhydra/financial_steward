@@ -1314,14 +1314,14 @@ func TestEmergencyFund(t *testing.T) {
 		{Direction: "out", Amount: 9e6, DueDate: "2027-07-01", Status: "planned"},
 	}
 	m := []aiMessage{{"user", "Quỹ khẩn cấp 6 tháng cần bao nhiêu?"}}
-	n, living := emergencyContext(m)
-	prompt := emergencyFund(d, now, n, living)
+	n, living, _ := emergencyContext(m)
+	prompt := emergencyFund(d, now, n, living, nil)
 	m = append(m, aiMessage{"assistant", prompt.Message}, aiMessage{"user", "4 triệu"})
-	n, living = emergencyContext(m)
+	n, living, _ = emergencyContext(m)
 	if n != 6 || living == nil || *living != 4e6 {
 		t.Fatal(m)
 	}
-	got := emergencyFund(d, now, n, living)
+	got := emergencyFund(d, now, n, living, nil)
 	if got.report == nil || *got.report.Amount != 27e6 {
 		t.Fatal(got.Message)
 	}
@@ -1331,7 +1331,7 @@ func TestEmergencyFund(t *testing.T) {
 		}
 	}
 	d.Debts = []finance.Debt{{Kind: "card", Name: "Visa", Balance: 7e6}}
-	if a := emergencyFund(d, now, n, living); a.report != nil || !strings.Contains(a.Message, "Visa") {
+	if a := emergencyFund(d, now, n, living, nil); a.report != nil || !strings.Contains(a.Message, "Visa") {
 		t.Fatal(a.Message)
 	}
 }
@@ -1340,7 +1340,7 @@ func TestFundContribution(t *testing.T) {
 	now := time.Date(2026, 12, 31, 21, 0, 0, 0, spendZone)
 	d := finance.Empty()
 	d.Preferences.Essentials = 4e6
-	target := emergencyFund(d, now, 6, nil).report
+	target := emergencyFund(d, now, 6, nil, nil).report
 	partial := fundFollowup("mình đã để riêng 5 triệu", target, now)
 	if partial.report == nil || !strings.Contains(partial.Message, "bao nhiêu tháng?") {
 		t.Fatal(partial.Message)
@@ -1348,8 +1348,8 @@ func TestFundContribution(t *testing.T) {
 	split := fundFollowup("7 tháng", partial.report, now)
 	combined := fundFollowup("đã để riêng 5 triệu, góp trong 7 tháng", target, now)
 	tool, ok := emergencyTool(d, now, map[string]any{"emergencyMonths": 6.0, "emergencySaved": 5e6, "contributionMonths": 7.0})
-	checkFundPlan(&split, d, now, nil)
-	checkFundPlan(&combined, d, now, nil)
+	checkFundPlan(&split, d, now, nil, nil)
+	checkFundPlan(&combined, d, now, nil, nil)
 	if !ok || split.report == nil || split.Message != combined.Message || split.Message != tool.Message || split.report.Rows[2].Amount != 2714286 {
 		t.Fatal(split, combined, tool)
 	}
@@ -1410,11 +1410,11 @@ func TestFundIncomeTrial(t *testing.T) {
 		t.Fatal(r.Message)
 	}
 	for _, text := range []string{"0", "9 triệu"} {
-		trial, income := fundIncomeAnswer(text, r.report, now)
+		trial, income := fundPlanAnswer(text, r.report, now)
 		if income == nil || trial.report == nil {
 			t.Fatal(text)
 		}
-		checkFundPlan(&trial, d, now, income)
+		checkFundPlan(&trial, d, now, income, nil)
 		args["fundMonthlyIncome"] = *income
 		tool, ok := emergencyTool(d, now, args)
 		if !ok || tool.Message != trial.Message || strings.Contains(tool.Message, fundIncomePrompt) || (text == "0" && !strings.Contains(tool.Message, "vẫn thiếu")) {
@@ -1422,12 +1422,36 @@ func TestFundIncomeTrial(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"9 triệu?", "lương vừa về 9 triệu", "9 USD"} {
-		if _, n := fundIncomeAnswer(text, r.report, now); n != nil {
+		if _, n := fundPlanAnswer(text, r.report, now); n != nil {
 			t.Fatal(text)
 		}
 	}
 	delete(args, "contributionMonths")
 	if _, ok := emergencyTool(d, now, args); ok {
 		t.Fatal("income without duration")
+	}
+}
+
+func TestFundTwoCards(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "a", Name: "Visa", Kind: "card", Balance: 5e6}, {ID: "b", Name: "Master", Kind: "card", Balance: 6e6}}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	h := []aiMessage{{"user", "Quỹ khẩn cấp 2 tháng cần bao nhiêu?"}}
+	for i, a := range []string{"4 triệu", "0", "500k", "200k", "300k"} {
+		n, living, minimums := emergencyContext(h)
+		r := emergencyFund(d, now, n, living, minimums)
+		if r.report != nil || (i > 0 && !strings.Contains(r.Message, []string{"Visa", "Master"}[(i-1)%2])) {
+			t.Fatal(i, r.Message)
+		}
+		h = append(h, aiMessage{"assistant", r.Message}, aiMessage{"user", a})
+	}
+	n, living, minimums := emergencyContext(h)
+	r := emergencyFund(d, now, n, living, minimums)
+	if r.report == nil || *r.report.Amount != 9e6 || len(minimums) != 4 || d.Debts[0].Name != "Visa" {
+		t.Fatal(r.Message)
+	}
+	h[len(h)-1].Content = "300k?"
+	if months, _, _ := emergencyContext(h); months != 0 {
+		t.Fatal("question used as an answer")
 	}
 }

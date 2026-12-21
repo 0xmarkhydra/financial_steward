@@ -224,3 +224,5 @@ Sau khi mở cảnh báo 7 ngày hoặc hỏi “Mình nên trả khoản nào t
 Nếu thiếu số dư hoặc chi phí thiết yếu, chat hỏi lần lượt để tính thử, không lưu vào sổ. Chỉ nhận câu trả lời số tiền ngay sau câu hỏi tương ứng. `--reads extraDebtTrialReads` kiểm tra cả đăng nhập lại giữa các lượt và trạng thái sổ sau khi tính.
 
 **Khả năng góp quỹ khi chưa biết thu nhập:** Cú tính tháng cần nhiều nhất để góp đều, bao gồm sinh hoạt, dự phòng, nghĩa vụ đến hạn và mục tiêu khác trong tối đa 12 tháng đầu. Sau đó hỏi thu nhập thực nhận. Số trả lời chỉ dùng để tính thử, kể cả 0 đồng. MCP `analyze_spending_behavior` nhận `fundMonthlyIncome` khi có `emergencyMonths`, `emergencySaved` và `contributionMonths`. Ca `fundIncomeReads` so thẻ chat và MCP khi học phí làm hụt một kỳ.
+
+**Thẻ chưa có sao kê khi tính quỹ:** hỏi từng thẻ theo tháng. Các số trả lời chỉ là giả định, kể cả 0 đồng. Không ghi giao dịch, không thay đổi sao kê, không dùng mức kỳ trước cho kỳ sau. Khi kéo dài thời gian góp, dùng lại các kỳ đã trả lời trong chuỗi tính thử. `--reads fundCardReads` kiểm tra quỹ đủ dùng 2 tháng, kéo dài kỳ góp từ 2 thành 4 tháng và đăng nhập lại giữa các lượt.

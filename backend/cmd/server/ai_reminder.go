@@ -769,13 +769,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
 	var fundLiving, fundIncome *float64
+	var fundMinimums map[string]float64
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
-		fundMonths, fundLiving = emergencyContext(input.Messages)
+		fundMonths, fundLiving, fundMinimums = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
 		if contribution.report == nil {
-			contribution, fundIncome = fundIncomeAnswer(last, latest.Report, sentAt)
+			contribution, fundIncome = fundPlanAnswer(last, latest.Report, sentAt)
 		}
 		delayDays, salaryInputs = salaryContext(input.Messages, sentAt)
 	}
@@ -1491,10 +1492,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && contribution.report != nil {
-			checkFundPlan(&contribution, d, sentAt, fundIncome)
+			checkFundPlan(&contribution, d, sentAt, fundIncome, fundPlanMinimums(input.Messages))
 			proposal, report = contribution, contribution.report
 		} else if direct && fundMonths > 0 {
-			proposal = emergencyFund(d, sentAt, fundMonths, fundLiving)
+			proposal = emergencyFund(d, sentAt, fundMonths, fundLiving, fundMinimums)
 			report = proposal.report
 		} else if direct && delayDays > 0 {
 			proposal = salaryTrial(d, sentAt, delayDays, salaryInputs)

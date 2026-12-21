@@ -125,6 +125,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			}
 			props := schema["properties"].(map[string]any)
 			for _, key := range []string{"requestKey", "trigger", "need", "note", "originalAmount", "originalCurrency", "previewRevision", "previewToken"} {
+				if extended && name == "record_transaction" && (key == "need" || key == "trigger") {
+					continue
+				}
 				delete(props, key)
 			}
 			required := schema["required"].([]string)
@@ -182,7 +185,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			schema["required"] = filtered
 		}
 		if (extended || scope == "import") && name == "record_transaction" {
-			batch := map[string]any{"name": "record_transactions", "description": "Record 2–12 actual income or expense entries from one message. Preserve each item separately.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": schema}}, "required": []string{"items"}}, "strict": false}
+			batch := map[string]any{"name": "record_transactions", "description": "Record 2–12 actual income or expense entries from one message. Preserve each item separately. Only use need/trigger for expenses explicitly labeled by the user; never infer.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": schema}}, "required": []string{"items"}}, "strict": false}
 			if chat {
 				tools = append(tools, map[string]any{"type": "function", "function": batch})
 			} else {
@@ -976,7 +979,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				args[field] = call.target
 			}
 		}
+		agent := len(financeContext) >= 2 && financeContext[1] == "agent"
 		for _, key := range []string{"requestKey", "trigger", "need", "note", "confirmed"} {
+			if agent && call.Name == "record_transaction" && (key == "need" || key == "trigger") {
+				continue
+			}
 			if _, ok := args[key]; ok {
 				return aiProposal{}, invalid
 			}
@@ -1043,6 +1050,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			rows, _ := args["items"].([]any)
 			for _, v := range rows {
 				if m, ok := v.(map[string]any); ok {
+					if m["note"] != nil || !agent && (m["need"] != nil || m["trigger"] != nil) {
+						return aiProposal{}, invalid
+					}
 					if m["date"] == nil {
 						m["date"] = today
 					}

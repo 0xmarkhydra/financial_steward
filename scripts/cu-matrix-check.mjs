@@ -15,6 +15,11 @@ assert(!matchesRows(saved,[work,work]));
 assert(!matchesRows(saved,[work,['expense',50000,'Cafe','2026-12-20']]));
 assert(!matchesRows(saved,[work,['expense',50000,'Du lịch > Cafe']]));
 
+const labeled = [{...saved[0],need:'essential'}];
+assert(matchesRows(labeled,[[...work,{need:'essential'}]]));
+assert(!matchesRows(labeled,[[...work,{need:'flexible'}]]));
+assert(!matchesRows(labeled,[[...work,{need:'essential',trigger:'promotion'}]]));
+
 const source = fileURLToPath(new URL('cu-matrix.mjs',import.meta.url));
 const cases = JSON.parse(execFileSync(process.execPath,[source,'2304','1152'],{maxBuffer:2**22}));
 assert.equal(Object.keys(cases).length,1152);

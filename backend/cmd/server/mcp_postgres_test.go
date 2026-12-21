@@ -209,6 +209,10 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if _, err := call(read, name, args); err == nil || !strings.Contains(err.Error(), oauthWriteScope) {
 			t.Fatal(err)
 		}
+		items[0]["need"] = "essential"
+		items[0]["note"] = "Họp khách hàng"
+		items[1]["need"] = "flexible"
+		items[1]["trigger"] = "promotion"
 		items[1]["amount"] = -1
 		if _, err := call(tok, name, args); err == nil {
 			t.Fatal("accepted invalid second row")
@@ -224,10 +228,14 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				t.Fatal(rows)
 			}
 			for i, row := range rows {
-				if row.(map[string]any)["category"] != items[i]["category"] {
+				if row.(map[string]any)["category"] != items[i]["category"] || i == 0 && row.(map[string]any)["note"] != items[i]["note"] {
 					t.Fatal(rows)
 				}
 			}
+		}
+		analysis, err := call(tok, "analyze_spending_behavior", nil)
+		if err != nil || analysis["essentialSpentRecorded"] != 50000.0 || analysis["flexibleOrUnclassifiedSpent"] != 50000.0 || analysis["impulsiveOrEmotionDrivenSpent"] != 50000.0 {
+			t.Fatal(analysis, err)
 		}
 		items[0]["amount"] = 60000
 		if _, err := call(tok, name, args); err == nil {

@@ -1111,6 +1111,30 @@ func TestChatImages(t *testing.T) {
 	}
 }
 
+func TestAgentExpenseLabels(t *testing.T) {
+	a := server{aiKey: "test"}
+	var rev int64
+	for _, call := range []aiCall{
+		{Name: "record_transaction", revision: &rev, Arguments: `{"type":"expense","amount":40000,"category":"Ăn sáng","need":"essential"}`},
+		{Name: "record_transactions", revision: &rev, Arguments: `{"items":[{"type":"expense","amount":40000,"category":"Ăn sáng","need":"essential"},{"type":"expense","amount":25000,"category":"Cà phê","need":"flexible","trigger":"promotion"}]}`},
+	} {
+		reply, err := a.runAITool(nil, session{}, finance.Empty(), nil, []string{"", "agent"}, call, nil, "")
+		if err != nil || reply.Action == nil {
+			t.Fatal(reply, err)
+		}
+		row := reply.Action.Args
+		if call.Name == "record_transactions" {
+			row = row["items"].([]any)[0].(map[string]any)
+		}
+		if row["need"] != "essential" || row["trigger"] != nil {
+			t.Fatal(row)
+		}
+		if _, err := a.runAITool(nil, session{}, finance.Empty(), nil, []string{"", "import"}, call, nil, ""); err == nil {
+			t.Fatal("accepted labels from file")
+		}
+	}
+}
+
 func TestAgentConfirmedBatchAndLookup(t *testing.T) {
 	d := finance.Empty()
 	var args map[string]any

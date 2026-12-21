@@ -205,6 +205,7 @@ async function run(id, owner, provider, login) {
       const {minItems,maxItems,items} = batch.inputSchema.properties.items;
       assert.deepEqual([minItems,maxItems],[2,12]);
       assert.deepEqual(items.required.sort(),['amount','category','date','type']);
+      assert(items.properties.need.enum.includes("essential") && items.properties.trigger.enum.includes("promotion"));
       assert(batch.inputSchema.required.includes('requestKey'));
     }
     if (t.purchaseCheck) {
@@ -527,9 +528,9 @@ async function run(id, owner, provider, login) {
         assert.equal(added[0].date,today);
         assert.deepEqual(after.data,{...before.data,transactions:[...old,added[0]]});
       }
-      log({id,saved:added.map(({type,amount,category,date})=>({type,amount,category,date}))});
+      log({id,saved:added.map(({type,amount,category,date,need,trigger})=>({type,amount,category,date,need,trigger}))});
       assert.equal(after.data.transactions.length,old.length+t.rows.length);
-      assert(matchesRows(added,t.rows),'saved transactions differ in amount, type, category path or date');
+      assert(matchesRows(added,t.rows),'saved transactions differ in amount, type, category path, date or labels');
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {

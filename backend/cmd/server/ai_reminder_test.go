@@ -696,6 +696,61 @@ func TestChatMCPConfirm(t *testing.T) {
 	post("confirm", string(payload), 200)
 	count(1)
 
+	t.Run("select duplicate by ordinal without deleting", func(t *testing.T) {
+		seed := finance.Empty()
+		for _, wallet := range []string{"Ví xanh", "Ví đỏ"} {
+			seed.Transactions = append(seed.Transactions, finance.Transaction{ID: fmt.Sprintf("meal%d", len(seed.Transactions)), Type: "expense", Date: "2026-12-01", Category: "Ăn sáng", Amount: 85000, Wallet: wallet})
+		}
+		raw, _ := json.Marshal(seed)
+		var version int64
+		if err := db.QueryRow("UPDATE financial_states SET data=$1, revision=revision+1 WHERE user_id=$2 RETURNING revision", raw, owner.ID).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		card := transactionChoice(seed, "void_financial_record", map[string]any{"kind": "transaction", "recordId": "meal0"}, "", version)
+		if card == nil || !strings.Contains(card.Detail, "2. Ví đỏ") {
+			t.Fatal(card)
+		}
+		threadID, err := a.saveChat(context.Background(), owner.ID, "", "", "Xóa khoản ăn sáng", aiProposal{Message: card.Detail, report: card}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		choose := func(text string, rev int64) aiProposal {
+			body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "noModel": card.Status == "Xóa giao dịch", "owner": owner.ID, "revision": rev, "conversationId": threadID, "messages": []aiMessage{{"user", text}}})
+			var out struct{ Proposal aiProposal }
+			if err := json.Unmarshal(post("chat", string(body), 200), &out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Proposal
+		}
+		if invalid := choose("3", version); invalid.Action != nil || !strings.Contains(invalid.Message, "Ví đỏ") {
+			t.Fatal(invalid)
+		}
+		if act := choose("khoản thứ hai", version).Action; act == nil || act.Name != "void_financial_record" || act.Args["recordId"] != "meal1" || !strings.Contains(strings.Join(act.Preview, " "), "Ví đỏ") {
+			t.Fatal(act)
+		}
+		oldClient := a.aiClient
+		defer func() { a.aiClient = oldClient }()
+		for _, op := range []string{"correct_transaction", "record_refund"} {
+			card = transactionChoice(seed, op, map[string]any{"transactionId": "meal0"}, "", version)
+			threadID, err = a.saveChat(context.Background(), owner.ID, "", "", card.Status+" 65k", aiProposal{Message: card.Detail, report: card}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+				args := `{"amount":65000,"reason":"nhập sai"}`
+				if op == "record_refund" {
+					args = `{"amount":65000}`
+				}
+				out := fmt.Sprintf(`{"status":"completed","output":[{"type":"function_call","name":"%s","arguments":%q}]}`, op, args)
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(out))}, nil
+			})}
+			reply := choose("2", version)
+			if act := reply.Action; act == nil || act.Name != op || act.Args["transactionId"] != "meal1" || act.Args["amount"] != float64(65000) {
+				t.Fatal(op, reply)
+			}
+		}
+		count(2)
+	})
 	book := finance.Empty()
 	for _, bank := range []string{"Techcombank", "VPBank"} {
 		book.Debts = append(book.Debts, finance.Debt{ID: "card-" + bank, Name: bank, Kind: "card", Original: 1e8, Balance: 1e8, DueDay: 25, CreatedAt: "2026-12-01", CardStatements: []finance.CardStatement{{Period: "2026-11", DueDate: "2026-11-25", StatementBalance: 9e7, MinimumDue: 1e7, Method: "minimum"}}})

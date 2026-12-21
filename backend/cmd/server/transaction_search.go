@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -216,19 +217,61 @@ func transactionChoice(d finance.Data, tool string, args map[string]any, receipt
 	if target.RefundOf != "" {
 		return nil
 	}
-	count := 0
-	for _, t := range d.Transactions {
-		if t.RefundOf == "" && t.Date == target.Date && t.Amount == target.Amount && t.Type == target.Type && strings.EqualFold(t.Category, target.Category) {
-			count++
-		}
-	}
-	if count < 2 {
-		return nil
-	}
 	amount := target.Amount
 	if target.Type == "expense" {
 		amount = -amount
 	}
-	return &financeCard{Version: 1, Type: "transaction_choice", Title: "Chọn giao dịch", Date: target.Date, Category: target.Category, Amount: &amount, Currency: "VND", Revision: revision,
-		Detail: fmt.Sprintf("Có %d khoản %s cùng ngày %s, mỗi khoản %s. Chưa thay đổi sổ. Bạn chọn đúng giao dịch trong danh sách nhé.", count, target.Category, target.Date, vnd(target.Amount))}
+	card := &financeCard{Version: 1, Type: "transaction_choice", Title: "Chọn giao dịch", Date: target.Date, Category: target.Category, Amount: &amount, Currency: "VND", Revision: revision}
+	rows := choiceRows(d, card)
+	if len(rows) < 2 {
+		return nil
+	}
+	card.Status = map[string]string{"correct_transaction": "Sửa giao dịch", "record_refund": "Ghi hoàn tiền", "void_financial_record": "Xóa giao dịch"}[tool]
+	lines := []string{fmt.Sprintf("Có %d khoản %s cùng ngày %s, mỗi khoản %s. Chưa thay đổi sổ.", len(rows), target.Category, target.Date, vnd(target.Amount))}
+	for i, row := range rows[:min(10, len(rows))] {
+		label := row.Wallet
+		if row.CardID != "" {
+			for _, card := range d.Debts {
+				if card.ID == row.CardID {
+					label = "Thẻ " + card.Name
+					break
+				}
+			}
+		}
+		if label == "" || secretChat.MatchString(label) {
+			label = "Chưa rõ nguồn tiền"
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, label))
+	}
+	if len(rows) > 10 {
+		lines = append(lines, "Chỉ liệt kê 10 khoản đầu.")
+	}
+	card.Detail = strings.Join(lines, "\n") + "\nBạn chọn khoản số mấy?"
+	return card
+}
+
+func choiceRows(d finance.Data, card *financeCard) []finance.Transaction {
+	var rows []finance.Transaction
+	for _, t := range d.Transactions {
+		amount := t.Amount
+		if t.Type == "expense" {
+			amount = -amount
+		}
+		if t.RefundOf == "" && t.Date == card.Date && amount == *card.Amount && strings.EqualFold(t.Category, card.Category) {
+			rows = append(rows, t)
+		}
+	}
+	return rows
+}
+
+func transactionNumber(text string) int {
+	q := normalizedQuestion(text)
+	if m := debtChoiceNumber.FindStringSubmatch(q); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	q = strings.TrimPrefix(q, "chọn ")
+	q = strings.TrimPrefix(q, "khoản ")
+	q = strings.TrimPrefix(strings.TrimPrefix(q, "thứ "), "số ")
+	return slices.Index([]string{"nhất", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười"}, q) + 1
 }

@@ -206,3 +206,5 @@ Ngày 21/12/2026, PostgreSQL cục bộ và API thử nghiệm: 87/87 hội tho�
 ### Giao dịch khó phân biệt trong chat
 
 Khi AI tự chọn một giao dịch để sửa, xóa hoặc ghi hoàn tiền nhưng có nhiều dòng cùng loại, ngày, số tiền và danh mục (không phân biệt hoa thường), API trả `transaction_choice`, không cấp đề xuất ghi. Không gộp dòng hoàn vào giao dịch gốc. Biên nhận cuối đã xác minh và lời yêu cầu rõ về khoản vừa ghi, hoặc giao dịch tự chọn trên máy, vẫn dùng đúng ID. App lấy danh sách từ sổ cùng phiên bản, hiển thị nguồn tiền và ghi chú tại máy, khóa lựa chọn cũ. Bấm chọn chưa ghi dữ liệu; xóa vẫn yêu cầu xác nhận. Kiểm tra `TestFullTransactionSearch` và `mobile/test/chat_ui_test.dart`.
+
+Trong cùng hội thoại, có thể trả lời “2” hoặc “khoản thứ hai” cho danh sách vừa hỏi. Văn bản liệt kê tối đa 10 nguồn tiền theo thứ tự sổ, không đưa ghi chú hay ID vào tin. Đối chiếu phiên bản sổ trước khi chọn. Sai số thứ tự thì hiện lại lựa chọn. Chọn một khoản để xóa chỉ trả bản xem trước, không phải đồng ý xóa. Sửa và hoàn tiền khóa vào ID đã chọn; số thứ tự không dùng làm số tiền. Kiểm tra `TestChatMCPConfirm/select_duplicate`.

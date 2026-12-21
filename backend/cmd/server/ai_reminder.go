@@ -458,6 +458,44 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 	}
+	if card := latest.Report; card != nil && card.Type == "transaction_choice" && card.Amount != nil && input.Mode == "chat" && input.Agent && input.EntryTool == "" && input.CheckIn == "" && input.Photo == nil && input.Batch == nil && !document {
+		if n := transactionNumber(last); n > 0 {
+			if !loadBook() {
+				return
+			}
+			if input.Revision == nil || revision != *input.Revision || revision != card.Revision {
+				finish(aiProposal{Message: "Sổ đã thay đổi. Bạn tra lại giao dịch trước khi chọn nhé."}, false)
+				return
+			}
+			rows := choiceRows(d, card)
+			if n > min(10, len(rows)) {
+				finish(aiProposal{Message: card.Detail, report: card}, false)
+				return
+			}
+			selected := rows[n-1]
+			switch card.Status {
+			case "Xóa giao dịch":
+				args, _ := json.Marshal(map[string]string{"kind": "transaction", "recordId": selected.ID, "reason": "Chọn khoản cần xóa trong chat"})
+				reply, err := a.runAITool(r, s, d, input.Messages, []string{"", "agent"}, aiCall{Name: "void_financial_record", Arguments: string(args), revision: &revision}, nil, "")
+				if err != nil || reply.Action == nil {
+					finish(aiProposal{Message: "Chưa thể xóa riêng giao dịch này. Bạn kiểm tra các khoản liên kết nhé."}, false)
+					return
+				}
+				reply.Action.Preview = append([]string{fmt.Sprintf("Khoản số %d", n)}, reply.Action.Preview...)
+				reply.Action.Signature = a.signAction(s, *reply.Action)
+				finish(reply, false)
+				return
+			case "Sửa giao dịch", "Ghi hoàn tiền":
+				input.EntryTool = "correct_transaction"
+				if card.Status == "Ghi hoàn tiền" {
+					input.EntryTool = "record_refund"
+				}
+				input.Target = selected.ID
+				financeContext = []string{"", "mcp", input.EntryTool}
+				input.Messages[len(input.Messages)-1].Content = "Tôi đã chọn đúng giao dịch. Chỉ dùng số tiền đã nêu trong yêu cầu trước, nếu thiếu hãy hỏi lại."
+			}
+		}
+	}
 	var paymentChoice string
 	if n := len(input.Messages); input.Mode == "chat" && input.EntryTool == "" && input.Agent && !document && n >= 3 &&
 		debtChoiceNumber.MatchString(normalizedQuestion(last)) && strings.HasPrefix(input.Messages[n-2].Content, debtChoiceIntro) &&

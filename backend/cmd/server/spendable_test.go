@@ -200,10 +200,19 @@ func TestEstimatedExtraDebt(t *testing.T) {
 		if r.Estimated+r.EarlyEstimated != 2e6 || r.FullPlanGap == nil || extraDebtRoom(r, true) != nil {
 			t.Fatalf("%+v", r)
 		}
-		if got := extraDebtPlan(d, now.Format(time.DateOnly), r, true).Message; !strings.Contains(got, "tạm tính") {
+		if got := extraDebtPlan(d, now.Format(time.DateOnly), r, true).Message; !strings.Contains(got, "Học phí: 2.000.000 ₫ (Tạm tính · 02/01/2027)") {
 			t.Fatal(got)
 		}
 	}
+	for i, date := range []string{"2026-11-28", "2026-11-01"} {
+		d.CashPlans = append(d.CashPlans, finance.CashPlan{Title: "Tiền nhà", Direction: "out", Status: "planned", DueDate: date, Amount: float64(i+1) * 1e6})
+	}
+	now := time.Date(2026, 12, 30, 8, 0, 0, 0, spendZone)
+	got := extraDebtPlan(d, "2026-12-30", spendingRoom(d, now), true)
+	if !strings.Contains(got.Message, "Tiền nhà: 2.000.000 ₫ (Quá hạn theo sổ · 01/11/2026)") || !strings.Contains(got.Message, "Các khoản quá hạn khác: 1.000.000 ₫") || !strings.Contains(got.Message, "đã thanh toán") {
+		t.Fatal(got.Message)
+	}
+
 }
 
 func TestEstimatedPayment(t *testing.T) {

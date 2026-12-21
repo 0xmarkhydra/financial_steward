@@ -38,20 +38,21 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 }
 
 type cashRoom struct {
-	EarlyEstimated        float64      `json:"nextMonthEstimatedIncluded,omitempty"`
-	EarlyDue              float64      `json:"nextMonthDueWithinWeek,omitempty"`
-	EarlyQuestion         string       `json:"nextMonthPaymentQuestion,omitempty"`
-	ProtectedGap          *scheduleGap `json:"gapToProtectReserveAndSavings,omitempty"`
-	StatementExtra        float64      `json:"extraToPayStatements,omitempty"`
-	FullPlanGap           *float64     `json:"cashGapAfterStatementsAndGoals"`
-	StatementRoom         *float64     `json:"spendableIfStatementsPaid,omitempty"`
-	StatementCheck        bool         `json:"verifyStatementBalance,omitempty"`
-	unpaidBills           float64
-	paidEssentialBills    float64
-	PaidBills             float64 `json:"paidBillsThisMonth"`
-	GoalPlan              float64 `json:"savingsNeededThroughMonthEnd"`
-	goalContributions     [3]float64
-	overdueGoals, undated int
+	firstEstimate, firstOverdue mcpDeadline
+	EarlyEstimated              float64      `json:"nextMonthEstimatedIncluded,omitempty"`
+	EarlyDue                    float64      `json:"nextMonthDueWithinWeek,omitempty"`
+	EarlyQuestion               string       `json:"nextMonthPaymentQuestion,omitempty"`
+	ProtectedGap                *scheduleGap `json:"gapToProtectReserveAndSavings,omitempty"`
+	StatementExtra              float64      `json:"extraToPayStatements,omitempty"`
+	FullPlanGap                 *float64     `json:"cashGapAfterStatementsAndGoals"`
+	StatementRoom               *float64     `json:"spendableIfStatementsPaid,omitempty"`
+	StatementCheck              bool         `json:"verifyStatementBalance,omitempty"`
+	unpaidBills                 float64
+	paidEssentialBills          float64
+	PaidBills                   float64 `json:"paidBillsThisMonth"`
+	GoalPlan                    float64 `json:"savingsNeededThroughMonthEnd"`
+	goalContributions           [3]float64
+	overdueGoals, undated       int
 
 	Gap           *scheduleGap `json:"scheduledCashGap,omitempty"`
 	Carry         float64      `json:"priorUnpaidCashPlans"`
@@ -408,6 +409,7 @@ func spendingRoom(d finance.Data, now time.Time) cashRoom {
 	for _, row := range rows {
 		if outflowLabels[row.Kind] != "" && estimatedPayment.MatchString(row.Name) {
 			r.EarlyEstimated += row.Amount
+			r.firstEstimate.keepEarliest(row)
 		}
 	}
 	return r.calculate(d, now)
@@ -651,6 +653,22 @@ func (r cashRoom) addGapRows(c *financeCard) {
 	}
 }
 
+func (first *mcpDeadline) keepEarliest(row mcpDeadline) {
+	if row.Amount > 0 && (first.Date == "" || row.Date < first.Date) {
+		*first = row
+	}
+}
+
+func (r *cashRoom) includePending(row mcpDeadline, today string) {
+	if estimatedPayment.MatchString(row.Name) {
+		r.Estimated += row.Amount
+		r.firstEstimate.keepEarliest(row)
+	} else if row.Date < today {
+		r.Overdue += row.Amount
+		r.firstOverdue.keepEarliest(row)
+	}
+}
+
 func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadline) {
 	first := today[:7] + "-01"
 	for _, p := range d.CashPlans {
@@ -658,11 +676,7 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 			r.Carry += p.Amount
 			r.unpaidBills += p.Amount
 			r.Due += p.Amount
-			if estimatedPayment.MatchString(p.Title) {
-				r.Estimated += p.Amount
-			} else {
-				r.Overdue += p.Amount
-			}
+			r.includePending(mcpDeadline{Name: p.Title, Date: p.DueDate, Amount: p.Amount}, today)
 		}
 	}
 	if r.question == "" {
@@ -693,11 +707,7 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 				r.unpaidBills += row.Amount
 			}
 			checkGap(day, credited)
-			if estimatedPayment.MatchString(row.Name) {
-				r.Estimated += row.Amount
-			} else if row.Date < today {
-				r.Overdue += row.Amount
-			}
+			r.includePending(row, today)
 		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
 			r.Incoming += row.Amount
 		}

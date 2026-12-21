@@ -525,6 +525,23 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	cash, save, clarify := contextualCash(input.Messages)
 	dueQuestion := input.CheckIn
 	priorDue := latest.Report
+	if input.CheckIn == "" && input.Photo == nil && input.Batch == nil && !document && input.EntryTool == "" && priorDue != nil && priorDue.Type == "spendable" && priorDue.Title == "Tiền dư trước khi trả thêm" && len(priorDue.Rows) > 0 && strings.HasSuffix(priorDue.Detail, "Bạn đã thanh toán khoản này chưa?") && !strings.ContainsAny(last, "?？") {
+		status := map[string]string{"đã trả": "paid", "trả một phần": "partial", "chưa trả": "unpaid", "không nhớ": "unsure"}[normalizedQuestion(last)]
+		if status != "" {
+			if priorDue.Revision != revision || priorDue.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+				finish(aiProposal{Message: "Sổ hoặc ngày đã thay đổi. Bạn hỏi lại mức có thể trả thêm để Cú kiểm tra lịch mới nhé. Cú chưa ghi tiền."}, false)
+				return
+			}
+			row := priorDue.Rows[0]
+			label := row.Label + " · " + row.Detail
+			reply := pendingPaymentReply(label, row.Amount, status, false)
+			if reply == "" {
+				reply = label + ". Bạn đã chuyển bao nhiêu, vào ngày nào? Cú chưa ghi tiền."
+			}
+			finish(aiProposal{Message: reply}, false)
+			return
+		}
+	}
 	todayReport := priorDue != nil && (priorDue.Type == "spending_limit" || priorDue.Type == "spending") &&
 		priorDue.From == sentAt.In(spendZone).Format(time.DateOnly) && len(priorDue.DueToday) > 0
 	if choice := input.DueChoice; choice != nil && input.CheckIn == "" {
@@ -1725,7 +1742,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					scenario.Preferences.Essentials = *debtLiving
 				}
 				proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0)
-				if proposal.report != nil && (debtCash != nil || debtLiving != nil) {
+				if proposal.report != nil {
+					proposal.report.Revision = revision
+				}
+				if proposal.report != nil && proposal.report.Amount != nil && (debtCash != nil || debtLiving != nil) {
 					proposal.report.Status = "Tính thử"
 					proposal.report.Detail += " Các số bạn vừa cung cấp chỉ dùng để tính thử, không thay đổi sổ."
 					proposal = reportReply(*proposal.report)

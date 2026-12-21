@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 var worthQuestion = regexp.MustCompile(`^(cú ơi,? )?(tính |xem |cho (tôi|mình) xem )?(tổng )?(tài sản (ròng|thuần)|giá trị tài sản ròng|net worth)( (hiện tại|hôm nay|bây giờ))?( của (tôi|mình|em|anh|chị))?( (hiện tại|hôm nay|bây giờ))?( (đang |là |còn )?(bao nhiêu|bao nhiêu tiền))?$`)
@@ -312,14 +313,26 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 		return aiProposal{Message: "Sao kê chưa khớp. Bạn còn phải trả bao nhiêu trên sao kê thẻ kỳ này?"}
 	case !livingKnown:
 		return aiProposal{Message: debtLivingPrompt}
-	case room.Overdue > 0:
-		return aiProposal{Message: "Có " + vnd(room.Overdue) + " quá hạn theo sổ. Bạn đã thanh toán khoản quá hạn nào chưa?"}
-	case room.Estimated+room.EarlyEstimated > 0:
+	case room.Overdue > 0 || room.Estimated+room.EarlyEstimated > 0:
+		item, total := room.firstEstimate, room.Estimated+room.EarlyEstimated
+		label, rest := "Tạm tính", "Các khoản tạm tính khác"
+		question := "Ngày và số tiền phải trả thực tế của khoản này là bao nhiêu?"
+		if room.Overdue > 0 {
+			item, total = room.firstOverdue, room.Overdue
+			label, rest = "Quá hạn theo sổ", "Các khoản quá hạn khác"
+			question = "Bạn đã thanh toán khoản này chưa?"
+		}
+		name := estimatedPayment.ReplaceAllString(item.Name, "")
+		day, _ := time.Parse(time.DateOnly, item.Date)
+		rows := []cardRow{{name, item.Amount, label + " · " + day.Format("02/01/2006")}}
+		if total > item.Amount {
+			rows = append(rows, cardRow{rest, total - item.Amount, ""})
+			question = "Đối chiếu " + name + " trước nhé. " + question
+		}
 		return reportReply(financeCard{
 			Version: 1, Type: "spendable", Currency: "VND", Date: today,
 			Title: "Tiền dư trước khi trả thêm", Status: "Chưa đủ dữ liệu",
-			Rows:   []cardRow{{"Đã giữ theo lịch tạm tính", room.Estimated + room.EarlyEstimated, ""}},
-			Detail: "Trước khi tính tiền trả thêm, Cú cần đối chiếu lịch. Ngày và số tiền phải trả thực tế là bao nhiêu?",
+			Rows: rows, Detail: question,
 		})
 	}
 	free := extraDebtRoom(room, livingKnown)

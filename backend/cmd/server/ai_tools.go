@@ -1388,6 +1388,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		return reply, nil
 	}
+	if call.Name == "suggest_spending_budget" && len(args) > 0 {
+		reply, ok := budgetTrial(d, now, args)
+		if !ok {
+			return aiProposal{}, invalid
+		}
+		return reply, nil
+	}
 	if call.Name == "analyze_spending_behavior" {
 		if reply, ok := emergencyTool(d, now, args); ok {
 			return reply, nil

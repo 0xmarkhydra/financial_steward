@@ -154,7 +154,7 @@
     {"q":"4 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"dự phòng"},
     {"q":"1 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"tiền nhà","reopen":true},
     {"q":"Chưa rõ","tools":["analyze_spending_behavior"],"noWrite":true,"match":["Tạm tính trước các khoản chưa ghi","Chưa thể đề xuất"],"reopen":true},
-    {"q":"3 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"dailyRoom":2000000,"dailyRow":"Tối đa mỗi ngày","report":{"type":"spendable","amount":4000000,"rows":{"Hóa đơn":3000000}},"reopen":true},
+    {"q":"3 triệu","monthlyBudgetArgs":{"trialIncome":12000000,"trialEssentials":4000000,"trialReserve":1000000,"unlistedBills":[2500000,500000]},"monthlyBudgetCheck":{"card":{"amount":4000000,"type":"spendable"}},"tools":["analyze_spending_behavior"],"noWrite":true,"dailyRoom":2000000,"dailyRow":"Tối đa mỗi ngày","report":{"type":"spendable","amount":4000000,"rows":{"Hóa đơn":3000000}},"reopen":true},
     {"q":"Nhầm, hóa đơn chưa ghi là 2 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"dailyRoom":3000000,"dailyRow":"Tối đa mỗi ngày","report":{"type":"spendable","amount":5000000,"rows":{"Hóa đơn":2000000}},"reopen":true},
     {"q":"Tính thử khoản chưa ghi 0 đồng","tools":["analyze_spending_behavior"],"noWrite":true,"dailyRoom":5000000,"dailyRow":"Tối đa mỗi ngày","report":{"type":"spendable","amount":7000000}}
   ],

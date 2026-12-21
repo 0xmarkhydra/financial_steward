@@ -1856,7 +1856,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
 			}
 		} else if (direct || extended) && tool == "suggest_spending_budget" {
-			if statementReview || extraDebt {
+			var assumptions map[string]any
+			if json.Unmarshal([]byte(proposal.call.Arguments), &assumptions) != nil || assumptions == nil {
+				proposal = aiProposal{Message: "Cú chưa đọc được các khoản cần tính. Bạn nhắn lại số tiền nhé."}
+			} else if len(assumptions) > 0 {
+				var ok bool
+				proposal, ok = budgetTrial(d, sentAt, assumptions)
+				if !ok {
+					proposal = aiProposal{Message: "Bạn kiểm tra lại các khoản dự tính theo đồng Việt Nam nhé. Cú chưa thay đổi sổ."}
+				} else if proposal.report != nil {
+					proposal.report.Revision = revision
+				}
+			} else if statementReview || extraDebt {
 				if statementReview {
 					if statementID != "" && (latest.Report.Revision != revision || latest.Report.Date != sentAt.In(spendZone).Format(time.DateOnly)) {
 						proposal = aiProposal{Message: "Sổ hoặc ngày tính đã thay đổi. Bạn kiểm tra lại sao kê trước khi tính tiếp nhé."}

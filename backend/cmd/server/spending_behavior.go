@@ -2003,6 +2003,37 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 		Title: livingReferenceTitle, Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
 }
 
+func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	fields := map[string]string{"trialIncome": planIncome, "trialEssentials": planLiving, "trialReserve": planReserve, "trialCash": planCash, "unlistedBills": planUnlisted}
+	answers := map[string]float64{}
+	for key, raw := range args {
+		prompt, ok := fields[key]
+		if !ok {
+			return aiProposal{}, false
+		}
+		values := []any{raw}
+		if key == "unlistedBills" {
+			values, ok = raw.([]any)
+			if !ok || len(values) > 50 {
+				return aiProposal{}, false
+			}
+		}
+		var total float64
+		for _, v := range values {
+			n, ok := v.(float64)
+			if !ok || n < 0 || n != math.Trunc(n) || n > 9e15-total {
+				return aiProposal{}, false
+			}
+			total += n
+		}
+		answers[prompt] = total
+	}
+	if _, ok := answers[planCash]; ok {
+		d.CashOpening = nil
+	} // Use the explicit scenario cash only in this copy.
+	return monthlyPlanReply(d, now, answers), true
+}
+
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64, prompts ...string) aiProposal {
 	p := &d.Preferences
 	newPlan := !p.PlanConfigured && p.MonthlyIncome == 0 && len(d.Debts) == 0 && len(d.CashPlans) == 0 && len(d.Transactions) == 0

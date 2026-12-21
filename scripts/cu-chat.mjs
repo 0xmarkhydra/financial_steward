@@ -293,7 +293,7 @@ async function run(id, owner, provider, login) {
     }
     if (t.monthlyBudgetCheck) {
       const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'suggest_spending_budget',arguments:{}}});
+        params:{name:'suggest_spending_budget',arguments:t.monthlyBudgetArgs ?? {}}});
       assert(result && !result.isError,'MCP spending budget unavailable');
       assert.partialDeepStrictEqual(JSON.parse(result.content[0].text),t.monthlyBudgetCheck);
     }

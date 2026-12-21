@@ -1707,6 +1707,20 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		thread = result.ConversationID
 		return result.Proposal
 	}
+	offline := a.aiClient
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(raw, []byte("unlistedBills")) {
+			t.Fatal("missing trial tool")
+		}
+		reply := `{"status":"completed","output":[{"type":"function_call","name":"suggest_spending_budget","arguments":"{\"trialReserve\":1000000,\"unlistedBills\":[3000000,500000]}"}]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	if got := chat("Tính thử giúp mình, dự phòng 1 triệu, tiền nhà 3 triệu, điện nước 500 nghìn chưa ghi"); got.Action != nil || !strings.Contains(got.Message, "4.500.000 ₫") {
+		t.Fatal(got)
+	}
+	a.aiClient = offline
+	thread = ""
 	const apply = "Áp dụng kế hoạch này cho các tháng"
 	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
 		if got := chat(text); got.Action != nil {

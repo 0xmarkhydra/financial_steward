@@ -1838,3 +1838,19 @@ func TestMonthlyGoalCutIncludesPurchasesAlreadyMade(t *testing.T) {
 		t.Fatal(after.Message)
 	}
 }
+
+func TestBudgetTrialTools(t *testing.T) {
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2020-01-01", Amount: 20e6}
+	call := aiCall{Name: "suggest_spending_budget", Arguments: `{"trialIncome":12000000,"trialEssentials":4000000,"trialReserve":1000000,"trialCash":10000000,"unlistedBills":[3000000,500000]}`}
+	got, err := (&server{}).runAITool(nil, session{}, d, nil, nil, call, nil, "")
+	if err != nil || got.Action != nil || got.report == nil || *got.report.Amount != 3.5e6 || !strings.Contains(got.Message, "Có thể chi từ tiền hiện có: 1.500.000 ₫") || d.CashOpening.Amount != 20e6 || len(d.CashPlans) > 0 {
+		t.Fatal(err, got.Message)
+	}
+	for _, raw := range []string{`{"trialIncome":-1}`, `{"unlistedBills":[50000,0.5]}`, `{"unlistedBills":[9000000000000000,1]}`, `{"unlistedBills":null}`, `{"trialCash":"1000"}`, `{"save":true}`} {
+		call.Arguments = raw
+		if _, err := (&server{}).runAITool(nil, session{}, d, nil, nil, call, nil, ""); err == nil {
+			t.Fatal(raw)
+		}
+	}
+}

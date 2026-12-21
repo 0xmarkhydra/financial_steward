@@ -68,7 +68,7 @@ void main() {
         'cashOpening': {'date':'2026-12-30','amount': 2000000},
         'debts': [
           for (final day in [2,30,3])
-            {'id':'d$day','name':'Bank $day','balance':9000000,'minimum':1500000,
+            {'id':'d$day','name':'Bank $day','apr':day == 2 ? 24 : 0,'balance':9000000,'minimum':1500000,
               'createdAt':'2026-12-10','dueDay':day,'repaymentType':'installment'},
         ],
       };
@@ -81,6 +81,9 @@ void main() {
     expect(find.text('Bank 2'), findsOneWidget);
     expect(find.text('Bank 3'), findsNothing);
     expect(find.textContaining('Thiếu 1.000.000'), findsOneWidget);
+    expect(find.textContaining('từ 2/1'), findsOneWidget);
+    expect(find.textContaining('24%/năm'), findsOneWidget);
+    expect(find.text('Ưu tiên 7 ngày'), findsOneWidget);
     expect(find.text('Chưa trả'), findsOneWidget);
     await h.offerCheckIn(at: evening);
     expect(h.chat, hasLength(1));

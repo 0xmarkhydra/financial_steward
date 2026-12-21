@@ -3160,19 +3160,34 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ]);
   }
 
-  Widget paymentReplies(int index, Widget child) {
+  Widget financeReplies(int index, Widget child) {
     if (index != chat.length - 1 || hide || viewingHistory || aiBusy ||
         streaming != null || decision != null || showPendingPhotos ||
         dictating || loadingFile || chatFiles.isNotEmpty || entryScope != null ||
         chat[index].startsWith('Bạn · ')) return child;
     final question = (reportCards[index]?['detail'] ?? chat[index]).toString().trimRight();
-    if (!question.endsWith('Bạn đã thanh toán khoản này chưa?') &&
-        !question.endsWith('Bạn đã trả khoản này chưa?')) return child;
+    final report = reportCards[index];
+    final payment = question.endsWith('Bạn đã thanh toán khoản này chưa?') ||
+        question.endsWith('Bạn đã trả khoản này chưa?');
+    final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
+    final priority = question.endsWith('Bạn muốn xem những khoản cần ưu tiên không?');
+    final cuts = question.endsWith('Bạn muốn xem khoản chi nào có thể giảm không?');
+    if (!payment && !schedule && !priority && !cuts) return child;
     final choices = {
-      'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
-      'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
-      'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
-      'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
+      if (payment) ...{
+        'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
+        'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
+        'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
+        'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
+      },
+      if (payment || priority)
+        'Ưu tiên trả khoản nào trong 7 ngày tới?': tr('Ưu tiên 7 ngày', 'This week', '未来七天', 'На неделю'),
+      if (schedule && numOf(report?['more']) > 0)
+        'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
+      if (schedule || priority)
+        'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),
+      if (schedule || cuts)
+        'Nên giảm khoản chi nào?': tr('Tìm khoản có thể giảm', 'Find savings', '可节省开支', 'На чём сэкономить'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3190,7 +3205,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (choice.key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
                 composerFocus.requestFocus();
               } else if (!aiBusy && index == chat.length - 1) {
-                submitText(choice.value);
+                submitText(choice.key);
               }
             },
             child: Text(choice.value),
@@ -3240,7 +3255,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
                   }
                   if (reportCards[i] case final report?) {
-                    return paymentReplies(i, reportView(report));
+                    return financeReplies(i, reportView(report));
                   }
                   if (receiptCards[i] case final card?) {
                     return withSpendWarnings(i, receiptView(card));
@@ -3256,7 +3271,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       builder: (_, value, _) => pendingReply(value),
                     );
                   }
-                  final answer = paymentReplies(i, assistantBubble(
+                  final answer = financeReplies(i, assistantBubble(
                     chat[i],
                     markdown: markdownReplies.contains(i),
                     index: i,

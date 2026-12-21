@@ -52,6 +52,13 @@ extension ReceiptConversation on Home {
     final sum = -total(dues.map((e) => e.value));
     final available = report['cash'] as int?;
     final accent = dues.first.day == today ? red : design.accent;
+    final days = dues.map((e) => e.day).toSet();
+    var remaining = available ?? 0;
+    String? shortDay;
+    for (final debt in dues) {
+      remaining += debt.value;
+      if (remaining < 0) shortDay ??= dm(DateTime.parse(debt.day));
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(16),
@@ -66,14 +73,20 @@ extension ReceiptConversation on Home {
         ]),
         const SizedBox(height: 5),
         txt(cash(sum), 25, ink, FontWeight.w700),
-        if (available != null && available < sum)
-          txt('Thiếu ${cash(sum - available)} so với số dư trong sổ', 13, red, FontWeight.w600),
-        for (final day in dues.map((e) => e.day).toSet()) ...[
+        if (available == null)
+          txt('Chưa có số dư để kiểm tra khả năng trả.', 13, muted)
+        else if (shortDay != null)
+          txt('Thiếu ${cash(sum - available)} cho cả lịch nợ này. Bắt đầu thiếu từ $shortDay nếu chưa có tiền về.', 13, red, FontWeight.w600)
+        else
+          txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
+        for (final day in days) ...[
           Divider(height: 20, color: line),
           txt(day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
               13, day == today ? red : muted, FontWeight.w600),
-          for (final debt in dues.where((e) => e.day == day))
+          for (final debt in dues.where((e) => e.day == day)) ...[
             spendingLine({'label': debt.name, 'amount': -debt.value}, pending: true),
+            if (expensive(debt.raw)) rateBadge(debt.raw),
+          ],
         ],
         txt(dues.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
             'Bạn đã trả khoản ${dues.first.name} ngày ${dm(DateTime.parse(dues.first.day))} chưa?',

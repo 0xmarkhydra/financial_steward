@@ -809,9 +809,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		delayDays, salaryInputs = salaryContext(input.Messages, sentAt)
 	}
-	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
+	weekPriority := extended && input.Photo == nil && question == "ưu tiên trả khoản nào trong 7 ngày tới"
+	priority := weekPriority || extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
 	cuts := extended && cutQuestion.MatchString(question)
-	week := extended && input.Photo == nil && strings.HasPrefix(input.CheckIn, weekIntro) && strings.HasSuffix(input.CheckIn, priorityPrompt)
+	week := weekPriority || extended && input.Photo == nil && strings.HasPrefix(input.CheckIn, weekIntro) && strings.HasSuffix(input.CheckIn, priorityPrompt)
 	var priorPayments *financeCard
 	if prior := latest.Report; extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.Type == "deadlines" && prior.Status == "Theo hạn trả" && (prior.Title == "Cần trả trong 7 ngày tới" || prior.Title == "Cần trả đến cuối tháng") {
 		switch question {

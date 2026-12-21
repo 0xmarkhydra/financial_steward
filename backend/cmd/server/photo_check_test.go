@@ -125,3 +125,29 @@ func TestPhotoAmountVsQuantity(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoComparison(t *testing.T) {
+	const day = "2026-12-21"
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{ID: "meal", Date: day, Amount: 3e4, Type: "expense", Category: "Ăn uống", Note: "private"},
+		{ID: "income", Date: day, Amount: 5e4, Type: "income", Category: "Thưởng"},
+		{ID: "card", Date: day, Amount: 5e4, Type: "expense", CardID: "visa", Category: "OTP 123456"},
+		{ID: "other", Date: day, Amount: 5e4, Type: "expense", Category: "Mua sắm"},
+	}
+	d.Receivables = []finance.Receivable{{BillID: "meal", Date: day, Amount: 2e4}}
+	msg := pendingPhotoWarning(d, pendingPhoto{Date: day, Amount: 50000})
+	for _, want := range []string{"4 khoản", "Chi chung · Ăn uống", "Thu · Thưởng", "Chi bằng thẻ", "1 khoản khác"} {
+		if !strings.Contains(msg, want) {
+			t.Fatal(msg)
+		}
+	}
+	for _, bad := range []string{"private", "123456", "Mua sắm"} {
+		if strings.Contains(msg, bad) {
+			t.Fatal(msg)
+		}
+	}
+	if pendingPhotoWarning(d, pendingPhoto{Date: day, Amount: 30000}) != "" {
+		t.Fatal("personal share is not the transfer total")
+	}
+}

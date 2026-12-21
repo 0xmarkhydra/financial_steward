@@ -312,6 +312,11 @@ func (s statement) document() string {
 }
 
 func cashCandidates(d finance.Data, includeCards bool) map[movement]int {
+	counts, _ := cashCandidatesWithShares(d, includeCards)
+	return counts
+}
+
+func cashCandidatesWithShares(d finance.Data, includeCards bool) (map[movement]int, map[string]int64) {
 	counts := map[movement]int{}
 	d.ForEachCashFlow(func(day, _ string, delta int64, _ bool) { counts[movement{day, delta}]++ })
 	// One bank debit covers the personal expense and every advance. Repayments
@@ -340,7 +345,7 @@ func cashCandidates(d finance.Data, includeCards bool) map[movement]int {
 			counts[m]++
 		}
 	}
-	return counts
+	return counts, advances
 }
 
 // Keep the association after edits and deletions so uploading an old

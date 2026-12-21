@@ -72,11 +72,45 @@ func photoImportProblem(last string, call *aiCall) string {
 }
 
 func pendingPhotoWarning(d finance.Data, photo pendingPhoto) string {
-	seen := cashCandidates(d, true)
+	seen, shares := cashCandidatesWithShares(d, true)
 	if seen[movement{photo.Date, -photo.Amount}] <= 0 && seen[movement{photo.Date, photo.Amount}] <= 0 {
 		return ""
 	}
-	return "Sổ có giao dịch cùng ngày " + photo.Date + " và số tiền " + vnd(float64(photo.Amount)) + ". Chưa thể khẳng định trùng. Cú chưa ghi thêm. Nếu là lần khác, nhắn “Khoản mới,” kèm mục đích, ví dụ “Khoản mới, ăn trưa”, không cần nhập lại số tiền. Nếu trùng, bỏ qua ảnh này nhé."
+	var labels []string
+	count := 0
+	for _, t := range d.Transactions {
+		if t.Date != photo.Date || int64(t.Amount)+shares[t.ID] != photo.Amount {
+			continue
+		}
+		count++
+		if len(labels) >= 3 {
+			continue
+		}
+		kind := "Chi"
+		switch {
+		case t.RefundOf != "":
+			kind = "Hoàn tiền"
+		case t.Type == "income":
+			kind = "Thu"
+		case shares[t.ID] > 0:
+			kind = "Chi chung"
+		case t.CardID != "":
+			kind = "Chi bằng thẻ"
+		}
+		if t.Category != "" && !secretChat.MatchString(t.Category) && !strings.ContainsAny(t.Category, "[]()*_~#\\\n\r") {
+			kind += " · " + t.Category
+		}
+		labels = append(labels, kind)
+	}
+	detail := ""
+	if count > 0 {
+		detail = "Trong thu chi có " + strconv.Itoa(count) + " khoản: " + strings.Join(labels, "; ")
+		if count > len(labels) {
+			detail += " và " + strconv.Itoa(count-len(labels)) + " khoản khác"
+		}
+		detail += ". "
+	}
+	return "Sổ có giao dịch cùng ngày " + photo.Date + " và số tiền " + vnd(float64(photo.Amount)) + ". " + detail + "Chưa thể khẳng định trùng. Cú chưa ghi thêm. Nếu là lần khác, nhắn “Khoản mới,” kèm mục đích, ví dụ “Khoản mới, ăn trưa”, không cần nhập lại số tiền. Nếu trùng, chọn đúng ảnh rồi bỏ qua."
 }
 
 var uncertainNewPhoto = regexp.MustCompile(`(?:^|[[:space:][:punct:]])(?:đừng|chớ|(?:không|ko|k|khong|chưa) (?:phải|ghi|lưu|thêm|chắc|biết|cần)|nhầm|trùng|hủy|huỷ|nếu|hình như|có lẽ|phải không|đúng không|à|hả)(?:$|[[:space:][:punct:]])`)

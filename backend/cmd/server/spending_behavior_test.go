@@ -1222,3 +1222,29 @@ func TestReplayDebtPayments(t *testing.T) {
 		t.Fatal(got, q)
 	}
 }
+
+func TestTrialIncomeCorrection(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	now := time.Date(2027, 2, 1, 0, 0, 0, 0, spendZone)
+	for _, date := range []string{"2026-11-01", "2026-12-01", "2027-01-01"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Date: date, Amount: 8e6})
+	}
+	m := []aiMessage{{"user", "Lập ngân sách"}}
+	for i, q := range []string{"Nhầm, tháng 11 mình thu 6 triệu", "Nếu để dành thêm 10% thì sao?", "Đính chính, tháng 11/2026 là 7 triệu", "Giả sử tháng 1 không có thu nhập"} {
+		m = append(m, aiMessage{"assistant", irregularReply(d, now, irregularAnswers(m)).Message}, aiMessage{"user", q})
+		r := irregularReply(d, now, irregularAnswers(m)).report
+		if r.Amount == nil || *r.Amount != []float64{6e6, 6e6, 7e6, 0}[i] {
+			t.Fatal(q, r)
+		}
+	}
+	if a := irregularAnswers(m); a["extraPercent"] != 10 || a["11/2026"] != 7e6 {
+		t.Fatal(a)
+	}
+	for _, q := range []string{"Nhầm, tháng 11/2025 là 3 triệu", "Ghi thu tháng 1 3 triệu", "Tháng 1 mình thu 3 triệu", "Nếu tháng 1 là 3 triệu và chi 2 triệu"} {
+		m[len(m)-1].Content = q
+		if len(irregularAnswers(m)) != 0 {
+			t.Fatal(q)
+		}
+	}
+}

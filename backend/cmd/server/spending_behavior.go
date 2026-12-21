@@ -56,6 +56,9 @@ var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mìn
 
 const trialTitle = "Mức thu tham chiếu mỗi tháng"
 
+var trialIncome = regexp.MustCompile(`^(?:nhầm,? |đính chính,? |nếu |giả sử |tính thử )(?:thu nhập |lương )?tháng (trước|0?[1-9]|1[012])(?:/([0-9]{4}))? (?:(?:mình |tôi )?(?:thu được |thu |kiếm được |có thu nhập )|là |chỉ )?(.+?)(?: thì sao)?$`)
+var trialMonthRow = regexp.MustCompile(`(?m)^- (([01][0-9])/([0-9]{4})):`)
+
 var trialEssentials = regexp.MustCompile(`^(nhầm,? |đính chính,? |nếu )?(chi |chi phí |sinh hoạt )?thiết yếu (là |còn |thành )?(.+?)( thì sao)?$`)
 var trialSaving = regexp.MustCompile(`^(nếu |vậy )?(tiết kiệm|để dành) thêm (100|[1-9]?[0-9]) ?%( thu nhập)?( thì sao)?$`)
 
@@ -72,7 +75,25 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 		prompt := messages[i-1].Content
 		answer := normalizedQuestion(messages[i].Content)
 		key := ""
-		if m := minimumPrompt.FindString(prompt); m != "" && strings.HasPrefix(prompt, trialTitle+":") && !strings.ContainsAny(messages[i].Content, "?？") {
+		if m := trialIncome.FindStringSubmatch(answer); m != nil && strings.HasPrefix(prompt, trialTitle+":") {
+			// Resolve against the displayed plan, including across New Year.
+			rows := trialMonthRow.FindAllStringSubmatch(prompt, -1)
+			if len(rows) != 3 {
+				break
+			}
+			for i, row := range rows {
+				if (m[1] == "trước" && i == 2 || m[1] == row[2] || m[1] == strings.TrimPrefix(row[2], "0")) && (m[2] == "" || m[2] == row[3]) {
+					key = row[1]
+				}
+			}
+			if key == "" {
+				break
+			}
+			answer = m[3]
+			if answer == "không có thu nhập" || answer == "không có khoản thu nào" {
+				answer = "0 triệu"
+			}
+		} else if m := minimumPrompt.FindString(prompt); m != "" && strings.HasPrefix(prompt, trialTitle+":") && !strings.ContainsAny(messages[i].Content, "?？") {
 			key = m
 		} else if strings.HasPrefix(prompt, trialTitle+":") {
 			_, pctSet := answers["extraPercent"]
@@ -156,16 +177,14 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		m := first.AddDate(0, -i, 0)
 		total := months[m.Format("2006-01")]
 		label, detail := m.Format("01/2006"), ""
-		if total == 0 {
-			n, ok := answers[label]
-			if !ok {
-				if missing == "" {
-					missing = label
-				}
-				continue
-			}
+		if n, ok := answers[label]; ok {
 			total, detail = n, "Theo câu trả lời, chỉ dùng để tính thử"
 			months[m.Format("2006-01")] = n
+		} else if total == 0 {
+			if missing == "" {
+				missing = label
+			}
+			continue
 		}
 		low = min(low, total)
 		c.Rows = append(c.Rows, cardRow{label, total, detail})

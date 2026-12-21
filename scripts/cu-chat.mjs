@@ -310,7 +310,7 @@ async function run(id, owner, provider, login) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:{category,purchasePrice:expected.purchasePrice,
-          trialCash:expected.trialCash,trialIncome:expected.trialIncome,trialEssentials:expected.trialEssentials}}});
+          trialCash:expected.trialCash,trialIncome:expected.trialIncome,trialEssentials:expected.trialEssentials,trialReserve:expected.trialReserve}}});
       assert(result && !result.isError,'MCP spending analysis unavailable');
       const analysis = JSON.parse(result.content[0].text);
       const {purchaseAdvice} = analysis;

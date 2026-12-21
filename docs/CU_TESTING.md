@@ -23,6 +23,11 @@ node scripts/cu-chat.mjs "$API" --ask 'Ghi chi 25 USD mua phần mềm' 'Tháng 
 node scripts/cu-chat.mjs "$API" --reads
 # Chỉ chạy các ca đã chọn, vẫn cấm gọi mô hình
 node scripts/cu-chat.mjs "$API" --reads stressReads stressCardReads
+# Đối chiếu trần chi khi thay dự phòng, không đánh giá khả năng hiểu câu hỏi
+node scripts/cu-chat.mjs "$API" --reads trialPurchaseReads
+# Chỉ trên máy thử riêng có mô hình: kiểm tra Agent giữ ngữ cảnh qua nhiều lượt
+node scripts/cu-chat.mjs "$API" purchaseDialogue billDialogue agentGoal salaryModel jobLossDialogue fundMinimumModel
+# TestAgentSuggestionCLI dùng mô hình giả để kiểm tra đường truyền và số liệu.
 # Đánh giá qua mô hình
 node scripts/cu-chat.mjs "$API" expense missing flex
 # Tư vấn nhiều lượt: sửa kỳ trả nợ, để dành toàn bộ, mất việc tháng cuối

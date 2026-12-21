@@ -87,7 +87,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		schema := tool["inputSchema"].(map[string]any)
 		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {
 			schema["properties"].(map[string]any)["continueScenario"] = map[string]any{"type": "boolean", "enum": []bool{true}}
-			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
+			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. For the same purchase send purchasePrice when the price changes; omit continueScenario for a new item. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
 		}
 		if extended && name == "suggest_spending_budget" && slices.Contains(lookedUp, "budgetTrial") {
 			schema["properties"].(map[string]any)["continueTrial"] = map[string]any{"type": "boolean", "enum": []bool{true}}
@@ -1499,6 +1499,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			card := reportCard(call.Name, result, d)
 			// Older clients ignore unknown cards and retain the model's answer.
 			card.Type = "purchase"
+			reply.snapshot.Scenario = args
 			reply.report = &card
 		}
 		return reply, err

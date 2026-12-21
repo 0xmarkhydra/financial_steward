@@ -2042,12 +2042,16 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
 			answer := "Vượt 150.000 ₫."
 			if bytes.Contains(history, []byte("trong ví chỉ còn 1tr3")) {
-				args["trialCash"], args["trialIncome"] = 1300000, 0
+				args = map[string]any{"continueScenario": true, "trialCash": 1300000, "trialIncome": 0}
 				answer = "Vượt 350.000 ₫."
 			}
 			if bytes.Contains(history, []byte("giảm xuống 200k")) {
-				args["purchasePrice"] = 200000
+				args = map[string]any{"continueScenario": true, "purchasePrice": 200000}
 				answer = "Còn 100.000 ₫."
+			}
+			if bytes.Contains(history, []byte("dự phòng tính thử là 150k")) {
+				args = map[string]any{"continueScenario": true, "trialReserve": 150000}
+				answer = "Vượt 50.000 ₫."
 			}
 			if bytes.Contains(history, []byte("Kết quả analyze_spending_behavior")) {
 				body = fmt.Sprintf(`data: {"choices":[{"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\n", answer)

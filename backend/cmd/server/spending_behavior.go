@@ -488,7 +488,7 @@ func budgetFocus(args map[string]any) (string, bool) {
 			switch field {
 			case "category":
 				continue
-			case "purchasePrice", "trialCash", "trialIncome", "trialEssentials":
+			case "purchasePrice", "trialCash", "trialIncome", "trialEssentials", "trialReserve":
 				if n, ok := value.(float64); !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
 					return "", false
 				}
@@ -517,6 +517,9 @@ func purchaseScenario(d finance.Data, now time.Time, args map[string]any) financ
 	if living, ok := args["trialEssentials"].(float64); ok {
 		d.Preferences.Essentials = living
 	}
+	if reserve, ok := args["trialReserve"].(float64); ok {
+		d.Preferences.Reserve = reserve
+	}
 	// Explicit zero is known only for the supplied field, not its missing counterpart.
 	if (args["trialIncome"] != nil || d.Preferences.MonthlyIncome > 0) &&
 		(args["trialEssentials"] != nil || d.Preferences.Essentials > 0) {
@@ -541,7 +544,7 @@ func priceComparison(result, args map[string]any) {
 		result["configuredEssentials"] = true
 	}
 	advice["needsEssentials"] = result["configuredEssentials"] != true
-	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials"} {
+	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials", "trialReserve"} {
 		if value, ok := args[key]; ok {
 			advice[key] = value
 		}

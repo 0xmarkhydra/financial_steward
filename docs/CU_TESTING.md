@@ -283,3 +283,11 @@ node scripts/cu-report.mjs /tmp/cu-fund-model.jsonl
 1.728 hội thoại (432 tổ hợp × Việt, Anh, Trung, Nga), tối đa 5.184 lượt mô hình. Mỗi đợt trên chạy tối đa 4 hội thoại. Tài khoản tạm riêng, mở lại sau mỗi lượt đầu và thứ hai, cấm sửa sổ. Chấm dòng cuối theo từng tháng và số còn thiếu sau ba lượt: lập lịch, chuyển học phí sang tháng khác, thêm thưởng một lần. Không chuyển tiền dư giữa các tháng. Các ca đổi đáp án cả hai lần đứng đầu. Sai định dạng cũng trượt. Kiểm tra ngoại tuyến bằng `node scripts/cu-matrix-check.mjs`: đối chiếu lịch phân bổ từng triệu với phương án có tổng bình phương nhỏ nhất trong mọi lịch góp tối đa khả thi. Đây là kiểm tra tính toán và trí nhớ theo quy tắc cho sẵn, không đánh giá chất lượng tư vấn tự do.
 
 **Ghi lại sau khi ảnh chưa được xác nhận:** bỏ đính kèm, gửi tin nhắn rõ từng khoản theo mẫu `Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k` (ngày/tháng năm hiện tại, chỉ ngày đã đến). Không thêm dòng tổng. Máy chủ kiểm tra ngày, danh mục có thật, số tiền và giao dịch cùng ngày trước khi trả đề xuất ký theo phiên và phiên bản sổ. Không suy ra lệnh ghi từ nội dung AI. `TestChatMCPConfirm` kiểm tra gửi lại xác nhận và phát hiện trùng khi gửi lại nội dung. `--interactive --no-model` chỉ xem đề xuất trên tài khoản tạm.
+
+Máy cục bộ có PostgreSQL, Go và Node: chạy từ thư mục gốc, không cần máy chủ dùng chung. Lệnh sau tự tạo API trên 127.0.0.1 và PostgreSQL tạm, không dùng mô hình, dọn sau khi chạy:
+
+```sh
+REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="monthGapReads monthPlanReads billCapReads" go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v
+```
+
+Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL` qua môi trường, tùy chọn `CU_TEST_BASE_URL` và `CU_TEST_API_MODE` (mặc định OpenAI Responses). Đặt `STEWARD_LIVE_AI=1` và chọn tên ca như `expense missing`. Chỉ dùng ngân sách thử nghiệm. Lượt gọi thực tế có phí.

@@ -21,13 +21,18 @@ func TestReminderServerProcess(t *testing.T) {
 	if os.Getenv("REMINDER_SERVER_TEST_HELPER") != "1" {
 		return
 	}
-	if err := run(); err != nil {
+	if err := run("127.0.0.1"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func reminderTestServer(t *testing.T) (string, string) {
+	t.Helper()
+	return isolatedServer(t)
+}
+
+func isolatedServer(t *testing.T, config ...string) (string, string) {
 	t.Helper()
 	if os.Getenv("REMINDER_TEST_LOCAL_POSTGRES") != "1" {
 		t.Skip("set REMINDER_TEST_LOCAL_POSTGRES=1 to run isolated PostgreSQL test")
@@ -73,6 +78,7 @@ func reminderTestServer(t *testing.T) (string, string) {
 	cmd.Env = []string{"REMINDER_SERVER_TEST_HELPER=1", "DATABASE_URL=" + dbURL.String(), fmt.Sprintf("PORT=%d", port), "APP_ENV=development", "TZ=UTC"}
 	var logs bytes.Buffer
 	cmd.Env = append(cmd.Env, "FEEDBACK_READ_KEY=isolated-test-only-feedback-read-key")
+	cmd.Env = append(cmd.Env, config...)
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -803,4 +809,35 @@ func TestReminderAPI(t *testing.T) {
 			t.Errorf("deleted session: %d", status)
 		}
 	})
+}
+
+// Run the agent against the real router and a disposable, socket-only database.
+func TestAgentChatAPI(t *testing.T) {
+	cases := strings.Fields(os.Getenv("CU_TEST_CASES"))
+	if len(cases) == 0 {
+		t.Skip("set CU_TEST_CASES to named chat scenarios")
+	}
+	for _, name := range cases {
+		if strings.HasPrefix(name, "-") {
+			t.Fatal("expected case names, not CLI flags")
+		}
+	}
+	cfg := []string{"AI_REMINDERS_ENABLED=1"}
+	if os.Getenv("STEWARD_LIVE_AI") == "1" {
+		if os.Getenv("CU_TEST_API_KEY") == "" || os.Getenv("CU_TEST_MODEL") == "" {
+			t.Fatal("live runs require CU_TEST_API_KEY and CU_TEST_MODEL")
+		}
+		cfg = append(cfg, "OPENAI_API_KEY="+os.Getenv("CU_TEST_API_KEY"), "OPENAI_MODEL="+os.Getenv("CU_TEST_MODEL"),
+			"OPENAI_BASE_URL="+os.Getenv("CU_TEST_BASE_URL"), "OPENAI_API_MODE="+os.Getenv("CU_TEST_API_MODE"))
+	} else {
+		cfg = append(cfg, "OPENAI_API_MODE=chat_completions", "OPENAI_API_KEY=offline", "OPENAI_MODEL=offline", "OPENAI_BASE_URL=https://127.0.0.1:1", "AI_PROVIDER_LABEL=Local test")
+		cases = append([]string{"--reads"}, cases...)
+	}
+	base, _ := isolatedServer(t, cfg...)
+	cmd := exec.Command("node", append([]string{"../../../scripts/cu-chat.mjs", base}, cases...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
 }

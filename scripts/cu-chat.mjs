@@ -319,7 +319,7 @@ async function run(id, owner, provider, login) {
     messages.push({role:'user',content:t.q});
     // Match the mobile request window; conversationId retains server history.
     while (messages.length > 1 && (messages.length > 11 ||
-      messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
+      messages.reduce((n,m)=>n+[...m.content].length,0)>10000))
       messages.splice(0,2);
     activeTurn.stage='chat';
     const r = await request('ai/chat',{owner,provider,...(noModel ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,

@@ -74,11 +74,11 @@ type stateInput struct {
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(""); err != nil {
 		log.Fatal(err)
 	}
 }
-func run() error {
+func run(host string) error {
 	env := getenv("APP_ENV", "development")
 	production := env == "production"
 	dbURL := os.Getenv("DATABASE_URL")
@@ -188,7 +188,7 @@ func run() error {
 	mux.HandleFunc("POST /oauth/token", a.oauthToken)
 	mux.HandleFunc("PUT /api/v1/state", a.withAuth(a.putState))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Không tìm thấy API.") })
-	addr := ":" + getenv("PORT", "8080")
+	addr := host + ":" + getenv("PORT", "8080")
 	log.Printf("Financial Steward API listening on %s", addr)
 	srv := &http.Server{Addr: addr, Handler: a.middleware(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	if getenv("FINANCE_BACKFILL", "1") == "1" {

@@ -3370,7 +3370,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 itemBuilder: (_, i) => Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: InputChip(
-                    avatar: Icon(aiBusy ? Icons.schedule_rounded : Icons.send_rounded, size: 16),
+                    avatar: Icon(aiBusy ? Icons.history_rounded : Icons.arrow_upward_rounded, size: 16),
                     label: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
                       child: Text(queuedMessages[i], maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -3736,7 +3736,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: dark ? Colors.white12 : const Color(0xffefeaff),
-                  child: Icon(rollover ? Icons.credit_card_rounded : Icons.account_balance_rounded,
+                  child: Icon(rollover ? Icons.credit_card_rounded : Icons.account_balance_outlined,
                       size: 20, color: dark ? Colors.white : accent),
                 ),
                 const SizedBox(width: 10),

@@ -189,4 +189,4 @@ Báo cáo hội thoại nhiều lượt (không cần `--resume`): lưu stdout c
 
 `reservePlan` cần mô hình. Kiểm tra cảnh báo khi tạo và hủy lịch thuê nhà trong bản xem trước, biên nhận cùng lịch sử. Không trừ tiền mặt cho dự chi. `TestMCPPostgresIntegration/reserve_warning` kiểm tra ghi và gửi lại yêu cầu qua MCP với PostgreSQL, không dùng mô hình.
 
-`morningReads` kiểm tra trả lời câu hỏi mức chi sáng bằng số tiền. Sau 150.000 đồng chi hôm nay, trả lời “200k” còn 50.000 đồng theo mức dự tính, “100k” vượt 50.000 đồng, “0 đồng” vượt 150.000 đồng. Không ghi chi, không đặt nhắc. Đây không phải số dư khả dụng.
+`morningReads` kiểm tra trả lời câu hỏi mức chi sáng bằng số tiền. Sau 150.000 đồng chi hôm nay, trả lời “200k” còn 50.000 đồng theo mức dự tính, “Đổi thành 100k” vượt 50.000 đồng, “Nếu là 0 đồng thì sao?” vượt 150.000 đồng. Chỉ gửi lời nhắc đầu tiên, đăng nhập lại giữa các lượt. “Còn bao nhiêu theo mức đó?” lấy mức đã chọn từ thẻ cùng ngày và tính lại từ sổ hiện tại. Không ghi chi, không đặt nhắc. Đây không phải số dư khả dụng.

@@ -318,3 +318,22 @@ func TestLargestBudgetCheckIn(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestMorningTargetContext(t *testing.T) {
+	now := time.Date(2028, 2, 29, 16, 59, 0, 0, time.UTC)
+	prior := &financeCard{Type: "spendable", Title: morningTitle, Date: "2028-02-29", Rows: []cardRow{{"Mức bạn chọn", 200000, ""}}}
+	for _, q := range []string{"Ghi chi 100k", "100k", "đổi thành 100k tiền ăn", "đổi thành -100k", "lưu số dư 100k"} {
+		if _, ok := morningTarget("", q, prior, now); ok {
+			t.Fatal(q)
+		}
+	}
+	if n, ok := morningTarget("", "Nếu là 100k thì sao?", prior, now); !ok || n != 100000 {
+		t.Fatal(n, ok)
+	}
+	if _, ok := morningTarget("", "Đổi thành 100k", prior, now.Add(time.Minute)); ok {
+		t.Fatal("yesterday's trial")
+	}
+	if _, ok := morningTarget("Khoản này là gì?", "Đổi thành 100k", prior, now); ok {
+		t.Fatal("other check-in")
+	}
+}

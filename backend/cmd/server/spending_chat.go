@@ -17,6 +17,35 @@ type spendCommand struct {
 	amount          int64
 }
 
+const morningPrompt = "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?"
+const morningTitle = "Còn lại theo mức dự tính hôm nay"
+
+func morningTarget(checkIn, text string, prior *financeCard, now time.Time) (float64, bool) {
+	q := normalizedQuestion(text)
+	if checkIn != morningPrompt {
+		if checkIn != "" || prior == nil || prior.Type != "spendable" || prior.Title != morningTitle || prior.Date != now.In(spendZone).Format(time.DateOnly) {
+			return 0, false
+		}
+		switch q {
+		case "còn bao nhiêu theo mức đó", "mình còn bao nhiêu theo mức đó", "tính lại giúp mình":
+			if len(prior.Rows) > 0 && prior.Rows[0].Label == "Mức bạn chọn" {
+				return prior.Rows[0].Amount, true
+			}
+			return 0, false
+		}
+		for _, prefix := range []string{"đổi thành ", "tính thử ", "nếu là ", "sửa thành "} {
+			if amount, ok := strings.CutPrefix(q, prefix); ok {
+				return chatVND(strings.TrimSuffix(amount, " thì sao"), true)
+			}
+		}
+		return 0, false
+	}
+	if strings.ContainsAny(text, "?？") {
+		return 0, false
+	}
+	return chatVND(q, true)
+}
+
 var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tuần trước": "last_week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
 var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
@@ -351,7 +380,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	}
 	if c.op == "trial" {
 		remaining := float64(max(0, c.amount-max(0, sum)))
-		card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: end, Amount: &remaining, Title: "Còn lại theo mức dự tính hôm nay", Status: status,
+		card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: end, Amount: &remaining, Title: morningTitle, Status: status,
 			Rows:   []cardRow{{"Mức bạn chọn", float64(c.amount), ""}, {"Chi ròng hôm nay", float64(sum), ""}},
 			Detail: "Chỉ tính thử theo mức bạn chọn, chưa kiểm tra số dư hoặc thay đổi nhắc chi tiêu."}
 		if sum < 0 {

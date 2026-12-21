@@ -188,3 +188,7 @@ TestFullTransactionSearch: tài khoản có hai khoản đồ uống cùng ngày
 ## Đối chiếu ảnh đã nhập với tin nhắn
 
 Chạy `node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud photo` với tài khoản tạm. Sau khi nhập 10 khoản từ dữ liệu giả, kiểm tra đủ 10 thẻ. Khi một khoản chi cùng ngày và số tiền với giao dịch có mã photo- được đề xuất trong chat, Cú hỏi lại, chưa ghi cả lô. Nếu đây là lần mua khác, người dùng nhắn lại bắt đầu bằng “Khoản mới, ” hoặc “Các khoản mới, ” cho cả lô. Việc gửi lại cùng xác nhận không tạo thêm dòng.
+
+## Ghi nhiều khoản qua MCP
+
+`record_transactions` cần OAuth finance:write. Chỉ dùng cho 2–12 khoản thu chi VND thực tế đã rõ nội dung. Mỗi phần tử items cần type, amount, category, date (YYYY-MM-DD); wallet tùy chọn. Giữ nguyên đường dẫn nhóm và từng giao dịch, kể cả cùng số tiền. Không dùng cho chuyển nội bộ, hoàn tiền, mua bằng thẻ tín dụng hay dự chi. Mỗi lô một requestKey. Một dòng sai thì không ghi lô; gửi lại đúng khóa và nội dung trả biên nhận cũ. Tài khoản đăng nhập thường chỉ đọc MCP: ledgerReads kiểm tra công bố công cụ, kiểm thử PostgreSQL dùng OAuth riêng để ghi và đối soát.

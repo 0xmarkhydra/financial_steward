@@ -85,9 +85,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
-		if name == "create_category" || name == "edit_category" {
+		if name == "create_category" || name == "edit_category" || name == "record_transactions" {
 			continue
-		} // In-app creation uses manage_category with the same signed preview.
+		} // In-app category previews and transaction batches have dedicated schemas.
 		if name == "restore_transaction" {
 			if !extended || !slices.Contains(lookedUp, "canUndo") {
 				continue
@@ -1041,12 +1041,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		if call.Name == "record_transactions" {
 			rows, _ := args["items"].([]any)
-			for i, v := range rows {
+			for _, v := range rows {
 				if m, ok := v.(map[string]any); ok {
 					if m["date"] == nil {
 						m["date"] = today
 					}
-					rows[i] = withExpenseDefaults(prefs, "record_transaction", m, today)
 					if date, _ := m["date"].(string); date > today {
 						return aiProposal{Message: "Có khoản ngày " + date + " chưa phát sinh. Mình chưa ghi khoản nào. Bạn muốn tách khoản dự kiến khỏi các khoản đã chi không?"}, nil
 					}
@@ -1357,9 +1356,6 @@ func agentWrite(name string) bool {
 	// In-app undo is bound to the latest receipt.
 	if name == "restore_transaction" {
 		return false
-	}
-	if name == "record_transactions" {
-		return true
 	}
 	for _, raw := range mcpExtraTools() {
 		t := raw.(map[string]any)

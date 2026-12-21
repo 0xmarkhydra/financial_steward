@@ -148,7 +148,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				AuthorizedConnections, WriteConnections int
 				Catalog                                 map[string][]string
 			}
-			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 39 || len(status.Catalog[oauthReminderScope]) != 4 {
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 40 || len(status.Catalog[oauthReminderScope]) != 4 {
 				t.Fatal(rec.Body.String())
 			}
 		}
@@ -197,6 +197,46 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
+	t.Run("atomic equal price purchases in different branches", func(t *testing.T) {
+		owner, tok := seed("equal-batch@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		const name = "record_transactions"
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		items := []map[string]any{}
+		for _, label := range []string{"Công tác > Cafe", "Ăn uống > Cafe"} {
+			items = append(items, map[string]any{"type": "expense", "date": today, "category": label, "amount": 50000})
+		}
+		args := map[string]any{"requestKey": "equal-batch", "items": items}
+		if _, err := call(read, name, args); err == nil || !strings.Contains(err.Error(), oauthWriteScope) {
+			t.Fatal(err)
+		}
+		items[1]["amount"] = -1
+		if _, err := call(tok, name, args); err == nil {
+			t.Fatal("accepted invalid second row")
+		}
+		items[1]["amount"] = 50000
+		for range 2 {
+			out, err := call(tok, name, args)
+			if err != nil || out["revision"] != 1.0 || out["saved"] != true {
+				t.Fatal(out, err)
+			}
+			rows := out["record"].([]any)
+			if len(rows) != 2 {
+				t.Fatal(rows)
+			}
+			for i, row := range rows {
+				if row.(map[string]any)["category"] != items[i]["category"] {
+					t.Fatal(rows)
+				}
+			}
+		}
+		items[0]["amount"] = 60000
+		if _, err := call(tok, name, args); err == nil {
+			t.Fatal("reused key with changed price")
+		}
+		if check, err := a.checkLedger(ctx, owner); err != nil || !check.Matched || check.Pairs != 2 || check.Revision != 1 {
+			t.Fatal(check, err)
+		}
+	})
 	t.Run("personal reminders share app records and require separate consent", func(t *testing.T) {
 		const list, create, update, remove = "list_personal_reminders", "create_personal_reminder", "update_personal_reminder", "delete_personal_reminder"
 		owner, tok := seed("calendar@example.invalid", oauthReadScope+" "+oauthReminderScope)

@@ -55,6 +55,7 @@ var mcpTitles = map[string]string{
 	"record_transfer":               "Chuyển nội bộ",
 	"record_refund":                 "Ghi hoàn tiền",
 	"record_card_purchase":          "Chi bằng thẻ tín dụng",
+	"record_transactions":           "Ghi nhiều khoản thu chi",
 	"record_transaction":            "Ghi thu chi",
 	"record_shared_expense":         "Chia hóa đơn",
 	"record_loan_given":             "Cho vay",

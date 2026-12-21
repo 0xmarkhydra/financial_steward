@@ -195,6 +195,18 @@ async function run(id, owner, provider, login) {
       assert.equal(before.revision,1);
       assert.partialDeepStrictEqual(before.data,t.seed);
     }
+    if (t.batchCatalog) {
+      const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/list'});
+      const batches = result.tools.filter(tool=>tool.name==='record_transactions');
+      assert.equal(batches.length,1);
+      const [batch] = batches;
+      assert.equal(batch.annotations.readOnlyHint,false);
+      assert(batch.securitySchemes.some(s=>s.scopes.includes('finance:write')));
+      const {minItems,maxItems,items} = batch.inputSchema.properties.items;
+      assert.deepEqual([minItems,maxItems],[2,12]);
+      assert.deepEqual(items.required.sort(),['amount','category','date','type']);
+      assert(batch.inputSchema.required.includes('requestKey'));
+    }
     if (t.purchaseCheck) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',

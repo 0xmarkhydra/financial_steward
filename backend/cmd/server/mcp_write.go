@@ -69,6 +69,12 @@ func mcpExtraTools() []any {
 	add("record_transfer", "Log an already completed transfer between the user’s own accounts (including cash withdrawal). No actual bank operation. amount is principal excluding fee; fee is extra paid from source. Ask if either account or ownership is unclear. Never use for paying another person.", map[string]any{"from": str, "to": str, "amount": money, "fee": money, "date": date}, []string{"from", "to", "amount"}, true)
 	add("record_refund", "Record an actual partial or full expense refund. Resolve the original expense transactionId. amount is the amount received back. Never record as income.", map[string]any{"transactionId": str, "amount": money, "date": date}, []string{"transactionId", "amount"}, true)
 	add("record_card_purchase", "Actual credit card purchase only. Look up the existing card debt ID first. Counts as spending and increases card debt, never cash. Not debit, cash advance, card statement or repayment.", map[string]any{"debtId": str, "amount": money, "category": str, "date": date, "note": str}, []string{"debtId", "amount", "category"}, true)
+	add("record_transactions", "Record 2–12 explicitly requested actual VND cash or bank income/expenses as one atomic batch. Preserve full category paths, dates and separate purchases even at equal prices. Ask for missing details. No refunds, credit cards, internal transfers or planned purchases. Retry with the same requestKey.", map[string]any{
+		"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"type", "amount", "category", "date"},
+			"properties": map[string]any{"type": enum("income", "expense"), "amount": map[string]any{"type": "integer", "minimum": 1, "maximum": 9000000000000000}, "category": str, "wallet": str, "date": map[string]any{"type": "string", "format": "date"}},
+		}},
+	}, []string{"items"}, true)
 	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": enum("essential", "flexible"), "trigger": enum("planned", "impulse", "promotion", "emotion", "social")}, []string{"type", "amount", "category"}, true)
 	add("record_shared_expense", "One bill already paid in full by the user. For explicit credit card only, look up the card debtId and omit wallet. For cash/debit omit debtId. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
 		"debtId": str, "amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
@@ -174,6 +180,14 @@ func validateExtra(name string, args map[string]any) error {
 					}
 				}
 			case "array":
+				if name == "record_transactions" && k == "items" {
+					// applyMCPWrite validates each item as a single transaction before committing.
+					rows, ok := v.([]any)
+					if !ok || len(rows) < 2 || len(rows) > 12 {
+						return fmt.Errorf("invalid batch")
+					}
+					break
+				}
 				if k == "budgets" {
 					rows, ok := v.([]any)
 					if !ok || len(rows) < 2 || len(rows) > 12 || len(args) != 2 {
@@ -459,6 +473,18 @@ func adjustCard(d *finance.Data, id string, delta float64) error {
 
 // Resolve before signing in chat, or after the replay check for direct MCP.
 func withExpenseDefaults(p finance.Preferences, name string, args map[string]any, today string) map[string]any {
+	if name == "record_transactions" {
+		items, _ := args["items"].([]any)
+		rows := slices.Clone(items)
+		for i, item := range rows {
+			if row, ok := item.(map[string]any); ok {
+				rows[i] = withExpenseDefaults(p, "record_transaction", row, today)
+			}
+		}
+		args = maps.Clone(args)
+		args["items"] = rows
+		return args
+	}
 	if name == "record_shared_expense" || name == "record_card_purchase" || name == "record_transaction" && args["type"] == "expense" {
 		category, _ := args["category"].(string)
 		for _, rule := range p.ExpenseAliases {

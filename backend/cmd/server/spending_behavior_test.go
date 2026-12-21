@@ -1494,6 +1494,26 @@ func TestFundCapacity(t *testing.T) {
 	}
 }
 
+func TestFundReserveFollowsTrialIncome(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.PlanConfigured = true
+	d.Preferences.Essentials = 4e6
+	d.Preferences.ReservePercent = 20
+	d.Preferences.SetMonthlyIncome(10e6)
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	args := map[string]any{"emergencyMonths": 3.0, "emergencySaved": 6e6, "contributionMonths": 3.0, "fundMonthlyIncome": 15e6}
+	r, ok := emergencyTool(d, now, args)
+	if !ok || r.report == nil || r.report.Rows[4].Amount != 6e6 || d.Preferences.Reserve != 2e6 {
+		t.Fatal(r.Message)
+	}
+	delete(args, "fundMonthlyIncome")
+	d.Preferences.SetMonthlyIncome(0)
+	r, ok = emergencyTool(d, now, args)
+	if !ok || strings.Contains(r.Message, fundIncomePrompt) || !strings.Contains(r.Message, "thiếu nhiều nhất khi góp 6.000.000") {
+		t.Fatal(r.Message)
+	}
+}
+
 func TestFundRedistribution(t *testing.T) {
 	first := time.Date(2026, 12, 1, 0, 0, 0, 0, spendZone)
 	for _, tc := range []struct {

@@ -893,14 +893,14 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time, trialIncome
 		}
 		pay := min(left, c.Rows[2].Amount)
 		left -= pay
-		capacity[i-1] = income - max(d.Preferences.Essentials, c.Rows[3].Amount) - d.Preferences.Reserve - due - goals[i]
+		capacity[i-1] = income - max(d.Preferences.Essentials, c.Rows[3].Amount) - d.Preferences.ReserveFor(income) - due - goals[i]
 		free := capacity[i-1] - pay
 		if free < worst {
 			worst = free
 			when = start.Format("01/2006")
 		}
 	}
-	if income == 0 && trialIncome == nil {
+	if income == 0 && trialIncome == nil && !d.Preferences.PlanConfigured {
 		c.Rows = append(c.Rows, cardRow{"Thu nhập cần để góp đều", -worst, when})
 		add(fmt.Sprintf("Trong %d tháng tới, để góp đều mà không dùng tiền tích lũy, tháng %s cần nhiều nhất: %s, chưa tính chi linh hoạt. ", horizon, when, vnd(-worst)) + fundIncomePrompt)
 		return

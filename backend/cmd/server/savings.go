@@ -312,15 +312,29 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 				if trial {
 					p.SetMonthlyIncome(income)
 				}
-				required := nextContribution + dueNext + p.Essentials + p.Reserve
-				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
-				if trial || p.MonthlyIncome > 0 || p.PlanConfigured {
-					if gap := required - p.MonthlyIncome; gap > 0 {
-						c.Rows = append(c.Rows, cardRow{"Thiếu so với thu nhập tháng sau", gap, "Chưa dùng số dư chuyển sang"})
-						c.Detail += " Thu nhập dự kiến tháng sau thấp hơn mức cần " + vnd(gap) + ". Nếu không dùng tiền tích lũy, bạn có thể lùi hạn hoặc giảm mục tiêu."
-					}
+				cost := nextContribution + dueNext + p.Essentials
+				required := cost + p.Reserve
+				note := "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"
+				if p.ReservePercent == 100 {
+					c.Detail += " Giữ lại 100% thu nhập thì không thể góp từ lương tháng sau. Cần giảm tỷ lệ hoặc dùng nguồn tiền khác."
 				} else {
-					question = goalIncomePrompt
+					if p.ReservePercent > 0 {
+						// The reserve grows with income. Solve for income after retaining that share.
+						required = math.Ceil(cost * 100 / float64(100-p.ReservePercent))
+						note = fmt.Sprintf("Gồm mức góp, lịch trả, sinh hoạt và giữ lại %d%% thu nhập", p.ReservePercent)
+					}
+					c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, note})
+					if trial || p.MonthlyIncome > 0 || p.PlanConfigured {
+						if gap := required - p.MonthlyIncome; gap > 0 {
+							c.Rows = append(c.Rows, cardRow{"Thiếu so với thu nhập tháng sau", gap, "Chưa dùng số dư chuyển sang"})
+							if p.ReservePercent > 0 {
+								c.Rows = append(c.Rows, cardRow{"Thiếu sau khi giữ dự phòng", cost + p.Reserve - p.MonthlyIncome, "Nếu giữ nguyên thu nhập. Không cộng với phần thu nhập cần tăng."})
+							}
+							c.Detail += " Thu nhập dự kiến tháng sau thấp hơn mức cần " + vnd(gap) + ". Nếu không dùng tiền tích lũy, bạn có thể lùi hạn hoặc giảm mục tiêu."
+						}
+					} else {
+						question = goalIncomePrompt
+					}
 				}
 			}
 		}

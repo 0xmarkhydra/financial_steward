@@ -71,6 +71,7 @@ void main() {
       h.tab = 2;
       book.token = 'test';
       book.userId = 'user';
+      book.data = {};
       book.revision = 3;
       book.data['savingsGoals'] = [{'name':'Bike','target':100000,'dueDate':'2027-01-01'}];
     });
@@ -87,6 +88,37 @@ void main() {
     await h.offerCheckIn(at: noon.add(const Duration(hours: 7)));
     expect(requests, 1);
     expect(book.revision, 3);
+  });
+  testWidgets('Cảnh báo tuần bỏ qua sổ cũ, chỉ nhắc một lần trong ngày', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    var requests = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        expect(r.url.queryParameters['view'], 'week-check-in');
+        expect(r.url.queryParameters['owner'], 'user');
+        return http.Response(jsonEncode({'revision': ++requests, 'date':'2026-12-31','prompt':'Week?'}), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'user';
+      book.data = {};
+      book.revision = 2;
+      book.data['cashOpening'] = {'date':'2026-12-31','amount':100000};
+    });
+    await t.pumpAndSettle();
+    final morning = DateTime.utc(2026,12,31,9);
+    expect(await book.weekCheckIn(morning), isNull);
+    await h.offerCheckIn(at: morning);
+    expect(h.checkInPrompt, 'Week?');
+    await h.offerCheckIn(at: morning.add(const Duration(hours: 5)));
+    expect(requests, 2);
+    expect(h.chat.where((m) => m == 'Week?'), hasLength(1));
   });
   test('Cú ưu tiên hạn gần, cảnh báo ngân sách và chỉ cộng chi hôm nay', () {
     final b = Book()..sample();

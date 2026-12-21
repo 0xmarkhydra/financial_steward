@@ -1640,6 +1640,20 @@ class Book {
     }
   }
 
+  Future<String?> weekCheckIn(DateTime now) async {
+    if (data['cashOpening'] == null) return null;
+    final owner = userId, generation = sessionGeneration, rev = revision;
+    try {
+      final response = await api('state?view=week-check-in&owner=${Uri.encodeQueryComponent(owner)}');
+      final prompt = response['prompt'];
+      if (isReminderSession(generation, owner) && revision == rev && response['revision'] == rev &&
+          response['date'] == iso(now) && prompt is String && prompt.isNotEmpty) return prompt;
+    } catch (_) {
+      // Offline: keep the local check-in.
+    }
+    return null;
+  }
+
   Future<J?> savingsCheckIn(DateTime now) async {
     final today = iso(now);
     final week = iso(now.add(const Duration(days: 7)));

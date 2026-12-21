@@ -3184,6 +3184,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final reserve = question.startsWith('Tháng này bạn muốn để riêng bao nhiêu dự phòng');
     final missingIncome = question.endsWith('Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?');
     final choices = {
+      if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
+        'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if (income || month)
         'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
       if (income || missingIncome)
@@ -4027,6 +4029,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         args['type'] == 'income' ? 'Khoản thu' : 'Khoản chi',
       'update_financial_preferences' when args['expenseAlias'] != null =>
         args['forgetAlias'] == true ? 'Xóa quy tắc phân loại' : 'Phân loại chi tiêu',
+      'update_financial_preferences' when args['monthlyIncome'] != null &&
+          args['essentials'] != null && args['reserve'] != null => 'Ngân sách hằng tháng',
       'record_loan_given' => 'Cho vay',
       'manage_savings_goal' => switch (args['operation']) {
         'delete' => 'Xóa mục tiêu',
@@ -4158,9 +4162,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           '${e.value}: ${values[args[e.key]] ?? args[e.key]}',
       if (action['name'] == 'record_loan_repayment')
         'Gốc: ${cash(numOf(args["amount"]))}',
+      if (label == 'Ngân sách hằng tháng')
+        'Lưu số tiền cố định đến khi bạn đổi. Không thay đổi số dư hay hạn mức từng nhóm.',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
-    ].join(action['name'] == 'update_debt' ? '\n' : ' · ');
+    ].join(action['name'] == 'update_debt' || label == 'Ngân sách hằng tháng' ? '\n' : ' · ');
     final amount = action['name'] == 'record_loan_repayment'
         ? numOf(args['amount']) + numOf(args['interest'])
         : action['name'] == 'record_debt_payment'

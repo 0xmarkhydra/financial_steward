@@ -1289,6 +1289,19 @@ void main() {
     await t.pumpAndSettle();
     expect(sent.last, '20% thu nhập');
     expect(find.text('Không để riêng'), findsNothing);
+    home.update(() {
+      home.conversationId = 'monthly-plan';
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',
+        'status':'Tính thử', 'date':'2026-12-21', 'amount':6000000,
+        'revision':book.revision,
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsOneWidget);
+    home.update(() => book.revision++);
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

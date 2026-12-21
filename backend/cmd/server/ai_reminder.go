@@ -801,6 +801,27 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+		if question == "áp dụng kế hoạch này cho các tháng" {
+			if !loadBook() {
+				return
+			}
+			prior := latest.Report
+			if prior == nil || prior.Type != "spendable" || prior.Title != "Ngân sách linh hoạt cả tháng" ||
+				prior.Date != sentAt.In(spendZone).Format(time.DateOnly) || prior.Revision != revision ||
+				input.Revision == nil || *input.Revision != revision || len(prior.Rows) < 3 ||
+				prior.Rows[0].Label != "Thu nhập dự kiến" || prior.Rows[1].Label != "Sinh hoạt thiết yếu" || prior.Rows[2].Label != "Dự phòng" {
+				finish(aiProposal{Message: "Cú chưa đổi thiết lập. Bạn nhắn “Lập ngân sách tháng này” để tính lại theo sổ mới nhất nhé."}, false)
+				return
+			}
+			args, _ := json.Marshal(map[string]float64{"monthlyIncome": prior.Rows[0].Amount, "essentials": prior.Rows[1].Amount, "reserve": prior.Rows[2].Amount})
+			reply, toolErr := a.runAITool(r, s, d, input.Messages, financeContext, aiCall{Name: "update_financial_preferences", Arguments: string(args), revision: &revision}, emit, memory)
+			if toolErr != nil {
+				fail(w, 422, "Không thể áp dụng ngân sách. Chưa thay đổi sổ.")
+				return
+			}
+			finish(reply, false)
+			return
+		}
 		monthAnswers = planAnswers(input.Messages)
 		fundMonths, fundLiving, fundMinimums = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
@@ -1576,6 +1597,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else if direct && monthAnswers != nil {
 			proposal = monthlyPlanReply(d, sentAt, monthAnswers)
 			report = proposal.report
+			if report != nil {
+				report.Revision = revision
+			}
 		} else if direct && contribution.report != nil {
 			checkFundPlan(&contribution, d, sentAt, fundIncome, fundPlanMinimums(input.Messages))
 			proposal, report = contribution, contribution.report

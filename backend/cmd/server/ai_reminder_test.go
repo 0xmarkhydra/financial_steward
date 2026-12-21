@@ -1516,3 +1516,95 @@ func TestDueChatFollowup(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyPlanConfirmation(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"plan@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses"}
+
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected model call during budget confirmation")
+		return nil, nil
+	})}
+	var rev int64
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 15000000
+	d.Preferences.Essentials = 6000000
+	raw, _ := json.Marshal(d)
+	if err := db.QueryRow("UPDATE financial_states SET data=$1 WHERE user_id=$2 RETURNING revision", raw, owner.ID).Scan(&rev); err != nil {
+		t.Fatal(err)
+	}
+	thread := ""
+	chat := func(text string) aiProposal {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "revision": rev, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}})
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		var result struct {
+			Proposal       aiProposal
+			ConversationID string
+		}
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || result.ConversationID == "" {
+			t.Fatal(text, out.Body)
+		}
+		thread = result.ConversationID
+		return result.Proposal
+	}
+	const apply = "Áp dụng kế hoạch này cho các tháng"
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+		if got := chat(text); got.Action != nil {
+			t.Fatal(got)
+		}
+	}
+	if _, err := db.Exec("UPDATE financial_states SET revision=revision+1 WHERE user_id=$1", owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	rev++
+	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
+		t.Fatal("stale plan accepted", got)
+	}
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+		if got := chat(text); got.Action != nil {
+			t.Fatal(got)
+		}
+	}
+	action := chat(apply).Action
+	if action == nil || action.Name != "update_financial_preferences" || action.Args["reserve"] != 3000000.0 {
+		t.Fatal(action)
+	}
+	check := func(want float64) {
+		t.Helper()
+		var saved finance.Data
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if json.Unmarshal(raw, &saved) != nil || saved.Preferences.Reserve != want || saved.CashOpening != nil || len(saved.Transactions) != 0 {
+			t.Fatal(saved)
+		}
+	}
+	check(0)
+	body, _ := json.Marshal(map[string]any{"confirmed": true, "action": action})
+	req := httptest.NewRequest("POST", "/api/v1/ai/confirm", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	out := httptest.NewRecorder()
+	a.withAuth(a.confirmAIAction)(out, req)
+	if out.Code != 200 {
+		t.Fatal(out.Body)
+	}
+	check(3000000)
+	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
+		t.Fatal(got)
+	}
+}

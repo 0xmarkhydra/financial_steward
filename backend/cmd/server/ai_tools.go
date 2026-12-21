@@ -1381,7 +1381,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if !extended {
 			financeContext = financeContext[:1]
 		}
-		reply, err := aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, messages, emit, memory, nil, financeContext...)
+		reply, err := a.converse(r.Context(), messages, emit, memory, nil, financeContext...)
 		if reply.Title != "" || (!extended && reply.call != nil) {
 			return aiProposal{}, invalid
 		}

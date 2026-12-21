@@ -827,6 +827,9 @@ func TestAgentChatAPI(t *testing.T) {
 		if os.Getenv("CU_TEST_API_KEY") == "" || os.Getenv("CU_TEST_MODEL") == "" {
 			t.Fatal("live runs require CU_TEST_API_KEY and CU_TEST_MODEL")
 		}
+		if key := os.Getenv("CU_ASTRA_TEST_KEY"); key != "" {
+			cfg = append(cfg, "APISHOP_API_KEY="+key)
+		}
 		cfg = append(cfg, "OPENAI_API_KEY="+os.Getenv("CU_TEST_API_KEY"), "OPENAI_MODEL="+os.Getenv("CU_TEST_MODEL"),
 			"OPENAI_BASE_URL="+os.Getenv("CU_TEST_BASE_URL"), "OPENAI_API_MODE="+os.Getenv("CU_TEST_API_MODE"))
 	} else {

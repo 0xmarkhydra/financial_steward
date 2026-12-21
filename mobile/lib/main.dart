@@ -3145,6 +3145,45 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ]);
   }
 
+  Widget paymentReplies(int index, Widget child) {
+    if (index != chat.length - 1 || hide || viewingHistory || aiBusy ||
+        streaming != null || decision != null || showPendingPhotos ||
+        dictating || loadingFile || chatFiles.isNotEmpty || entryScope != null ||
+        chat[index].startsWith('Bạn · ')) return child;
+    final question = (reportCards[index]?['detail'] ?? chat[index]).toString().trimRight();
+    if (!question.endsWith('Bạn đã thanh toán khoản này chưa?') &&
+        !question.endsWith('Bạn đã trả khoản này chưa?')) return child;
+    final choices = {
+      'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
+      'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
+      'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
+      'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
+      '': tr('Khác', 'Other', '其他', 'Другое'),
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child,
+      Wrap(spacing: 6, children: [
+        for (final choice in choices.entries)
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: chatInk,
+              backgroundColor: choice.key.isEmpty ? null : chatInk.withAlpha(10),
+              side: BorderSide(color: line),
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+            ),
+            onPressed: () {
+              if (choice.key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
+                composerFocus.requestFocus();
+              } else if (!aiBusy && index == chat.length - 1) {
+                submitText(choice.value);
+              }
+            },
+            child: Text(choice.value),
+          ),
+      ]),
+    ]);
+  }
+
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
     final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? pendingPhotos.length : 0);
     final still = MediaQuery.disableAnimationsOf(page);
@@ -3186,7 +3225,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
                   }
                   if (reportCards[i] case final report?) {
-                    return reportView(report);
+                    return paymentReplies(i, reportView(report));
                   }
                   if (receiptCards[i] case final card?) {
                     return withSpendWarnings(i, receiptView(card));
@@ -3202,11 +3241,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       builder: (_, value, _) => pendingReply(value),
                     );
                   }
-                  final answer = assistantBubble(
+                  final answer = paymentReplies(i, assistantBubble(
                     chat[i],
                     markdown: markdownReplies.contains(i),
                     index: i,
-                  );
+                  ));
                   final tool = usedTools[i];
                   if (tool != null)
                     return Column(children: [toolLine(tool), answer]);

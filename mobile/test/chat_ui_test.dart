@@ -1207,6 +1207,47 @@ void main() {
     expect(jsonEncode(sent), isNot(contains('riêng tư')));
     expect(home.chat.last, 'AI 2');
   });
+  testWidgets('Thanh toán: Khác mở ô nhập, trả lời nhanh chỉ gửi một lần', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final sent = <String>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/ai/chat')) {
+          sent.add(jsonDecode(utf8.decode(r.bodyBytes))['messages'].last['content']);
+        }
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'proposal': {'message': 'Cú chưa ghi thanh toán.'},
+        })), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'test-user';
+      home.aiGeneration = book.sessionGeneration;
+      home.chat.add('Tổng chi');
+      home.reportCards[home.chat.length - 1] = {
+        'type': 'spending_limit', 'date': '2026-12-21', 'title': 'Tổng chi',
+        'status': 'Hôm nay', 'amount': 670000,
+        'detail': 'FE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
+      };
+    });
+    await t.pumpAndSettle();
+    for (final label in ['Đã trả', 'Chưa trả', 'Trả một phần', 'Không nhớ', 'Khác']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await t.tap(find.text('Khác'));
+    await t.pumpAndSettle();
+    expect(home.composerFocus.hasFocus, isTrue);
+    expect(sent, isEmpty);
+    await t.tap(find.text('Chưa trả'));
+    await t.pumpAndSettle();
+    expect(sent, ['Chưa trả']);
+    expect(find.text('Khác'), findsNothing);
+  });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),

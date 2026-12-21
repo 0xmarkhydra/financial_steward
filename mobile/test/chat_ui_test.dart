@@ -1314,6 +1314,16 @@ void main() {
     expect(sent.last, '20% thu nhập');
     expect(find.text('Không để riêng'), findsNothing);
     home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Sinh hoạt thiết yếu tham khảo', 'amount':4000000,
+        'date':'2026-12-21', 'status':'Chỉ tính thử',
+      };
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thử 4.000.000 ₫'));
+    await t.pumpAndSettle();
+    expect(sent.last, '4000000 đồng');
+    home.update(() {
       home.conversationId = 'monthly-plan';
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',
@@ -1327,10 +1337,11 @@ void main() {
     expect(find.text('Cần bù trong tháng'), findsOneWidget);
     expect(find.text('1.200.000 ₫'), findsOneWidget);
     expect(find.text('0 ₫'), findsNothing);
+    final beforeEdit = sent.length;
     await t.tap(find.text('Dự phòng'));
     await t.pumpAndSettle();
     expect(home.message.text, 'Tính thử dự phòng ');
-    expect(sent.last, '20% thu nhập');
+    expect(sent, hasLength(beforeEdit));
     home.message.clear();
     home.update(() => book.revision++);
     await t.pumpAndSettle();

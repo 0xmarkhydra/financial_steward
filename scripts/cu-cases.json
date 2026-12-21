@@ -1,4 +1,9 @@
 {
+  "livingReferenceReads": [
+    {"fresh":true,"seed":{"preferences":{"monthlyIncome":12000000},"transactions":[{"id":"a","type":"expense","category":"Ăn uống","need":"essential","amount":3000000,"date":"{month-2}-10"},{"id":"b","type":"expense","category":"Ăn uống","need":"essential","amount":5000000,"date":"{month-1}-10"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":4000000,"detail":["Trung bình 2 tháng"]},"reopen":true},
+    {"q":"4000000 đồng","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"dự phòng"},
+    {"q":"10% thu nhập","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":6800000,"rows":{"Sinh hoạt thiết yếu":4000000,"Dự phòng":1200000}}}
+  ],
   "arrearsTrialReads": [
     {"fresh":true,"seed":{"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"ví và tài khoản"},
     {"q":"13 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},

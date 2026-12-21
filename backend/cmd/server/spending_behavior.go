@@ -52,7 +52,7 @@ func cutReply(d finance.Data, now time.Time) aiProposal {
 	return reportReply(c)
 }
 
-var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mình) )?ngân sách (cho (người có )?thu nhập (thất thường|không ổn định)|theo tháng thu (nhập )?thấp nhất)|(thu nhập|lương) (thất thường|không ổn định),? (mình |tôi )?(nên )?lập ngân sách (thế nào|ra sao))$`)
+var irregularQuestion = regexp.MustCompile(`^((lập|gợi ý) (giúp (tôi|mình) )?ngân sách (cho (người có )?thu nhập (thất thường|không ổn định|không đều)|theo tháng thu (nhập )?thấp nhất)|(thu nhập|lương) (thất thường|không ổn định|không đều),? (mình |tôi )?(nên )?lập ngân sách (thế nào|ra sao))$`)
 
 const trialTitle = "Mức thu tham chiếu mỗi tháng"
 
@@ -1706,6 +1706,9 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 			break
 		}
 		key := messages[i-1].Content
+		if strings.HasSuffix(key, planLiving) {
+			key = planLiving
+		}
 		if edit := planAdjustment.FindStringSubmatch(q); edit != nil && (strings.HasPrefix(key, "Ngân sách linh hoạt cả tháng:") || key == planIncome || key == planLiving || key == planReserve) {
 			switch edit[1] {
 			case "thu nhập", "thu nhập dự kiến":
@@ -1785,6 +1788,47 @@ func compareMonthlyPlans(old, next *financeCard) string {
 	return ""
 }
 
+func livingReference(d finance.Data, now time.Time) aiProposal {
+	now = now.In(spendZone)
+	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, spendZone)
+	start := first.AddDate(0, -3, 0).Format(time.DateOnly)
+	today := now.Format(time.DateOnly)
+	bills := map[string]bool{}
+	for _, p := range d.CashPlans {
+		if p.Direction == "out" && p.LinkedTransactionID != "" {
+			bills[p.LinkedTransactionID] = true
+		}
+	}
+	refunds := refundsThrough(d.Transactions, today)
+	byMonth := map[string]float64{}
+	for _, t := range d.Transactions {
+		if t.Date >= start && t.Date <= today && t.Need == "essential" && t.Spending() > 0 && !bills[t.ID] {
+			byMonth[t.Date[:7]] += t.Amount - refunds[t.ID]
+		}
+	}
+	var rows []cardRow
+	var total float64
+	for i := 3; i > 0; i-- {
+		m := first.AddDate(0, -i, 0)
+		if n := byMonth[m.Format("2006-01")]; n > 0 {
+			rows = append(rows, cardRow{Label: m.Format("01/2006"), Amount: n})
+			total += n
+		}
+	}
+	if len(rows) < 2 {
+		return aiProposal{Message: planLiving}
+	}
+	amount := math.Ceil(total / float64(len(rows)))
+	detail := fmt.Sprintf("Trung bình %d tháng có ghi chi thiết yếu trong 3 tháng gần nhất, đã trừ tiền hoàn và bỏ hóa đơn theo lịch.", len(rows))
+	if current := byMonth[today[:7]]; current > amount {
+		amount = current
+		detail += " Tháng này bạn đã chi cao hơn trung bình, nên Cú lấy số đã chi làm mức tối thiểu."
+		rows = append(rows, cardRow{Label: "Đã chi tháng này", Amount: current})
+	}
+	return reportReply(financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today,
+		Title: "Sinh hoạt thiết yếu tham khảo", Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
+}
+
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
 	p := &d.Preferences
 	for _, item := range []struct {
@@ -1796,6 +1840,9 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
 		} else if answers["recalculate"] == 1 || *item.value == 0 && !p.PlanConfigured {
+			if item.prompt == planLiving {
+				return livingReference(d, now)
+			}
 			return aiProposal{Message: item.prompt}
 		}
 	}

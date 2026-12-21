@@ -1479,6 +1479,34 @@ func TestFundTwoCards(t *testing.T) {
 	}
 }
 
+func TestLivingReference(t *testing.T) {
+	now := time.Date(2027, 1, 31, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{
+		{ID: "a", Date: "2026-10-15", Type: "expense", Need: "essential", Amount: 3e6},
+		{ID: "b", Date: "2026-12-22", Type: "expense", Need: "essential", Amount: 6e6},
+		{ID: "r", Date: "2027-01-01", Type: "income", RefundOf: "b", Amount: 1e6},
+		{ID: "bill", Date: "2026-11-01", Type: "expense", Need: "essential", Amount: 9e6},
+	}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "completed", LinkedTransactionID: "bill"}}
+	p := monthlyPlanReply(d, now, map[string]float64{planIncome: 12e6})
+	if p.report == nil || *p.report.Amount != 4e6 || len(p.report.Rows) != 2 {
+		t.Fatal(p)
+	}
+	h := []aiMessage{{"user", "Lập ngân sách tháng này"}, {"assistant", planIncome}, {"user", "12 triệu"}, {"assistant", p.Message}, {"user", "4000000 đồng"}}
+	if a := planAnswers(h); a[planLiving] != 4e6 || a[planIncome] != 12e6 {
+		t.Fatal(a)
+	}
+	d.Transactions = append(d.Transactions, finance.Transaction{ID: "c", Date: "2027-01-03", Type: "expense", Need: "essential", Amount: 7e6})
+	if c := livingReference(d, now).report; c == nil || *c.Amount != 7e6 {
+		t.Fatal(c)
+	}
+	d.Transactions = d.Transactions[:1]
+	if p := livingReference(d, now); p.Message != planLiving || p.report != nil {
+		t.Fatal(p)
+	}
+}
+
 func TestMonthlyPlanTrial(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
 	d := finance.Empty()

@@ -1601,15 +1601,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				report.Revision = revision
 				if old := latest.Report; planAdjustment.MatchString(question) && old != nil && old.Title == report.Title &&
 					old.Revision == revision && old.Date == report.Date && old.Amount != nil && report.Amount != nil {
-					delta := *report.Amount - *old.Amount
-					if delta != 0 {
-						change := "tăng "
-						if delta < 0 {
-							change, delta = "giảm ", -delta
-						}
-						report.Detail = "Ngân sách linh hoạt " + change + vnd(delta) + " so với lần tính trước. " + report.Detail
-						proposal = reportReply(*report)
-					}
+					report.Detail = compareMonthlyPlans(old, report) + report.Detail
+					proposal = reportReply(*report)
 				}
 			}
 		} else if direct && contribution.report != nil {

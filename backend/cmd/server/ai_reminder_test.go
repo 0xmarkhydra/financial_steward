@@ -1585,6 +1585,10 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		{"Tính thử sinh hoạt thiết yếu 7 triệu", "giảm 1.000.000"},
 		{"Tính thử dự phòng 2 triệu", "tăng 2.000.000"},
 		{"Tính thử dự phòng 15%", "giảm 1.000.000"},
+		{"Tính thử sinh hoạt 21 triệu", "Phương án mới thiếu 4.000.000"},
+		{"Tính thử sinh hoạt 19 triệu", "Khoản thiếu giảm 2.000.000 ₫, còn thiếu 2.000.000"},
+		{"Tính thử sinh hoạt 20 triệu", "Khoản thiếu tăng 1.000.000 ₫, lên 3.000.000"},
+		{"Tính thử sinh hoạt 7 triệu", "Đã bù đủ 3.000.000"},
 	} {
 		text := step.text
 		if got := chat(text); got.Action != nil || !strings.Contains(got.Message, "Tối đa mỗi ngày") || !strings.Contains(got.Message, step.delta) {

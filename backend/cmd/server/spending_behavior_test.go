@@ -1566,3 +1566,21 @@ func TestSavedZeroBudgetAndRecalculation(t *testing.T) {
 		t.Fatal(c, d.Preferences)
 	}
 }
+
+func TestMonthlyBreakEvenIncome(t *testing.T) {
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, spendZone)
+	for _, tc := range []struct {
+		reserve string
+		amount  float64
+		want    string
+	}{
+		{planReserve, 2e6, "ít nhất 10.000.001 ₫/tháng"},
+		{"reservePercent", 20, "ít nhất 10.000.002 ₫/tháng"},
+		{"reservePercent", 100, "Hãy thử tỷ lệ thấp hơn"},
+	} {
+		reply := monthlyPlanReply(finance.Empty(), now, map[string]float64{planIncome: 6e6, planLiving: 8000001, tc.reserve: tc.amount})
+		if !strings.Contains(reply.Message, tc.want) {
+			t.Fatal(reply.Message)
+		}
+	}
+}

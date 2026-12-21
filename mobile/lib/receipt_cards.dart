@@ -105,6 +105,9 @@ extension ReceiptConversation on Home {
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
+    final deficit = report['title'] == 'Ngân sách linh hoạt cả tháng'
+        ? rows.where((row) => row['label'] == 'Thiếu theo kế hoạch').firstOrNull
+        : null;
     final due = (report['dueToday'] as List?)?.whereType<J>().toList() ?? const <J>[];
     final detail = (report['detail'] as String? ?? '').split('Dự kiến trả hôm nay (chưa tính vào chi):');
     final splitDue = due.isNotEmpty && detail.length == 2;
@@ -134,7 +137,7 @@ extension ReceiptConversation on Home {
             ),
             const SizedBox(height: 8),
             Text(
-              report['title'],
+              deficit == null ? report['title'] : 'Cần bù trong tháng',
               style: TextStyle(
                 color: ink,
                 fontSize: 16,
@@ -143,10 +146,10 @@ extension ReceiptConversation on Home {
             ),
             if (amount != null)
               Text(
-                cash(amount.toInt()),
+                cash(deficit == null ? amount.toInt() : numOf(deficit['amount'])),
                 style: TextStyle(
                   fontSize: 26,
-                  color: worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
+                  color: deficit != null && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -158,7 +161,7 @@ extension ReceiptConversation on Home {
               for(final (i,item) in rows.indexed)
                 categoryBar(item['label'],numOf(item['amount']),numOf(amount),i,
                     ()=>openSpending(report,item['label']))
-            else for (final row in rows) ...[
+            else for (final row in rows) if (row != deficit) ...[
               const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,

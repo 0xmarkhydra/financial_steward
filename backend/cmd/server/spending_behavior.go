@@ -1756,6 +1756,35 @@ func (r cashRoom) monthBeforeGoals(p finance.Preferences, debt, phuong float64) 
 	return p.MonthlyIncome - p.Essentials - p.Reserve - debt - phuong - r.unpaidBills - r.PaidBills
 }
 
+const planDeficit = "Thiếu theo kế hoạch"
+
+func compareMonthlyPlans(old, next *financeCard) string {
+	short := func(c *financeCard) float64 {
+		for _, row := range c.Rows {
+			if row.Label == planDeficit {
+				return row.Amount
+			}
+		}
+		return 0
+	}
+	before, after := short(old), short(next)
+	switch {
+	case before > 0 && after == 0:
+		return "Đã bù đủ " + vnd(before) + " còn thiếu trong phương án trước. "
+	case before == 0 && after > 0:
+		return "Phương án mới thiếu " + vnd(after) + " so với thu nhập dự kiến. "
+	case before > after:
+		return "Khoản thiếu giảm " + vnd(before-after) + ", còn thiếu " + vnd(after) + ". "
+	case after > before:
+		return "Khoản thiếu tăng " + vnd(after-before) + ", lên " + vnd(after) + ". "
+	case *next.Amount > *old.Amount:
+		return "Ngân sách linh hoạt tăng " + vnd(*next.Amount-*old.Amount) + " so với lần tính trước. "
+	case *next.Amount < *old.Amount:
+		return "Ngân sách linh hoạt giảm " + vnd(*old.Amount-*next.Amount) + " so với lần tính trước. "
+	}
+	return ""
+}
+
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
 	p := &d.Preferences
 	for _, item := range []struct {
@@ -1793,8 +1822,18 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 	}
 	c.Detail = "Đây là kế hoạch cả tháng, chưa trừ chi linh hoạt đã phát sinh. Chỉ tính thử, chưa đổi sổ."
 	if net < 0 {
-		c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
-		c.Status = "Thiếu theo kế hoạch"
+		c.Rows = append(c.Rows, cardRow{planDeficit, -net, ""})
+		c.Status = planDeficit
+		// A percentage reserve rises with income; only the unreserved part covers costs.
+		if pct, ok := answers["reservePercent"]; ok && pct == 100 {
+			c.Detail += " Để riêng 100% thu nhập thì không còn tiền cho các khoản bắt buộc. Hãy thử tỷ lệ thấp hơn."
+		} else {
+			required := p.MonthlyIncome - net
+			if pct > 0 {
+				required = math.Ceil((required - p.Reserve) * 100 / (100 - pct))
+			}
+			c.Detail += " Để cân bằng mà vẫn giữ mức dự phòng đã chọn, cần thực nhận ít nhất " + vnd(required) + "/tháng."
+		}
 		if room.GoalPlan > 0 {
 			c.Detail += " Nếu giảm phần góp mục tiêu tháng này " + vnd(min(-net, room.GoalPlan)) + ", "
 			if gap := -net - room.GoalPlan; gap > 0 {

@@ -55,6 +55,14 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  test('Category icons prefer the leaf, then the parent', () {
+    expect(categorySymbol('Công việc > Công cụ AI'), '🤖');
+    expect(categorySymbol('Người yêu > Học Phí'), '🎓');
+    expect(categorySymbol('Đầu tư > Crypto'), '🪙');
+    expect(categorySymbol('Ăn uống > Mục riêng'), categorySymbol('Ăn uống'));
+    expect(categorySymbol('Ăn uống > Cafe'), isNot(categorySymbol('Ăn uống')));
+  });
+
   test('Report roots preserve defaults and personal categories, not arbitrary labels', () {
     final roots = expenseRoots([
       {'name':'Nhà cửa','kind':'expense','items':['Thuê nhà']},

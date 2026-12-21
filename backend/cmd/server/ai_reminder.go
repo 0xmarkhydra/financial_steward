@@ -473,7 +473,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		found := false
 		for _, l := range d.Receivables {
 			if l.ID == input.Target {
-				financeContext[0] = "Còn phải thu gốc: " + vnd(loanProgress(l, sentAt.In(spendZone).Format(time.DateOnly)).Remaining)
+				remaining := vnd(loanProgress(l, sentAt.In(spendZone).Format(time.DateOnly)).Remaining)
+				financeContext[0] = "Còn phải thu gốc: " + remaining
+				if l.BillID != "" {
+					financeContext[0] = "Chia hóa đơn, còn phải thu lại " + remaining + ". Không tính lãi, không ghi thu nhập."
+				}
 				found = true
 				break
 			}

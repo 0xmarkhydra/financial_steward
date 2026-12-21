@@ -1927,6 +1927,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		if name == "record_loan_repayment" {
 			r := l.Receipts[len(l.Receipts)-1]
 			text = "Đã thu gốc từ " + l.Borrower + ": " + vnd(r.Amount)
+			if l.BillID != "" {
+				text = "Đã thu lại tiền ứng hộ từ " + l.Borrower + ": " + vnd(r.Amount)
+			}
 			if r.Interest > 0 {
 				text = fmt.Sprintf("Đã thu từ %s: %s\nGốc %s · Lãi %s", l.Borrower, vnd(r.Amount+r.Interest), vnd(r.Amount), vnd(r.Interest))
 			}
@@ -1934,6 +1937,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 		if name == "set_loan_due_date" {
 			text = "Đã cập nhật khoản cho " + l.Borrower + " vay · Còn phải thu " + vnd(left)
+			if l.BillID != "" {
+				text = "Đã cập nhật hạn thu tiền ứng hộ từ " + l.Borrower + " · Còn phải thu " + vnd(left)
+			}
 		}
 		if l.DueDate != "" && left > 0 {
 			text += " · Hạn " + l.DueDate

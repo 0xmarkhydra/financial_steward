@@ -217,8 +217,10 @@ func monthSummaryReply(d finance.Data, now time.Time, title string, previous boo
 			{"monthCardSpendingNet", "Điều chỉnh chi qua thẻ tín dụng", 1},
 			{"monthBorrowedCash", "Tiền vay thực nhận", 1},
 			{"monthDebtPaid", "Trả nợ và thẻ", -1},
-			{"monthLoanDisbursed", "Cho vay bằng tiền", -1},
-			{"monthLoanRepaid", "Gốc cho vay thu hồi", 1},
+			{"monthLentCash", "Cho vay bằng tiền", -1},
+			{"monthPrincipalCollected", "Gốc cho vay thu hồi", 1},
+			{"monthSharedAdvancedCash", "Ứng hộ khi chia hóa đơn", -1},
+			{"monthSharedReimbursed", "Thu lại tiền ứng hộ", 1},
 			{"phuongCashReceived", "Lĩnh phường", 1},
 			{"phuongCashPaid", "Đóng phường", -1},
 		} {
@@ -247,7 +249,8 @@ func monthSummaryReply(d finance.Data, now time.Time, title string, previous boo
 	}
 	for _, item := range []struct{ key, label string }{
 		{"monthBorrowedCash", "Tiền vay thực nhận"},
-		{"monthLoanRepaid", "Gốc cho vay thu hồi"},
+		{"monthPrincipalCollected", "Gốc cho vay thu hồi"},
+		{"monthSharedReimbursed", "Thu lại tiền ứng hộ"},
 		{"monthRefundsReceived", "Tiền hoàn mua hàng"},
 		{"phuongCashReceived", "Tiền lĩnh phường"},
 	} {

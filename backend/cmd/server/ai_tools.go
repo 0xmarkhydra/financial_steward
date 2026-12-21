@@ -902,8 +902,19 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 				left -= r.Amount
 			}
 			interest, _ := args["interest"].(float64)
-			if tool == "record_loan_repayment" && l.BillID != "" && interest > 0 {
-				return "Đây là phần chia hóa đơn. Bạn muốn thu lại tiền hóa đơn hay ghi tiền lãi của khoản cho vay khác?"
+			if l.BillID != "" {
+				if left == 0 {
+					return l.Borrower + " đã trả đủ phần hóa đơn này. Bạn muốn kiểm tra khoản khác không?"
+				}
+				if interest > 0 {
+					return "Phần chia hóa đơn không tính lãi. Bạn đang thu lại tiền ứng hộ hay nói đến khoản vay khác?"
+				}
+				if amount > left {
+					return l.Borrower + " còn phải trả " + vnd(left) + " cho hóa đơn này. Phần chênh " + vnd(amount-left) + " thuộc khoản nào?"
+				}
+				if date != "" && date < l.Date {
+					return "Hóa đơn được chia ngày " + l.Date + ". Bạn kiểm tra lại ngày giúp Cú nhé?"
+				}
 			}
 			if left == 0 && !(tool == "record_loan_repayment" && amount == 0 && interest > 0) {
 				return l.Borrower + " đã trả hết gốc khoản này. Bạn đang nói đến khoản khác hay tiền lãi?"

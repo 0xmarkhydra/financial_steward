@@ -205,3 +205,26 @@ func TestLoanSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedCashFlows(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, spendZone)
+	day := "2026-12-21"
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{
+		{ID: "cash", Borrower: "Lan", Date: day, Amount: 60000, BillID: "lunch", Receipts: []finance.LoanReceipt{{Date: day, Amount: 40000}}},
+		{ID: "card", Borrower: "Vy", Date: day, Amount: 20000, BillID: "taxi", CardID: "visa", Receipts: []finance.LoanReceipt{{Date: day, Amount: 20000}}},
+		{ID: "loan", Borrower: "Minh", Date: day, Amount: 30000, Receipts: []finance.LoanReceipt{{Date: day, Amount: 10000, Interest: 1000}}},
+	}
+	out := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	for k, want := range map[string]float64{"monthSharedAdvancedCash": 60000, "monthSharedReimbursed": 60000, "monthLoanDisbursed": 90000, "monthLoanRepaid": 70000, "monthLentCash": 30000, "monthPrincipalCollected": 10000, "monthIncomeRecorded": 1000, "monthNetRecorded": -19000} {
+		if out[k] != want {
+			t.Fatal(k, out[k])
+		}
+	}
+	for _, id := range []string{"cash", "card"} {
+		msg := paymentQuestion(d, "record_loan_repayment", map[string]any{"loanId": id, "amount": 30000.0}, day)
+		if !strings.Contains(msg, "hóa đơn") || strings.Contains(msg, "lãi") {
+			t.Fatal(msg)
+		}
+	}
+}

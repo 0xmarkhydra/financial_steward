@@ -210,3 +210,7 @@ Khi góp đều gây hụt trong kỳ tối đa 12 tháng, Cú thử giới hạ
 ### Xem tiếp khoản cần ưu tiên
 
 Sau khi mở cảnh báo 7 ngày hoặc hỏi “Mình nên trả khoản nào trước?”, nhắn “Xem tiếp” để xem tối đa 4 khoản kế tiếp theo hạn. Tổng luôn tính cho cả kỳ. Giữ phạm vi tuần hoặc tháng khi đăng nhập lại. Sổ đổi phiên bản hoặc sang ngày khác thì bắt đầu lại nếu còn lịch. Không áp dụng cho mô phỏng lương trễ. Ca `weekPagesReads`.
+
+### Chia hóa đơn và cho vay
+
+`sharedCashReads`: chi tiêu chỉ tính phần cá nhân. Tiền ứng hộ bằng tiền mặt và tiền thu lại hiện riêng trên dòng tiền; phần ứng qua thẻ không làm giảm tiền mặt lúc mua. Tiền thu lại không cộng vào thu nhập. MCP `get_financial_summary` giữ các tổng cũ `monthLoanDisbursed` và `monthLoanRepaid` (đã gồm ứng hộ); dùng `monthLentCash`, `monthPrincipalCollected`, `monthSharedAdvancedCash`, `monthSharedReimbursed` để tách bốn dòng, không cộng thêm vào tổng cũ.

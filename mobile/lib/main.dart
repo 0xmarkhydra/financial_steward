@@ -3256,7 +3256,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final choices = {
       if (reference > 0)
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
-      if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
+      if (currentMonthlyPlan(report))
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
@@ -3264,7 +3264,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     };
     final drafts = recommended.keys.where((text) => !choices.entries.any((choice) =>
         choice.key.toLowerCase() == text.toLowerCase() || choice.value.toLowerCase() == text.toLowerCase()));
-    if (choices.length == 1 && drafts.isEmpty) return child;
+    if (!month && choices.length == 1 && drafts.isEmpty) return child;
     final success = dark ? const Color(0xff74e4bd) : const Color(0xff006447);
     final pending = dark ? const Color(0xffffc474) : const Color(0xff954000);
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
@@ -3295,6 +3295,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
             composerFocus.requestFocus();
           } else if (!aiBusy && index == chat.length - 1) {
+            if (month && !generated && !currentMonthlyPlan(report)) {
+              update(() {});
+              return;
+            }
             if (generated) {
               message.value = TextEditingValue(text: label, selection: TextSelection.collapsed(offset: label.length));
               composerFocus.requestFocus();
@@ -3309,6 +3313,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       child,
+      if (month)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: txt(currentMonthlyPlan(report)
+              ? tr('Chỉ lưu thu nhập, sinh hoạt và dự phòng hằng tháng.', 'Only monthly income, living costs and reserve will be saved.', '仅保存每月收入、生活费和预留金。', 'Сохраняются только доход, расходы на жизнь и резерв за месяц.')
+              : tr('Kế hoạch cũ. Hãy nhờ Cú tính lại theo sổ hôm nay.', 'Ask Cú to refresh this plan using today’s records.', '请让 Cú 根据今天的账本重新计算。', 'Попросите Cú пересчитать план по текущим данным.'), 13, muted),
+        ),
       Wrap(spacing: 6, children: [
         for (final text in drafts) reply(text, text, generated: true),
         for (final choice in choices.entries) reply(choice.key, choice.value),

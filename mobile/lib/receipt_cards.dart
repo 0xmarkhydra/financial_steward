@@ -174,10 +174,13 @@ extension ReceiptConversation on Home {
     );
   }
 
+  bool currentMonthlyPlan(J? report) =>
+      report?['type'] == 'spendable' && report?['title'] == 'Ngân sách linh hoạt cả tháng' &&
+      conversationId.isNotEmpty && !viewingHistory &&
+      report?['date'] == iso(b.today) && (report?['revision'] ?? 0) == b.revision;
+
   Widget reportView(J report, {bool latest = false}) {
-    final adjust = latest && !hide && !aiBusy && !dictating && canQueueText &&
-        report['title'] == 'Ngân sách linh hoạt cả tháng' && conversationId.isNotEmpty &&
-        numOf(report['revision']) == b.revision;
+    final adjust = latest && !hide && !aiBusy && !dictating && canQueueText && currentMonthlyPlan(report);
     if (report['type'] == 'debtWindow') return debtWindowView(report, latest: latest);
     final amount = report['amount'] as num?;
     if (report['type'] == 'transaction_choice') {
@@ -311,7 +314,7 @@ extension ReceiptConversation on Home {
                       icon: const Icon(LucideIcons.pencil, size: 16),
                       label: Text(row['label']),
                       onPressed: () {
-                        if (!canQueueText || aiBusy || dictating) return;
+                        if (!currentMonthlyPlan(report) || !canQueueText || aiBusy || dictating) return;
                         if (message.text.isEmpty) {
                           final draft = 'Tính thử ${row["label"].toString().toLowerCase()} ';
                           message.value = TextEditingValue(text: draft,

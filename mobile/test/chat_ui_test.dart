@@ -1420,13 +1420,18 @@ void main() {
       home.conversationId = 'monthly-plan';
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',
-        'status':'Thiếu theo kế hoạch', 'date':'2026-12-21', 'amount':0,
+        'status':'Thiếu theo kế hoạch', 'date':iso(book.today.subtract(const Duration(days: 1))), 'amount':0,
         'rows':[{'label':'Dự phòng','amount':3000000}, {'label':'Thiếu theo kế hoạch','amount':1200000}],
         'revision':book.revision,
       };
     });
     await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    expect(find.textContaining('Kế hoạch cũ.'), findsOneWidget);
+    home.update(() => home.reportCards[home.chat.length - 1]!['date'] = iso(book.today));
+    await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsOneWidget);
+    expect(find.textContaining('Chỉ lưu thu nhập'), findsOneWidget);
     expect(find.text('Cần bù trong tháng'), findsOneWidget);
     expect(find.text('1.200.000 ₫'), findsOneWidget);
     expect(find.text('0 ₫'), findsNothing);

@@ -748,6 +748,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthlyGoals := initialGoal != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
+	var receivable []string
+	if extended && input.Photo == nil && input.CheckIn == "" {
+		receivable = loanQuestion.FindStringSubmatch(question)
+		if n := len(input.Messages); receivable == nil && n >= 3 && input.Messages[n-2].Content == askBorrowerName && !strings.ContainsAny(last, "?？") {
+			if prev := loanQuestion.FindStringSubmatch(normalizedQuestion(input.Messages[n-3].Content)); prev != nil && prev[1] != "" && searchText(prev[1]) == searchText(question) {
+				receivable = []string{question, question}
+			}
+		}
+	}
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
@@ -818,7 +827,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if input.Photo == nil {
@@ -871,6 +880,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					proposal.call.Arguments = fmt.Sprintf(`{"view":"monthly","firstContribution":%.0f}`, *initialGoal)
 				}
 			}
+		} else if receivable != nil {
+			proposal.call.Name = "list_financial_records"
+			proposal.call.Arguments = `{"kind":"receivable"}`
 		} else if worth {
 			proposal.call.Name = "query_net_worth"
 		} else if room {
@@ -1387,6 +1399,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					return
 				}
 				proposal = aiProposal{Message: estimateFromTool(d, params, input.Messages, sentAt.In(spendZone))}
+				break
+			}
+			if direct && receivable != nil && tool == "list_financial_records" {
+				if event != nil && input.ToolEvents && event("tool", tool) != nil {
+					return
+				}
+				proposal = loanReply(d, receivable[1], sentAt.In(spendZone).Format(time.DateOnly))
+				report = proposal.report
 				break
 			}
 			if tool == "list_financial_records" || tool == "estimate_debt_payoff" || tool == "get_phuong_projection" {

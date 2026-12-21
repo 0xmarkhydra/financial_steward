@@ -214,3 +214,5 @@ Sau khi mở cảnh báo 7 ngày hoặc hỏi “Mình nên trả khoản nào t
 ### Chia hóa đơn và cho vay
 
 `sharedCashReads`: chi tiêu chỉ tính phần cá nhân. Tiền ứng hộ bằng tiền mặt và tiền thu lại hiện riêng trên dòng tiền; phần ứng qua thẻ không làm giảm tiền mặt lúc mua. Tiền thu lại không cộng vào thu nhập. MCP `get_financial_summary` giữ các tổng cũ `monthLoanDisbursed` và `monthLoanRepaid` (đã gồm ứng hộ); dùng `monthLentCash`, `monthPrincipalCollected`, `monthSharedAdvancedCash`, `monthSharedReimbursed` để tách bốn dòng, không cộng thêm vào tổng cũ.
+
+“Ai còn nợ mình?” và “Lan còn nợ mình bao nhiêu?” hiển thị khoản chưa tất toán, tách tiền gốc và chia hóa đơn, chỉ trừ tiền đã nhận đến hôm nay. Tối đa 12 dòng, tổng tính cả phần ẩn. Tên không dấu khớp nhiều cách viết thì hỏi lại nếu không có tên khớp chính xác. Ca `borrowerNameReads` và `sharedCashReads`.

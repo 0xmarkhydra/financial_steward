@@ -199,7 +199,7 @@ func TestLoanSnapshot(t *testing.T) {
 		if match == nil {
 			t.Fatal(q)
 		}
-		got := loanReply(d, match[1], day)
+		got := loanReply(d, match[1], day).Message
 		if !strings.Contains(got, want) || !strings.Contains(got, "Chia hóa đơn") || strings.Contains(got, "Bình") || match[1] != "" && (!strings.Contains(got, "50.000 ₫") || strings.Contains(got, "Lan")) {
 			t.Fatal(got)
 		}
@@ -226,5 +226,21 @@ func TestSharedCashFlows(t *testing.T) {
 		if !strings.Contains(msg, "hóa đơn") || strings.Contains(msg, "lãi") {
 			t.Fatal(msg)
 		}
+	}
+}
+
+func TestReceivableNames(t *testing.T) {
+	const day = "2026-12-21"
+	d := finance.Empty()
+	d.Receivables = []finance.Receivable{{Borrower: "Hòa", Date: day, Amount: 50000}, {Borrower: "Hóa", Date: day, Amount: 20000}}
+	if got := loanReply(d, "hoa", day); got.report != nil || !strings.Contains(got.Message, "có dấu") {
+		t.Fatal(got)
+	}
+	if got := loanReply(d, "Hòa", day); got.report == nil || *got.report.Amount != 50000 {
+		t.Fatal(got)
+	}
+	d.Receivables = d.Receivables[:1]
+	if got := loanReply(d, "hoa", day); got.report == nil || *got.report.Amount != 50000 {
+		t.Fatal(got)
 	}
 }

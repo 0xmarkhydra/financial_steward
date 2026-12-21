@@ -4,7 +4,6 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"regexp"
-	"strings"
 )
 
 var worthQuestion = regexp.MustCompile(`^(cú ơi,? )?(tính |xem |cho (tôi|mình) xem )?(tổng )?(tài sản (ròng|thuần)|giá trị tài sản ròng|net worth)( (hiện tại|hôm nay|bây giờ))?( của (tôi|mình|em|anh|chị))?( (hiện tại|hôm nay|bây giờ))?( (đang |là |còn )?(bao nhiêu|bao nhiêu tiền))?$`)
@@ -104,45 +103,78 @@ func loanProgress(l finance.Receivable, today string) loanTotals {
 	return t
 }
 
-var loanQuestion = regexp.MustCompile(`^(?:cú ơi,? )?(?:ai (?:đang |còn )?nợ (?:tôi|mình|em|anh|chị)(?: bao nhiêu)?|(.{1,140}?) (?:đang |còn )?nợ (?:tôi|mình|em|anh|chị) bao nhiêu(?: tiền)?)$`)
+var loanQuestion = regexp.MustCompile(`^(?:cú ơi,? )?(?:ai (?:đang |còn )?nợ (?:tôi|mình|em|anh|chị)(?: bao nhiêu)?|([\p{L}\p{M} '-]{1,140}?) (?:đang |còn )?nợ (?:tôi|mình|em|anh|chị) bao nhiêu(?: tiền)?)$`)
 
-func loanReply(d finance.Data, name, today string) string {
-	var rows []string
-	var total float64
-	count := 0
+const askBorrowerName = "Có nhiều tên gần giống nhau trong sổ. Bạn viết đầy đủ tên có dấu giúp Cú nhé?"
+
+func loanReply(d finance.Data, name, today string) aiProposal {
+	if name != "" {
+		name = spendKey(name)
+		key := searchText(name)
+		found := ""
+		for _, l := range d.Receivables {
+			if l.Date > today || searchText(l.Borrower) != key {
+				continue
+			}
+			candidate := spendKey(l.Borrower)
+			if candidate == name {
+				found = name
+				break
+			}
+			if found != "" && found != candidate {
+				found = "?"
+			} else {
+				found = candidate
+			}
+		}
+		if found == "?" {
+			return aiProposal{Message: askBorrowerName}
+		}
+		if found == "" {
+			return aiProposal{Message: "Cú chưa tìm thấy khoản phải thu đúng tên này. Bạn kiểm tra lại tên trong sổ nhé?"}
+		}
+		name = found
+	}
+	var total, shared float64
+	c := financeCard{Version: 1, Type: "net_worth", Title: "Còn phải thu", Currency: "VND", Date: today, Status: "Theo sổ", Amount: &total}
 	for _, l := range d.Receivables {
 		if l.Date > today || name != "" && spendKey(l.Borrower) != name {
 			continue
 		}
 		t := loanProgress(l, today)
-		if name == "" && t.Remaining == 0 {
+		if t.Remaining == 0 {
 			continue
 		}
 		total += t.Remaining
-		count++
-		if len(rows) >= 12 {
+		if l.BillID != "" {
+			shared += t.Remaining
+		}
+		if len(c.Rows) >= 12 {
+			c.More++
 			continue
 		}
-		line := "- " + l.Borrower + " · " + l.Date + " · Còn " + vnd(t.Remaining)
+		detail := "Cho vay · " + l.Date
 		if l.BillID != "" {
-			line += " · Chia hóa đơn"
+			detail = "Chia hóa đơn · " + l.Date
 		}
-		if t.Remaining > 0 && l.DueDate != "" {
-			line += " · Hạn " + l.DueDate
+		if l.DueDate != "" {
+			detail += " · Hạn " + l.DueDate
 		}
-		if name != "" {
-			line += " · Đã thu gốc " + vnd(t.Repaid) + " · Lãi " + vnd(t.Interest)
+		if name != "" && t.Repaid > 0 {
+			detail += " · Đã thu lại " + vnd(t.Repaid)
 		}
-		rows = append(rows, line)
+		if name != "" && t.Interest > 0 {
+			detail += " · Lãi đã thu " + vnd(t.Interest)
+		}
+		c.Rows = append(c.Rows, cardRow{l.Borrower, t.Remaining, detail})
 	}
-	if count == 0 {
-		if name != "" {
-			return ""
+	if total == 0 {
+		c.Detail = "Không còn khoản phải thu trong phạm vi vừa hỏi."
+	} else {
+		c.Detail = fmt.Sprintf("Gốc cho vay %s · Tiền ứng hộ %s. Chưa tính vào tiền có thể chi.", vnd(total-shared), vnd(shared))
+		if c.More > 0 {
+			c.Detail += fmt.Sprintf(" Tổng đã gồm %d khoản khác.", c.More)
 		}
-		return "Theo sổ, bạn không còn khoản gốc nào phải thu."
 	}
-	if count > len(rows) {
-		rows = append(rows, fmt.Sprintf("Còn %d khoản khác đã tính trong tổng.", count-len(rows)))
-	}
-	return fmt.Sprintf("Còn phải thu **%s** tiền gốc · %d khoản\n\n%s", vnd(total), count, strings.Join(rows, "\n"))
+	return reportReply(c)
 }

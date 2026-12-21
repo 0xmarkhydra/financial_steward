@@ -285,6 +285,12 @@ async function run(id, owner, provider, login) {
       assert(items.properties.need.enum.includes("essential") && items.properties.trigger.enum.includes("promotion"));
       assert(batch.inputSchema.required.includes('requestKey'));
     }
+    if (t.summaryCheck) {
+      const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'get_financial_summary',arguments:{}}});
+      assert(result && !result.isError,'MCP financial summary unavailable');
+      assert.partialDeepStrictEqual(JSON.parse(result.content[0].text),t.summaryCheck);
+    }
     if (t.monthlyBudgetCheck) {
       const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'suggest_spending_budget',arguments:{}}});

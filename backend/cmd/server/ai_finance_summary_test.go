@@ -38,6 +38,38 @@ func TestAIFinanceSummary(t *testing.T) {
 	}
 }
 
+func TestAIFinanceSummaryCosts(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	var got map[string]any
+	read := func() {
+		if err := json.Unmarshal([]byte(aiFinanceSummary(d, now)), &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	if val, ok := got["cashBalanceRecorded"]; !ok || val != nil || got["configuredReserve"] != false {
+		t.Fatal(got)
+	}
+	d.Preferences.PlanConfigured = true
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 5e6}
+	d.Payments = []finance.Payment{
+		{Date: "2026-12-12", Period: "2026-11", Principal: 1e6, Interest: 50000, Fee: 10000},
+		{Date: "2026-12-14", CardMethod: "rollover", Fee: 30000},
+		{Date: "2026-12-15", Fee: 80000}, {Date: "2026-11-30", Fee: 90000},
+	}
+	read()
+	m := mcpFinanceOutputAt(d, "get_financial_summary", now).(map[string]any)
+	costs := paymentTotals{Total: 90000, Fees: 40000, Rollover: 30000, Interest: 50000}
+	if m["monthFinancingCosts"] != costs || m["monthDebtPaid"] != 1.09e6 || m["monthPrincipalPaid"] != 1e6 || *m["cashBalanceRecorded"].(*float64) != 3.91e6 {
+		t.Fatal(m)
+	}
+	c := got["monthFinancingCosts"].(map[string]any)
+	if got["configuredReserve"] != true || got["cashBalanceRecorded"] != 3.91e6 || got["recordedDebtPaymentsMonth"] != m["monthDebtPaid"] || got["monthPrincipalPaid"] != m["monthPrincipalPaid"] || c["financingCostPaid"] != costs.Total || c["rolloverFeesPaid"] != costs.Rollover || c["interestPaid"] != costs.Interest || c["feesPaid"] != costs.Fees {
+		t.Fatal(got)
+	}
+}
+
 func TestUpcomingOutflowsSplitByMonth(t *testing.T) {
 	totals := upcomingOutflows([]mcpDeadline{
 		{Date: "2026-12-19", Kind: "recurring_estimate", Amount: 10000000},

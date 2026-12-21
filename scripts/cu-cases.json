@@ -105,7 +105,7 @@
   ],
   "settledCardBudgetReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":10000000,"essentials":2000000,"reserve":1000000},"debts":[{"id":"closed","name":"Thẻ xanh","kind":"card","original":3000000,"balance":0,"dueDay":25,"createdAt":"{month-1}-01"}],"payments":[{"id":"paid","debtId":"closed","date":"{today}","principal":3000000,"interest":80000,"fee":20000}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":6900000,"rows":{"Lãi và phí thẻ đã trả":100000}},"reopen":true},
-    {"q":"Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?","costKind":"card_costs","costFrom":"{month+0}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":100000,"rows":{"Thẻ xanh":100000}},"reopen":true},
+    {"q":"Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?","summaryCheck":{"monthPrincipalPaid":3000000,"monthDebtPaid":3100000,"monthFinancingCosts":{"interestPaid":80000,"feesPaid":20000,"rolloverFeesPaid":0,"financingCostPaid":100000}},"costKind":"card_costs","costFrom":"{month+0}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":100000,"rows":{"Thẻ xanh":100000}},"reopen":true},
     {"q":"Còn tháng trước thì sao?","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
   ],
   "financingSwitchReads": [

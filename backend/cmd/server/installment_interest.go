@@ -210,16 +210,30 @@ type paymentTotals struct {
 	Fees     float64 `json:"feesPaid"`
 }
 
+func (v *paymentTotals) add(p finance.Payment) {
+	v.Interest += p.Interest
+	v.Fees += p.Fee
+	v.Total = v.Interest + v.Fees
+	if p.CardMethod == "rollover" {
+		v.Rollover += p.Fee
+	}
+}
+
+func monthlyPayments(rows []finance.Payment, day string) (principal float64, costs paymentTotals) {
+	for _, p := range rows {
+		if p.Date <= day && strings.HasPrefix(p.Date, day[:7]) {
+			principal += p.Principal
+			costs.add(p)
+		}
+	}
+	return
+}
+
 func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
 	paid := make(map[string]paymentTotals)
 	for _, p := range rows {
 		v := paid[p.DebtID]
-		v.Interest += p.Interest
-		v.Fees += p.Fee
-		v.Total = v.Interest + v.Fees
-		if p.CardMethod == "rollover" {
-			v.Rollover += p.Fee
-		}
+		v.add(p)
 		paid[p.DebtID] = v
 	}
 	return paid

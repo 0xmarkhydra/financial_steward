@@ -1417,7 +1417,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 			return reply, nil
 		}
-		if trial, ok := stressArgs(args); ok {
+		if trial, ok := stressArgs(d, now, args); ok {
 			reply := stressProjection(d, now, trial, false)
 			reply.snapshot.Scenario = args
 			return reply, nil

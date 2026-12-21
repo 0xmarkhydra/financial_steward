@@ -619,14 +619,59 @@ func emergencyContext(messages []aiMessage) (int, *float64, map[string]float64) 
 	return 0, nil, nil
 }
 
+func minimumQuestion(month time.Time, card string) string {
+	return "Theo sao kê tháng " + month.Format("01/2006") + ", mức trả tối thiểu của " + card + " là bao nhiêu?"
+}
+
+func trialMinimums(d finance.Data, now time.Time, raw any) (map[string]float64, bool) {
+	rows, ok := raw.([]any)
+	if !ok || len(rows) == 0 || len(rows) > 60 {
+		return nil, false
+	}
+	now = now.In(spendZone)
+	start := now.AddDate(0, 0, 1-now.Day())
+	minimums := map[string]float64{}
+	for _, item := range rows {
+		row, _ := item.(map[string]any)
+		name, _ := row["card"].(string)
+		period, _ := row["month"].(string)
+		amount, valid := row["amount"].(float64)
+		date, err := time.ParseInLocation("2006-01", period, spendZone)
+		if len(row) != 3 || name == "" || err != nil || !date.After(start) || date.After(start.AddDate(0, 12, 0)) || !valid || amount < 0 || amount > 9e15 || math.Trunc(amount) != amount {
+			return nil, false
+		}
+		matches := namedDebts(d, spendKey(name), true)
+		if len(matches) != 1 || matches[0].Kind != "card" || matches[0].CreatedAt >= date.AddDate(0, 1, 0).Format(time.DateOnly) {
+			return nil, false
+		}
+		if _, exists := finance.CardStatementFor(matches[0], period); exists {
+			return nil, false
+		}
+		key := minimumQuestion(date, matches[0].Name)
+		if _, duplicate := minimums[key]; duplicate {
+			return nil, false
+		}
+		minimums[key] = amount
+	}
+	return minimums, true
+}
+
 func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
 	raw, ok := args["emergencyMonths"].(float64)
 	if !ok || raw < 1 || raw > 12 || math.Trunc(raw) != raw {
 		return aiProposal{}, false
 	}
+	var minimums map[string]float64
 	var living, saved, trialIncome *float64
 	periods := 0
 	for key, v := range args {
+		if key == "cardMinimums" {
+			minimums, ok = trialMinimums(d, now, v)
+			if !ok {
+				return aiProposal{}, false
+			}
+			continue
+		}
 		n, ok := v.(float64)
 		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
 			return aiProposal{}, false
@@ -651,10 +696,10 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	if periods > 0 && saved == nil || trialIncome != nil && periods == 0 {
 		return aiProposal{}, false
 	}
-	result := emergencyFund(d, now, int(raw), living, nil)
+	result := emergencyFund(d, now, int(raw), living, minimums)
 	if result.report != nil && saved != nil {
 		result = fundContribution(result.report, *saved, periods)
-		checkFundPlan(&result, d, now, trialIncome, nil)
+		checkFundPlan(&result, d, now, trialIncome, minimums)
 	}
 	return result, true
 }
@@ -902,9 +947,17 @@ var futureLiving = regexp.MustCompile(`^(?:nếu )?(?:từ tháng sau )?(?:mình
 
 var supportQuestion = regexp.MustCompile(`^(?:nếu |giả sử )(?:từ tháng sau )?(?:mình |tôi )?(?:kiếm thêm|làm thêm được|có thêm thu nhập|được hỗ trợ) (.+?)(?: mỗi tháng|/tháng)(?: từ tháng sau)?(?: thì sao| thì trụ được bao lâu)?$`)
 
-func stressArgs(args map[string]any) (stressTrial, bool) {
+func stressArgs(d finance.Data, now time.Time, args map[string]any) (stressTrial, bool) {
 	var t stressTrial
 	for key, raw := range args {
+		if key == "cardMinimums" {
+			var ok bool
+			t.minimums, ok = trialMinimums(d, now, raw)
+			if !ok || args["jobLoss"] != true {
+				return stressTrial{}, false
+			}
+			continue
+		}
 		if key == "jobLoss" && raw == true {
 			continue
 		}
@@ -1154,7 +1207,7 @@ func futureOutflow(d finance.Data, start time.Time, today string, minimums map[s
 				if debt.Name != "" {
 					label = debt.Name
 				}
-				question = "Theo sao kê tháng " + start.Format("01/2006") + ", mức trả tối thiểu của " + label + " là bao nhiêu?"
+				question = minimumQuestion(start, label)
 				amount, ok := minimums[question]
 				if !ok {
 					break

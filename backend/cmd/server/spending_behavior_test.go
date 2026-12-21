@@ -712,14 +712,14 @@ func TestJobLossCashOverride(t *testing.T) {
 	d.Preferences.Essentials = 3e6
 	d.Transactions = []finance.Transaction{{Type: "income", Date: "2026-12-22", Amount: 1e6}}
 	for _, cash := range []float64{0, 8e6} {
-		trial, ok := stressArgs(map[string]any{"jobLoss": true, "trialCash": cash})
+		trial, ok := stressArgs(finance.Empty(), time.Now(), map[string]any{"jobLoss": true, "trialCash": cash})
 		r := stressProjection(d, time.Date(2026, 12, 22, 12, 0, 0, 0, spendZone), trial, false)
 		if !ok || r.report == nil || *r.report.Amount != cash-3e6 || d.CashOpening.Amount != 12e6 {
 			t.Fatal(r.Message)
 		}
 	}
 	for _, args := range []map[string]any{{"jobLoss": false}, {"trialCash": 0.0}, {"jobLoss": true, "trialCash": -1.0}, {"jobLoss": true, "salaryDelayDays": 3.0}} {
-		if _, ok := stressArgs(args); ok {
+		if _, ok := stressArgs(finance.Empty(), time.Now(), args); ok {
 			t.Fatal(args)
 		}
 	}
@@ -730,7 +730,7 @@ func TestStressWithLivingCovered(t *testing.T) {
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 6e6}
 	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: 9e6, DueDate: "2027-01-01"}}
-	trial, ok := stressArgs(map[string]any{"jobLossEssentials": 2e6, "futureEssentials": 0.0, "monthlySupport": 1e6})
+	trial, ok := stressArgs(finance.Empty(), time.Now(), map[string]any{"jobLossEssentials": 2e6, "futureEssentials": 0.0, "monthlySupport": 1e6})
 	if !ok {
 		t.Fatal(trial)
 	}
@@ -738,7 +738,7 @@ func TestStressWithLivingCovered(t *testing.T) {
 	if r.report == nil || *r.report.Amount != 4e6 || !strings.Contains(r.Message, "Thiếu lần đầu 01/2027: 4.000.000") {
 		t.Fatal(r.Message)
 	}
-	if _, ok := stressArgs(map[string]any{"jobLossEssentials": 0.0, "purchasePrice": 1000.0}); ok {
+	if _, ok := stressArgs(finance.Empty(), time.Now(), map[string]any{"jobLossEssentials": 0.0, "purchasePrice": 1000.0}); ok {
 		t.Fatal("mixed scenarios")
 	}
 }
@@ -1229,7 +1229,7 @@ func TestTrialSupportTiming(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, amount := range []any{-1.0, 1.5, "5 triệu", nil} {
-		if _, ok := stressArgs(map[string]any{"monthlySupport": amount}); ok {
+		if _, ok := stressArgs(finance.Empty(), time.Now(), map[string]any{"monthlySupport": amount}); ok {
 			t.Fatal(amount)
 		}
 	}
@@ -1898,5 +1898,26 @@ func TestTrialCashDoesNotConfirmBills(t *testing.T) {
 		if !ok || !strings.Contains(answered.Message, "Tối đa mỗi ngày: 294.117 ₫") {
 			t.Fatal(answered.Message)
 		}
+	}
+}
+
+func TestScenarioCardMinimums(t *testing.T) {
+	now := time.Date(2026, 12, 31, 22, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{Name: "Visa", Kind: "card", Balance: 7e6, CreatedAt: "2026-12-01"}}
+	row := map[string]any{"card": "Visa", "month": "2027-01", "amount": 500000.0}
+	for _, invalid := range [][]any{{row, row}, {map[string]any{"card": "Visa", "month": "2026-12", "amount": 0.0}}, {map[string]any{"card": "Visa", "month": "2027-01", "amount": -1.0}}} {
+		if _, ok := trialMinimums(d, now, invalid); ok {
+			t.Fatal(invalid)
+		}
+	}
+	d.Debts[0].CardStatements = []finance.CardStatement{{Period: "2027-01", DueDate: "2027-01-25", StatementBalance: 7e6, MinimumDue: 300000, Method: "minimum"}}
+	if _, ok := trialMinimums(d, now, []any{row}); ok {
+		t.Fatal("overrode statement")
+	}
+	d.Debts[0].CardStatements = nil
+	d.Debts = append(d.Debts, d.Debts[0])
+	if _, ok := trialMinimums(d, now, []any{row}); ok {
+		t.Fatal("ambiguous card")
 	}
 }

@@ -3185,16 +3185,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
-      if (month)
-        'Tính lại ngân sách với số liệu mới': tr('Thử số khác', 'Try new figures', '重新试算', 'Пересчитать'),
       if (payment) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
         'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
         'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
         'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
       },
-      if (report?['type'] == 'debtWindow')
-        'Ưu tiên trả khoản nào trong 7 ngày tới?': tr('Ưu tiên 7 ngày', 'This week', '未来七天', 'На неделю'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
@@ -3213,9 +3209,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Chưa trả' => (pending, LucideIcons.clock),
         'Trả một phần' => (design.accent, LucideIcons.chartPie),
         'Không nhớ' => (muted, LucideIcons.circleHelp),
-        'Ưu tiên trả khoản nào trong 7 ngày tới?' => (planning, LucideIcons.calendarRange),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
-        'Tính lại ngân sách với số liệu mới' => (planning, LucideIcons.calculator),
         'Xem tiếp' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
         _ => (design.accent, LucideIcons.chartColumn),

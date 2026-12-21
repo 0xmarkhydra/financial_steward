@@ -1677,3 +1677,20 @@ func TestMonthlyBreakEvenIncome(t *testing.T) {
 		}
 	}
 }
+
+func TestAdviceReservesGoalsAndExcludesSettledBills(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Essentials = 3e6
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 5e6, DueDate: "2026-12-31"}}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "completed", LinkedTransactionID: "bill", Amount: 1e6}}
+	d.Transactions = []finance.Transaction{
+		{ID: "bill", Date: "2026-12-01", Type: "expense", Category: "Điện", Amount: 1e6},
+		{ID: "coffee", Date: "2026-12-02", Type: "expense", Category: "Cà phê", Amount: 4e6},
+	}
+	r := spendingBehaviorMCP(d, time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone), 0).(map[string]any)
+	raw, _ := json.Marshal(r["categorySuggestions"])
+	if strings.Contains(string(raw), "Điện") || !strings.Contains(string(raw), `"suggestedMonthlyLimit":1000000`) {
+		t.Fatal(string(raw))
+	}
+}

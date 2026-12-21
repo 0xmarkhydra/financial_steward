@@ -1386,9 +1386,13 @@ void main() {
     home.update(() => book.revision++);
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsNothing);
-    await t.tap(find.text('Thử số khác'));
+    expect(find.text('Thử số khác'), findsNothing);
+    home.update(() => home.suggestions[home.chat.length - 1] = <String>['Nếu giảm chi linh hoạt?']);
     await t.pumpAndSettle();
-    expect(sent.last, 'Tính lại ngân sách với số liệu mới');
+    await t.tap(find.text('Nếu giảm chi linh hoạt?'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu giảm chi linh hoạt?');
+    expect(sent, hasLength(beforeEdit));
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

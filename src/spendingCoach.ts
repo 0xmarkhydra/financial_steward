@@ -50,19 +50,24 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const current=purchases.filter(t=>monthKey(t.date)===month);
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
-  const flexible=current.filter(t=>t.need!=='essential');
   const minimumDebt=total(data.debts.filter(d=>d.balance>0).map(d=>debtPeriod(data,d,month).due));
   const {monthlyIncome,essentials,reserve}=data.preferences;
   const phuongCommitment=phuongMonthlyCommitment(data,month,asOf);
   const configured=monthlyIncome>0 || data.preferences.planConfigured===true;
   const bills=total((data.cashPlans??[]).filter(p=>p.status==='planned' && p.direction==='out' && monthKey(p.dueDate)<=month).map(p=>p.amount));
   const settled=new Set((data.cashPlans??[]).filter(p=>p.status==='completed' && p.direction==='out').map(p=>p.linkedTransactionId));
-  const paidEssentialBills=sum(essential.filter(t=>settled.has(t.id)));
-  const committed=reserve+minimumDebt+phuongCommitment+bills+paidEssentialBills;
+  const flexible=current.filter(t=>t.need!=='essential' && !settled.has(t.id));
+  const paidBills=sum(current.filter(t=>settled.has(t.id)));
+  const goals=total((data.savingsGoals??[]).map(g=>{
+    if(!g.dueDate || g.dueDate<asOf || g.saved>=g.target)return 0;
+    const days=1+(Date.parse(g.dueDate)-Date.parse(asOf))/86400000;
+    return Math.ceil((g.target-g.saved)*Math.min(daysLeft,days)/days);
+  }));
+  const committed=reserve+minimumDebt+phuongCommitment+bills+paidBills+goals;
   const monthlyLivingCap=Math.max(0,monthlyIncome-committed);
   const flexibleCap=Math.max(0,monthlyLivingCap-essentials);
   // Essential overspend must reduce the remaining flexible allowance as well.
-  const excessEssential=Math.max(0,sum(essential)-paidEssentialBills-essentials);
+  const excessEssential=Math.max(0,sum(essential.filter(t=>!settled.has(t.id)))-essentials);
   const freeFlexible=Math.max(0,flexibleCap-sum(flexible)-excessEssential);
   const triggerRecords=current.filter(t=>Boolean(t.need)&&Boolean(t.trigger));
   const impulseTotal=sum(current.filter(t=>t.trigger==='impulse'||t.trigger==='promotion'||t.trigger==='emotion'));
@@ -70,7 +75,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const historical=purchases.filter(t=>historicalMonths.includes(monthKey(t.date)));
   const categories=new Map<string,number>();
   function collect(rows:Transaction[]) {
-    for(const t of rows)if(t.need!=='essential' && t.amount>0)
+    for(const t of rows)if(!settled.has(t.id) && t.need!=='essential' && t.amount>0)
       categories.set(t.category,(categories.get(t.category)??0)+t.amount);
   }
   collect(historical);
@@ -92,7 +97,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
     });
   const alerts:SpendingAdvice['alerts']=[];
   if(!configured)alerts.push({level:'medium',title:'Thiết lập thu nhập để tính hạn mức',detail:'Điền thu nhập tháng, chi thiết yếu và quỹ dự phòng trong Cài đặt. Quản gia chưa thể đề xuất một mức chi an toàn khi thiếu thu nhập.'});
-  if(configured && monthlyIncome<committed+essentials)alerts.push({level:'high',title:'Thu nhập chưa đủ các khoản ưu tiên',detail:'Dự phòng, sinh hoạt, hóa đơn, trả nợ tối thiểu và cam kết góp phường vượt thu nhập dự kiến. Chưa nên tăng khoản chi không bắt buộc.'});
+  if(configured && monthlyIncome<committed+essentials)alerts.push({level:'high',title:'Thu nhập chưa đủ các khoản ưu tiên',detail:'Dự phòng, sinh hoạt, hóa đơn, góp mục tiêu, trả nợ tối thiểu và cam kết góp phường vượt thu nhập dự kiến. Chưa nên tăng khoản chi không bắt buộc.'});
   if(configured && sum(flexible)+excessEssential>flexibleCap)alerts.push({level:'high',title:'Đã vượt mức chi linh hoạt',detail:'Chi vượt hạn mức an toàn theo số liệu khai báo. Rà soát các khoản có thể hoãn trong phần nhật ký chi tiêu.'});
   const paceForecast=Math.round(sum(flexible)*daysInMonth/Math.max(1,day));
   if(configured && flexibleCap>0 && paceForecast>flexibleCap && sum(flexible)<=flexibleCap)alerts.push({level:'medium',title:'Tốc độ chi đang nhanh',detail:'Nếu duy trì mức chi từ đầu tháng, chi linh hoạt có thể vượt hạn mức trước cuối tháng. Đây là ước tính theo nhịp chi hiện tại.'});

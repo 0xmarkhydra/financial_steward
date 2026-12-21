@@ -1240,6 +1240,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	recent := now.AddDate(0, 0, -29).Format(time.DateOnly)
 	repeats := map[string]flexibleRepeat{}
 	historyCount := make(map[string]bool)
+	room := spendingRoom(d, now)
 	items := d.CashTransactions()
 	refunds := refundsThrough(items, today)
 	labels := coachLabels(items, first.AddDate(0, -3, 0).Format(time.DateOnly), today)
@@ -1255,7 +1256,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			}
 			continue
 		}
-		if t.Need == "flexible" && t.Type == "expense" && t.Date >= recent && t.Date <= today {
+		bill := room.paidBillIDs[t.ID] || room.paidBillIDs[t.RefundOf]
+		if !bill && t.Need == "flexible" && t.Type == "expense" && t.Date >= recent && t.Date <= today {
 			name := labels[t.Category]
 			if net := t.Amount - refunds[t.ID]; net > 0 && name != "" && !secretChat.MatchString(name) {
 				row := repeats[name]
@@ -1274,7 +1276,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			}
 			if t.Need == "essential" {
 				essentialSpent += t.Spending()
-			} else {
+			} else if !bill {
 				flexibleSpent += t.Spending() // conservative for unclassified purchases
 				currentSum[labels[t.Category]] += t.Spending()
 				if t.RefundOf == "" {
@@ -1289,7 +1291,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		}
 		if historical && t.RefundOf == "" {
 			historyCount[ym] = true
-			if t.Need != "essential" {
+			if !bill && t.Need != "essential" {
 				if kept := t.Amount - refunds[t.ID]; kept > 0 {
 					historySum[labels[t.Category]] += kept
 				}
@@ -1320,7 +1322,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	essentials := d.Preferences.Essentials
 	phuong := phuongCommitments(d, now)
 	phuongDue := phuong[0]
-	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
 	scheduled := room.goalContributions
 	bills := room.unpaidBills
@@ -1341,7 +1342,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	// Cash and monthly income are independent ceilings. Reserve the same unpaid
 	// bills in each before taking the lower ceiling, never after the minimum.
 	// Paid bills belong to the monthly plan even if their transactions lack a need tag.
-	flexibleUsed -= room.PaidBills - room.paidEssentialBills
 	committed := base + essentials + bills + room.PaidBills
 	flexibleCap := max(0, income-committed)
 	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
@@ -1527,7 +1527,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		if allHistorical > 0 && income > 0 {
 			// A single coffee in a new book must not absorb the entire monthly budget.
 			observed := value / float64(max(1, sampleMonths))
-			target = math.Floor(min(observed, flexibleCap*value/allHistorical)/10000) * 10000
+			target = math.Floor(min(observed, max(0, flexibleCap-goalPlan)*value/allHistorical)/10000) * 10000
 		}
 		avg := 0.0
 		if sampleMonths > 0 {

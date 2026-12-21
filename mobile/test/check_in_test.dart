@@ -137,7 +137,7 @@ void main() {
     expect(find.textContaining('Đã qua hạn · 29/12'), findsOneWidget);
     expect(find.textContaining('Bạn đã trả Bank 30'), findsOneWidget);
     expect(find.textContaining('24%/năm'), findsOneWidget);
-    expect(find.text('Ưu tiên 7 ngày'), findsOneWidget);
+    expect(find.text('Ưu tiên 7 ngày'), findsNothing);
     expect(find.text('Chưa trả'), findsOneWidget);
     await t.ensureVisible(find.text('Bank 2'));
     await t.tap(find.text('Bank 2'));

@@ -48,7 +48,7 @@ type cashRoom struct {
 	StatementRoom               *float64     `json:"spendableIfStatementsPaid,omitempty"`
 	StatementCheck              bool         `json:"verifyStatementBalance,omitempty"`
 	unpaidBills                 float64
-	paidEssentialBills          float64
+	paidBillIDs                 map[string]bool
 	PaidBills                   float64 `json:"paidBillsThisMonth"`
 	GoalPlan                    float64 `json:"savingsNeededThroughMonthEnd"`
 	goalContributions           [3]float64
@@ -464,21 +464,18 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 	r.applySchedule(d, today, paymentSchedule(d, now, true))
 	// A refund for a prior month changes cash, not this month's living needs.
 	refunds := refundsThrough(d.Transactions, today)
-	linked := map[string]bool{}
+	r.paidBillIDs = map[string]bool{}
 	for _, p := range d.CashPlans {
 		if p.Direction == "out" && p.Status == "completed" && p.LinkedTransactionID != "" {
-			linked[p.LinkedTransactionID] = true
+			r.paidBillIDs[p.LinkedTransactionID] = true
 		}
 	}
 	for _, t := range d.Transactions {
 		if t.Spending() <= 0 || t.Date < first || t.Date > today {
 			continue
 		}
-		if linked[t.ID] {
+		if r.paidBillIDs[t.ID] {
 			r.PaidBills += t.Amount - refunds[t.ID]
-			if t.Need == "essential" {
-				r.paidEssentialBills += t.Amount - refunds[t.ID]
-			}
 		} else if t.Need == "essential" {
 			r.EssentialUsed += t.Amount - refunds[t.ID]
 		}

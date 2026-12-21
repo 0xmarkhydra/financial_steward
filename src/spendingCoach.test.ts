@@ -31,6 +31,16 @@ describe('financial spending coach',()=>{
    {...bill,id:'next',dueDate:'2026-11-01'},{...bill,id:'paid',status:'completed'},{...bill,id:'salary',direction:'in'}];
   expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(1000000);
  });
+ it('reserves the monthly share of goals and excludes paid bills from recommendations',()=>{
+  const d=scenario();
+  d.transactions=[tx('rent',1000000,'2026-10-01'),tx('coffee',4000000,'2026-09-01','flexible',undefined,'Cafe')];
+  d.cashPlans=[{id:'paid',title:'Rent',direction:'out',dueDate:'2026-10-01',amount:1000000,note:'',status:'completed',linkedTransactionId:'rent'}];
+  d.savingsGoals=[{id:'g',name:'Study',saved:1000000,target:9000000,dueDate:'2026-11-01'}];
+  const v=analyzeSpending(d,'2026-10-31');
+  expect(v.freeFlexible).toBe(1000000);
+  expect(v.categoryGuidance[0].suggestedLimit).toBe(1000000);
+  expect(v.currentFlexibleOrUnclassified).toBe(0);
+ });
  it('keeps prior refunds out of current room and caps suggestions at observed spending',()=>{
   const d=scenario();
   const old=tx('old',2000000,'2026-09-01');

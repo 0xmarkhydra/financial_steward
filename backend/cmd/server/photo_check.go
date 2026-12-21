@@ -79,9 +79,20 @@ func pendingPhotoWarning(d finance.Data, photo pendingPhoto) string {
 	return "Sổ có giao dịch cùng ngày " + photo.Date + " và số tiền " + vnd(float64(photo.Amount)) + ". Chưa thể khẳng định trùng. Cú chưa ghi thêm. Nếu là lần khác, nhắn “Khoản mới,” kèm mục đích, ví dụ “Khoản mới, ăn trưa”, không cần nhập lại số tiền. Nếu trùng, bỏ qua ảnh này nhé."
 }
 
+var uncertainNewPhoto = regexp.MustCompile(`(?:^|[[:space:][:punct:]])(?:đừng|chớ|(?:không|ko|k|khong|chưa) (?:phải|ghi|lưu|thêm|chắc|biết|cần)|nhầm|trùng|hủy|huỷ|nếu|hình như|có lẽ|phải không|đúng không|à|hả)(?:$|[[:space:][:punct:]])`)
+
 func explicitNewPhoto(text, prefix string) bool {
 	purpose, ok := strings.CutPrefix(spendKey(text), spendKey(prefix)+", ")
-	return ok && !strings.ContainsAny(text, "?？") && !strings.HasPrefix(purpose, "không ghi") && !strings.HasPrefix(purpose, "đừng ghi")
+	if !ok || strings.ContainsAny(text, "?？") || uncertainNewPhoto.MatchString(purpose) {
+		return false
+	}
+	// Restating just the amount is not a purpose.
+	switch normalizedQuestion(purpose) {
+	case "không", "ko", "k", "khong", "thôi", "chưa":
+		return false
+	}
+	_, amountOnly := chatVND(normalizedQuestion(purpose), true)
+	return !amountOnly && strings.Trim(purpose, " .,!;:-") != ""
 }
 
 // A device import may already be in the book even in a different chat.

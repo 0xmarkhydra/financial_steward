@@ -359,6 +359,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		response(w, 200, result)
 	}
 	if input.Photo != nil {
+		if strings.HasPrefix(spendKey(last), "khoản mới,") && !explicitNewPhoto(last, "Khoản mới") {
+			finish(aiProposal{Message: "Cú chưa ghi thêm. Nếu đây là giao dịch khác, nhắn “Khoản mới, ăn trưa” kèm đúng mục đích. Nếu trùng, bạn có thể bỏ qua ảnh."}, false)
+			return
+		}
 		switch normalizedQuestion(last) {
 		case "ảnh này trùng không", "ảnh này có trùng không", "khoản này trùng không", "ảnh này đã ghi chưa", "khoản này đã ghi chưa":
 			if !loadBook() {

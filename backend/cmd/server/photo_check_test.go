@@ -104,7 +104,12 @@ func TestPendingPhotoAgainstManualLedger(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	for _, text := range []string{"không phải khoản mới, ăn sáng", "Khoản mới, đừng ghi", "Khoản mới, ăn sáng?"} {
+	for _, text := range []string{"Khoản mới, cà phê không đường", "Khoản mới, mua quà cho Mai"} {
+		if !explicitNewPhoto(text, "Khoản mới") {
+			t.Fatal(text)
+		}
+	}
+	for _, text := range []string{"không phải khoản mới, ăn sáng", "Khoản mới, đừng ghi", "Khoản mới, ăn sáng?", "Khoản mới, ăn sáng à", "Khoản mới, ăn sáng, đừng ghi", "Khoản mới, không phải đâu", "Khoản mới, 50k", "Khoản mới, hình như trùng"} {
 		if explicitNewPhoto(text, "Khoản mới") {
 			t.Fatal(text)
 		}

@@ -284,7 +284,7 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		if p.Name == "analyze_spending_behavior" && len(p.Arguments) > 0 {
 			if days, ok := salaryDays(p.Arguments); ok {
-				reply := salaryTrial(data, time.Now(), days)
+				reply := salaryTrial(data, time.Now(), days, salaryAssumptions{})
 				result = mcpToolResult(map[string]any{"message": reply.Message, "card": reply.report}, false)
 				break
 			}

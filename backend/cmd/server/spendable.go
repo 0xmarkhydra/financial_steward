@@ -535,29 +535,107 @@ var lateSalary = regexp.MustCompile(`^(?:nếu |giả sử )?(?:tiền )?lương
 
 var salaryTitle = regexp.MustCompile(`^(?:tiền |nhận |thu )?lương(?:$|[ :·-])`)
 
-func salaryTrial(d finance.Data, now time.Time, days int) aiProposal {
+const salaryMissing = "Cú chưa thấy lịch nhận lương trong 7 ngày tới. Bạn dự kiến nhận bao nhiêu và ngày nào?"
+const salaryChoice = "Có nhiều kỳ lương trong 7 ngày tới. Bạn muốn tính thử kỳ nào, ngày nào?"
+const salaryCash = "Bạn đang có bao nhiêu tiền để Cú tính thử nếu lương trễ?"
+
+type salaryAssumptions struct {
+	date   string
+	amount float64
+	cash   *float64
+}
+
+var salaryAnswer = regexp.MustCompile(`^(?:(?:mình |tôi )?(?:nhận |lương )?(.+?),? (?:vào )?)??(?:ngày )?(hôm nay|mai|ngày mai|[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{4})?|[0-9]{4}-[0-9]{2}-[0-9]{2})$`)
+
+// Accept only consecutive replies to this simulation; never infer a ledger edit.
+func salaryContext(messages []aiMessage, now time.Time) (int, salaryAssumptions) {
+	var trial salaryAssumptions
+	for i := len(messages) - 1; i >= 0; i -= 2 {
+		text := normalizedQuestion(messages[i].Content)
+		if m := lateSalary.FindStringSubmatch(text); m != nil {
+			days, _ := strconv.Atoi(m[1])
+			return days, trial
+		}
+		if i < 2 || strings.ContainsAny(messages[i].Content, "?？") {
+			break
+		}
+		switch messages[i-1].Content {
+		case salaryCash:
+			amount, ok := chatVND(implicitCash.ReplaceAllString(text, ""), true)
+			if !ok {
+				return 0, salaryAssumptions{}
+			}
+			if trial.cash == nil {
+				trial.cash = &amount
+			}
+		case salaryMissing, salaryChoice:
+			if trial.date != "" {
+				continue
+			}
+			m := salaryAnswer.FindStringSubmatch(text)
+			if m == nil {
+				return 0, salaryAssumptions{}
+			}
+			if m[1] != "" {
+				amount, ok := chatVND(m[1], true)
+				if !ok || amount <= 0 {
+					return 0, salaryAssumptions{}
+				}
+				trial.amount = amount
+			}
+			for n := 0; n <= 7; n++ {
+				day := now.In(spendZone).AddDate(0, 0, n)
+				if n == 0 && m[2] == "hôm nay" || n == 1 && (m[2] == "mai" || m[2] == "ngày mai") || slices.Contains([]string{day.Format(time.DateOnly), day.Format("02/01"), day.Format("2/1"), day.Format("02/01/2006"), day.Format("2/1/2006")}, m[2]) {
+					trial.date = day.Format(time.DateOnly)
+					break
+				}
+			}
+			if trial.date == "" {
+				return 0, salaryAssumptions{}
+			}
+		default:
+			return 0, salaryAssumptions{}
+		}
+	}
+	return 0, salaryAssumptions{}
+}
+
+func salaryTrial(d finance.Data, now time.Time, days int, trial salaryAssumptions) aiProposal {
 	now = now.In(spendZone)
 	today, end := now.Format(time.DateOnly), now.AddDate(0, 0, 7).Format(time.DateOnly)
-	idx := -1
+	var selected *finance.CashPlan
+	hasSalary := false
+	d = withTrialCash(d, now, trial.cash)
+	d.CashPlans = slices.Clone(d.CashPlans)
 	for i, p := range d.CashPlans {
 		if p.Direction != "in" || p.Status != "planned" || p.DueDate < today || p.DueDate > end || !salaryTitle.MatchString(spendKey(p.Title)) {
 			continue
 		}
-		if idx >= 0 {
-			return aiProposal{Message: "Có nhiều kỳ lương trong 7 ngày tới. Bạn muốn tính thử kỳ nào, ngày nào?"}
+		hasSalary = true
+		if trial.date != "" && (p.DueDate != trial.date || trial.amount > 0 && p.Amount != trial.amount) {
+			continue
 		}
-		idx = i
+		if selected != nil {
+			return aiProposal{Message: salaryChoice}
+		}
+		selected = &d.CashPlans[i]
 	}
-	if idx < 0 {
-		return aiProposal{Message: "Cú chưa thấy lịch nhận lương trong 7 ngày tới. Bạn dự kiến nhận bao nhiêu và ngày nào?"}
+	if selected == nil {
+		if hasSalary {
+			return aiProposal{Message: salaryChoice}
+		}
+		if trial.date == "" || trial.amount <= 0 {
+			return aiProposal{Message: salaryMissing}
+		}
+		d.CashPlans = append(d.CashPlans, finance.CashPlan{Direction: "in", Status: "planned", DueDate: trial.date, Amount: trial.amount})
+		selected = &d.CashPlans[len(d.CashPlans)-1]
 	}
-	d.CashPlans = slices.Clone(d.CashPlans)
-	p := &d.CashPlans[idx]
+	p := selected
 	date, _ := time.Parse(time.DateOnly, p.DueDate)
 	p.DueDate = date.AddDate(0, 0, days).Format(time.DateOnly)
 	room, rows := weekSchedule(d, now)
 	if room.Cash == nil {
-		return aiProposal{Message: "Bạn đang có bao nhiêu tiền để Cú tính thử nếu lương trễ?"}
+		return aiProposal{Message: salaryCash}
 	}
 	reply := priorityCard(d, today, room, rows, "trong 7 ngày tới")
 	if reply.report == nil {

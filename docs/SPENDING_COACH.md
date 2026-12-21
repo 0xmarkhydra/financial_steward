@@ -192,3 +192,5 @@ Trong `incomeReplay`, `cumulativeNetByMonth` là ba số dư lũy kế chưa c�
 ### Lương về trễ
 
 “Nếu lương về trễ 3 ngày thì sao?” hoặc `analyze_spending_behavior({"salaryDelayDays":3})` (1–30 ngày, không kèm tham số khác) thử dời một khoản dự thu có tiêu đề bắt đầu bằng Lương, Tiền lương, Nhận lương hoặc Thu lương trong 7 ngày tới. Không sửa lịch, không thay đổi số dư. Khi không tìm thấy hoặc có nhiều kỳ phù hợp, hỏi lại. Lương về sau cửa sổ 7 ngày không được tính vào khả năng trả trong tuần. Cùng ngày tính chi trước thu. Giữ các khoản thu khác theo lịch, chưa tính sinh hoạt ngoài lịch. Ca `lateSalaryReads`, `noSalaryReads`.
+
+Ca `salaryContextReads` đăng nhập lại giữa ba lượt: hỏi lương trễ, bổ sung “10 triệu ngày mai”, trả lời “Mình còn 2 triệu”. Chỉ dùng số dư này để tính thử, không cộng lại thu nhập trong ngày. Nếu có nhiều kỳ lương, có thể chọn theo ngày hoặc số tiền kèm ngày.

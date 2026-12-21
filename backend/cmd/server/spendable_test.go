@@ -659,18 +659,51 @@ func TestDelayedSalaryTrial(t *testing.T) {
 		{Title: "Tiền nhà", Direction: "out", Status: "planned", Amount: 5e6, DueDate: "2027-01-02"},
 	}
 	for delay, want := range map[int]string{1: "vẫn đủ trả", 2: "thiếu tối đa 3.000.000", 7: "3.500.000"} {
-		r := salaryTrial(d, now, delay)
+		r := salaryTrial(d, now, delay, salaryAssumptions{})
 		if r.report == nil || !strings.Contains(r.Message, want) || d.CashPlans[0].DueDate != "2026-12-31" {
 			t.Fatal(r.Message)
 		}
 	}
 	d.CashPlans[1].Title = "Lương tháng 13"
-	if r := salaryTrial(d, now, 2); r.report != nil || !strings.Contains(r.Message, "kỳ nào") {
+	if r := salaryTrial(d, now, 2, salaryAssumptions{}); r.report != nil || !strings.Contains(r.Message, "kỳ nào") {
 		t.Fatal(r)
 	}
 	for _, args := range []map[string]any{{"salaryDelayDays": 1.5}, {"salaryDelayDays": 31.0}, {"salaryDelayDays": 1.0, "monthlySupport": 0.0}} {
 		if _, ok := salaryDays(args); ok {
 			t.Fatal(args)
 		}
+	}
+}
+
+func TestSalaryAssumptions(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, spendZone)
+	m := []aiMessage{{"user", "Nếu lương trễ 3 ngày thì sao?"}, {"assistant", salaryMissing}, {"user", "10 triệu ngày mai"}, {"assistant", salaryCash}, {"user", "Mình còn 2 triệu"}}
+	days, trial := salaryContext(m, now)
+	if days != 3 || trial.amount != 10e6 || trial.date != "2027-01-01" || trial.cash == nil || *trial.cash != 2e6 {
+		t.Fatal(days, trial)
+	}
+	if _, save, clarify := contextualCash(m); save || clarify {
+		t.Fatal("simulation cannot reset balance")
+	}
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{Type: "income", Amount: 1e6, Date: "2026-12-31"}}
+	d.CashPlans = []finance.CashPlan{{Title: "Nhà", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 5e6}}
+	r := salaryTrial(d, now, days, trial)
+	if !strings.Contains(r.Message, "3.000.000") || len(d.CashPlans) != 1 || d.CashOpening != nil {
+		t.Fatal(r.Message)
+	}
+	for _, q := range []string{"Ghi chi 2 triệu", "Lưu số dư 2 triệu", "2 triệu?"} {
+		m[4].Content = q
+		if n, _ := salaryContext(m, now); n != 0 {
+			t.Fatal(q)
+		}
+	}
+	m[1].Content, m[2].Content = salaryChoice, "ngày mai"
+	if _, a := salaryContext(m[:3], now); a.date != "2027-01-01" || a.amount != 0 {
+		t.Fatal(a)
+	}
+	m[2].Content = "10 triệu vào 01/01/2027"
+	if _, a := salaryContext(m[:3], now); a.date != "2027-01-01" {
+		t.Fatal(a)
 	}
 }

@@ -427,7 +427,7 @@ var implicitCash = regexp.MustCompile(`^(tôi|mình|em|anh) (chỉ )?còn `)
 
 func cashAt(messages []aiMessage, i int) (float64, bool) {
 	text := messages[i].Content
-	if i > 0 && implicitCash.MatchString(normalizedQuestion(text)) && debtContext.MatchString(normalizedQuestion(messages[i-1].Content)) {
+	if i > 0 && implicitCash.MatchString(normalizedQuestion(text)) && (messages[i-1].Content == salaryCash || debtContext.MatchString(normalizedQuestion(messages[i-1].Content))) {
 		return 0, false
 	}
 	return declaredCash(text)
@@ -443,7 +443,7 @@ var balanceCorrection = regexp.MustCompile(`^(?:là |ý (?:tôi|mình) là )?s�
 func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 	last := len(messages) - 1
 	text := messages[last].Content
-	if strings.Contains(text, "?") {
+	if strings.Contains(text, "?") || last >= 2 && messages[last-1].Content == salaryCash && implicitCash.MatchString(normalizedQuestion(text)) {
 		return
 	}
 	if last >= 2 && strings.HasSuffix(messages[last-1].Content, askDebtOrCash) && balanceCorrection.MatchString(normalizedQuestion(text)) {
@@ -1296,7 +1296,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	if call.Name == "analyze_spending_behavior" {
 		if days, ok := salaryDays(args); ok {
-			return salaryTrial(d, now, days), nil
+			return salaryTrial(d, now, days, salaryAssumptions{}), nil
 		}
 		if trial, ok := stressArgs(args); ok {
 			return stressProjection(d, now, trial, false), nil

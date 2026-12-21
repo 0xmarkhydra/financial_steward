@@ -747,8 +747,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays := 0
-	if m := lateSalary.FindStringSubmatch(question); extended && input.Photo == nil && m != nil {
-		delayDays, _ = strconv.Atoi(m[1])
+	var salaryInputs salaryAssumptions
+	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+		delayDays, salaryInputs = salaryContext(input.Messages, sentAt)
 	}
 	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
 	cuts := extended && cutQuestion.MatchString(question)
@@ -1428,7 +1429,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && delayDays > 0 {
-			proposal = salaryTrial(d, sentAt, delayDays)
+			proposal = salaryTrial(d, sentAt, delayDays, salaryInputs)
 			report = proposal.report
 		} else if direct && stress {
 			proposal = stressProjection(d, sentAt, trial, stressAdjustment.MatchString(question))

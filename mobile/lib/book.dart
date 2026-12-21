@@ -59,6 +59,29 @@ String short(int n) {
 int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
 int spending(J t) => t['refundOf'] != null ? -numOf(t['amount']) :
     t['type'] == 'expense' ? numOf(t['amount']) : 0;
+// Resolve report headings from the picker, not the wording of past payments.
+Map<String, String> expenseRoots(List<J> defaults, J preferences) {
+  final roots = <String, String>{};
+  for (final group in defaults.where((g) => g['kind'] == 'expense')) {
+    final name = group['name'] as String;
+    roots[name.toLowerCase()] = name;
+    roots[spendingPath(name).first] = name;
+    for (final item in (group['items'] as List? ?? const [])) {
+      roots[item.toString().toLowerCase()] = name;
+    }
+  }
+  for (final c in list(preferences, 'categories')) {
+    if (c['kind'] != 'expense' || c['mergedInto'] != null) continue;
+    final root = (c['name'] as String).split('>').first.trim();
+    roots.putIfAbsent(root.toLowerCase(), () => root);
+  }
+  for (final rule in list(preferences, 'expenseAliases')) {
+    final root = (rule['group'] as String).split('>').first.trim();
+    roots.putIfAbsent(root.toLowerCase(), () => root);
+  }
+  return roots;
+}
+
 // Mirror the server's explicit category hierarchy for offline budgets.
 List<String> spendingPath(String category) {
   const aliases = {
@@ -417,6 +440,7 @@ class Book {
     }
   }
   void dispose() => _client.close();
+  List<J> categoryDefaults = [];
   J data = {};
   int revision = 0;
   String provider = '';
@@ -1175,6 +1199,7 @@ class Book {
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
     if (r['data'] is! J || r['revision'] is! int) throw const FormatException();
     if (revision != before && (r['revision'] as int) < revision) return;
+    categoryDefaults = list(r, 'defaults');
     data = r['data'];
     revision = r['revision'];
   }

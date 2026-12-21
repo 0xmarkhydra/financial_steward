@@ -2643,7 +2643,7 @@ extension Panels on Home {
       ],
     ];
     for (final row in list(data, groups.isEmpty ? 'categories':'personal')) {
-      catalog.removeWhere((c)=>c['kind']==row['kind'] && c['name']==row['name']);
+      if (catalog.any((c)=>c['kind']==row['kind'] && c['name'].toString().toLowerCase()==row['name'].toString().toLowerCase())) continue;
       catalog.add(row);
     }
     const badges = {

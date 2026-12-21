@@ -1218,6 +1218,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if !bill.namedIn(messages) {
 				return aiProposal{Message: "Ai cần gửi lại tiền cho bạn? Cho Cú tên từng người để theo dõi riêng nhé."}, nil
 			}
+			if !bill.matchesAmounts(messages[len(messages)-1].Content) {
+				return aiProposal{Message: "Cú chưa ghi sổ vì số tiền chưa khớp với tên từng người. Phần của bạn và mỗi người là bao nhiêu?"}, nil
+			}
 			action.Preview = []string{bill.summary()}
 		}
 		if call.Name == "correct_transaction" {

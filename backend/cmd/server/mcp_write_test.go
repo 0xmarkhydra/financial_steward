@@ -372,6 +372,24 @@ func TestSharedBillPreview(t *testing.T) {
 	}
 }
 
+func TestNamedBillAmounts(t *testing.T) {
+	a := server{aiKey: "test"}
+	var rev int64
+	call := aiCall{Name: "record_shared_expense", Arguments: `{"category":"Taxi","amount":150000,"personalAmount":50000,"shares":[{"name":"Lan","amount":60000},{"name":"Bình","amount":40000}]}`, revision: &rev}
+	for msg, ok := range map[string]bool{
+		"Chia tiền taxi, Lan: 60k, Bình 40k, phần tôi 50k":  true,
+		"Chia tiền taxi, LAN 40k, Bình: 60k, phần tôi 50k":  false,
+		"Chia tiền taxi, Lan nợ mình 60k, Bình 40k":         true,
+		"Chia tiền taxi, Lan nợ mình 40k, Bình 60k":         false,
+		"Chia tiền taxi, phần tôi 60k, còn lại Lan và Bình": false,
+	} {
+		p, err := a.runAITool(nil, session{}, finance.Empty(), []aiMessage{{"user", msg}}, []string{"", "agent"}, call, nil, "")
+		if err != nil || (p.Action != nil) != ok {
+			t.Fatal(msg, p, err)
+		}
+	}
+}
+
 func TestSelectedSharedCard(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "one", Kind: "card", Name: "VCB", DueDay: 10, CreatedAt: "2026-01-01"}, {ID: "two", Kind: "card", Name: "VCB", DueDay: 10, CreatedAt: "2026-01-01"}}

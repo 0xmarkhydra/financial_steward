@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"financialsteward/backend/internal/finance"
 )
@@ -23,6 +25,42 @@ func (b sharedBill) namedIn(messages []aiMessage) bool {
 	}
 	for _, r := range b.Others {
 		if !strings.Contains(recent, words(r.Borrower)) {
+			return false
+		}
+	}
+	return true
+}
+
+var shareSuffix = regexp.MustCompile(`(?: (?:nợ|gửi lại|trả lại)(?: (?:tôi|mình))?)?(?: là)?[: ]+$`)
+
+// Reject an explicit conflicting allocation even when the bill still balances.
+func (b sharedBill) matchesAmounts(text string) bool {
+	q := " " + spendKey(text)
+	for _, span := range amountToken.FindAllStringIndex(q, -1) {
+		if next, _ := utf8.DecodeRuneInString(q[span[1]:]); unicode.IsLetter(next) {
+			continue
+		}
+		n, ok := chatVND(q[span[0]:span[1]], true)
+		if !ok {
+			continue
+		}
+		prefix := shareSuffix.ReplaceAllString(q[:span[0]], "")
+		prefix = " " + strings.TrimSpace(billWords.ReplaceAllString(prefix, " "))
+		if strings.HasSuffix(prefix, " phần tôi") || strings.HasSuffix(prefix, " phần mình") || strings.HasSuffix(prefix, " phần của tôi") || strings.HasSuffix(prefix, " phần của mình") {
+			if b.Personal.Amount != n {
+				return false
+			}
+			continue
+		}
+		longest := 0
+		var expected float64
+		for _, person := range b.Others {
+			name := " " + billWords.ReplaceAllString(spendKey(person.Borrower), " ")
+			if len(name) > longest && strings.HasSuffix(prefix, name) {
+				longest, expected = len(name), person.Amount
+			}
+		}
+		if longest > 0 && expected != n {
 			return false
 		}
 	}

@@ -49,6 +49,10 @@ for (const [id, turns] of Object.entries(cases)) {
       assert(['correct_transaction','void_financial_record','restore_transaction'].includes(t.tool),id);
       if (t.tool==='correct_transaction') assert(Number.isSafeInteger(t.args?.amount) && t.args.amount>0,id);
     }
+    if (t.bill) {
+      assert(t.tool==='record_shared_expense' && t.bill.personal>0 && Object.keys(t.bill.others).length,id);
+      assert.equal(Object.values(t.bill.others).reduce((sum,n)=>sum+n,t.bill.personal),t.args.amount,id);
+    }
     if (t.savedRecord) assert(recordLists.has(t.tool) && Object.keys(t.savedRecord).length,id);
     if (t.stream != null) assert.equal(typeof t.stream,'boolean');
     if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
@@ -305,7 +309,10 @@ async function run(id, owner, provider, login) {
     activeTurn.stage='stream';
     if (deltas) assert.equal(r.streamed.trim(),message?.trim(),'stream differs from final reply');
     activeTurn.stage='photo';
-    if (t.pendingPhoto && t.rows) {
+    if (t.pendingPhoto && t.bill) {
+      assert.equal(r.resolvedPending,"photo");
+      assert.equal(action?.arguments?.amount,t.pendingPhoto);
+    } else if (t.pendingPhoto && t.rows) {
       assert.equal(r.resolvedPending,'photo');
       assert.equal(t.rows.length,1);
       assert.equal(r.proposal.action?.arguments?.amount,t.pendingPhoto);
@@ -398,7 +405,7 @@ async function run(id, owner, provider, login) {
     else if (t.rows) write = t.rows.length===1 ? 'record_transaction' : 'record_transactions';
     else if (t.payDebt) write = 'record_debt_payment';
     else if (t.collectLoan) write = 'record_loan_repayment';
-    else if (t.savedRecord) write = t.tool;
+    else if (t.savedRecord || t.bill) write = t.tool;
     let original;
     if (t.refund) {
       const [paid,returned] = t.refund;
@@ -508,6 +515,17 @@ async function run(id, owner, provider, login) {
         loan.receipts.push(row);
       }
       assert.deepEqual(after.data,expected);
+    }
+    if (t.bill) {
+      const personal=after.data.transactions.at(-1);
+      assert(personal?.id && !personal.cardId);
+      assert.deepEqual([personal.type,personal.date,personal.amount],['expense',today,t.bill.personal]);
+      const old=before.data.receivables ?? [];
+      const shares=after.data.receivables.slice(old.length);
+      assert.equal(shares.length,Object.keys(t.bill.others).length);
+      assert(shares.every(row=>row.billId===personal.id && row.date===today && !row.cardId && !row.receipts?.length));
+      assert.deepEqual(Object.fromEntries(shares.map(row=>[row.borrower,row.amount])),t.bill.others);
+      assert.deepEqual(after.data,{...before.data,transactions:[...before.data.transactions,personal],receivables:[...old,...shares]});
     }
     if (t.savedRecord) {
       const key = recordLists.get(write);

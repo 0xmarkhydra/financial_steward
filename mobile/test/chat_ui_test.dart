@@ -55,6 +55,19 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  test('Report roots preserve defaults and personal categories, not arbitrary labels', () {
+    final roots = expenseRoots([
+      {'name':'Nhà cửa','kind':'expense','items':['Thuê nhà']},
+      {'name':'Con cái','kind':'expense','items':['Học phí']},
+      {'name':'Lương','kind':'income'},
+    ], {'categories':[{'name':'Dự án > Công cụ AI','kind':'expense'}]});
+    expect(roots[spendingPath('Thuê nhà').first], 'Nhà cửa');
+    expect(roots['học phí'], 'Con cái');
+    expect(roots['dự án'], 'Dự án');
+    expect(roots['mua crypto'], isNull);
+    expect(roots['lương'], isNull);
+  });
+
   testWidgets('Ngân sách tháng: tách nhóm, giữ cảnh báo và ẩn tiền ở màn hình hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;

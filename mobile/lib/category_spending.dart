@@ -25,7 +25,7 @@ extension CategorySpending on Home {
             Row(
               children: [
                 Expanded(child: txt(label, 14, ink, FontWeight.w600)),
-                if (share > 0) txt('${(share * 100).round()}%  ', 12, muted),
+                if (share > 0) txt(share < .005 ? '<1%  ' : '${(share * 100).round()}%  ', 12, muted),
                 Flexible(
                   child: fit(cash(amount), 14, amount < 0 ? incomeColor : ink),
                 ),
@@ -52,8 +52,13 @@ extension CategorySpending on Home {
   Widget categoryOverview(Iterable<Event> paid) {
     final entries = paid.where((e) => e.spent != 0).toList();
     final byGroup = <String, List<Event>>{};
+    final roots = expenseRoots(b.categoryDefaults, b.data['preferences'] ?? <String, dynamic>{});
+    final pending = tr('Chưa phân loại', 'Uncategorized', '未分类', 'Без категории');
     for (final e in entries) {
-      final root = spendingPath(e.spendingCategory!).first;
+      final label = e.spendingCategory!;
+      final key = spendingPath(label).first;
+      final root = roots[label.split('>').first.trim().toLowerCase()] ??
+          roots[key] ?? (b.categoryDefaults.isEmpty ? key : pending);
       (byGroup[root] ??= []).add(e);
     }
     final groups = [

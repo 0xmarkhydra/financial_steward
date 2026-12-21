@@ -67,6 +67,7 @@ function diagnose(result, reply) {
 }
 const failureCounts=Object.create(null);
 let isolated = 0;
+const routes = {model:0,direct:0,unknown:0};
 const afterReopen = {passed:0,failed:0};
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
@@ -76,6 +77,7 @@ for (const [id,result] of results) {
   const group = id.split('-')[0];
   const stats = groups[group] ??= {passed:0,failed:0,times:[],first:[]};
   for (const turn of turns) {
+    routes[turn.modelUsed===true?'model':turn.modelUsed===false?'direct':'unknown']++;
     if (turn.ms != null) stats.times.push(turn.ms);
     if (turn.firstTextMs != null) stats.first.push(turn.firstTextMs);
   }
@@ -88,7 +90,7 @@ for (const [id,result] of results) {
     stats.failed++;
     const reason=diagnose(result,reply);
     failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
-    failures.push({id,reason,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
+    failures.push({id,reason,modelUsed:reply?.modelUsed,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
     if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
@@ -115,7 +117,7 @@ if (mode==='--compare') {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,routes,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

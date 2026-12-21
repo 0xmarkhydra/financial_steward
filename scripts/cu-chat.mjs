@@ -307,9 +307,10 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
+    log({id,modelUsed:r.modelUsed,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
       ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='response';
+    if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
     if (isolated) {
       assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
       assert(!r.proposal.action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected proposal in advice test');

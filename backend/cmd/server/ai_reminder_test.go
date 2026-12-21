@@ -176,9 +176,18 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	for i := -1; i <= dailyAIRequests; i++ {
 		req := httptest.NewRequest("POST", "/api/v1/ai/reminder-proposal", bytes.NewBufferString(`{"consent":true,"messages":[{"role":"user","content":"Nhắc trả tiền điện"}]}`))
 		req.Header.Set("Authorization", "Bearer "+token)
+		if i == 0 {
+			req.Header.Set("X-Cu-Evaluation", "1")
+		}
 		out := httptest.NewRecorder()
 		a.withAuth(a.aiReminderProposal)(out, req)
 		want := http.StatusOK
+		if i == 0 && !strings.Contains(out.Body.String(), `"modelUsed":true`) {
+			t.Fatal(out.Body)
+		}
+		if i == 1 && strings.Contains(out.Body.String(), "modelUsed") {
+			t.Fatal("evaluation metadata outside evaluation")
+		}
 		if i == -1 {
 			want = 502
 		}
@@ -208,13 +217,14 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 		raw, _ := json.Marshal(payload)
 		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Cu-Evaluation", "1")
 		out := httptest.NewRecorder()
 		a.withAuth(a.aiReminderProposal)(out, req)
 		if strings.Contains(q, " và ") {
 			if out.Code != 429 {
 				t.Fatal(q, out.Code, out.Body)
 			}
-		} else if out.Code != 200 || !strings.Contains(out.Body.String(), "message") || strings.Contains(out.Body.String(), "action") {
+		} else if out.Code != 200 || !strings.Contains(out.Body.String(), `"modelUsed":false`) || !strings.Contains(out.Body.String(), "message") || strings.Contains(out.Body.String(), "action") {
 			t.Fatal(q, out.Code, out.Body)
 		}
 	}

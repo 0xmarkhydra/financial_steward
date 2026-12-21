@@ -271,9 +271,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		fail(w, 409, "Tài khoản đã thay đổi.")
 		return
 	}
+	evaluation := r.Header.Get("X-Cu-Evaluation") == "1"
+	modelUsed := false
+	chatResult := func(reply aiProposal) map[string]any {
+		result := map[string]any{"proposal": reply}
+		if evaluation {
+			result["modelUsed"] = modelUsed
+		}
+		return result
+	}
 	if disclosedSecret.MatchString(input.Messages[len(input.Messages)-1].Content) ||
 		disclosedSecret.MatchString(input.Document) || disclosedSecret.MatchString(input.CheckIn) {
-		response(w, 200, map[string]any{"proposal": aiProposal{Message: "Cú chưa gửi nội dung cho AI hay ghi sổ. Bạn hãy che mã xác thực, mật khẩu hoặc số thẻ trong tin nhắn và tệp rồi gửi lại nhé."}})
+		response(w, 200, chatResult(aiProposal{Message: "Cú chưa gửi nội dung cho AI hay ghi sổ. Bạn hãy che mã xác thực, mật khẩu hoặc số thẻ trong tin nhắn và tệp rồi gửi lại nhé."}))
 		return
 	}
 	// Client history can also be moved into the JSON memory prefix.
@@ -345,7 +354,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		input.Messages = input.Messages[len(input.Messages)-1:]
 	}
 	finish := func(reply aiProposal, saved bool) {
-		result := map[string]any{"proposal": reply, "balanceSaved": saved}
+		result := chatResult(reply)
+		result["balanceSaved"] = saved
 		if reply.report != nil {
 			result["report"] = reply.report
 		}
@@ -652,7 +662,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		opening := cash - finance.CashMovement(d, date, date).Net
 		if opening < 0 {
-			response(w, 200, map[string]any{"proposal": aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}})
+			response(w, 200, chatResult(aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}))
 			return
 		}
 		key, err := id()
@@ -982,7 +992,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				memory += "\n" + string(raw)
 			}
 		}
-		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID, r.Header.Get("X-Cu-Evaluation") == "1")
+		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID, evaluation)
 		if errQuota != nil {
 			fail(w, 503, "Không thể kiểm tra giới hạn AI.")
 			return
@@ -1029,6 +1039,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if loanChoice != "" && event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
 			return
 		}
+		modelUsed = true
 		proposal, err = aiConversation(r.Context(), a.aiClient, a.aiEndpoint, a.aiKey, a.aiModel, input.Messages, emit, memory, input.Images, financeContext...)
 	}
 	if reminding && proposal.call != nil {
@@ -1542,7 +1553,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	completed = err == nil
-	result := map[string]any{"proposal": proposal}
+	result := chatResult(proposal)
 	if resolved != "" && proposal.Action != nil {
 		result["resolvedPending"] = resolved
 	}

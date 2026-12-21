@@ -225,7 +225,7 @@ try {
     ['tools','Còn: -2','Còn: -2']
   ];
   const eventsByStage=scenarios.flatMap(([id,conclusion,message])=>[
-    {id,expected:{q:'Test',conclusion},message},
+    {id,expected:{q:'Test',conclusion},message,modelUsed:id==='tools'?false:id==='format'?undefined:true},
     {id,pass:false,stage:id==='tools'?'tools':'answer'}
   ]);
   const summary={origin,noModel:false,passed:0,failed:scenarios.length,skipped:0};
@@ -234,6 +234,8 @@ try {
   assert.deepEqual(diagnostics.failures.map(f=>f.reason),scenarios.map(([reason])=>reason));
   assert.equal(diagnostics.failureCounts.sign,1);
   assert.equal(diagnostics.passed,0);
+  assert.deepEqual(diagnostics.routes,{model:4,direct:1,unknown:1});
+  assert.equal(diagnostics.failures.find(f=>f.id==='tools').modelUsed,false);
 } finally {
   rmSync(dir,{recursive:true});
 }

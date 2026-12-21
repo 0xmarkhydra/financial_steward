@@ -1464,7 +1464,8 @@ void main() {
     expect(home.message.text, 'Nếu giảm chi linh hoạt?');
     expect(sent, hasLength(beforeEdit));
   });
-  testWidgets('Mở lại tư vấn mua: giữ lời Cú và ẩn cả lời lẫn thẻ khi ẩn tiền', (t) async {
+  for (final kind in ['purchase', 'savings', 'spendable']) {
+  testWidgets('Mở lại tư vấn $kind: giữ lời Cú và ẩn cả lời lẫn thẻ khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({
@@ -1472,7 +1473,7 @@ void main() {
         'messages': [
           {'role': 'user', 'content': 'Mua được không?'},
           {'role': 'assistant', 'content': 'Nên hoãn.', 'report': {
-            'version': 1, 'type': 'purchase', 'amount': 650000,
+            'version': 1, 'type': kind, if (kind != 'purchase') 'showAdvice': true, 'amount': 650000,
             'currency': 'VND', 'title': 'Giá dự kiến', 'date': '2026-12-18',
             'status': 'Tính thử · Chưa ghi sổ',
             'rows': [{'label': 'Vượt trần', 'amount': 150000}],
@@ -1492,6 +1493,7 @@ void main() {
     expect(find.textContaining('Nên hoãn.', findRichText: true), findsNothing);
     expect(find.textContaining('.000 ₫'), findsNothing);
   });
+  }
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),

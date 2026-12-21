@@ -1708,6 +1708,9 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	}
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		raw, _ := io.ReadAll(r.Body)
+		if bytes.Contains(raw, []byte("Kết quả suggest_spending_budget")) {
+			return nil, fmt.Errorf("advice unavailable")
+		}
 		if !bytes.Contains(raw, []byte("unlistedBills")) {
 			t.Fatal("missing trial tool")
 		}
@@ -1960,6 +1963,11 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			} else {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
+		} else if req.Stream && bytes.Contains(history, []byte("Kết quả suggest_spending_budget")) {
+			if len(req.Tools) != 0 {
+				t.Error("budget explanation must not have tools")
+			}
+			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
 			if bytes.Contains(req.Tools, []byte(`"continueTrial"`)) != bytes.Contains(history, []byte("previousBudgetTrial:")) {
 				t.Error("continuation option must match the active trial")

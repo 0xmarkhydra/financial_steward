@@ -1485,6 +1485,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if monthlyGoals {
 				card = result["monthlyPlan"].(financeCard)
 			}
+			card.ShowAdvice = true
 			reply.report = &card
 		}
 		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {

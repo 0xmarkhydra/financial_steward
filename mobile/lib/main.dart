@@ -3357,11 +3357,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
                   }
                   if (reportCards[i] case final report?) {
-                    if (report['type'] == 'purchase') {
+                    if (report['type'] == 'purchase' || report['showAdvice'] == true) {
                       if (hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);
                       return financeReplies(i, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         assistantBubble(chat[i], markdown: true, index: i),
-                        reportView(report),
+                        reportView(report, latest: i == chat.length - 1),
                       ]));
                     }
                     return financeReplies(i, reportView(report, latest: i == chat.length - 1));

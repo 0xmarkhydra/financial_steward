@@ -494,6 +494,7 @@ async function run(id, owner, provider, login) {
     if (t.report) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');
+      if (t.report.showAdvice) assert.equal(r.report.showAdvice,true,'missing agent advice beside card');
       assert.equal(r.report.amount,t.report.amount);
       if (t.report.itemAmounts) {
         assert.deepEqual(r.report.rows.map(row=>row.amount),t.report.itemAmounts);

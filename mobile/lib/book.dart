@@ -819,9 +819,15 @@ class Book {
       final seconds = int.tryParse(response.headers['retry-after'] ?? '');
       final retry = seconds == null || seconds < 1 || seconds > 86401
           ? null : DateTime.now().toUtc().add(Duration(hours: 7, seconds: seconds));
-      throw SessionApiError(429, retry == null
-          ? 'Cú đang tạm giới hạn lượt hỏi. Thử lại sau nhé.'
-          : 'Bạn có thể hỏi lại lúc ${retry.hour}:${retry.minute.toString().padLeft(2, '0')} ngày ${dm(retry)} (giờ Việt Nam).');
+      if (retry == null) {
+        throw SessionApiError(429, tr('AI đang tạm giới hạn. Thử lại sau nhé.',
+            'AI is temporarily limited. Try again later.',
+            'AI 暂时限流，请稍后再试。', 'Лимит ИИ временно исчерпан. Попробуйте позже.'));
+      }
+      final at = '${iso(retry)} ${retry.hour.toString().padLeft(2, '0')}:${retry.minute.toString().padLeft(2, '0')}';
+      throw SessionApiError(429, tr('Thử lại AI lúc $at (giờ Việt Nam).',
+          'Retry AI at $at (Vietnam time).', '请在 $at（越南时间）重试 AI。',
+          'Повторите запрос к ИИ в $at (время Вьетнама).'));
     }
     if (response.statusCode >= 300) {
       if (const {'password', 'verify-email', 'reset-password'}.contains(req.url.pathSegments.last) &&

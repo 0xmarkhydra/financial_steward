@@ -489,6 +489,13 @@ void main() {
     expect(h.message.text,isEmpty);
     expect(h.chat,isEmpty);
     expect(find.textContaining('giờ Việt Nam'), findsOneWidget);
+    h.message.text='Bản nháp';
+    await t.tap(find.text('Xem sổ'));
+    await t.pumpAndSettle();
+    expect(h.tab,1);
+    expect(h.message.text,'Bản nháp');
+    expect(calls,1);
+    h.message.clear();
     h.chooseDeletion('tôi đồng ý xóa');
     await t.pumpAndSettle();
     await t.tap(find.text('Bim bim').last);

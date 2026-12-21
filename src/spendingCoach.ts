@@ -54,7 +54,7 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const minimumDebt=total(data.debts.filter(d=>d.balance>0).map(d=>debtPeriod(data,d,month).due));
   const {monthlyIncome,essentials,reserve}=data.preferences;
   const phuongCommitment=phuongMonthlyCommitment(data,month,asOf);
-  const configured=monthlyIncome>0;
+  const configured=monthlyIncome>0 || data.preferences.planConfigured===true;
   const bills=total((data.cashPlans??[]).filter(p=>p.status==='planned' && p.direction==='out' && monthKey(p.dueDate)<=month).map(p=>p.amount));
   const settled=new Set((data.cashPlans??[]).filter(p=>p.status==='completed' && p.direction==='out').map(p=>p.linkedTransactionId));
   const paidEssentialBills=sum(essential.filter(t=>settled.has(t.id)));

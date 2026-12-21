@@ -1744,7 +1744,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				if debtLiving != nil {
 					scenario.Preferences.Essentials = *debtLiving
 				}
-				proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0)
+				proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0 || scenario.Preferences.PlanConfigured)
 				if proposal.report != nil {
 					proposal.report.Revision = revision
 				}

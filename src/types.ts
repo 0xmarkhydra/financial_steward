@@ -14,7 +14,10 @@ export type SpendingTrigger = 'planned' | 'impulse' | 'promotion' | 'emotion' | 
 export interface Transaction {originalCurrency?:string;originalAmount?:string;cardId?:string;wallet?:string; refundOf?:string; id: string; type: EntryType; amount: number; category: string; date: string; note: string; need?: SpendingNeed; trigger?: SpendingTrigger; }
 export interface Payment {wallet?:string; cardMethod?:CardPaymentMethod; id: string; debtId: string; date: string; period?: string; principal: number; interest: number; fee: number; note: string; }
 export interface Budget { category: string; limit: number; }
-export interface Preferences { expenseAliases?:{name:string;group:string}[]; defaultWallet?:string; monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }
+export interface Preferences {
+  planConfigured?:boolean;
+  categories?:{id:string;kind:EntryType;name:string;archived?:boolean;mergedInto?:string}[];
+  expenseAliases?:{name:string;group:string}[]; defaultWallet?:string; monthlyIncome: number; essentials: number; reserve: number; strategy: Strategy; }
 export interface Rollover { id:string; debtId:string; kind:'card'|'loan'; dueDate:string; amount:number; fee:number; funding:'own'|'bank_transfer'|'refinance'|'other'; status:'planned'|'completed'|'cancelled'; completedAt:string; note:string; }
 export type PhuongCycle = 'daily' | 'weekly' | 'monthly';
 export interface PhuongPayoutPlan {shareIndex:number;round:number;expectedNet?:number;expectedIncrement?:number;expectedWithheld?:number;coversRound?:boolean;}

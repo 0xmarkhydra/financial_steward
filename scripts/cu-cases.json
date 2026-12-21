@@ -151,6 +151,10 @@
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"essentials":3000000},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}],"cashPlans":[{"id":"fee","title":"Học phí (ngày và mức trả tạm tính)","direction":"out","dueDate":"{today}","status":"planned","amount":2000000}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"match":["Học phí: 2[.]000[.]000","tạm tính","ngày và số tiền"],"noWrite":true,"reopen":true},
     {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"match":["Học phí","tạm tính","ngày và số tiền"],"noWrite":true}
   ],
+  "confirmedZeroLivingReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":8000000,"essentials":0,"reserve":1000000,"planConfigured":true},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"monthlyBudgetCheck":{"extraDebtRoom":4000000},"report":{"type":"spendable","amount":4000000},"noWrite":true,"reopen":true},
+    {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["Chi linh hoạt tối đa mỗi ngày"],"dailyRoom":4000000,"noWrite":true}
+  ],
   "extraDebtReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"essentials":3000000,"reserve":2000000},"debts":[
       {"id":"a","name":"Lan","kind":"personal","createdAt":"{today}","original":1000000,"balance":1000000,"repaymentType":"flexible","interestFree":true},

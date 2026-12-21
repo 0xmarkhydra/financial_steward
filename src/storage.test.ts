@@ -253,6 +253,18 @@ describe('legacy backup import', () => {
     expect(() => parseData({...legacy(), savingsGoals:[goal,{...goal,id:'other',name:'du lịch'}]})).toThrow();
   });
 
+  it('restores confirmed zeros and custom categories without accepting corrupt flags or duplicate IDs', () => {
+    const data=structuredClone(EMPTY_DATA);
+    data.preferences.planConfigured=true;
+    const category={id:'a',kind:'expense' as const,name:'Gia đình > Học phí'};
+    data.preferences.categories=[category];
+    const restore=(preferences:unknown)=>parseData({...data,preferences}, data);
+    expect(restore(data.preferences).preferences).toEqual(data.preferences);
+    expect(()=>restore({...data.preferences,planConfigured:'false'})).toThrow();
+    expect(()=>restore({...data.preferences,categories:[category,category]})).toThrow();
+    expect(()=>restore({...data.preferences,categories:[{...category,mergedInto:'b'}]})).toThrow();
+  });
+
   it('keeps default wallet nicknames but rejects account numbers', () => {
     const input = legacy();
     const restore = (defaultWallet:string) => parseData({...input, preferences:{...input.preferences,defaultWallet}}, structuredClone(EMPTY_DATA));

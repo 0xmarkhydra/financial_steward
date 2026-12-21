@@ -174,3 +174,5 @@ Chi ròng và hạn mức danh mục trừ tiền hoàn theo ngày nhận. Khi l
 ### Tính thử khi chưa có số dư
 
 Khi hỏi mức chi mỗi ngày hoặc khả năng cầm cự nếu mất việc, Cú hỏi tổng tiền hiện có trước. Trả lời bằng số tiền chỉ dùng để tư vấn trong chuỗi hỏi đáp, không đặt số dư đầu kỳ. Số người dùng vừa báo đã bao gồm thu chi hôm nay. Nếu muốn cập nhật sổ, nói rõ “Lưu số dư hiện tại …”. Kiểm tra dailyCashTrialReads và stressCashTrialReads.
+
+Khi Cú hỏi thu nhập hoặc sinh hoạt trong chuỗi tư vấn theo ngày, “0 đồng” là câu trả lời rõ ràng, không phải dữ liệu thiếu. Nếu thu nhập bằng 0, trần tạm thời chỉ dựa trên tiền hiện có sau các nghĩa vụ, sao kê, dự phòng, chi thiết yếu và tiến độ mục tiêu đến hết tháng. Với một nhóm cụ thể vẫn giữ trần của nhóm và các nhóm cha. Không coi trần này là mức chi bền vững. Ca zeroIncomeReads kiểm tra không lưu thiết lập.

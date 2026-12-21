@@ -844,6 +844,26 @@ func TestCashTrialDoesNotSetBook(t *testing.T) {
 	}
 }
 
+func TestZeroDailyAnswers(t *testing.T) {
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	h := []aiMessage{{"user", "Hôm nay mình nên chi bao nhiêu?"}, {"assistant", dailyIncomePrompt}, {"user", "0 đồng"}, {"assistant", dailyLivingPrompt}, {"user", "0"}}
+	income, living, _ := dailyAnswers(h)
+	if income == nil || *income != 0 || living == nil || *living != 0 {
+		t.Fatal(income, living)
+	}
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 5e6}
+	d.Preferences.Reserve = 1e6
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 2e6, DueDate: "2026-12-31"}}
+	d.Budgets = []finance.Budget{{Category: "Cafe", Limit: 1e6}}
+	if c := dailyEstimate(d, now, true, true).report; c == nil || *c.Amount != 200000 || strings.Contains(c.Detail, dailyLivingPrompt) {
+		t.Fatal(c)
+	}
+	if c := paceEstimate(d, budgetKey("Cafe"), now, true, true).report; c == nil || c.Rows[len(c.Rows)-1].Amount != 100000 || strings.Contains(c.Detail, dailyLivingPrompt) {
+		t.Fatal(c)
+	}
+}
+
 func TestDailyTrialAnswers(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
@@ -853,7 +873,13 @@ func TestDailyTrialAnswers(t *testing.T) {
 	for _, text := range []string{"12 triệu", "4 triệu"} {
 		reply := dailyReply(d, now)
 		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: text})
-		d.Preferences.MonthlyIncome, d.Preferences.Essentials, _ = dailyAnswers(history)
+		income, living, _ := dailyAnswers(history)
+		if income != nil {
+			d.Preferences.MonthlyIncome = *income
+		}
+		if living != nil {
+			d.Preferences.Essentials = *living
+		}
 	}
 	if d.Preferences.MonthlyIncome != 12e6 || d.Preferences.Essentials != 4e6 {
 		t.Fatal(history)
@@ -863,7 +889,7 @@ func TestDailyTrialAnswers(t *testing.T) {
 	}
 	for _, text := range []string{"4 triệu?", "Ghi chi 4 triệu", "-4000000"} {
 		history[len(history)-1].Content = text
-		if a, b, cash := dailyAnswers(history); a != 0 || b != 0 || cash != nil {
+		if a, b, cash := dailyAnswers(history); a != nil || b != nil || cash != nil {
 			t.Fatal(text, a, b)
 		}
 	}

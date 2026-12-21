@@ -779,12 +779,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		trial, stress = stressAnswers(input.Messages)
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
-	var dailyIncome, dailyLiving float64
-	var trialCash *float64
+	var dailyIncome, dailyLiving, trialCash *float64
 	if extended && input.Photo == nil {
 		dailyIncome, dailyLiving, trialCash = dailyAnswers(input.Messages)
 	}
-	dailyTrial := dailyIncome > 0 || dailyLiving > 0 || trialCash != nil
+	dailyTrial := dailyIncome != nil || dailyLiving != nil || trialCash != nil
 	daily := extended && (dailyQuestion.MatchString(question) || dailyTrial)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
@@ -1424,16 +1423,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			report = proposal.report
 		} else if direct && daily {
 			scenario := withTrialCash(d, sentAt, trialCash)
-			if dailyIncome > 0 {
-				scenario.Preferences.MonthlyIncome = dailyIncome
+			if dailyIncome != nil {
+				scenario.Preferences.MonthlyIncome = *dailyIncome
 			}
-			if dailyLiving > 0 {
-				scenario.Preferences.Essentials = dailyLiving
+			if dailyLiving != nil {
+				scenario.Preferences.Essentials = *dailyLiving
 			}
+			zeroIncome, zeroLiving := dailyIncome != nil && *dailyIncome == 0, dailyLiving != nil && *dailyLiving == 0
 			if prior := latest.Report; dailyTrial && prior != nil && prior.Type == "spendable" && prior.Category != "" {
-				proposal = budgetPaceReply(scenario, budgetKey(prior.Category), sentAt)
+				proposal = paceEstimate(scenario, budgetKey(prior.Category), sentAt, zeroIncome, zeroLiving)
 			} else {
-				proposal = dailyReply(scenario, sentAt)
+				proposal = dailyEstimate(scenario, sentAt, zeroIncome, zeroLiving)
 			}
 			if dailyTrial {
 				proposal.Message = "Chỉ tính thử, chưa đổi thiết lập.\n\n" + proposal.Message

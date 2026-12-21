@@ -208,7 +208,7 @@ const paceCashPrompt = "Để tính thử, bạn đang có tổng cộng bao nhi
 const dailyIncomePrompt = "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"
 const dailyLivingPrompt = "Cả tháng này bạn cần bao nhiêu cho sinh hoạt thiết yếu, gồm cả phần đã chi, ngoài các khoản trong lịch trả?"
 
-func dailyAnswers(messages []aiMessage) (income, living float64, cash *float64) {
+func dailyAnswers(messages []aiMessage) (income, living, cash *float64) {
 	for i := len(messages) - 1; i >= 2; i -= 2 {
 		prompt, answer := messages[i-1], messages[i]
 		if prompt.Role != "assistant" || answer.Role != "user" || strings.ContainsAny(answer.Content, "?？") {
@@ -222,22 +222,27 @@ func dailyAnswers(messages []aiMessage) (income, living float64, cash *float64) 
 			cash = &amount
 			break
 		}
-		if amount <= 0 {
-			break
-		}
-		if strings.HasSuffix(prompt.Content, dailyIncomePrompt) && income == 0 {
-			income = amount
+		if strings.HasSuffix(prompt.Content, dailyIncomePrompt) && income == nil {
+			income = &amount
 			continue
 		}
-		if !strings.HasSuffix(prompt.Content, dailyLivingPrompt) || living > 0 || income > 0 {
+		if !strings.HasSuffix(prompt.Content, dailyLivingPrompt) || living != nil || income != nil {
 			break
 		}
-		living = amount
+		living = &amount
 	}
 	return
 }
 
+func (room cashRoom) cashOnlyDaily(days int) float64 {
+	return math.Floor(max(0, *room.Left-room.StatementExtra-room.GoalPlan) / float64(days))
+}
+
 func dailyReply(d finance.Data, now time.Time) aiProposal {
+	return dailyEstimate(d, now, false, false)
+}
+
+func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
 	if room.Cash == nil {
@@ -253,12 +258,17 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 		return aiProposal{Message: question}
 	}
 	daily := r["dailyLimitAfterDatedGoals"].(*float64)
-	if daily == nil {
+	if zeroIncome {
+		limit := room.cashOnlyDaily(r["daysLeft"].(int))
+		daily = &limit
+	} else if daily == nil {
 		return aiProposal{Message: dailyIncomePrompt}
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
 	if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 		daily = full
+	}
+	if room.StatementExtra > 0 {
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Đã trừ khi tính mức chi"})
 	}
 	if room.GoalPlan > 0 {
@@ -276,12 +286,16 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 		if room.StatementExtra > 0 {
 			c.Detail += " Chỉ trả tối thiểu có thể phát sinh lãi."
 		}
-	case *r["savingsPlanGap"].(*float64) > 0:
+	case !zeroIncome && *r["savingsPlanGap"].(*float64) > 0:
 		c.Rows = append(c.Rows, cardRow{"Vượt ngân sách còn lại", *r["savingsPlanGap"].(*float64), "Đủ tiền hiện có nhưng vượt kế hoạch tháng"})
 	case *daily == 0:
 		c.Detail += " Với số dư và kế hoạch hiện tại, nên tạm hoãn chi linh hoạt."
 	}
-	if *daily > 0 && d.Preferences.Essentials <= 0 {
+	if zeroIncome {
+		c.Title = "Trần mỗi ngày từ số tiền hiện có"
+		c.Detail += " Tháng này không có thu nhập. Đây là giới hạn đến cuối tháng, không phải mức chi bền vững."
+	}
+	if *daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
 		c.Title = "Tạm tính mỗi ngày, chưa trừ sinh hoạt còn lại"
 		c.Detail = fmt.Sprintf("Chia đều tiền hiện có sau các khoản đã biết cho %d ngày, kể cả hôm nay. Đây chưa phải mức chi an toàn.", r["daysLeft"])
 		if room.overdueGoals+room.undated > 0 {
@@ -299,6 +313,10 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 }
 
 func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
+	return paceEstimate(d, key, now, false, false)
+}
+
+func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
 	rows := r["recurringCategoryBudgets"].([]budgetStatus)
 	if len(rows) == 0 || budgetKey(rows[0].Category) != key {
@@ -324,10 +342,16 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		card.Detail = "Hạn mức không phải số dư. " + paceCashPrompt
 	case r["nextMonthPaymentQuestion"] != "":
 		card.Detail = r["nextMonthPaymentQuestion"].(string)
-	case b.Purchase == nil:
+	case b.Purchase == nil && !zeroIncome:
 		card.Detail = dailyIncomePrompt
 	default:
-		daily := min(b.Daily, *r["dailyLimitAfterDatedGoals"].(*float64))
+		daily := b.Daily
+		if zeroIncome {
+			daily = min(daily, room.cashOnlyDaily(r["daysLeft"].(int)))
+			card.Detail = "Tháng này không có thu nhập. Chỉ tính theo tiền hiện có đến cuối tháng. "
+		} else {
+			daily = min(daily, *r["dailyLimitAfterDatedGoals"].(*float64))
+		}
 		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 			daily = min(daily, *full)
 			card.Detail = "Đã tính phương án trả hết sao kê tháng này. "
@@ -335,7 +359,7 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		if due := r["nextMonthDueWithinWeek"].(float64); due > 0 {
 			card.Detail += "Đã giữ " + vnd(due) + " cho các khoản đầu tháng trong 7 ngày tới. "
 		}
-		if daily > 0 && d.Preferences.Essentials <= 0 {
+		if daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
 			card.Rows = append(card.Rows, cardRow{"Tạm tính mỗi ngày", daily, "Chưa trừ sinh hoạt còn lại"})
 			card.Detail += "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
 		} else {

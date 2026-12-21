@@ -68,13 +68,38 @@ extension ChatVoice on Home {
   Widget voiceButton() {
     final recording = dictating && micReady;
     final label = dictating ? tr('Dừng nghe', 'Stop listening', '停止收听', 'Остановить запись') : tr('Cú lắng nghe', 'Talk to Cú', '和 Cú 说话', 'Говорить с Cú');
-    return holdOwl(
-      Tooltip(
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) {
+        if (dictating || aiBusy || busy || loadingFile) return;
+        dictate();
+        micPress = (e.pointer, e.position.dy);
+      },
+      onPointerMove: (e) {
+        final start = micPress;
+        if (start == null || start.$1 != e.pointer) return;
+        final cancel = e.position.dy < start.$2 - 64;
+        if (cancel != cancelHold) {
+          update(() => cancelHold = cancel);
+          HapticFeedback.selectionClick();
+        }
+      },
+      onPointerUp: (e) {
+        if (micPress?.$1 != e.pointer) return;
+        micPress = null;
+        releaseOwl();
+      },
+      onPointerCancel: (e) {
+        if (micPress?.$1 == e.pointer) update(stopVoice);
+      },
+      child: Tooltip(
         triggerMode: TooltipTriggerMode.manual,
         message: label,
         child: Semantics(
-          hint: dictating ? 'Dừng để xem lại' : 'Chạm để đọc chính tả. Giữ để nói, thả để gửi.',
-          child: AnimatedContainer(
+          button: true,
+          onTap: dictating ? releaseOwl : () => dictate(),
+          hint: tr('Giữ để nói, thả để gửi. Vuốt lên để hủy.', 'Hold to talk, release to send. Swipe up to cancel.', '按住说话，松开发送，上滑取消。', 'Удерживайте для записи, отпустите для отправки. Смахните вверх для отмены.'),
+          child: _VoiceHighlight(enabled: !cancelHold, child: AnimatedContainer(
             duration: MediaQuery.disableAnimationsOf(page)
                 ? Duration.zero
                 : const Duration(milliseconds: 160),
@@ -95,13 +120,10 @@ extension ChatVoice on Home {
                 ),
               ],
             ),
-            child: IconButton(
-              onPressed: dictate,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 52, height: 52),
-              color: Colors.white,
-              icon: dictating
-                  ? const Icon(Icons.stop_rounded, size: 32)
+            child: SizedBox.square(
+              dimension: 52,
+              child: dictating
+                  ? const Icon(Icons.stop_rounded, size: 32, color: Colors.white)
                   : Stack(
                       alignment: Alignment.center,
                       children: [
@@ -117,10 +139,9 @@ extension ChatVoice on Home {
                       ],
                     ),
             ),
-          ),
+          )),
         ),
       ),
-      dictate,
     );
   }
 
@@ -134,7 +155,7 @@ extension ChatVoice on Home {
       onLongPressStart: (_) {
         if (dictating || aiBusy || busy) return;
         if (tab != 2) go(2);
-        dictate(hold: true);
+        dictate();
       },
       onLongPressMoveUpdate: (d) {
         final cancel = d.offsetFromOrigin.dy < -64;
@@ -207,8 +228,6 @@ extension ChatVoice on Home {
             ? 'Đang nhận lời nói…'
             : !micReady
             ? 'Đang mở mic…'
-            : holdResult == null
-            ? 'Cú đang nghe · Dừng để xem lại'
             : 'Thả để gửi · Vuốt lên để hủy';
     return Semantics(
       liveRegion: true,
@@ -277,6 +296,7 @@ extension ChatVoice on Home {
   }
 
   void stopVoice() {
+    micPress = null;
     if (holdResult != null) {
       if (!holdResult!.isCompleted) holdResult!.complete('');
       holdResult = null;
@@ -307,26 +327,14 @@ extension ChatVoice on Home {
     );
   }
 
-  Future<void> dictate({bool hold = false}) async {
-    if (holdResult != null) return;
-    if (dictating) {
-      final epoch = voiceEpoch;
-      try {
-        await speech.stop();
-        await Future<void>.delayed(const Duration(seconds: 2));
-        if (mounted && dictating && epoch == voiceEpoch) update(stopVoice);
-      } catch (_) {
-        if (mounted && dictating && epoch == voiceEpoch) update(stopVoice);
-      }
-      return;
-    }
-    if (aiBusy || busy || loadingFile) return;
+  Future<void> dictate() async {
+    if (dictating || holdResult != null || aiBusy || busy || loadingFile) return;
     composerFocus.unfocus();
     update(() {
       stopVoice();
       message.clear();
       dictatedText = null;
-      if (hold) holdResult = Completer<String>();
+      holdResult = Completer<String>();
       cancelHold = released = micReady = false;
       voiceLevel.value = 0;
       dictating = true;
@@ -353,22 +361,9 @@ extension ChatVoice on Home {
           });
         },
         onStatus: (status) {
-          if (mounted &&
-              dictating &&
-              (status == SpeechToText.doneStatus ||
-                  (kIsWeb && status == SpeechToText.notListeningStatus))) {
-            if (holdResult != null) {
-              if (status == SpeechToText.doneStatus &&
-                  !holdResult!.isCompleted) {
-                holdResult!.complete(message.text.trim());
-              }
-              return;
-            }
-            if (message.text.trim().isEmpty) {
-              voiceError('Chưa nghe rõ. Chạm mic để nói lại.');
-            } else {
-              update(() => dictating = false);
-            }
+          if (mounted && dictating && status == SpeechToText.doneStatus &&
+              holdResult?.isCompleted == false) {
+            holdResult!.complete(message.text.trim());
           }
         },
       );
@@ -402,14 +397,8 @@ extension ChatVoice on Home {
               selection: TextSelection.collapsed(offset: words.length),
             );
           }
-          if (result.finalResult) {
-            if (hold) {
-              if (!holdResult!.isCompleted) {
-                holdResult!.complete(message.text.trim());
-              }
-            } else {
-              update(() => dictating = false);
-            }
+          if (result.finalResult && holdResult?.isCompleted == false) {
+            holdResult!.complete(message.text.trim());
           }
         },
       );

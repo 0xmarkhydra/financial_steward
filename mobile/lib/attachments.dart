@@ -425,23 +425,36 @@ extension Attachments on Home {
               ),
           ]),
         )),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: message,
-          builder: (_, value, _) => value.text.trim().isNotEmpty || aiBusy || fileMessages.isEmpty
-              ? const SizedBox.shrink()
-              : TextButton.icon(
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(tr('Ghi sổ', 'Record', '记账', 'Записать')),
-                  onPressed: () => ask(recordPhoto),
-                ),
-        ),
       ]),
-      if (fileMessages.isNotEmpty && !aiBusy) ...[
-        gap(4),
-        txt(tr('Tin tiếp theo sẽ gửi lại ảnh cho AI.', 'The next message will resend photos to AI.',
-            '下一条消息会再次将图片发送给 AI。', 'Следующее сообщение снова отправит фото ИИ.'), 12, chatMuted),
-      ],
     ]),
+  );
+
+  Widget sentPhotoGrid(List<Uint8List> images) => LayoutBuilder(
+    builder: (_, constraints) {
+      final width = math.min(constraints.maxWidth, 220.0);
+      final side = images.length == 1 ? width : (width - 4) / 2;
+      return SizedBox(
+        width: width,
+        child: Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final (i, bytes) in images.indexed)
+            Semantics(
+              button: true,
+              label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
+              child: GestureDetector(
+                onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
+                  InteractiveViewer(child: Image.memory(bytes)),
+                ]),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(bytes, width: side, height: side,
+                    cacheWidth: images.length == 1 ? 640 : 320, fit: BoxFit.cover,
+                    excludeFromSemantics: true),
+                ),
+              ),
+            ),
+        ]),
+      );
+    },
   );
 
   Widget documentWelcome() => Center(

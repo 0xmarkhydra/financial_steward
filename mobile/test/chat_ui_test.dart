@@ -1912,7 +1912,8 @@ void main() {
     expect(home.chat, isEmpty);
     expect(home.message.text, isEmpty);
     final mic = await t.startGesture(t.getCenter(find.byTooltip('Cú lắng nghe')));
-    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 80));
+    expect(home.dictating, isTrue);
     await notify('notifyStatus','listening');
     await words(0, 'Bỏ bản nháp');
     expect(find.byTooltip('Dừng nghe'), findsOneWidget);
@@ -1936,6 +1937,17 @@ void main() {
     expect(home.chat.first, 'Bạn · Cuối tháng');
     expect(home.chat.length, 2);
     expect(home.dictating, isFalse);
+    final quick = await t.startGesture(t.getCenter(find.byTooltip('Cú lắng nghe')));
+    await t.pump(const Duration(milliseconds: 80));
+    await notify('notifyStatus','listening');
+    await words(0, 'Số dư');
+    await quick.up();
+    await t.pump();
+    await words(2, 'Số dư hiện tại');
+    await notify('notifyStatus','done');
+    await t.pumpAndSettle();
+    expect(home.chat.where((line) => line == 'Bạn · Số dư hiện tại'), hasLength(1));
+    expect(home.message.text, isEmpty);
   });
 
   testWidgets('Chạm Cú phát lại chuyển động, vẫn nhập được ngay', (t) async {

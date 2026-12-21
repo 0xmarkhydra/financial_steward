@@ -315,7 +315,12 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 	case room.Overdue > 0:
 		return aiProposal{Message: "Có " + vnd(room.Overdue) + " quá hạn theo sổ. Bạn đã thanh toán khoản quá hạn nào chưa?"}
 	case room.Estimated+room.EarlyEstimated > 0:
-		return aiProposal{Message: "Cú đã giữ " + vnd(room.Estimated+room.EarlyEstimated) + " theo lịch tạm tính. Trước khi tính tiền trả thêm, bạn cho Cú biết ngày và số tiền phải trả thực tế nhé."}
+		return reportReply(financeCard{
+			Version: 1, Type: "spendable", Currency: "VND", Date: today,
+			Title: "Tiền dư trước khi trả thêm", Status: "Chưa đủ dữ liệu",
+			Rows:   []cardRow{{"Đã giữ theo lịch tạm tính", room.Estimated + room.EarlyEstimated, ""}},
+			Detail: "Trước khi tính tiền trả thêm, Cú cần đối chiếu lịch. Ngày và số tiền phải trả thực tế là bao nhiêu?",
+		})
 	}
 	free := extraDebtRoom(room, livingKnown)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today, Title: "Tiền dư trước khi trả thêm", Amount: free, Status: "Theo số dư hôm nay"}

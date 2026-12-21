@@ -4746,7 +4746,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 }
                 ScaffoldMessenger.of(page)
                   ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text(e.message)));
+                  ..showSnackBar(SnackBar(
+                    content: Text(e.message),
+                    duration: const Duration(seconds: 8),
+                    action: SnackBarAction(
+                      label: tr('Xem sổ', 'Finances', '查看账本', 'Финансы'),
+                      onPressed: () {
+                        if (mounted && active && epoch == aiEpoch) go(1);
+                      },
+                    ),
+                  ));
                 return;
               }
               final status = e is SessionApiError ? e.status : null;

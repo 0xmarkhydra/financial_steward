@@ -200,7 +200,6 @@ func photoOverlap(old, proposed []finance.Transaction, text string) string {
 // Only explicit, user-typed itemizations. Never turn assistant prose or an OCR total into a write.
 var datedExpenses = regexp.MustCompile(`^ghi chi ([0-9]{1,2}/[0-9]{1,2}): (.+)$`)
 var datedItem = regexp.MustCompile(`^([\p{L}\p{M} />-]+) ([0-9]+(?:[.,][0-9]{3})* *(?:k|nghìn|ngàn|tr|triệu|đồng|đ|₫|vnd))$`)
-var retrySave = regexp.MustCompile(`^(?:thì |vậy )?(?:lưu|ghi sổ)(?: lại)?(?: đi| nhé| nha)?$`)
 
 func datedExpenseCall(d finance.Data, m []string, now time.Time) (*aiCall, string) {
 	now = now.In(spendZone)

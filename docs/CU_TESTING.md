@@ -76,7 +76,7 @@ Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh d�
 node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-eval.jsonl 12
 ```
 
-Trên môi trường thử nghiệm, CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm. Lỗi chuẩn bị tài khoản ghi ở `stage:account`, không tính là AI trả lời sai. Nếu xóa tài khoản lỗi, đợt chạy dừng trước khi tạo tài khoản tiếp theo.
+Trên môi trường thử nghiệm, CLI gửi `X-Cu-Evaluation: 1` để phân biệt kết quả từ mô hình và xử lý trực tiếp. Mỗi tài khoản thử có 500 tin/ngày riêng. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm. Lỗi chuẩn bị tài khoản ghi ở `stage:account`, không tính là AI trả lời sai. Nếu xóa tài khoản lỗi, đợt chạy dừng trước khi tạo tài khoản tiếp theo.
 
 Để agent tự chạy **một đợt** sau thời điểm `waitingUntil` do API trả về, thêm `--wait` sau số câu. Ví dụ:
 

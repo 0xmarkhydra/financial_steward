@@ -11,7 +11,7 @@
 
 ### Hạn mức
 
-- Migration 029: hạn mức AI 500 lượt/tài khoản đặt lại lúc 00:00 giờ Việt Nam. Giữ số lượt đã dùng và trần chung 1.000 lượt/24 giờ. Lỗi nhà cung cấp hoàn lượt cá nhân. Khi hết cả hai hạn mức, Retry-After theo thời điểm muộn hơn.
+- Chat: 500 tin/ngày riêng từng tài khoản, tối đa 5.000 ký tự/tin. Đặt lại lúc 00:00 giờ Việt Nam. Lỗi xử lý hoàn lượt.
 
 Ứng dụng chính là Flutter trong `mobile/`. Chạy `flutter pub get` rồi `flutter test` tại đây. Web dùng Dockerfile ở thư mục gốc.
 

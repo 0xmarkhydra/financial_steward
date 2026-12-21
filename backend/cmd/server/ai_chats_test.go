@@ -186,7 +186,7 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	long := strings.Repeat("đ", 2100) + " còn 30 kỳ"
+	long := strings.Repeat("đ", 5100) + " còn 30 kỳ"
 	for _, pair := range [][2]string{{"Tính Shinhan", long}, {"OTP 888999", "888999"}, {"Điều chỉnh", "Mỗi kỳ trả 2 triệu, có phí không?"}} {
 		if _, err := a.saveChat(ctx, owner, current, "", pair[0], aiProposal{Message: pair[1]}, now); err != nil {
 			t.Fatal(err)

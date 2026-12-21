@@ -63,7 +63,7 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ok, _, err := reserveAIRequest(context.Background(), db, account.ID, false)
+			ok, _, err := reserveAIRequest(context.Background(), db, account.ID)
 			if err != nil {
 				t.Error(err)
 			}
@@ -86,28 +86,16 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	if err := db.QueryRow("SELECT " + nextQuotaDay).Scan(&midnight); err != nil || midnight.In(spendZone).Format("15:04:05") != "00:00:00" {
 		t.Fatal(midnight, err)
 	}
-	if _, err := db.Exec("UPDATE ai_global_quota SET requests=1000, reset_at=$1", midnight.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if ok, retry, err := reserveAIRequest(ctx, db, account.ID, false); ok || err != nil || !retry.Equal(midnight) {
-		t.Fatal("wrong retry time when both quotas are full", ok, retry, err)
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); ok || err != nil || !retry.Equal(midnight) {
+		t.Fatal("wrong retry time when account quota is full", ok, retry, err)
 	}
 	if _, err := db.Exec("UPDATE ai_request_quota SET reset_at=now()-interval '1 second'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("UPDATE ai_global_quota SET reset_at=now()-interval '1 second'"); err != nil {
-		t.Fatal(err)
-	}
-	if ok, retry, err := reserveAIRequest(ctx, db, account.ID, false); !ok || err != nil || !retry.Equal(midnight) {
+	if ok, retry, err := reserveAIRequest(ctx, db, account.ID); !ok || err != nil || !retry.Equal(midnight) {
 		t.Fatal("new day", ok, retry, err)
 	}
-	if _, err := db.Exec("UPDATE ai_global_quota SET requests=500"); err != nil {
-		t.Fatal(err)
-	}
-	if ok, _, err := reserveAIRequest(ctx, db, account.ID, true); err != nil || ok {
-		t.Fatal("evaluation used reserved quota", ok, err)
-	}
-	if ok, _, err := reserveAIRequest(ctx, db, account.ID, false); err != nil || !ok {
+	if ok, _, err := reserveAIRequest(ctx, db, account.ID); err != nil || !ok {
 		t.Fatal("regular chat blocked", ok, err)
 	}
 	var used int
@@ -116,7 +104,7 @@ func TestAIQuotaLimitsConcurrentRequestsPerAccount(t *testing.T) {
 	}
 }
 
-func TestAIQuotaLimitsTotalAcrossAccounts(t *testing.T) {
+func TestAIQuotaIndependentAcrossAccounts(t *testing.T) {
 	_, dbURL := reminderTestServer(t)
 	db, err := sql.Open("pgx", dbURL)
 	if err != nil {
@@ -134,12 +122,12 @@ func TestAIQuotaLimitsTotalAcrossAccounts(t *testing.T) {
 		}
 	}
 	for i := 0; i < 1000; i++ {
-		ok, _, err := reserveAIRequest(context.Background(), db, owners[i/20], false)
+		ok, _, err := reserveAIRequest(context.Background(), db, owners[i/20])
 		if err != nil || !ok {
 			t.Fatalf("request %d: allowed=%v error=%v", i, ok, err)
 		}
 	}
-	if ok, _, err := reserveAIRequest(context.Background(), db, owners[50], false); err != nil || ok {
+	if ok, _, err := reserveAIRequest(context.Background(), db, owners[50]); err != nil || !ok {
 		t.Fatalf("request beyond total: allowed=%v error=%v", ok, err)
 	}
 }
@@ -181,7 +169,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 	out = httptest.NewRecorder()
 	a.withAuth(a.aiReminderProposal)(out, req)
 	var reservations int
-	if err := db.QueryRow("SELECT count(*) FROM ai_global_quota").Scan(&reservations); err != nil || reservations != 0 || out.Code != 403 || calls != 0 {
+	if err := db.QueryRow("SELECT count(*) FROM ai_request_quota").Scan(&reservations); err != nil || reservations != 0 || out.Code != 403 || calls != 0 {
 		t.Fatal(err, reservations, out.Code, calls)
 	}
 	a.production = false
@@ -232,11 +220,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 		req.Header.Set("X-Cu-Evaluation", "1")
 		out := httptest.NewRecorder()
 		a.withAuth(a.aiReminderProposal)(out, req)
-		if strings.Contains(q, " và ") {
-			if out.Code != 429 {
-				t.Fatal(q, out.Code, out.Body)
-			}
-		} else if out.Code != 200 || !strings.Contains(out.Body.String(), `"modelUsed":false`) || !strings.Contains(out.Body.String(), "message") || strings.Contains(out.Body.String(), "action") {
+		if out.Code != 429 {
 			t.Fatal(q, out.Code, out.Body)
 		}
 	}
@@ -1368,5 +1352,16 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 	var turns []chatReceipt
 	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Report, result.Report) {
 		t.Fatal(status, string(saved["messages"]))
+	}
+}
+
+func TestChatMessageLength(t *testing.T) {
+	m := []aiMessage{{"user", "xin chào"}, {"assistant", "chào bạn"}, {"user", strings.Repeat("🦉", 5000)}}
+	if !validAIConversation(m) {
+		t.Fatal("5000 characters rejected")
+	}
+	m[2].Content += "đ"
+	if validAIConversation(m) {
+		t.Fatal("5001 characters accepted")
 	}
 }

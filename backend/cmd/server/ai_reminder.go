@@ -99,35 +99,9 @@ func (a *server) showAIProvider(w http.ResponseWriter, r *http.Request, s sessio
 const dailyAIRequests = 500
 const nextQuotaDay = chatMidnight + ` + interval '24 hours'`
 
-func reserveAIRequest(ctx context.Context, db *sql.DB, owner string, evaluation bool) (bool, time.Time, error) {
-	globalLimit := 1000
-	if evaluation {
-		// Automated evaluations may only use the first half of the shared window.
-		globalLimit /= 2
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	defer tx.Rollback()
+func reserveAIRequest(ctx context.Context, db *sql.DB, owner string) (bool, time.Time, error) {
 	var reset time.Time
-	err = tx.QueryRowContext(ctx, `INSERT INTO ai_global_quota(id, requests, reset_at)
-		VALUES (1, 1, now() + interval '24 hours')
-		ON CONFLICT (id) DO UPDATE SET
-		requests = CASE WHEN ai_global_quota.reset_at <= now() THEN 1 ELSE ai_global_quota.requests + 1 END,
-		reset_at = CASE WHEN ai_global_quota.reset_at <= now() THEN now() + interval '24 hours' ELSE ai_global_quota.reset_at END
-		WHERE ai_global_quota.reset_at <= now() OR ai_global_quota.requests < $1
-		RETURNING reset_at`, globalLimit).Scan(&reset)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `SELECT greatest(reset_at,
-			(SELECT reset_at FROM ai_request_quota WHERE user_id=$1 AND requests >= $2))
-			FROM ai_global_quota WHERE id=1`, owner, dailyAIRequests).Scan(&reset)
-		return false, reset, err
-	}
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO ai_request_quota(user_id, requests, reset_at)
+	err := db.QueryRowContext(ctx, `INSERT INTO ai_request_quota(user_id, requests, reset_at)
 		VALUES ($1, 1, `+nextQuotaDay+`)
 		ON CONFLICT (user_id) DO UPDATE SET
 		requests = CASE WHEN ai_request_quota.reset_at <= now() THEN 1 ELSE ai_request_quota.requests + 1 END,
@@ -135,13 +109,10 @@ func reserveAIRequest(ctx context.Context, db *sql.DB, owner string, evaluation 
 		WHERE ai_request_quota.reset_at <= now() OR ai_request_quota.requests < $2
 		RETURNING reset_at`, owner, dailyAIRequests).Scan(&reset)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `SELECT reset_at FROM ai_request_quota WHERE user_id=$1`, owner).Scan(&reset)
+		err = db.QueryRowContext(ctx, `SELECT reset_at FROM ai_request_quota WHERE user_id=$1`, owner).Scan(&reset)
 		return false, reset, err
 	}
 	if err != nil {
-		return false, time.Time{}, err
-	}
-	if err = tx.Commit(); err != nil {
 		return false, time.Time{}, err
 	}
 	return true, reset, nil
@@ -353,7 +324,45 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		history = input.Messages
 		input.Messages = input.Messages[len(input.Messages)-1:]
 	}
+	completed := false
+	allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID)
+	if errQuota != nil {
+		fail(w, 503, "Không thể kiểm tra giới hạn AI.")
+		return
+	}
+	if !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(reset).Seconds())+1)))
+		fail(w, 429, "Đã dùng hết 500 tin hôm nay. Bạn có thể nhắn lại lúc "+reset.In(time.FixedZone("ICT", 7*3600)).Format("15:04 ngày 02/01")+".")
+		return
+	}
+	// Refund failed turns only within the original quota day.
+	defer func() {
+		if completed {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		tx, e := a.db.BeginTx(ctx, nil)
+		if e != nil {
+			return
+		}
+		defer tx.Rollback()
+		// Serialize refunds: two failures must not both skip deleting the last slot.
+		var count int
+		if e = tx.QueryRowContext(ctx, `SELECT requests FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2 FOR UPDATE`, s.user.ID, reset).Scan(&count); e != nil {
+			return
+		}
+		query := `UPDATE ai_request_quota SET requests=requests-1 WHERE user_id=$1 AND reset_at=$2`
+		if count == 1 {
+			query = `DELETE FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2`
+		}
+		if _, e = tx.ExecContext(ctx, query, s.user.ID, reset); e == nil {
+			_ = tx.Commit()
+		}
+	}()
+
 	finish := func(reply aiProposal, saved bool) {
+		completed = true
 		result := chatResult(reply)
 		result["balanceSaved"] = saved
 		if reply.report != nil {
@@ -666,6 +675,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		opening := cash - finance.CashMovement(d, date, date).Net
 		if opening < 0 {
+			completed = true
 			response(w, 200, chatResult(aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}))
 			return
 		}
@@ -732,7 +742,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		emit = func(delta string) error { return event("delta", delta) }
 	}
 	var err error
-	completed := false
 	var proposal aiProposal
 	resolved := ""
 	var report *financeCard
@@ -1065,46 +1074,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				memory += "\n" + string(raw)
 			}
 		}
-		allowed, reset, errQuota := reserveAIRequest(r.Context(), a.db, s.user.ID, evaluation)
-		if errQuota != nil {
-			fail(w, 503, "Không thể kiểm tra giới hạn AI.")
-			return
-		}
-		if !allowed {
-			if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && len(input.Messages) >= 3 && !strings.ContainsAny(last, "?？") && retrySave.MatchString(question) && input.Messages[len(input.Messages)-2].Content == unconfirmedChat {
-				finish(aiProposal{Message: "Cú chưa xác minh được đề xuất cũ. Để tránh ghi trùng, hãy kiểm tra sổ rồi nhắn: Ghi chi ngày/tháng: danh mục số tiền; danh mục số tiền. Ví dụ: Ghi chi 1/1: Ăn sáng 30k; Đồ uống 15k. Không cần cộng tổng."}, false)
-				return
-			}
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(reset).Seconds())+1)))
-			fail(w, 429, "Có thể dùng AI lại lúc "+reset.In(time.FixedZone("ICT", 7*3600)).Format("15:04 ngày 02/01")+".")
-			return
-		}
-		// Keep the global upstream cost cap even on failures.
-		defer func() {
-			if completed {
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			tx, e := a.db.BeginTx(ctx, nil)
-			if e != nil {
-				return
-			}
-			defer tx.Rollback()
-			// Serialize refunds: two failures must not both skip deleting the last slot.
-			var count int
-			if e = tx.QueryRowContext(ctx, `SELECT requests FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2 FOR UPDATE`, s.user.ID, reset).Scan(&count); e != nil {
-				return
-			}
-			query := `UPDATE ai_request_quota SET requests=requests-1 WHERE user_id=$1 AND reset_at=$2`
-			if count == 1 {
-				query = `DELETE FROM ai_request_quota WHERE user_id=$1 AND reset_at=$2`
-			}
-			if _, e = tx.ExecContext(ctx, query, s.user.ID, reset); e == nil {
-				_ = tx.Commit()
-			}
-		}()
-
 		if extended && categoryMention.MatchString(searchText(last)) {
 			result := map[string]any{"personal": personalCategories(d)}
 			if event != nil && input.ToolEvents && event("tool", "list_financial_records") != nil {
@@ -1734,7 +1703,7 @@ func validAIConversation(messages []aiMessage) bool {
 		}
 		length := utf8.RuneCountInString(message.Content)
 		total += length
-		if message.Role != role || strings.TrimSpace(message.Content) == "" || length > 2000 || total > 6000 {
+		if message.Role != role || strings.TrimSpace(message.Content) == "" || length > 5000 || total > 10000 {
 			return false
 		}
 	}

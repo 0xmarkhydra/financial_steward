@@ -1084,7 +1084,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				}
 			}
 		}
-		if len(financeContext) >= 2 && financeContext[1] == "agent" {
+		if agent || len(financeContext) >= 2 && (financeContext[1] == "import" || financeContext[1] == "photo") {
 			var entries []any
 			switch call.Name {
 			case "record_transactions":

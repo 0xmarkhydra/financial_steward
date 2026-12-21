@@ -56,8 +56,9 @@ type authResponse struct {
 	User      user   `json:"user"`
 }
 type stateResponse struct {
-	Revision int64        `json:"revision"`
-	Data     finance.Data `json:"data"`
+	Defaults []categoryGroup `json:"defaults"`
+	Revision int64           `json:"revision"`
+	Data     finance.Data    `json:"data"`
 }
 type photoExpense struct {
 	ID       string  `json:"id"`
@@ -728,7 +729,7 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 		response(w, 200, map[string]any{"revision": rev, "notice": savingsNotice(d, time.Now())})
 		return
 	}
-	response(w, 200, stateResponse{Revision: rev, Data: d})
+	response(w, 200, stateResponse{Revision: rev, Data: d, Defaults: defaultGroups})
 }
 func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	var in stateInput

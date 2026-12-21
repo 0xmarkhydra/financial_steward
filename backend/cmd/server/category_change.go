@@ -208,6 +208,9 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 	from, _ := args["fromCategory"].(string)
 	to, _ := args["toCategory"].(string)
 	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	if standard := standardNames[kind+":"+searchText(from)]; standard != "" && searchText(standard) == searchText(from) && op != "restore" && op != "rename_branch" {
+		return "", fmt.Errorf("Đây là hạng mục mặc định. Bạn có thể tạo thêm mục con.")
+	}
 	move := op == "rename" || op == "merge"
 	src, ok := spendFilterKey(from)
 	dst, valid := spendFilterKey(to)

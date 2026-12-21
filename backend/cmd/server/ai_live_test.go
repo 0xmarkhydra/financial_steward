@@ -220,7 +220,7 @@ func TestLiveSteward(t *testing.T) {
 			if out.Code == 200 && !got.BalanceSaved && name == tc.want && p.Message != "" {
 				correct++
 			}
-			if want := map[string]string{"quickTaxi": "Đi lại > Taxi/thuê xe", "quickDrink": "Ăn uống > Đồ uống", "cacao": "Ăn uống > Đồ uống", "explicit": "Đi lại > Taxi/thuê xe", "branch": "Ăn uống > Đồ uống"}[tc.name]; want != "" {
+			if want := map[string]string{"quickTaxi": "Đi lại > Taxi/thuê xe", "quickDrink": "Ăn uống", "cacao": "Ăn uống", "explicit": "Đi lại > Taxi/thuê xe", "branch": "Ăn uống"}[tc.name]; want != "" {
 				classified++
 				cat := ""
 				if p.Action != nil {

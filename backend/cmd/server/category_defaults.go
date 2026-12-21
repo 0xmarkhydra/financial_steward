@@ -14,16 +14,16 @@ type categoryGroup struct {
 }
 
 var defaultGroups = []categoryGroup{
-	{"expense", "Ăn uống", []string{"Cafe", "Ăn tiệm", "Đi chợ/siêu thị", "Ăn sáng", "Ăn trưa", "Ăn tối", "Đồ uống"}},
+	{"expense", "Ăn uống", []string{"Cafe", "Ăn tiệm", "Đi chợ/siêu thị", "Ăn sáng", "Ăn trưa", "Ăn tối"}},
 	{"expense", "Dịch vụ sinh hoạt", []string{"Internet", "Nước", "Điện", "Điện thoại di động", "Gas", "Thuê người giúp việc", "Truyền hình", "Điện thoại cố định"}},
-	{"expense", "Đi lại", []string{"Xăng xe", "Bảo hiểm xe", "Gửi xe", "Rửa xe", "Sửa chữa và bảo dưỡng", "Taxi/thuê xe"}},
+	{"expense", "Đi lại", []string{"Xăng xe", "Bảo hiểm xe", "Gửi xe", "Rửa xe", "Sửa chữa, bảo dưỡng", "Taxi/thuê xe"}},
 	{"expense", "Trang phục", []string{"Quần áo", "Giày dép", "Phụ kiện khác"}},
 	{"expense", "Hưởng thụ", []string{"Vui chơi giải trí", "Du lịch", "Làm đẹp", "Mỹ phẩm", "Phim ảnh ca nhạc"}},
 	{"expense", "Con cái", []string{"Học phí", "Sách vở", "Sữa", "Tiền tiêu vặt", "Đồ chơi"}},
 	{"expense", "Hiếu hỉ", []string{"Biếu tặng", "Cưới xin", "Ma chay", "Thăm hỏi"}},
 	{"expense", "Ngân hàng", []string{"Phí chuyển khoản", "Thanh toán trả góp"}},
 	{"expense", "Nhà cửa", []string{"Mua sắm đồ đạc", "Sửa chữa nhà cửa", "Thuê nhà"}},
-	{"expense", "Phát triển bản thân", []string{"Giao lưu và quan hệ", "Học hành"}},
+	{"expense", "Phát triển bản thân", []string{"Giao lưu, quan hệ", "Học hành"}},
 	{"expense", "Sức khỏe", []string{"Khám chữa bệnh", "Thuốc men", "Thể thao"}},
 	{"expense", "Tiền ra", nil},
 	{"income", "Lương", nil}, {"income", "Lãi tiết kiệm", nil}, {"income", "Thưởng", nil}, {"income", "Tiền lãi", nil}, {"income", "Tiền vào", nil}, {"income", "Được cho/tặng", nil}, {"income", "Khác", nil},
@@ -56,6 +56,17 @@ var standardNames = func() map[string]string {
 				names[prefix+searchText(label)] = full
 				names[prefix+searchText(g.Name+" > "+label)] = full
 			}
+		}
+	}
+	// Keep old spellings readable without adding extra choices to the picker.
+	for old, name := range map[string]string{
+		"Đồ uống": "Ăn uống", "Ăn uống > Đồ uống": "Ăn uống", "Cà phê": "Ăn uống > Cafe",
+		"Giao lưu và quan hệ":   "Phát triển bản thân > Giao lưu, quan hệ",
+		"Sửa chữa và bảo dưỡng": "Đi lại > Sửa chữa, bảo dưỡng",
+	} {
+		names["expense:"+searchText(old)] = name
+		if group, _, ok := strings.Cut(name, " > "); ok {
+			names["expense:"+searchText(group+" > "+old)] = name
 		}
 	}
 	return names

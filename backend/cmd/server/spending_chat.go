@@ -51,7 +51,7 @@ var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) (
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
 var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước)$`)
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
-var spendName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} &/\-]{0,48}$`)
+var spendName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ,&/\-]{0,48}$`)
 
 func spendFilterKey(s string) (string, bool) {
 	s = spendKey(s)

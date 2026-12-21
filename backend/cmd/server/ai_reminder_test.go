@@ -987,7 +987,7 @@ func TestChatMCPConfirm(t *testing.T) {
 		post("confirm", string(payload), 200)
 		after++
 		var count int
-		if err := db.QueryRow(`SELECT count(*) FROM financial_states,jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND revision=$2 AND tx->>'amount'='87500' AND tx->>'date'=$3 AND tx->>'category'='Đi lại > Sửa chữa và bảo dưỡng'`, owner.ID, after, day).Scan(&count); err != nil || count != i+1 {
+		if err := db.QueryRow(`SELECT count(*) FROM financial_states,jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND revision=$2 AND tx->>'amount'='87500' AND tx->>'date'=$3 AND tx->>'category'='Đi lại > Sửa chữa, bảo dưỡng'`, owner.ID, after, day).Scan(&count); err != nil || count != i+1 {
 			t.Fatal(count, err)
 		}
 	}
@@ -1017,7 +1017,7 @@ func TestChatMCPConfirm(t *testing.T) {
 				t.Fatal("missing", marker)
 			}
 		}
-		reply := `{"status":"completed","output":[{"type":"function_call","name":"record_transactions","arguments":"{\"items\":[{\"type\":\"expense\",\"category\":\"Ăn tối\",\"amount\":164000,\"date\":\"2026-12-20\"},{\"type\":\"expense\",\"category\":\"Bò Húc\",\"amount\":15000,\"date\":\"2026-12-20\"}]}"}]}`
+		reply := `{"status":"completed","output":[{"type":"function_call","name":"record_transactions","arguments":"{\"items\":[{\"type\":\"expense\",\"category\":\"Ăn tối\",\"amount\":164000,\"date\":\"2026-12-20\"},{\"type\":\"expense\",\"category\":\"Ăn uống\",\"amount\":15000,\"date\":\"2026-12-20\"}]}"}]}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
 	})}
 	photoBody := `{"mode":"chat","agent":true,"consent":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"[Ảnh] ăn tối và mua bò húc 15k"},{"role":"assistant","content":"Tổng 179.000đ"},{"role":"user","content":"[Ảnh] thì lưu lại ngày 20 đi"}],"document":"[Ảnh đính kèm]","images":["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="]}`

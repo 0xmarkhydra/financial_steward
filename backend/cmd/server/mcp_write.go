@@ -34,6 +34,9 @@ func mcpExtraTools() []any {
 		case "record_shared_expense", "record_transaction", "record_refund", "record_debt_payment", "record_debt", "record_phuong_entry", "record_loan_given", "record_loan_repayment", "settle_cash_plan", "correct_transaction", "set_wallet_balance":
 			props["wallet"] = map[string]any{"type": "string", "description": "Explicit user-provided wallet or bank nickname only, no account numbers. For debt only for new_cash. Omit if unknown."}
 		}
+		if name == "record_transaction" || name == "record_transactions" || name == "record_shared_expense" || name == "record_card_purchase" {
+			description += " Use list_financial_records kind=category defaults or configured personal paths. Never invent a category from transaction text. Ask if no suitable group exists."
+		}
 		if name == "record_transaction" || name == "record_transactions" {
 			description += " Only tag expenses with need or trigger when explicitly stated by the user for that item. Never infer from category, merchant or document. Omit unknown tags."
 		}
@@ -80,7 +83,7 @@ func mcpExtraTools() []any {
 			"properties": map[string]any{"type": enum("income", "expense"), "amount": map[string]any{"type": "integer", "minimum": 1, "maximum": 9000000000000000}, "category": str, "wallet": str, "note": str, "need": need, "trigger": trigger, "date": map[string]any{"type": "string", "format": "date"}},
 		}},
 	}, []string{"items"}, true)
-	add("record_transaction", "Preserve specific categories and explicit hierarchy such as Ăn ngoài > Phở. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": need, "trigger": trigger}, []string{"type", "amount", "category"}, true)
+	add("record_transaction", "Use existing category paths such as Ăn uống > Ăn tiệm. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": need, "trigger": trigger}, []string{"type", "amount", "category"}, true)
 	add("record_shared_expense", "One bill already paid in full by the user. For explicit credit card only, look up the card debtId and omit wallet. For cash/debit omit debtId. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
 		"debtId": str, "amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
 		"shares": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": str, "amount": money}, "required": []string{"name"}}},

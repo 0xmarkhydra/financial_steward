@@ -78,7 +78,7 @@ func TestDefaultWallet(t *testing.T) {
 	}
 	d.Preferences.Categories = []finance.Category{{ID: "income-source", Kind: "income", Name: "Gong Cha"}}
 	purchase := `{"amount":45000,"type":"expense","category":"Gong Cha"}`
-	if run("agent", tx, purchase).Args["category"] != "Trà sữa > Gong Cha" || run("import", tx, purchase).Args["category"] != "Gong Cha" || run("agent", tx, strings.Replace(purchase, "expense", "income", 1)).Args["category"] != "Gong Cha" {
+	if run("agent", tx, purchase).Args["category"] != "Trà sữa > Gong Cha" || run("import", tx, purchase).Args["category"] != "Trà sữa > Gong Cha" || run("agent", tx, strings.Replace(purchase, "expense", "income", 1)).Args["category"] != "Gong Cha" {
 		t.Fatal("wrong expense scope")
 	}
 	drop := run("agent", pref, `{"expenseAlias":"gong cha","forgetAlias":true}`)
@@ -523,7 +523,7 @@ func TestChatStoredCategoryIdentity(t *testing.T) {
 	}
 	for _, tc := range []struct{ kind, label, want string }{
 		{"expense", "Taxi", "Đi lại > Taxi/thuê xe"},
-		{"expense", "Cacao", "Ăn uống > Đồ uống"},
+		{"expense", "Cacao", "Ăn uống"},
 		{"expense", "DI LAI> TAXI", "Đi lại > Taxi/thuê xe"},
 		{"expense", "Ăn uống > Taxi", ""},
 		{"expense", "Taxi tiếp khách 17h", ""},
@@ -719,5 +719,37 @@ func TestLoanNameSearch(t *testing.T) {
 		if _, ok := seen[id]; err != nil || !ok || len(seen) != 1 {
 			t.Fatal(err, seen)
 		}
+	}
+}
+
+func TestRequiredDefaultCategories(t *testing.T) {
+	d := finance.Empty()
+	counts := map[string]int{}
+	children := 0
+	for _, g := range defaultGroups {
+		counts[g.Kind]++
+		children += len(g.Items)
+		if g.Kind == "debt" {
+			continue
+		}
+		for _, child := range append([]string{""}, g.Items...) {
+			name := g.Name
+			if child != "" {
+				name += " > " + child
+			}
+			args := map[string]any{"category": name}
+			if q := resolveChatCategory(nil, args, g.Kind); q != "" || args["category"] != name {
+				t.Fatal(name, q, args)
+			}
+			if _, ok := spendFilterKey(name); !ok {
+				t.Fatal(name)
+			}
+			if _, err := changeCategory(&d, map[string]any{"kind": g.Kind, "fromCategory": name, "operation": "create"}, "duplicate"); err == nil {
+				t.Fatal(name)
+			}
+		}
+	}
+	if counts["expense"] != 12 || counts["income"] != 7 || counts["debt"] != 4 || children != 47 {
+		t.Fatal(counts, children)
 	}
 }

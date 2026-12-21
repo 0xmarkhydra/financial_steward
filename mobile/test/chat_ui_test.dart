@@ -1721,6 +1721,16 @@ void main() {
     await say(group);
     expect(writes, 6);
     expect(home.chat.last, contains('Đã ghi sổ'));
+    home.newChat();
+    home.chat.addAll([
+      'Bạn · Đáo thẻ ngân hàng Shinhan hết 670.000',
+      'Phí đáo thẻ Shinhan **670.000 ₫**. Bạn đã thanh toán phí này chưa?',
+    ]);
+    action['arguments'] = {...grouped, 'category':'Ngân hàng', 'amount':670000};
+    await say('Rồi');
+    expect(writes, 7);
+    await say('Rồi');
+    expect(writes, 7);
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

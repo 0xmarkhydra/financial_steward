@@ -1396,3 +1396,20 @@ func TestChatMessageLength(t *testing.T) {
 		t.Fatal("5001 characters accepted")
 	}
 }
+
+func TestFeeAndPhotoFeedback(t *testing.T) {
+	turns := []aiMessage{{"user", "Đáo thẻ ngân hàng Shinhan hết 670.000"}, {"assistant", "Phí đáo thẻ Shinhan 670.000 ₫. Bạn đã thanh toán phí này chưa?"}, {"user", "Rồi"}}
+	if !cardFeeContext(turns[:1]) || !cardFeeContext(turns) {
+		t.Fatal("lost fee context")
+	}
+	turns[2].Content = "Trả nợ thẻ 2 triệu"
+	if cardFeeContext(turns) {
+		t.Fatal("unrelated payment")
+	}
+	if !importRequest("[Ảnh] Kệ đi tao ghi ghi đi") || importRequest("[Ảnh] đừng ghi đi") || importRequest("[Ảnh] ghi đi?") {
+		t.Fatal("photo intent")
+	}
+	if !photoExpenseCaption("[Ảnh] Ngày 20 tháng 12 chi ăn uống 243.000") || photoExpenseCaption("[Ảnh] Ngày 20 tháng 12 chi ăn uống") {
+		t.Fatal("dated expense")
+	}
+}

@@ -100,7 +100,7 @@ if (ids[0]==='--stdin' && ids.length>1) {
     let retryAt = 0;
     for (const line of lines) {
       const row = JSON.parse(line);
-      if (row.interrupted && Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
+      if ((row.interrupted || row.cleanup===false) && Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
       if (typeof row.pass==='boolean' && !row.interrupted) done.set(row.id,row.pass);
     }
     if (retryAt>Date.now()) {
@@ -668,18 +668,24 @@ async function evaluate() {
           process.exitCode = 1;
         }
       }
+    } catch (e) {
+      log({id:group[0],stage:'account',interrupted:true,error:e.message,retryAt:e.retryAt});
+      process.exitCode = 1;
+      return;
     } finally {
       if (token) {
         try {
           assert.equal((await request('account',{password},'DELETE')).deleted,true);
           log({cleanup:true});
         } catch (e) {
-          log({cleanup:false});
+          log({cleanup:false,error:e.message,retryAt:e.retryAt});
           console.error('Cleanup failed:',email,e.message);
           process.exitCode = 1;
+          token = undefined;
         }
       }
     }
+    if (!token) return;
   }
 }
 

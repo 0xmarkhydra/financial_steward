@@ -216,6 +216,33 @@ try {
     {id,expected:turns[3]}, {id,pass:false,turn:4,stage:'answer'}];
   writeFileSync(path,[log[0],...resumed].map(e=>JSON.stringify(e)).join('\n')+'\n');
   assert.deepEqual(report().afterReopen,{passed:1,failed:1});
+  const interrupted = [{id,started:true},{id,expected:turns[0],modelUsed:true,ms:70},
+    {id,pass:false,interrupted:true,turn:2,stage:'chat',error:'ai/chat HTTP 429',retryAt},{cleanup:true}];
+  writeFileSync(path,[log[0],...interrupted,...resumed].map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const recovered=report();
+  assert.equal(recovered.interrupted[0].responses,1);
+  assert.equal(recovered.interrupted[0].retryAt,retryAt);
+  assert.equal(recovered.responses,4);
+  assert.equal(recovered.received.model,1);
+  assert.equal(recovered.routes.model,0);
+  assert.equal(recovered.completed,1);
+  assert.equal(recovered.failures[0].history.length,3);
+  // Simulate account throttling before chat, without a network request.
+  const mock=join(dir,'throttle.mjs');
+  writeFileSync(mock,`globalThis.fetch=async url=>{
+    if(url.endsWith('/auth/register')) return Response.json({token:'fake'});
+    if(url.endsWith('/account')) return Response.json({deleted:true});
+    return new Response(null,{status:429,headers:{'Retry-After':'60'}});
+  };`);
+  const throttled=path+'.account';
+  assert.throws(()=>execFileSync(process.execPath,['--import',mock,cli('cu-chat.mjs'),origin,'--stdin','--resume',throttled,'1'],
+    {input:JSON.stringify(sample)}),e=>e.status===1);
+  const blocked=JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),throttled]));
+  assert.equal(blocked.interrupted[0].stage,'account');
+  assert.equal(blocked.remaining,1);
+  assert.equal(blocked.failed,0);
+  assert.equal(blocked.cleaned,1);
+  assert(Date.parse(blocked.waitingUntil)>Date.now());
   const scenarios = [
     ['sign','Còn: -2','Còn: 2'],
     ['value','Còn: -2','Còn: -3'],

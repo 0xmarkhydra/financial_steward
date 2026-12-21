@@ -68,7 +68,7 @@ Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh d�
 node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-eval.jsonl 12
 ```
 
-CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm.
+CLI gửi `X-Cu-Evaluation: 1` để chỉ dùng nửa đầu của hạn mức chung 1.000 lượt/24 giờ, tính cả các lượt đã dùng ngoài bộ test. Khi gặp HTTP 429, dừng đợt và kiểm tra `retryAt` (UTC) trong nhật ký. Nếu máy chủ trả `Retry-After`, không tiếp tục cùng nhật ký trước giờ đó. Lượt gián đoạn nằm trong phần chưa chấm. Lỗi chuẩn bị tài khoản ghi ở `stage:account`, không tính là AI trả lời sai. Nếu xóa tài khoản lỗi, đợt chạy dừng trước khi tạo tài khoản tiếp theo.
 
 Để agent tự chạy **một đợt** sau thời điểm `waitingUntil` do API trả về, thêm `--wait` sau số câu. Ví dụ:
 
@@ -82,7 +82,7 @@ Với `--stdin`, ca một lượt chỉ có `q`, `match` và tùy chọn `conclu
 
 Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt chỉ có câu hỏi, đáp án `match` và `noWrite:true` (có thể thêm `reopen:true` để đăng nhập lại). Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
-Với `X-Cu-Evaluation: 1`, API trả `modelUsed` trong kết quả cuối. Báo cáo `routes` đếm phản hồi thuộc các ca đã chấm: `model` có gọi mô hình, `direct` xử lý trực tiếp, `unknown` thiếu dấu hiệu (nhật ký cũ). Đây là số lượt chat, không phải số lần gọi nhà cung cấp: một lượt có thể thử lại hoặc gọi tiếp sau khi đọc sổ. Có gọi mô hình không có nghĩa mọi câu chữ đều do mô hình viết. Không suy ra từ stream, tên công cụ hoặc `noModel:false`. Với `--reads`, thiếu xác nhận `modelUsed:false` là lỗi.
+Với `X-Cu-Evaluation: 1`, API trả `modelUsed` trong kết quả cuối. Báo cáo `routes` đếm phản hồi thuộc các ca đã chấm: `model` có gọi mô hình, `direct` xử lý trực tiếp, `unknown` thiếu dấu hiệu (nhật ký cũ). `received` đếm mọi phản hồi cuối có ghi trong nhật ký, kể cả lượt trước khi hội thoại bị ngắt hoặc phải chạy lại. `interrupted[].responses` là số phản hồi đã nhận trong lần chạy bị ngắt. Ví dụ nhận hai phản hồi rồi gặp 429 ở lượt ba, chạy lại đủ bốn lượt: `received` có 6, `routes` có 4, chỉ chấm một hội thoại. Đây là số lượt chat, không phải số lần gọi nhà cung cấp: một lượt có thể thử lại hoặc gọi tiếp sau khi đọc sổ. Có gọi mô hình không có nghĩa mọi câu chữ đều do mô hình viết. Không suy ra từ stream, tên công cụ hoặc `noModel:false`. Với `--reads`, thiếu xác nhận `modelUsed:false` là lỗi.
 
 Đọc tiến độ và các lỗi theo nhóm từ nhật ký, không gọi API. `p95ms` tính trên các lượt đã chấm, `firstTextP95ms` chỉ tính lượt có chữ qua stream. Câu sai có nguyên văn câu hỏi và phản hồi để kiểm tra cách viết số. Dùng `--failed` khi có lỗi để xuất lại riêng các câu sai; chạy lại trên một tài khoản tạm mới, không ghi đè kết quả cũ.
 

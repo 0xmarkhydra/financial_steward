@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 const [path, mode, baseline] = process.argv.slice(2);
 assert(path && (baseline ? mode==='--compare' : !mode || mode==='--failed'), 'cu-report.mjs FILE [--failed | --compare BASELINE]');
+const route = turn=>turn.modelUsed===true?'model':turn.modelUsed===false?'direct':'unknown';
 function readRun(path) {
   const lines = readFileSync(path,'utf8').split('\n');
   assert.equal(lines.pop(),'','Incomplete log line; retry after the write finishes');
@@ -16,6 +17,7 @@ function readRun(path) {
   assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
   const replies = new Map(), results = new Map();
   const interrupted = [];
+  const received = {model:0,direct:0,unknown:0};
   const fresh = new Set(), reopened = new Map();
   let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
   for (const row of events) {
@@ -29,25 +31,27 @@ function readRun(path) {
       reopened.get(row.id).add(row.turns);
     }
     if (row.expected) {
+      received[route(row)]++;
       if (!replies.has(row.id)) replies.set(row.id,[]);
       replies.get(row.id).push(row);
     }
     if (row.cleanup===true) cleaned++;
     if (row.cleanup===false) cleanupFailures++;
+    if ((row.interrupted || row.cleanup===false) && Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
     if (row.interrupted) {
       interruptions++;
-      interrupted.push({id:row.id,stage:row.stage,turn:row.turn,question:row.question,error:row.error});
+      interrupted.push({id:row.id,stage:row.stage,turn:row.turn,question:row.question,error:row.error,
+        retryAt:row.retryAt,responses:replies.get(row.id)?.length ?? 0});
       replies.delete(row.id);
-      if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
     }
     else if (typeof row.pass==='boolean') {
       assert(!results.has(row.id),'Duplicate score: '+row.id);
       results.set(row.id,row);
     }
   }
-  return {header,results,replies,fresh,reopened,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
+  return {header,results,replies,fresh,reopened,received,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
 }
-const {header,results,replies,fresh,reopened,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
+const {header,results,replies,fresh,reopened,received,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
 // Diagnostic only. The strict grader remains authoritative.
 function diagnose(result, reply) {
   const expected=reply?.expected.conclusion;
@@ -77,7 +81,7 @@ for (const [id,result] of results) {
   const group = id.split('-')[0];
   const stats = groups[group] ??= {passed:0,failed:0,times:[],first:[]};
   for (const turn of turns) {
-    routes[turn.modelUsed===true?'model':turn.modelUsed===false?'direct':'unknown']++;
+    routes[route(turn)]++;
     if (turn.ms != null) stats.times.push(turn.ms);
     if (turn.firstTextMs != null) stats.first.push(turn.firstTextMs);
   }
@@ -117,7 +121,7 @@ if (mode==='--compare') {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,routes,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

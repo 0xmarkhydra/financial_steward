@@ -54,7 +54,7 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(interactive || turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
-    if (t.suggestionTopic != null) assert(t.noWrite && !readCases.includes(id) && typeof t.suggestionTopic==='string' &&
+    if (t.suggestionTopic != null) assert((t.noWrite || t.rows && t.alert && turns[0].fresh) && !readCases.includes(id) && typeof t.suggestionTopic==='string' &&
       t.suggestionTopic.trim() && !new RegExp(t.suggestionTopic,'iu').test(''),id);
     if (t.costKind) assert(t.noWrite && ['loan_costs','card_costs'].includes(t.costKind) &&
       ['{month+0}-01','{month-1}-01'].includes(t.costFrom) && t.report,id);
@@ -537,6 +537,12 @@ async function run(id, owner, provider, login) {
         const rows = result.spendingAlerts ?? [];
         assert.deepEqual(rows.map(row=>[row.label,row.amount]),[[label,amount]],'budget alert');
         const history = await request('ai/chats/'+r.conversationId+'?owner='+owner);
+        if (t.suggestionTopic) {
+          const saved = history.messages.at(-1);
+          assert(!saved.pendingKey && saved.transactionIds?.length===t.rows.length,'missing confirmed receipt');
+          assert.deepEqual(saved.transactionIds,result.transactionIds,'wrong transaction linked to suggestions');
+          assert.deepEqual(saved.suggestions,suggestions,'suggestions changed after saving');
+        }
         assert.deepEqual(history.messages.at(-1)?.spendingAlerts,rows,'budget alerts missing from history');
       }
       if (t.warning) {

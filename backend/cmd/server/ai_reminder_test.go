@@ -1783,7 +1783,9 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			return nil, err
 		}
 		var body string
-		if req.Stream {
+		if req.Stream && strings.Contains(req.Messages[len(req.Messages)-1].Content, "Ghi chi ăn sáng hôm nay") {
+			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"record_transaction","arguments":"{\"type\":\"expense\",\"amount\":85000,\"category\":\"Ăn uống > Ăn sáng\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+		} else if req.Stream {
 			text := "Save for emergencies in a reserve.␞What savings goal?|WHAT SAVINGS GOAL?|Other"
 			q := req.Messages[len(req.Messages)-1].Content
 			switch {
@@ -1797,6 +1799,9 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			body = fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\n", text)
 		} else {
 			options := "Xem chi tiết theo tuần?|Điều chỉnh dự phòng?"
+			if strings.Contains(req.Messages[len(req.Messages)-1].Content, "Ăn uống sau giao dịch: còn "+vnd(15000)) {
+				options = "Còn đủ tiền ăn tuần này không?|Cân đối ngân sách thế nào?"
+			}
 			if strings.Contains(req.Messages[len(req.Messages)-1].Content, "Save for emergencies") {
 				// Only the merged pair meets both the topic and count requirements.
 				options = "What other options do I have?"
@@ -1811,10 +1816,11 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("/", httputil.NewSingleHostReverseProxy(upstream))
 	mux.HandleFunc("/api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
+	mux.HandleFunc("/api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
 	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

@@ -1,4 +1,8 @@
 {
+  "suggestedExpense": [
+    {"fresh":true,"seed":{"budgets":[{"category":"Ăn uống","limit":100000}]},"q":"Ghi chi ăn sáng hôm nay 85k vào Ăn uống > Ăn sáng","rows":[["expense",85000,"Ăn uống > Ăn sáng","{today}"]],"alert":["Ăn uống · Ngân sách tháng còn",15000],"suggestionTopic":"ăn|ngân sách|hạn mức|còn lại|cân đối","retry":true},
+    {"q":"Xem ngân sách tháng này","noWrite":true,"tools":["query_spending"],"report":{"type":"budgets","rows":{"Ăn uống":15000}},"suggestionTopic":"chi|ăn|ngân sách|hạn mức|còn lại|cân đối|tiết kiệm"}
+  ],
   "suggestedBudget": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"match":["Ngân sách linh hoạt"],"suggestionTopic":"chi|ngân sách|tiết kiệm|dự phòng|thu nhập|kế hoạch|sinh hoạt","noWrite":true,"reopen":true},
     {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["mỗi ngày"],"suggestionTopic":"chi|tiết kiệm|ngày|tuần|tháng|hạn mức|khoản","noWrite":true,"reopen":true}

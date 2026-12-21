@@ -536,6 +536,8 @@ var lateSalary = regexp.MustCompile(`^(?:nếu |giả sử )?(?:tiền )?lương
 var salaryTitle = regexp.MustCompile(`^(?:tiền |nhận |thu )?lương(?:$|[ :·-])`)
 
 const salaryMissing = "Cú chưa thấy lịch nhận lương trong 7 ngày tới. Bạn dự kiến nhận bao nhiêu và ngày nào?"
+const salaryAskDate = "Bạn dự kiến nhận lương ngày nào trong 7 ngày tới?"
+const salaryAskAmount = "Kỳ đó bạn dự kiến nhận bao nhiêu tiền lương?"
 const salaryChoice = "Có nhiều kỳ lương trong 7 ngày tới. Bạn muốn tính thử kỳ nào, ngày nào?"
 const salaryCash = "Bạn đang có bao nhiêu tiền để Cú tính thử nếu lương trễ?"
 
@@ -559,7 +561,15 @@ func salaryContext(messages []aiMessage, now time.Time) (int, salaryAssumptions)
 		if i < 2 || strings.ContainsAny(messages[i].Content, "?？") {
 			break
 		}
-		switch messages[i-1].Content {
+		prompt := messages[i-1].Content
+		delay := 0
+		if prefix, rest, ok := strings.Cut(prompt, ": "); ok {
+			if m := lateSalary.FindStringSubmatch(normalizedQuestion(prefix)); m != nil {
+				delay, _ = strconv.Atoi(m[1])
+				prompt = rest
+			}
+		}
+		switch prompt {
 		case salaryCash:
 			amount, ok := chatVND(implicitCash.ReplaceAllString(text, ""), true)
 			if !ok {
@@ -568,20 +578,23 @@ func salaryContext(messages []aiMessage, now time.Time) (int, salaryAssumptions)
 			if trial.cash == nil {
 				trial.cash = &amount
 			}
-		case salaryMissing, salaryChoice:
-			if trial.date != "" {
-				continue
-			}
+		case salaryMissing, salaryChoice, salaryAskDate, salaryAskAmount:
 			m := salaryAnswer.FindStringSubmatch(text)
-			if m == nil {
-				return 0, salaryAssumptions{}
-			}
-			if m[1] != "" {
-				amount, ok := chatVND(m[1], true)
+			if m == nil || m[1] != "" {
+				part := text
+				if m != nil {
+					part = m[1]
+				}
+				amount, ok := chatVND(part, true)
 				if !ok || amount <= 0 {
 					return 0, salaryAssumptions{}
 				}
-				trial.amount = amount
+				if trial.amount == 0 {
+					trial.amount = amount
+				}
+			}
+			if m == nil || trial.date != "" {
+				break
 			}
 			for n := 0; n <= 7; n++ {
 				day := now.In(spendZone).AddDate(0, 0, n)
@@ -595,6 +608,9 @@ func salaryContext(messages []aiMessage, now time.Time) (int, salaryAssumptions)
 			}
 		default:
 			return 0, salaryAssumptions{}
+		}
+		if delay > 0 {
+			return delay, trial
 		}
 	}
 	return 0, salaryAssumptions{}
@@ -612,7 +628,7 @@ func salaryTrial(d finance.Data, now time.Time, days int, trial salaryAssumption
 			continue
 		}
 		hasSalary = true
-		if trial.date != "" && (p.DueDate != trial.date || trial.amount > 0 && p.Amount != trial.amount) {
+		if trial.date != "" && p.DueDate != trial.date || trial.amount > 0 && p.Amount != trial.amount {
 			continue
 		}
 		if selected != nil {
@@ -624,8 +640,13 @@ func salaryTrial(d finance.Data, now time.Time, days int, trial salaryAssumption
 		if hasSalary {
 			return aiProposal{Message: salaryChoice}
 		}
-		if trial.date == "" || trial.amount <= 0 {
+		switch {
+		case trial.date == "" && trial.amount == 0:
 			return aiProposal{Message: salaryMissing}
+		case trial.date == "":
+			return aiProposal{Message: salaryAskDate}
+		case trial.amount == 0:
+			return aiProposal{Message: salaryAskAmount}
 		}
 		d.CashPlans = append(d.CashPlans, finance.CashPlan{Direction: "in", Status: "planned", DueDate: trial.date, Amount: trial.amount})
 		selected = &d.CashPlans[len(d.CashPlans)-1]

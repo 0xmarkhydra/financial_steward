@@ -707,3 +707,31 @@ func TestSalaryAssumptions(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestSalarySplitReplies(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, spendZone)
+	for _, tc := range []struct{ first, ask, second string }{
+		{"10 triệu", salaryAskDate, "ngày mai"},
+		{"ngày mai", salaryAskAmount, "10 triệu"},
+	} {
+		m := []aiMessage{{"user", "Nếu lương trễ 3 ngày thì sao?"}, {"assistant", salaryMissing}, {"user", tc.first}}
+		days, trial := salaryContext(m, now)
+		if days != 3 || salaryTrial(finance.Empty(), now, days, trial).Message != tc.ask {
+			t.Fatal(tc, trial)
+		}
+		m = append(m, aiMessage{"assistant", tc.ask}, aiMessage{"user", tc.second})
+		days, trial = salaryContext(m, now)
+		if days != 3 || trial.amount != 10e6 || trial.date != "2027-01-01" {
+			t.Fatal(tc, trial)
+		}
+		m[0].Content = "Công ty lùi lịch lương ba hôm thì có sao không?"
+		m[1].Content = "Nếu lương trễ 3 ngày: " + salaryMissing
+		if n, a := salaryContext(m, now); n != days || a != trial {
+			t.Fatal(n, a)
+		}
+		m[4].Content = "Ghi thu 10 triệu"
+		if days, _ := salaryContext(m, now); days != 0 {
+			t.Fatal("new intent swallowed")
+		}
+	}
+}

@@ -47,22 +47,19 @@ type chatReceipt struct {
 	DeletionKey string             `json:"deletionKey"`
 }
 
-// One snapshot for local rules and the model. File turns have a separate context.
-func (a *server) chatTurns(ctx context.Context, owner, thread string, client []aiMessage, document bool, latest *chatReceipt) ([]aiMessage, bool, error) {
+// One owner-scoped snapshot for local rules and the model, including file turns.
+func (a *server) chatTurns(ctx context.Context, owner, thread string, client []aiMessage, _ bool, latest *chatReceipt) ([]aiMessage, bool, error) {
 	var today bool
 	var raw []byte
 	err := a.db.QueryRowContext(ctx, `SELECT updated_at >= `+chatMidnight+`,
- CASE WHEN NOT $3 AND updated_at >= `+chatMidnight+` THEN messages ELSE '[]'::jsonb END
- FROM ai_chats WHERE user_id=$1 AND id=$2`, owner, thread, document).Scan(&today, &raw)
+ CASE WHEN updated_at >= `+chatMidnight+` THEN messages ELSE '[]'::jsonb END
+ FROM ai_chats WHERE user_id=$1 AND id=$2`, owner, thread).Scan(&today, &raw)
 	if err != nil {
 		return nil, false, err
 	}
 	last := client[len(client)-1:]
 	if !today {
 		return last, false, nil
-	}
-	if document {
-		return client, true, nil
 	}
 	var saved []struct {
 		aiMessage

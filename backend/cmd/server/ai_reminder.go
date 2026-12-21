@@ -901,6 +901,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 	}
+	if extended && input.Photo == nil && input.Batch == nil && strings.HasPrefix(input.CheckIn, "Tiết kiệm · ") && !strings.ContainsAny(last, "?？") {
+		if _, ok := chatVND(question, true); ok {
+			if !loadBook() {
+				return
+			}
+			if notice := savingsNotice(d, sentAt); notice != nil && input.CheckIn == "Tiết kiệm · "+notice.Title+" · "+notice.Status+". "+notice.Detail {
+				notice.Title = "Đã dành cho mục tiêu"
+				goalArgs = goalFollowup(last, notice, sentAt)
+			}
+		}
+	}
 	monthlyGoals := goalArgs != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
@@ -1870,8 +1881,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			if args["view"] == "monthly" {
 				c = trialGoalPlan(d, sentAt, initial, args)
-				c.Revision = revision
 			}
+			c.Revision = revision
 			proposal = reportReply(c)
 			report = &c
 		} else if tool == "query_net_worth" {

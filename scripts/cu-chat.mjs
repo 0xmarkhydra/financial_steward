@@ -343,7 +343,10 @@ async function run(id, owner, provider, login) {
       assert.equal(notice.title,t.savingsNotice.title);
       for (const [key,value] of Object.entries(t.savingsNotice.rows))
         assert.equal(notice.rows.find(row=>row.label===key)?.amount,value,key);
-      assert(notice.detail.includes('thiếu '+t.savingsNotice.gap.toLocaleString('vi-VN')+' ₫'));
+      if (t.savingsNotice.askFor) {
+        assert(asks(notice.detail,t.savingsNotice.askFor));
+        assert(!notice.rows.some(row=>row.label==='Có thể chi hiện tại'));
+      } else assert(notice.detail.includes('thiếu '+t.savingsNotice.gap.toLocaleString('vi-VN')+' ₫'));
       t.checkIn = 'Tiết kiệm · '+notice.title+' · '+notice.status+'. '+notice.detail;
     }
     const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});

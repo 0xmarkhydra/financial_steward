@@ -544,6 +544,7 @@ func TestRoomIntent(t *testing.T) {
 func TestSavingsNotice(t *testing.T) {
 	now := time.Date(2026, 12, 30, 17, 0, 0, 0, time.UTC)
 	d := finance.Empty()
+	d.Preferences.PlanConfigured = true
 	d.SavingsGoals = []finance.SavingsGoal{
 		{Name: "Đủ", Target: 1e6, Saved: 1e6, DueDate: "2026-12-31"},
 		{Name: "Du lịch", Target: 4e6, Saved: 1e6, DueDate: "2027-01-07"},
@@ -664,6 +665,7 @@ func TestCashPlanLookup(t *testing.T) {
 func TestSavingsAcrossMonth(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
 	d := finance.Empty()
+	d.Preferences.PlanConfigured = true
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 10e6}
 	d.SavingsGoals = []finance.SavingsGoal{{Name: "Du lịch", Target: 5e6, DueDate: "2027-01-03"}}
 	d.CashPlans = []finance.CashPlan{
@@ -687,6 +689,7 @@ func TestSavingsAcrossMonth(t *testing.T) {
 func TestSavingsNoticeWithCard(t *testing.T) {
 	now := time.Date(2026, 12, 30, 0, 0, 0, 0, spendZone)
 	d := finance.Empty()
+	d.Preferences.PlanConfigured = true
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 8e6}
 	d.SavingsGoals = []finance.SavingsGoal{{Name: "Học phí", Target: 3e6, DueDate: "2027-01-02"}}
 	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", DueDate: "2027-01-01", Amount: 2e6}}
@@ -1068,5 +1071,18 @@ func TestBillLinksBeforeAdvice(t *testing.T) {
 	d.CashPlans = []finance.CashPlan{{Direction: "in", Status: "completed", LinkedTransactionID: "paid"}}
 	if r := calculateRoom(d, now); !r.Incomplete || r.Spendable != nil || r.Forecast != nil {
 		t.Fatal(r)
+	}
+}
+
+func TestGoalZeroBudgetAnswers(t *testing.T) {
+	prior := &financeCard{Type: "savings", Title: monthlyGoalTitle, Detail: goalLivingPrompt}
+	args := goalFollowup("0", prior, time.Now())
+	if args["trialEssentials"] != float64(0) || goalBudgetQuestion(finance.Preferences{}, true, false) != goalReservePrompt {
+		t.Fatal(args)
+	}
+	prior.Detail = goalReservePrompt
+	args = goalFollowup("0 đồng", prior, time.Now())
+	if args["trialReserve"] != float64(0) || goalBudgetQuestion(finance.Preferences{}, true, true) != "" {
+		t.Fatal(args)
 	}
 }

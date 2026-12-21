@@ -348,3 +348,6 @@
 @media(max-width:700px){.pwa-install,.pwa-update{left:11px;right:11px;bottom:calc(75px + env(safe-area-inset-bottom));max-width:none;justify-content:center;padding:9px 10px;font-size:11px}.pwa-install-label{white-space:normal;flex:1}.pwa-install-action{padding:8px!important}.pwa-network-status{font-size:10px}input,select,textarea{font-size:16px!important}}
 
 @media(max-width:380px){.stat-card>strong{font-size:14px}.month-select input{width:88px}.top-actions{gap:0}.category-overview{flex-direction:column}.category-legend{width:100%}.modal-actions .btn{padding:0 10px}.due-details span{font-size:9px}}
+
+.app-downloads {display:flex;flex-wrap:wrap;justify-content:center;gap:0 16px;margin-top:12px}
+.app-downloads a {display:inline-flex;align-items:center;min-height:44px;color:#126150;font-size:13px;font-weight:600;text-underline-offset:4px}

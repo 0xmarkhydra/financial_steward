@@ -18,6 +18,8 @@ var monthlyGoalQuestion = regexp.MustCompile(`^(mỗi tháng (mình |tôi |em )?
 const monthlyGoalTitle = "Mức góp đều mỗi tháng"
 const goalCashPrompt = "Để tính thử lần góp đầu, bạn đang có tổng cộng bao nhiêu tiền mặt và tiền trong tài khoản, kể cả tiền đã để riêng?"
 const goalCashRow = "Số dư tính thử"
+const goalReserveRow = "Dự phòng tính thử"
+const goalReservePrompt = "Ngoài tiền dành cho mục tiêu, bạn muốn giữ lại bao nhiêu để dự phòng tháng này? Nếu không cần, bạn trả lời 0 đồng nhé."
 const goalLivingRow = "Sinh hoạt tính thử"
 const goalLivingPrompt = "Để kiểm tra mức có thể góp ngay, cả tháng này bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản trong lịch trả, gồm cả phần đã chi?"
 
@@ -36,7 +38,7 @@ func goalTrial(question string, prior *financeCard, now time.Time) *float64 {
 }
 
 func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any {
-	if prior == nil || prior.Type != "savings" || prior.Title != monthlyGoalTitle {
+	if prior == nil || prior.Type != "savings" || prior.Title != monthlyGoalTitle && prior.Title != "Đã dành cho mục tiêu" {
 		return nil
 	}
 	args := map[string]any{"view": "monthly"}
@@ -53,14 +55,21 @@ func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any
 			args["trialCash"] = n
 		case strings.HasSuffix(prior.Detail, goalLivingPrompt):
 			args["trialEssentials"] = n
+		case strings.HasSuffix(prior.Detail, goalReservePrompt):
+			args["trialReserve"] = n
 		default:
 			return nil
 		}
+	}
+	if prior.Title != monthlyGoalTitle {
+		return args
 	}
 	for _, row := range prior.Rows {
 		switch row.Label {
 		case goalCashRow:
 			args["trialCash"] = row.Amount
+		case goalReserveRow:
+			args["trialReserve"] = row.Amount
 		case goalLivingRow:
 			args["trialEssentials"] = row.Amount
 		case "Thử góp tháng này":
@@ -88,7 +97,7 @@ func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 		switch key {
 		case "firstContribution":
 			first = &n
-		case "trialCash", "trialEssentials":
+		case "trialCash", "trialEssentials", "trialReserve":
 		default:
 			return nil, false
 		}
@@ -99,27 +108,49 @@ func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[string]any) financeCard {
 	cash, hasCash := args["trialCash"].(float64)
 	living, hasLiving := args["trialEssentials"].(float64)
+	reserve, hasReserve := args["trialReserve"].(float64)
 	if hasCash {
 		d.CashOpening = nil
 		d = withTrialCash(d, now, &cash)
 	}
 	if hasLiving {
 		d.Preferences.Essentials = living
-		d.Preferences.PlanConfigured = true
 	}
-	c := monthlyGoalPlan(d, now, first)
+	if hasReserve {
+		d.Preferences.Reserve = reserve
+	}
+	c := goalPlan(d, now, first, hasLiving, hasReserve)
 	if hasCash {
 		c.Rows = append(c.Rows, cardRow{goalCashRow, cash, "Gồm tiền đã để riêng. Chưa lưu."})
 	}
 	if hasLiving {
 		c.Rows = append(c.Rows, cardRow{goalLivingRow, living, "Cả tháng, ngoài các khoản theo lịch. Chưa lưu."})
 	}
+	if hasReserve {
+		c.Rows = append(c.Rows, cardRow{goalReserveRow, reserve, "Ngoài mục tiêu tiết kiệm. Chưa lưu."})
+	}
 	return c
+}
+
+func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard {
+	return goalPlan(d, now, first, false, false)
+}
+
+func goalBudgetQuestion(p finance.Preferences, living, reserve bool) string {
+	if !p.PlanConfigured {
+		if !living && p.Essentials == 0 {
+			return goalLivingPrompt
+		}
+		if !reserve && p.Reserve == 0 {
+			return goalReservePrompt
+		}
+	}
+	return ""
 }
 
 // Contributions arrive at the start of each month, including one today.
 // Each deadline must be covered by then, not just by the final month.
-func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard {
+func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReserve bool) financeCard {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
 	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: monthlyGoalTitle, Status: "Ưu tiên hạn gần"}
@@ -178,6 +209,7 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 		c.Detail = "Góp lần đầu hôm nay, sau đó vào đầu tháng, ưu tiên hạn gần và dừng khi đủ. Mốc quyết định mức góp: " + peak + ". Chưa ghi sổ."
 		room := spendingRoom(d, now)
 		var cash *float64
+		missingBudget := goalBudgetQuestion(d.Preferences, hasLiving, hasReserve)
 		switch {
 		case room.Cash == nil:
 			question = goalCashPrompt
@@ -187,8 +219,8 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 			question = room.EarlyQuestion
 		case room.StatementCheck:
 			c.Detail += " Cần đối chiếu sao kê trước khi góp."
-		case d.Preferences.Essentials == 0 && !d.Preferences.PlanConfigured:
-			question = goalLivingPrompt
+		case missingBudget != "":
+			question = missingBudget
 		default:
 			available := *room.Left - room.StatementExtra
 			c.Rows = append(c.Rows, cardRow{"Có thể dành ngay", max(0, available), "Giữ dự phòng, thiết yếu và tiền trả các khoản đã biết"})
@@ -410,15 +442,18 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Cả %d mục tiêu trong 7 ngày tới", len(upcoming)), total, "Đã gồm khoản trên"})
 	}
 	r := spendingRoom(d, now)
+	missingBudget := goalBudgetQuestion(d.Preferences, false, false)
 	switch {
 	case r.Cash == nil:
-		c.Detail = "Chưa có số dư tổng để tính phần có thể dành thêm. Bạn muốn cập nhật số dư không?"
+		c.Detail = "Chưa có số dư tổng. " + goalCashPrompt
 	case r.StatementCheck:
 		c.Detail = "Cần đối chiếu số dư thẻ trước khi góp thêm. Sao kê tháng này còn phải trả bao nhiêu?"
 	case r.EarlyQuestion != "" && !r.Incomplete:
 		c.Detail = r.EarlyQuestion
 	case r.Spendable == nil:
 		c.Detail = "Cần kiểm tra lịch trả trước khi dành thêm tiền. " + r.question
+	case missingBudget != "":
+		c.Detail = missingBudget
 	default:
 		net := *r.Left
 		note := "Sau các khoản phải trả, thiết yếu và dự phòng"

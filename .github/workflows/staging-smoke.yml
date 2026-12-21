@@ -23,3 +23,5 @@ jobs:
           SMOKE_API_URL: https://api-staging-706c3.up.railway.app
       - name: Check chat and MCP against disposable ledgers without model calls
         run: node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud --reads
+      - name: Check adaptive follow-ups in the same disposable chat
+        run: node scripts/cu-dialog-check.mjs https://api-quan-gia.codelocal.cloud

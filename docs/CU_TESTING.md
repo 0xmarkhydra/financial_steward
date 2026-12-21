@@ -5,6 +5,10 @@ Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. K
 ```sh
 node scripts/cu-chat.mjs --list
 API=https://api-quan-gia.codelocal.cloud
+# Agent tương tác từng lượt, nhận công cụ và nội dung ngay khi có
+node scripts/cu-chat.mjs "$API" --interactive
+# Kiểm thử hội thoại thích ứng trên API, không gọi mô hình
+node scripts/cu-dialog-check.mjs "$API"
 # Agent hỏi tự do, mỗi đối số là một lượt trong cùng cuộc trò chuyện
 node scripts/cu-chat.mjs "$API" --ask 'Ghi chi 25 USD mua phần mềm' 'Tháng này mình đã tiêu bao nhiêu?'
 # Tra cứu trực tiếp, không gọi mô hình
@@ -19,6 +23,8 @@ node scripts/cu-chat.mjs "$API" jobLossGoal
 node scripts/cu-chat.mjs "$API" borrow loanGap loanLater
 node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 ```
+
+Với `--interactive`, giữ tiến trình mở, chờ `ready:true`, gửi từng dòng văn bản hoặc JSON như `{"q":"Tổng chi?","document":"Taxi 55k\nCơm 32k"}`. Chỉ dùng dữ liệu giả. Đọc từng dòng JSON: `toolEvent` là công cụ vừa gọi, `delta` là đoạn văn bản, `id:"dialog"` là kết quả cuối lượt. Dựa vào kết quả đó để hỏi tiếp trong cùng hội thoại. Không gửi xác nhận đề xuất. Kết thúc bằng `/exit` hoặc EOF, kiểm tra `cleanup:true`. Tự kết thúc sau 5 phút chờ nhập. Thêm `--no-model` để cấm gọi mô hình (câu cần mô hình sẽ báo lỗi). Chế độ này không bảo đảm chỉ đọc, chỉ thao tác trong tài khoản tạm.
 
 Với `--ask`, đọc JSON từng dòng: `message` là câu trả lời, `tools` là các công cụ đã báo qua luồng, `tool/args` là đề xuất, `report` là thẻ kết quả. So sánh `revisionBefore` và `revisionAfter` để phát hiện thay đổi sổ. Agent không gửi xác nhận đề xuất. Mỗi lần chạy dùng tài khoản mới; kiểm tra `cleanup:true`. Không nhập dữ liệu thật vì câu hỏi nằm trong lịch sử lệnh. `graded:false` nghĩa là agent phải tự đánh giá: đúng số tiền, nhớ điều chỉnh, hỏi khi thiếu, không nhận đã lưu khi sổ chưa đổi. Chuyển lỗi tái hiện được thành ca `--stdin` có đáp án. HTTP 429 là hết hạn mức, không chấm sai AI.
 

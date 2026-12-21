@@ -1,12 +1,15 @@
+import { createInterface } from 'node:readline';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const [origin, ...ids] = process.argv.slice(2);
-const ask = ids[0]==='--ask';
-if (ask) assert(ids.length>1,'--ask QUESTION [FOLLOW_UP ...]');
-const cases = ask ? {dialog:ids.slice(1).map(q=>({q}))}
+const interactive = ids[0]==='--interactive';
+const ask = interactive || ids[0]==='--ask';
+if (interactive) assert(ids.length===1 || ids.length===2 && ids[1]==='--no-model','--interactive [--no-model]');
+else if (ask) assert(ids.length>1,'--ask QUESTION [FOLLOW_UP ...]');
+const cases = interactive ? {dialog:[]} : ask ? {dialog:ids.slice(1).map(q=>({q}))}
   : JSON.parse(readFileSync(ids[0] === '--stdin' ? 0 : new URL('cu-cases.json', import.meta.url)));
 const reads = ids[0]==='--reads';
 const journal = ids[0]==='--stdin' && ids[1]==='--resume' ? ids[2] : undefined;
@@ -23,7 +26,7 @@ function claimsSuccess(message) {
 }
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
-  assert(turns.length, id);
+  assert(interactive || turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
@@ -54,7 +57,7 @@ const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 let selected = ask ? names : reads ? (ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
-if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id][0].fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
+if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id][0]?.fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
@@ -114,6 +117,7 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
     if (result) throw Error('event after final chat response');
     const event = JSON.parse(line);
     if (event.error) throw Error('ai/chat incomplete');
+    if (interactive && (event.tool || event.delta)) log({turn:activeTurn.turn,toolEvent:event.tool,delta:event.delta});
     if (event.tool) {
       tools.push(event.tool);
       toolMs.push(elapsed());
@@ -135,6 +139,36 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   return {...result,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
+const noModel = reads || interactive && ids[1]==='--no-model';
+let requested = 0;
+async function* dialogue() {
+  const input = createInterface({input:process.stdin,terminal:false});
+  let timer, stopped=false;
+  const stop = () => { stopped=true; input.close(); };
+  process.on('SIGINT',stop);
+  process.on('SIGTERM',stop);
+  try {
+    const lines = input[Symbol.asyncIterator]();
+    log({ready:true,noModel});
+    while (!stopped) {
+      timer = setTimeout(stop, 300000);
+      const {value,done} = await lines.next();
+      clearTimeout(timer);
+      if (done || stopped || value.trim()==='/exit') break;
+      if (!value.trim()) continue;
+      const t = value.trimStart().startsWith('{') ? JSON.parse(value) : {q:value};
+      assert(Object.keys(t).every(k=>k==='q'||k==='document') && typeof t.q==='string' && t.q.trim() &&
+        (t.document===undefined || typeof t.document==='string'),'Expected a question or {"q":"...","document":"..."}');
+      yield [requested++,t];
+    }
+  } finally {
+    clearTimeout(timer);
+    process.off('SIGINT',stop);
+    process.off('SIGTERM',stop);
+    input.close();
+  }
+}
+
 let activeTurn;
 async function run(id, owner, provider, login) {
   let conversationId = '', receipt, deleted;
@@ -146,8 +180,8 @@ async function run(id, owner, provider, login) {
   const [y,month] = day.split('-').map(Number);
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
-  for (const [index,t] of turns.entries()) {
-    activeTurn={turn:index+1,question:t.q};
+  for await (const [index,t] of interactive ? dialogue() : turns.entries()) {
+    activeTurn={turn:index+1,question:interactive ? undefined : t.q};
     let before = await request('state');
     if (t.seed) {
       assert.equal(before.revision,0,'seed requires an empty test account');
@@ -215,7 +249,7 @@ async function run(id, owner, provider, login) {
     while (messages.length > 1 && (messages.length > 11 ||
       messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
       messages.splice(0,2);
-    const r = await request('ai/chat',{owner,provider,...(reads ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
+    const r = await request('ai/chat',{owner,provider,...(noModel ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId:isolated ? undefined : conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
@@ -234,8 +268,8 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,...(isolated ? {isolated:true} : {}),expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
-      ...(ask ? {report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    log({id,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
+      ...(ask ? {turn:index+1,report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     if (isolated) {
       assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
       assert(!r.proposal.action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected proposal in advice test');
@@ -248,7 +282,9 @@ async function run(id, owner, provider, login) {
       messages.push({role:'assistant',content:reply});
     }
     if (ask) {
-      remember(message);
+      // Privacy refusals aren't saved and must not be replayed on the next request.
+      if (!r.conversationId || r.historySaved===false) messages.pop();
+      else remember(message);
       continue;
     }
     if (t.noWrite) {
@@ -509,8 +545,8 @@ async function run(id, owner, provider, login) {
 let passed = 0;
 const failures = [], latencies = [], textTimes = [];
 async function evaluate() {
-  const groups = [selected.filter(id => !cases[id][0].fresh),
-    ...selected.filter(id => cases[id][0].fresh).map(id => [id])];
+  const groups = [selected.filter(id => !cases[id][0]?.fresh),
+    ...selected.filter(id => cases[id][0]?.fresh).map(id => [id])];
   for (const group of groups) {
     if (!group.length) continue;
     const email = 'cu-eval-' + randomUUID() + '@example.invalid';
@@ -522,7 +558,7 @@ async function evaluate() {
       const owner = (await request('me')).user.id;
       assert(owner);
       const registration = token;
-      const {device} = cases[group[0]][0];
+      const device = cases[group[0]][0]?.device;
       let refreshToken;
       const login = async () => {
         if (!refreshToken) {
@@ -593,7 +629,7 @@ try {
   latencies.sort((a,b)=>a-b);
   textTimes.sort((a,b)=>a-b);
   const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;
-  if (ask) log({responses:latencies.length,requested:ids.length-1,graded:false});
+  if (ask) log({responses:latencies.length,requested:interactive ? requested : ids.length-1,noModel,graded:false});
   else log({origin,noModel:reads,passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
     streamed:textTimes.length,firstTextP50ms:percentile(.5,textTimes),firstTextP95ms:percentile(.95,textTimes),
     responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});

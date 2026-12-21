@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -165,6 +165,12 @@ try {
   const replay=JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),path,'--failed']));
   assert.deepEqual(replay,{[id]:turns.slice(0,3)});
   assert.equal(report().failures[0].history.length,2);
+  const compare = ()=>JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),path,'--compare',path+'.old']));
+  writeFileSync(path+'.old',readFileSync(path));
+  writeFileSync(path,[log[0],{id,pass:true}].map(e=>JSON.stringify(e)).join('\n')+'\n');
+  assert.deepEqual(compare(),{compared:1,uncompared:0,passedBefore:0,passedNow:1,regressions:[],fixes:[id]});
+  assert.throws(()=>execFileSync(process.execPath,[cli('cu-report.mjs'),path+'.old','--compare',path]),
+    e=>e.status===1 && JSON.parse(e.stdout).regressions[0]===id);
   const session = [
     {id:'plan',expected:{q:'Budget?'},message:'Income?',ms:800,tools:['analyze_spending_behavior']},
     {id:'plan',expected:{q:'12 million'},message:'Missing',ms:100},

@@ -2,39 +2,43 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const [path, mode] = process.argv.slice(2);
-assert(path && (!mode || mode==='--failed'), 'cu-report.mjs FILE [--failed]');
-const lines = readFileSync(path,'utf8').split('\n');
-assert.equal(lines.pop(),'','Incomplete log line; retry after the write finishes');
-const events = lines.map(line=>JSON.parse(line));
-const journal = Boolean(events[0]?.suite);
-const summary = events.at(-1);
-const header = journal ? events.shift() : {origin:summary?.origin,noModel:summary?.noModel,
-  total:summary?.passed+summary?.failed+summary?.skipped};
-assert(Number.isSafeInteger(header.total),'Expected a --resume journal or a completed graded run');
-assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
-const replies = new Map(), results = new Map();
-const interrupted = [];
-let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
-for (const row of events) {
-  if (row.started) replies.delete(row.id);
-  if (row.expected) {
-    if (!replies.has(row.id)) replies.set(row.id,[]);
-    replies.get(row.id).push(row);
+const [path, mode, baseline] = process.argv.slice(2);
+assert(path && (baseline ? mode==='--compare' : !mode || mode==='--failed'), 'cu-report.mjs FILE [--failed | --compare BASELINE]');
+function readRun(path) {
+  const lines = readFileSync(path,'utf8').split('\n');
+  assert.equal(lines.pop(),'','Incomplete log line; retry after the write finishes');
+  const events = lines.map(line=>JSON.parse(line));
+  const journal = Boolean(events[0]?.suite);
+  const summary = events.at(-1);
+  const header = journal ? events.shift() : {origin:summary?.origin,noModel:summary?.noModel,
+    total:summary?.passed+summary?.failed+summary?.skipped};
+  assert(Number.isSafeInteger(header.total),'Expected a --resume journal or a completed graded run');
+  assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
+  const replies = new Map(), results = new Map();
+  const interrupted = [];
+  let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
+  for (const row of events) {
+    if (row.started) replies.delete(row.id);
+    if (row.expected) {
+      if (!replies.has(row.id)) replies.set(row.id,[]);
+      replies.get(row.id).push(row);
+    }
+    if (row.cleanup===true) cleaned++;
+    if (row.cleanup===false) cleanupFailures++;
+    if (row.interrupted) {
+      interruptions++;
+      interrupted.push({id:row.id,turn:row.turn,question:row.question,error:row.error});
+      replies.delete(row.id);
+      if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
+    }
+    else if (typeof row.pass==='boolean') {
+      assert(!results.has(row.id),'Duplicate score: '+row.id);
+      results.set(row.id,row);
+    }
   }
-  if (row.cleanup===true) cleaned++;
-  if (row.cleanup===false) cleanupFailures++;
-  if (row.interrupted) {
-    interruptions++;
-    interrupted.push({id:row.id,turn:row.turn,question:row.question,error:row.error});
-    replies.delete(row.id);
-    if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
-  }
-  else if (typeof row.pass==='boolean') {
-    assert(!results.has(row.id),'Duplicate score: '+row.id);
-    results.set(row.id,row);
-  }
+  return {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
 }
+const {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
 let isolated = 0;
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
@@ -54,7 +58,23 @@ for (const [id,result] of results) {
     if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
-if (mode==='--failed') {
+if (mode==='--compare') {
+  const old=readRun(baseline);
+  assert(old.header.suite===header.suite && old.header.total===header.total,'Different evaluation suites');
+  const regressions=[], fixes=[];
+  let compared=0, passedBefore=0, passedNow=0;
+  for (const [id,row] of results) {
+    const previous=old.results.get(id);
+    if (!previous) continue;
+    compared++;
+    passedBefore+=Number(previous.pass);
+    passedNow+=Number(row.pass);
+    if (previous.pass!==row.pass) (row.pass ? fixes : regressions).push(id);
+  }
+  assert(compared,'No completed cases in common');
+  console.log(JSON.stringify({compared,uncompared:header.total-compared,passedBefore,passedNow,regressions,fixes}));
+  if (regressions.length) process.exitCode=1;
+} else if (mode==='--failed') {
   assert(failures.length && failures.length===Object.keys(retry).length,'No failures or incomplete replay data');
   console.log(JSON.stringify(retry));
 } else {

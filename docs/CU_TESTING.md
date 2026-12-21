@@ -205,3 +205,11 @@ node scripts/cu-report.mjs /tmp/cu-dialogs.jsonl
 ```
 
 3.456 hội thoại, mỗi hội thoại 4 lượt, xen kẽ Việt, Anh, Trung, Nga. Lệnh trên chạy tối đa 4 hội thoại (16 lượt). Tài khoản mới cho từng hội thoại, giữ lịch sử trong cùng ca. Kiểm tra số dư có dấu trên dòng kết luận, sửa chi phí thay vì cộng thêm, học phí một lần không lặp tháng sau, không ghi sổ. Sai định dạng cũng bị chấm trượt; đọc phản hồi để phân biệt với sai phép tính. Nếu gián đoạn, chạy lại từ đầu hội thoại, không nối câu trả lời của hai tài khoản. Không dùng chung nhật ký với bộ câu đơn.
+
+### So sánh chất lượng giữa hai lần chạy
+
+Dùng hai nhật ký --resume riêng với cùng URL, cùng bộ câu hỏi và đáp án. Chạy:
+
+    node scripts/cu-report.mjs new.jsonl --compare old.jsonl
+
+Chỉ tính ca đã chấm ở cả hai lần. Xem uncompared trước khi kết luận. regressions là ca từng đúng nay sai (mã thoát 1), fixes là chiều ngược lại. Đọc lại câu trả lời trong báo cáo từng lần để phân biệt lỗi định dạng, lỗi API và sai nghiệp vụ.

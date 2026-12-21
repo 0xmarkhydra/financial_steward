@@ -101,6 +101,22 @@ assert.equal(choices.size,3);
 assert(hiddenGap>0);
 console.log({hiddenGap});
 
+const mixed = JSON.parse(execFileSync(process.execPath,[source,'--mixed','0','6912'],{maxBuffer:2**24}));
+const ids = Object.keys(mixed);
+assert.equal(ids.length,6912);
+for (let i=0;i<48;i+=16)
+  assert.equal(new Set(ids.slice(i,i+16).map(id=>id.split('-')[0])).size,16);
+const sample = ids.slice(0,48);
+for (const name of ['Thẳng','Góp','Hoãn'])
+  assert(sample.some(id=>id.startsWith('choice-') && mixed[id][0].match[0].includes(name)));
+assert(sample.some(id=>id.startsWith('loanfee-') && id.split('-')[3]==='0'));
+assert(sample.some(id=>{
+  if (!id.startsWith('payday-')) return false;
+  const [cash,rent,salary,day,bill,reserve] = id.split('-').slice(1).map(Number);
+  return cash+salary-rent-bill>=reserve && cash-(day>5?rent:0)-(day>15?bill:0)<reserve;
+}));
+assert.deepEqual(Object.keys(JSON.parse(execFileSync(process.execPath,[source,'--mixed','16','32']))),sample.slice(16));
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {

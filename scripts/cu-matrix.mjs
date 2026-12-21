@@ -1,7 +1,8 @@
 // Generate deterministic, read-only advice cases for cu-chat.mjs --stdin.
 import assert from 'node:assert/strict';
 
-const [offset = 0, size = 12] = process.argv.slice(2).map(Number);
+const mixed = process.argv[2]==='--mixed';
+const [offset = 0, size = 12] = process.argv.slice(mixed ? 3 : 2).map(Number);
 assert(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(size) && size > 0);
 const cases = {};
 function add(id, q, answer, unit) {
@@ -109,7 +110,18 @@ for (const cash of [2,6,12,19])
             const beforePay = cash-(payday>5 ? rent : 0)-(payday>15 ? bill : 0);
             exact('payday-'+key,q,`Bù: ${Math.max(0,reserve-Math.min(beforePay,end))}; Cuối tháng chưa bù: ${end}`);
           }
-const entries = Object.entries(cases);
+let entries = Object.entries(cases);
+if (mixed) {
+  // Skip permissive legacy grading. Interleave topics with a stable order for --resume.
+  const groups = Object.values(Object.groupBy(entries.slice(1152),([id])=>id.split('-')[0]));
+  entries = [];
+  for (let round=0;round<Math.max(...groups.map(g=>g.length));round++) {
+    for (const group of groups) {
+      // Coprime with both 192 and 1152; spread early samples across amount ranges.
+      if (round<group.length) entries.push(group[(round*629+23)%group.length]);
+    }
+  }
+}
 assert(offset < entries.length && new Set(entries.map(([,t])=>t[0].q)).size === entries.length);
 console.error(JSON.stringify({total:entries.length, offset, selected:Math.min(size,entries.length-offset)}));
 console.log(JSON.stringify(Object.fromEntries(entries.slice(offset,offset+size))));

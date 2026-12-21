@@ -3228,10 +3228,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         for (final choice in choices.entries)
           OutlinedButton(
             style: OutlinedButton.styleFrom(
-              foregroundColor: chatInk,
-              backgroundColor: choice.key.isEmpty ? null : chatInk.withAlpha(10),
-              side: BorderSide(color: line),
-              padding: const EdgeInsets.symmetric(horizontal: 13),
+              foregroundColor: choice.key.isEmpty ? chatMuted : design.accent,
+              backgroundColor: choice.key.isEmpty ? null : design.accent.withAlpha(15),
+              side: BorderSide(color: choice.key.isEmpty ? line : design.accent.withAlpha(45)),
+              textStyle: const TextStyle(fontFamily: 'Roboto', fontSize: 13, fontWeight: FontWeight.w600),
+              padding: const EdgeInsets.symmetric(horizontal: 9),
             ),
             onPressed: () {
               if (choice.key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {

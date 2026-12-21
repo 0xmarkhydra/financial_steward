@@ -1234,11 +1234,14 @@ void main() {
         'status': 'Hôm nay', 'amount': 670000,
         'from': '2026-12-21',
         'rows': [{'label': 'Ngân hàng > Phí đáo thẻ', 'amount': 670000}],
-        'dueToday': [{'label': 'FE Credit', 'amount': 1900000}],
+        'dueToday': [{'label': 'FE Credit (ngày và mức trả tạm tính)', 'amount': 1900000}],
         'detail': 'Dự kiến trả hôm nay (chưa tính vào chi):\nFE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
       };
     });
     await t.pumpAndSettle();
+    expect(find.text('Ngày và số tiền tạm tính'), findsOneWidget);
+    expect(t.getTopRight(find.text('1.900.000 ₫')).dx,
+        closeTo(t.getTopRight(find.text('670.000 ₫').last).dx, 1));
     expect(t.getTopLeft(find.text('Phí đáo thẻ')).dy, lessThan(t.getTopLeft(find.text('FE Credit')).dy));
     expect(find.text('Bạn đã thanh toán khoản này chưa?'), findsOneWidget);
     for (final label in ['Đã trả', 'Chưa trả', 'Trả một phần', 'Không nhớ', 'Khác']) {

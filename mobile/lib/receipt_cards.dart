@@ -23,24 +23,37 @@ extension ReceiptConversation on Home {
     ]);
   }
 
+  String paymentName(String name) =>
+      name.replaceFirst(RegExp(r' \(ngày và mức trả tạm tính\)$', caseSensitive: false), '');
+
   Widget spendingLine(J item, {bool pending = false}) {
     final label = item['label'].toString();
-    final path = label.split(' > ');
+    final title = pending ? paymentName(label) : label;
+    final path = title.split(' > ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
-        if (pending)
-          Icon(Icons.schedule_rounded, color: muted, size: 24)
+        if (pending || path.first.toLowerCase() == 'ngân hàng')
+          Container(
+            width: 30, height: 30,
+            decoration: BoxDecoration(color: design.accent.withAlpha(20), borderRadius: BorderRadius.circular(10)),
+            child: Icon(pending ? Icons.schedule_rounded : Icons.account_balance_outlined,
+                color: design.accent, size: 18),
+          )
         else
-          categoryBadge(label, size: 28, tint: design.accent),
+          categoryBadge(label, size: 30, tint: design.accent),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(path.last, style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600)),
+          if (title != label) Text('Ngày và số tiền tạm tính', style: TextStyle(color: muted, fontSize: 12)),
           if (item['detail'] is String) Text(item['detail'], style: TextStyle(color: muted, fontSize: 12))
           else if (path.length > 1) Text(path.first, style: TextStyle(color: muted, fontSize: 12)),
         ])),
         const SizedBox(width: 6),
-        Flexible(child: fit(cash(numOf(item['amount'])), 14, pending ? muted : ink)),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: math.min(160, MediaQuery.sizeOf(page).width * .32)),
+          child: fit(cash(numOf(item['amount'])), 14, ink),
+        ),
       ]),
     );
   }
@@ -89,8 +102,9 @@ extension ReceiptConversation on Home {
             if (expensive(debt.raw)) rateBadge(debt.raw),
           ],
         ],
+        const SizedBox(height: 8),
         txt(dues.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
-            'Bạn đã trả khoản ${dues.first.name} ngày ${dm(DateTime.parse(dues.first.day))} chưa?',
+            'Bạn đã trả ${paymentName(dues.first.name)} ngày ${dm(DateTime.parse(dues.first.day))} chưa?',
             15, ink, FontWeight.w600),
       ]),
     );
@@ -117,6 +131,7 @@ extension ReceiptConversation on Home {
     final more = numOf(report['more']);
     final drill = !hide && report['from'] is String &&
         (report['type']=='spending' || report['type']=='spending_limit');
+    final daily = drill && amount != null && report['type'] == 'spending_limit' && report['from'] == report['date'];
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -135,24 +150,41 @@ extension ReceiptConversation on Home {
               "${hide ? report['status'].toString().split(' · ').first : report['status']} · ${localDate(report['date'])}",
               style: TextStyle(color: muted, fontSize: 13),
             ),
-            const SizedBox(height: 8),
-            Text(
-              deficit == null ? report['title'] : 'Cần bù trong tháng',
-              style: TextStyle(
-                color: ink,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (amount != null)
+            if (daily)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    txt(report['title'], 14, muted),
+                    txt(cash(amount.toInt()), 24, ink, FontWeight.w700),
+                  ]),
+                  TextButton(
+                    onPressed: () => openSpending(report),
+                    child: Text(tr('Chi tiết', 'Details', '明细', 'Детали')),
+                  ),
+                ],
+              )
+            else ...[
+              const SizedBox(height: 8),
               Text(
-                cash(deficit == null ? amount.toInt() : numOf(deficit['amount'])),
+                deficit == null ? report['title'] : 'Cần bù trong tháng',
                 style: TextStyle(
-                  fontSize: 26,
-                  color: deficit != null && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
-                  fontWeight: FontWeight.w700,
+                  color: ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+              if (amount != null)
+                Text(
+                  cash(deficit == null ? amount.toInt() : numOf(deficit['amount'])),
+                  style: TextStyle(
+                    fontSize: 26,
+                    color: deficit != null && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
             if (drill && (report['type'] == 'spending_limit' || amount == null))
               for (final row in rows) spendingLine(row)
             else if (drill && report['type'] == 'spending' && rows.length == 1)
@@ -232,7 +264,7 @@ extension ReceiptConversation on Home {
               }, child: const Text('Xem mọi ngân sách')),
             if (report['type'] == 'savings' && !hide)
               TextButton(onPressed: busy || aiBusy ? null : savingsGoals, child: const Text('Xem mục tiêu')),
-            if(drill)
+            if(!daily && drill)
               TextButton(onPressed:()=>openSpending(report),child:const Text('Xem toàn bộ theo ngày')),
             if (splitDue && !hide) ...[
               Divider(color: line, height: 20),

@@ -1916,6 +1916,20 @@ void main() {
     action['arguments'] = {...grouped, 'category':'Ngân hàng', 'amount':670000};
     await say('Rồi');
     expect(writes, 6, reason: 'Phí đáo phải gắn với thẻ, không ghi chi rời');
+    for (final amount in [175000, 123000]) {
+      home.newChat();
+      home.aiGeneration = book.sessionGeneration;
+      home.chat.add('Bạn · [Ảnh] Ghi sổ giao dịch trong ảnh.');
+      home.linkReport({'report': {
+        'version':1, 'currency':'VND', 'type':'photo_draft', 'title':'Khoản chi từ ảnh',
+        'amount':123000, 'date':'2026-12-19', 'detail':'Khoản này cho việc gì?',
+      }, 'suggestions':['Bữa tối cùng gia đình']});
+      home.chat.add('Chưa ghi sổ. Khoản này cho việc gì?');
+      action['arguments'] = {...grouped, 'amount':amount};
+      await say('tiền ăn tối');
+      expect(bodies.last['pendingPhoto'], {'amount':123000,'date':'2026-12-19','outgoing':true});
+      expect(writes, amount == 123000 ? 7 : 6);
+    }
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

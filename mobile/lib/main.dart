@@ -3187,7 +3187,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
-      if (payment) ...{
+      if (payment && recommended.isEmpty) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
         'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
         'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
@@ -3367,7 +3367,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  bool get showPendingPhotos => pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
+  bool get showPendingPhotos => reportCards[chat.length - 1]?['type'] != 'photo_draft' &&
+      pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
       decision == null && streaming == null && pendingExpenses == null &&
       !scanning && entryDay == null && entryScope == null && chatFiles.isEmpty;
 
@@ -3744,7 +3745,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets', 'photo_draft'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }
@@ -4030,6 +4031,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String raw, {
     required bool fromFile,
     Object? nextSuggestions,
+    bool uploaded = false,
     List<J>? previousExpenses,
   }) async {
     bool current() =>
@@ -4253,7 +4255,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final text = raw.trim().toLowerCase();
     final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);
     if (photo != null && (!matchesPhoto ||
-        !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount']) ||
+        (!uploaded && !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount'])) ||
         mentionedAmounts(text).any((amount) => amount != photo['amount']))) {
       update(() => chat.add('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
       return;
@@ -4266,7 +4268,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         const {'', 'khác', 'chưa rõ', 'chưa phân loại', 'chi tiêu', 'chuyển khoản', 'other', 'unknown'}.contains(
           (row['category'] as String? ?? '').trim().toLowerCase()))) {
       update(() {
-        if (photo != null) {
+        if (uploaded) {
+          reportCards[chat.length] = photo!;
+        } else if (photo != null) {
           entryPhoto = photo;
           entryDay = DateTime.parse(photo['date']);
         }
@@ -4339,8 +4343,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         (!RegExp(r'^khoản mới,\s+\S').hasMatch(text) ||
          text.contains(RegExp(r'[?？]|^khoản mới,\s+(?:không|đừng) ghi')))) {
       update(() {
-        entryDay = DateTime.parse(photo['date']);
-        entryPhoto = photo;
+        if (uploaded) {
+          reportCards[chat.length] = {...photo, 'detail': receiptQuestion(photo)};
+        } else {
+          entryDay = DateTime.parse(photo['date']);
+          entryPhoto = photo;
+        }
         chat.add(receiptQuestion(photo));
       });
       return;
@@ -4392,7 +4400,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (const {'record_debt', 'update_debt', 'record_debt_payment', 'set_card_statement'}.contains(action['name'])) {
         unawaited(refreshNotifications());
       }
-      if (matchesPhoto) {
+      if (matchesPhoto && !uploaded) {
         try {
           await dismissPhoto(photo, result: result);
         } catch (_) {
@@ -4747,6 +4755,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final receipt = receiptCards[chat.length - 1];
         final dueChoice = reportCards[chat.length - 1]?['dueChoice'];
         final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
+        final prior = reportCards[chat.length - 1];
+        final upload = !queued && !viewingHistory && file == null && scope == null &&
+            photo == null && date == null && pending == null && !replying &&
+            prior?['type'] == 'photo_draft' ? prior : null;
+        final draftPhoto = photo ?? upload;
         update(() => aiBusy = true);
         final files = chatFiles.toList();
         final images = bankEmail == null
@@ -4828,9 +4841,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'recommendations': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null) 'agent': true,
-              if (photo != null) 'pendingPhoto': {
-                'amount': photo['amount'], 'date': photo['date'],
-                'outgoing': photo['outgoing'] == true,
+              if (draftPhoto != null) 'pendingPhoto': {
+                'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
+                'outgoing': upload != null || draftPhoto['outgoing'] == true,
               },
               if (pending != null) 'pendingBatch': {
                 'known': [for (final row in pending.known) draft(row)],
@@ -4930,11 +4943,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               generation,
               owner,
               epoch,
-              resolved == 'photo' ? photo : null,
+              resolved == 'photo' ? draftPhoto : null,
               scope?.name,
               purpose,
               fromFile: file != null,
               nextSuggestions: proposal['suggestions'],
+              uploaded: resolved == 'photo' && upload != null,
               previousExpenses: previousExpenses,
             );
             if (mounted &&

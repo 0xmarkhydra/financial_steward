@@ -1268,11 +1268,24 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	if importFile && proposal.call != nil && proposal.call.Name == "clarify_import" {
-		var answer struct{ Question string }
+		var answer struct {
+			Question      string
+			ExpenseDate   string
+			ExpenseAmount int64
+		}
 		if json.Unmarshal([]byte(proposal.call.Arguments), &answer) != nil || strings.TrimSpace(answer.Question) == "" || len(answer.Question) > 1500 {
+			answer.ExpenseAmount = 0
 			answer.Question = "Bạn muốn ghi những dòng nào trong tệp?"
 		}
 		proposal = aiProposal{Message: "Chưa ghi sổ. " + answer.Question}
+		dates := photoDay.FindAllStringSubmatch(last, 2)
+		if err == nil && len(input.Images) == 1 && importRequest(last) && validDraftDate(answer.ExpenseDate) &&
+			answer.ExpenseDate <= sentAt.In(spendZone).Format(time.DateOnly) && answer.ExpenseAmount > 0 && answer.ExpenseAmount <= 9e15 &&
+			(len(dates) == 0 || len(dates) == 1 && matchesPhotoDay(answer.ExpenseDate, dates[0])) {
+			amount := float64(answer.ExpenseAmount)
+			report = &financeCard{Version: 1, Type: "photo_draft", Title: "Khoản chi từ ảnh", Status: "Chưa ghi sổ", Date: answer.ExpenseDate, Amount: &amount, Currency: "VND", Detail: answer.Question}
+			proposal.Message = fmt.Sprintf("Chưa ghi sổ. Khoản chi %s ngày %s. %s", vnd(amount), answer.ExpenseDate, answer.Question)
+		}
 	}
 	if document && (proposal.Title != "" || (proposal.call != nil && (!importFile || (proposal.call.Name != "record_transaction" && proposal.call.Name != "record_transactions")))) {
 		err = errors.New("unexpected document action")
@@ -2169,6 +2182,9 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	if extended && slices.Contains(financeContext[2:], "paymentCheck") {
 		prompt += "\nCâu hỏi thanh toán vừa hiện có ưu tiên cao hơn lịch sử trước đó. Nếu đang trả lời câu này, gọi list_upcoming_payments với paymentStatus: paid (đã trả), partial (mới trả một phần), unpaid (chưa trả), unsure (không nhớ) hoặc amount_only (chỉ nêu con số). Với paid hoặc partial, dùng question hỏi đúng phần thiếu (ngày chuyển, số thực trả, lãi và phí nếu áp dụng); không hỏi lại dữ kiện đã nói, không hỏi lãi khi miễn lãi. Không ghi giao dịch, đổi số dư hay tự lấy tiền theo lịch làm số thực trả. Nếu người dùng đưa đầy đủ chi tiết thanh toán thực tế hoặc chuyển chủ đề, xử lý đúng yêu cầu mới."
 	}
+	if importFile && len(images) == 1 {
+		prompt += "\nKhi ảnh có một dòng chi đã thanh toán rõ ngày và số tiền nhưng thiếu mục đích, gọi clarify_import với expenseDate (YYYY-MM-DD), expenseAmount (VND) của chính dòng đó. Hỏi riêng mục đích, nêu tên nơi nhận nếu rõ. Nếu dòng khác bị cắt, nói chưa tính dòng đó, không hỏi gộp. Tuyệt đối không dùng tổng, số dư, chênh lệch suy ra, khoản chờ, chuyển nội bộ hay trả nợ làm dòng chi. Nếu thiếu ngày, chỉ hỏi ngày. Nếu không đủ căn cứ, bỏ cả hai trường."
+	}
 	if importFile && len(images) > 0 {
 		prompt += "\nNếu số tiền trong lời nhắn có chữ số tách rời hoặc khác tổng ảnh và chưa rõ ý, gọi clarify_import nêu hai số và hỏi chọn số nào. Khi người dùng đã chỉ rõ muốn ghi một tổng theo lời họ, dùng record_transaction duy nhất theo ngày, số tiền và danh mục họ chọn, không ghi thêm dòng chi tiết. Không lấy số dư thay cho số chi."
 	}
@@ -2306,7 +2322,12 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		payload[key] = turns
 	}
 	if importFile {
-		f := map[string]any{"name": "clarify_import", "description": "Ask one concise question in the user language when a safe import is impossible.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"question": map[string]string{"type": "string"}}, "required": []string{"question"}, "additionalProperties": false}}
+		fields := map[string]any{"question": map[string]string{"type": "string"}}
+		if len(images) == 1 {
+			fields["expenseAmount"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 9000000000000000}
+			fields["expenseDate"] = map[string]string{"type": "string", "format": "date"}
+		}
+		f := map[string]any{"name": "clarify_import", "description": "Ask one concise question in the user language when a safe import is impossible.", "parameters": map[string]any{"type": "object", "properties": fields, "required": []string{"question"}, "additionalProperties": false}}
 		if chatMode {
 			f = map[string]any{"type": "function", "function": f}
 		} else {

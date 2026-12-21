@@ -29,6 +29,14 @@ func photoDateAnswer(turns []aiMessage) string {
 	return "ngày " + strings.TrimPrefix(q, "ngày ")
 }
 
+func matchesPhotoDay(raw string, parts []string) bool {
+	date, err := time.Parse(time.DateOnly, raw)
+	day, _ := strconv.Atoi(parts[1])
+	month, _ := strconv.Atoi(parts[2])
+	year, _ := strconv.Atoi(parts[3])
+	return err == nil && date.Day() == day && (parts[2] == "" || int(date.Month()) == month) && (parts[3] == "" || date.Year() == year)
+}
+
 // Called after statement validation has checked dates, amounts and batch size.
 func photoImportProblem(last string, call *aiCall, d finance.Data) string {
 	type entry struct {
@@ -48,12 +56,8 @@ func photoImportProblem(last string, call *aiCall, d finance.Data) string {
 	}
 	dates := photoDay.FindAllStringSubmatch(last, 2)
 	if len(dates) == 1 {
-		day, _ := strconv.Atoi(dates[0][1])
-		month, _ := strconv.Atoi(dates[0][2])
-		year, _ := strconv.Atoi(dates[0][3])
 		for _, row := range rows {
-			date, _ := time.Parse(time.DateOnly, row.Date)
-			if date.Day() != day || dates[0][2] != "" && int(date.Month()) != month || dates[0][3] != "" && date.Year() != year {
+			if !matchesPhotoDay(row.Date, dates[0]) {
 				return "Chưa ghi sổ. Ngày nhận diện không khớp với lời nhắn. Bạn muốn ghi vào ngày nào (ngày/tháng/năm)?"
 			}
 		}

@@ -1044,6 +1044,42 @@ func TestChatMCPConfirm(t *testing.T) {
 	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
 		t.Fatal(err)
 	}
+	originalClient := a.aiClient
+	mockPhoto := func(name, args string) {
+		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			reply := fmt.Sprintf(`{"status":"completed","output":[{"type":"function_call","name":"%s","arguments":%q}]}`, name, args)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+		})}
+	}
+	var upload map[string]any
+	json.Unmarshal([]byte(photoBody), &upload)
+	upload["messages"] = []aiMessage{{Role: "user", Content: "[Ảnh] Ghi sổ giao dịch trong ảnh."}}
+	upload["conversationId"] = ""
+	dataPhoto, _ := json.Marshal(upload)
+	mockPhoto("clarify_import", `{"question":"Bạn chi cho việc gì?","expenseDate":"2099-12-20","expenseAmount":123000}`)
+	if reply := post("chat", string(dataPhoto), 200); bytes.Contains(reply, []byte("photo_draft")) {
+		t.Fatal(string(reply))
+	}
+	mockPhoto("clarify_import", `{"question":"Bạn chi cho việc gì?","expenseDate":"2026-12-20","expenseAmount":123000}`)
+	var draft struct {
+		Report         financeCard
+		ConversationID string
+		Proposal       aiProposal
+	}
+	replyPhoto := post("chat", string(dataPhoto), 200)
+	if json.Unmarshal(replyPhoto, &draft) != nil || draft.Report.Type != "photo_draft" || draft.Report.Amount == nil || *draft.Report.Amount != 123000 || draft.ConversationID == "" || draft.Proposal.Action != nil {
+		t.Fatal(string(replyPhoto))
+	}
+	mockPhoto("photo_record_transaction", `{"type":"expense","category":"Ăn uống > Ăn tối"}`)
+	replyPhoto = post("chat", fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"owner":"%s","revision":%d,"conversationId":"%s","messages":[{"role":"user","content":"tiền ăn tối"}],"pendingPhoto":{"amount":123000,"date":"2026-12-20","outgoing":true}}`, owner.ID, rev, draft.ConversationID), 200)
+	var follow struct {
+		ResolvedPending string
+		Proposal        aiProposal
+	}
+	if json.Unmarshal(replyPhoto, &follow) != nil || follow.ResolvedPending != "photo" || follow.Proposal.Action == nil || follow.Proposal.Action.Args["date"] != "2026-12-20" || fmt.Sprint(follow.Proposal.Action.Args["amount"]) != "123000" {
+		t.Fatal(string(replyPhoto))
+	}
+	a.aiClient = originalClient
 	day = time.Now().In(spendZone).Format("02/01")
 	command := func(revision int64) string {
 		return fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"noModel":true,"owner":"%s","revision":%d,"messages":[{"role":"user","content":"Ghi chi %s: Ăn tối 163k; Đồ uống 16k"}]}`, owner.ID, revision, day)

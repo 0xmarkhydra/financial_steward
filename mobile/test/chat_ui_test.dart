@@ -1232,10 +1232,15 @@ void main() {
       home.reportCards[home.chat.length - 1] = {
         'type': 'spending_limit', 'date': '2026-12-21', 'title': 'Tổng chi',
         'status': 'Hôm nay', 'amount': 670000,
-        'detail': 'FE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
+        'from': '2026-12-21',
+        'rows': [{'label': 'Ngân hàng > Phí đáo thẻ', 'amount': 670000}],
+        'dueToday': [{'label': 'FE Credit', 'amount': 1900000}],
+        'detail': 'Dự kiến trả hôm nay (chưa tính vào chi):\nFE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
       };
     });
     await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Phí đáo thẻ')).dy, lessThan(t.getTopLeft(find.text('FE Credit')).dy));
+    expect(find.text('Bạn đã thanh toán khoản này chưa?'), findsOneWidget);
     for (final label in ['Đã trả', 'Chưa trả', 'Trả một phần', 'Không nhớ', 'Khác']) {
       expect(find.text(label), findsOneWidget);
     }

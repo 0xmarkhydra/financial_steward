@@ -23,11 +23,36 @@ extension ReceiptConversation on Home {
     ]);
   }
 
+  Widget spendingLine(J item, {bool pending = false}) {
+    final label = item['label'].toString();
+    final path = label.split(' > ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        if (pending)
+          Icon(Icons.schedule_rounded, color: muted, size: 24)
+        else
+          categoryBadge(label, size: 28, tint: design.accent),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(path.last, style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600)),
+          if (path.length > 1) Text(path.first, style: TextStyle(color: muted, fontSize: 12)),
+        ])),
+        const SizedBox(width: 6),
+        Flexible(child: fit(cash(numOf(item['amount'])), 14, pending ? muted : ink)),
+      ]),
+    );
+  }
+
   Widget reportView(J report) {
     final amount = report['amount'] as num?;
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
+    final due = (report['dueToday'] as List?)?.whereType<J>().toList() ?? const <J>[];
+    final detail = (report['detail'] as String? ?? '').split('Dự kiến trả hôm nay (chưa tính vào chi):');
+    final splitDue = due.isNotEmpty && detail.length == 2;
+    final note = splitDue ? detail.first.trim() : report['detail'];
     final showBars =
         report['type'] == 'spending' && amount != null && amount > 0 && !hide;
     final more = numOf(report['more']);
@@ -69,7 +94,11 @@ extension ReceiptConversation on Home {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            if(drill && report['type']=='spending')
+            if (drill && report['type'] == 'spending_limit')
+              for (final row in rows) spendingLine(row)
+            else if (drill && report['type'] == 'spending' && rows.length == 1)
+              tap(spendingLine(rows.first), () => openSpending(report, rows.first['label']))
+            else if(drill && report['type']=='spending')
               for(final (i,item) in rows.indexed)
                 categoryBar(item['label'],numOf(item['amount']),numOf(amount),i,
                     ()=>openSpending(report,item['label']))
@@ -115,11 +144,11 @@ extension ReceiptConversation on Home {
                   ),
                 ),
             ],
-            if (report['detail'] is String && report['detail'].isNotEmpty)
+            if ((hide && splitDue) || (note is String && note.isNotEmpty))
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  hide ? 'Đang ẩn chi tiết tài chính' : report['detail'],
+                  hide ? 'Đang ẩn chi tiết tài chính' : note,
                   style: TextStyle(color: muted, fontSize: 13, height: 1.4),
                 ),
               ),
@@ -132,6 +161,16 @@ extension ReceiptConversation on Home {
               TextButton(onPressed: busy || aiBusy ? null : savingsGoals, child: const Text('Xem mục tiêu')),
             if(drill)
               TextButton(onPressed:()=>openSpending(report),child:const Text('Xem toàn bộ theo ngày')),
+            if (splitDue && !hide) ...[
+              Divider(color: line, height: 20),
+              Text('Dự kiến hôm nay · Chưa tính vào chi', style: TextStyle(color: muted, fontSize: 13)),
+              for (final item in due.skip(1)) spendingLine(item, pending: true),
+              for (final text in detail.last.split('\n'))
+                if (text.startsWith('Còn ')) Text(text, style: TextStyle(color: muted)),
+              spendingLine(due.first, pending: true),
+              Text('Bạn đã thanh toán khoản này chưa?',
+                style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w600)),
+            ],
             if (more > 0 && !drill)
               Padding(
                 padding: const EdgeInsets.only(top: 10),

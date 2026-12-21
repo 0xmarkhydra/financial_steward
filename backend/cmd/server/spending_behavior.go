@@ -1790,7 +1790,7 @@ const livingReferenceTitle = "Sinh hoạt thiết yếu tham khảo"
 
 var acceptReference = regexp.MustCompile(`^(?:(?:cứ |thử )?(?:lấy|dùng|chọn|tính theo) (?:mức|số) (?:đó|này|đấy|gợi ý|tham khảo)(?: đi| nhé)?|đồng ý|ok|được|ừ)$`)
 
-var planAdjustment = regexp.MustCompile(`^(?:tính thử|thử|tính lại với|sửa trong bản tính) (thu nhập(?: dự kiến)?|sinh hoạt(?: thiết yếu)?|dự phòng) (?:là |thành |còn )?(.+)$`)
+var planAdjustment = regexp.MustCompile(`^(?:tính thử|thử|tính lại với|sửa trong bản tính|nhầm,?) (thu nhập(?: dự kiến)?|sinh hoạt(?: thiết yếu)?|dự phòng|hóa đơn chưa ghi|khoản chưa ghi|tiền còn phải trả chưa ghi) (?:là |thành |còn )?(.+)$`)
 
 var reservePercent = regexp.MustCompile(`^(?:dự phòng |để riêng )?(100|[1-9]?[0-9]) ?%(?: thu nhập)?$`)
 
@@ -1817,23 +1817,6 @@ func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 			break
 		}
 		key := messages[i-1].Content
-		if strings.HasSuffix(key, planUnlisted) || strings.HasSuffix(key, planPending) {
-			if _, answered := answers[planUnlisted]; !answered {
-				switch q {
-				case "không có", "không", "không còn":
-					answers[planUnlisted] = 0
-				case "chưa rõ", "chưa biết":
-					answers[planUnlisted] = -1
-				default:
-					n, ok := chatVND(q, true)
-					if !ok {
-						return nil, nil
-					}
-					answers[planUnlisted] = n
-				}
-			}
-			continue
-		}
 		if strings.HasSuffix(key, installmentPrompt) && (q == "chưa trả" || q == "chưa" || q == "chưa thanh toán") {
 			prompts = append(prompts, key)
 			continue
@@ -1853,7 +1836,10 @@ func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 				key = planLiving
 			}
 		}
-		if edit := planAdjustment.FindStringSubmatch(q); edit != nil && (strings.HasPrefix(key, "Ngân sách linh hoạt cả tháng:") || key == planIncome || key == planLiving || key == planReserve) {
+		if strings.HasSuffix(key, planUnlisted) || strings.HasSuffix(key, planPending) {
+			key = planUnlisted
+		}
+		if edit := planAdjustment.FindStringSubmatch(q); edit != nil && (strings.HasPrefix(key, "Ngân sách linh hoạt cả tháng:") || key == planUnlisted || key == planIncome || key == planLiving || key == planReserve) {
 			switch edit[1] {
 			case "thu nhập", "thu nhập dự kiến":
 				key = planIncome
@@ -1861,8 +1847,27 @@ func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 				key = planLiving
 			case "dự phòng":
 				key = planReserve
+			case "hóa đơn chưa ghi", "khoản chưa ghi", "tiền còn phải trả chưa ghi":
+				key = planUnlisted
 			}
 			q = edit[2]
+		}
+		if key == planUnlisted {
+			if _, answered := answers[planUnlisted]; !answered {
+				switch q {
+				case "không có", "không", "không còn":
+					answers[planUnlisted] = 0
+				case "chưa rõ", "chưa biết":
+					answers[planUnlisted] = -1
+				default:
+					n, ok := chatVND(q, true)
+					if !ok {
+						return nil, nil
+					}
+					answers[planUnlisted] = n
+				}
+			}
+			continue
 		}
 		// Walk newest first: a correction replaces the old amount or percentage.
 		if key == planReserve {

@@ -115,7 +115,7 @@ extension ReceiptConversation on Home {
                   ),
                 ),
             ],
-            if ((worth || report['type'] == 'spendable' || report['type'] == 'savings') && report['detail'] is String)
+            if (report['detail'] is String && report['detail'].isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(

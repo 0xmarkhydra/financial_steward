@@ -1086,3 +1086,20 @@ func TestGoalZeroBudgetAnswers(t *testing.T) {
 		t.Fatal(args)
 	}
 }
+
+func TestGoalPaydayAlreadyReserved(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.PlanConfigured = true
+	d.Preferences.MonthlyIncome = 20e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-31", Amount: 9e6}
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 8e6, DueDate: "2027-01-01"}}
+	d.CashPlans = []finance.CashPlan{
+		{ID: "rent", Title: "Nhà", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 2e6},
+		{ID: "salary", Title: "Lương", Direction: "in", Status: "planned", DueDate: "2027-01-10", Amount: 20e6},
+	}
+	c := monthlyGoalPlan(d, now, nil)
+	if !strings.Contains(c.Detail, "thiếu 1.000.000 ₫ trước ngày lương") {
+		t.Fatal(c)
+	}
+}

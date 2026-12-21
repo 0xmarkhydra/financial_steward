@@ -242,9 +242,10 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 				c.Detail += " Để góp ngay và giữ đủ các khoản dự trù, còn thiếu " + vnd(monthly-available) + "."
 			}
 		}
-		nextContribution := min(monthly, total-monthly)
+		initial := min(monthly, total)
+		nextContribution := min(monthly, total-initial)
 		if first != nil {
-			initial := min(*first, total)
+			initial = min(*first, total)
 			c.Rows = append(c.Rows, cardRow{"Thử góp tháng này", initial, "Không thay đổi mục tiêu"})
 			if cash != nil && initial > max(0, *cash) {
 				c.Detail += " Mức thử vượt tiền có thể dành ngay " + vnd(initial-max(0, *cash)) + "."
@@ -286,6 +287,26 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 				c.Detail += " Chưa thể kiểm tra khả năng góp tháng sau. " + ask
 			} else {
 				p := d.Preferences
+				var payday string
+				for _, plan := range d.CashPlans {
+					if plan.Direction == "in" && plan.Status == "planned" && strings.HasPrefix(plan.DueDate, start.Format("2006-01")) && salaryTitle.MatchString(spendKey(plan.Title)) && (payday == "" || plan.DueDate < payday) {
+						payday = plan.DueDate
+					}
+				}
+				if payday > start.Format(time.DateOnly) && initial <= *cash && args["trialIncome"] != float64(0) {
+					var bills float64
+					for _, row := range nextMonthPayments(d, now)["deadlines"].([]mcpDeadline) {
+						if row.Date < payday && outflowLabels[row.Kind] != "" {
+							bills += row.Amount
+						}
+					}
+					// EarlyDue is already set aside in cash. Keep it reserved even if payday comes first.
+					need := nextContribution + max(0, bills-room.EarlyDue)
+					c.Rows = append(c.Rows, cardRow{"Cần giữ thêm trước ngày lương", need, "Góp ngày 01 và khoản đến hạn trước " + payday[8:] + "/" + payday[5:7] + ", trừ hóa đơn đã dự trù. Chưa gồm sinh hoạt tháng sau."})
+					if gap := need - (*cash - initial); gap > 0 {
+						c.Detail += " Nếu chưa có khoản thu khác, sau lần góp này bạn còn thiếu " + vnd(gap) + " trước ngày lương dự kiến " + payday[8:] + "/" + payday[5:7] + ". Kiểm tra hạn mục tiêu trước khi đổi ngày góp."
+					}
+				}
 				required := nextContribution + dueNext + p.Essentials + p.Reserve
 				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
 				income, trial := args["trialIncome"].(float64)

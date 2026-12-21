@@ -4,6 +4,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPhotoImportProblem(t *testing.T) {
@@ -172,6 +173,23 @@ func TestPhotoGrossAndParts(t *testing.T) {
 		call := aiCall{Name: "photo_record_" + tc.name, Arguments: tc.args}
 		if resolvePending(&call, &p, nil, tc.text) != tc.ok {
 			t.Fatal(tc.text, call)
+		}
+	}
+}
+
+func TestDatedExpenseRecovery(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	parse := func(text string) (*aiCall, string) {
+		return datedExpenseCall(d, datedExpenses.FindStringSubmatch(normalizedQuestion(text)), now)
+	}
+	call, issue := parse("Ghi chi 20/12: Ăn tối 164k; Đồ uống 15k")
+	if issue != "" || call == nil || !strings.Contains(call.Arguments, "164000") || !strings.Contains(call.Arguments, "15000") || !strings.Contains(call.Arguments, "2026-12-20") {
+		t.Fatal(call, issue)
+	}
+	for _, q := range []string{"Ghi chi 31/11: Ăn tối 164k", "Ghi chi 22/12: Ăn tối 164k", "Ghi chi 20/12: Ăn tối 164k; Tổng 164k", "Ghi chi 20/12: Ăn tối 164 USD"} {
+		if call, _ := parse(q); call != nil {
+			t.Fatal(q)
 		}
 	}
 }

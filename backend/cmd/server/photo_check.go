@@ -196,3 +196,50 @@ func photoOverlap(old, proposed []finance.Transaction, text string) string {
 	}
 	return status + "\n\n" + strings.Join(lines, "\n\n") + "\n\nNếu trùng, bạn không cần ghi lại. Nếu tất cả đều là giao dịch khác, gửi lại với “" + prefix + ", ” ở đầu nhé."
 }
+
+// Only explicit, user-typed itemizations. Never turn assistant prose or an OCR total into a write.
+var datedExpenses = regexp.MustCompile(`^ghi chi ([0-9]{1,2}/[0-9]{1,2}): (.+)$`)
+var datedItem = regexp.MustCompile(`^([\p{L}\p{M} />-]+) ([0-9]+(?:[.,][0-9]{3})* *(?:k|nghìn|ngàn|tr|triệu|đồng|đ|₫|vnd))$`)
+var retrySave = regexp.MustCompile(`^(?:thì |vậy )?(?:lưu|ghi sổ)(?: lại)?(?: đi| nhé| nha)?$`)
+
+func datedExpenseCall(d finance.Data, m []string, now time.Time) (*aiCall, string) {
+	now = now.In(spendZone)
+	date, err := time.Parse("2/1/2006", m[1]+"/"+strconv.Itoa(now.Year()))
+	day := date.Format(time.DateOnly)
+	if err != nil || day > now.Format(time.DateOnly) {
+		return nil, "Ngày này không hợp lệ hoặc chưa đến trong năm nay. Bạn kiểm tra lại ngày chi nhé."
+	}
+	parts := strings.Split(m[2], ";")
+	if len(parts) > 12 {
+		return nil, "Bạn chia thành tối đa 12 khoản mỗi lần nhé. Chưa ghi sổ."
+	}
+	catalog := chatCatalog(d)
+	seen, _ := cashCandidatesWithShares(d, true)
+	var items []map[string]any
+	for _, part := range parts {
+		match := datedItem.FindStringSubmatch(strings.TrimSpace(part))
+		if match == nil {
+			return nil, "Chưa ghi sổ. Nhắn từng danh mục và số tiền, cách nhau bằng dấu chấm phẩy, không kèm dòng tổng nhé."
+		}
+		amount, ok := chatVND(match[2], false)
+		if !ok || amount <= 0 {
+			return nil, "Chưa ghi sổ. Bạn kiểm tra lại số tiền từng khoản nhé."
+		}
+		if seen[movement{day, -int64(amount)}] > 0 {
+			return nil, "Sổ có khoản chi " + vnd(amount) + " cùng ngày " + m[1] + ". Cú chưa ghi thêm khoản nào để tránh trùng."
+		}
+		row := map[string]any{"category": match[1], "amount": amount, "date": day, "type": "expense"}
+		if issue := resolveChatCategory(catalog, row, "expense"); issue != "" {
+			return nil, "Chưa ghi sổ. " + issue
+		}
+		items = append(items, row)
+	}
+	name := "record_transactions"
+	args := map[string]any{"items": items}
+	if len(items) == 1 {
+		name = "record_transaction"
+		args = items[0]
+	}
+	raw, _ := json.Marshal(args)
+	return &aiCall{Name: name, Arguments: string(raw)}, ""
+}

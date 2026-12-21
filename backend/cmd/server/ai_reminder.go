@@ -841,6 +841,25 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
 	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	var datedCall *aiCall
+	if extended && standalone && input.Photo == nil && input.CheckIn == "" && !strings.ContainsAny(last, "?？") {
+		if m := datedExpenses.FindStringSubmatch(question); m != nil {
+			if !loadBook() {
+				return
+			}
+			if input.Revision == nil || *input.Revision != revision {
+				finish(aiProposal{Message: "Sổ đã thay đổi. Bạn tải lại trước khi ghi nhé."}, false)
+				return
+			}
+			var issue string
+			datedCall, issue = datedExpenseCall(d, m, sentAt)
+			if issue != "" {
+				finish(aiProposal{Message: issue}, false)
+				return
+			}
+			direct = true
+		}
+	}
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if input.Photo == nil {
@@ -875,7 +894,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
-		if summary != "" {
+		if datedCall != nil {
+			proposal.call = datedCall
+		} else if summary != "" {
 			proposal.call.Name = "get_financial_summary"
 		} else if monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
@@ -1050,6 +1071,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		if !allowed {
+			if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && len(input.Messages) >= 3 && !strings.ContainsAny(last, "?？") && retrySave.MatchString(question) && input.Messages[len(input.Messages)-2].Content == unconfirmedChat {
+				finish(aiProposal{Message: "Cú chưa xác minh được đề xuất cũ. Để tránh ghi trùng, hãy kiểm tra sổ rồi nhắn: Ghi chi ngày/tháng: danh mục số tiền; danh mục số tiền. Ví dụ: Ghi chi 1/1: Ăn sáng 30k; Đồ uống 15k. Không cần cộng tổng."}, false)
+				return
+			}
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(reset).Seconds())+1)))
 			fail(w, 429, "Có thể dùng AI lại lúc "+reset.In(time.FixedZone("ICT", 7*3600)).Format("15:04 ngày 02/01")+".")
 			return

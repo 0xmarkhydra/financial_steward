@@ -1049,6 +1049,25 @@ func TestChatMCPConfirm(t *testing.T) {
 	if err := db.QueryRow(`SELECT sum((tx->>'amount')::int), count(*) FROM financial_states, jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND tx->>'date'='2026-12-20' AND tx->>'amount' IN ('164000','15000')`, owner.ID).Scan(&total, &entries); err != nil || total != 179000 || entries != 2 {
 		t.Fatal(total, entries, err)
 	}
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&rev); err != nil {
+		t.Fatal(err)
+	}
+	day = time.Now().In(spendZone).Format("02/01")
+	command := func(revision int64) string {
+		return fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"noModel":true,"owner":"%s","revision":%d,"messages":[{"role":"user","content":"Ghi chi %s: Ăn tối 163k; Đồ uống 16k"}]}`, owner.ID, revision, day)
+	}
+	got.Proposal = aiProposal{}
+	resp = post("chat", command(rev), 200)
+	if json.Unmarshal(resp, &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Name != "record_transactions" {
+		t.Fatalf("missing dated batch: %s", resp)
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	if retry := post("chat", command(rev+1), 200); !bytes.Contains(retry, []byte("tránh trùng")) {
+		t.Fatal(string(retry))
+	}
+
 }
 
 func TestEntryScopes(t *testing.T) {

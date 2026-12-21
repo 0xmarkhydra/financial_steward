@@ -1826,7 +1826,7 @@ void main() {
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
   });
-  testWidgets('không gửi yêu cầu AI thứ hai khi yêu cầu trước đang chờ', (t) async {
+  testWidgets('xếp tin khi Cú đang nghĩ, gửi nối tiếp và giữ nháp', (t) async {
     final response = Completer<http.Response>();
     var requests = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) {
@@ -1850,8 +1850,15 @@ void main() {
     await t.pump(const Duration(milliseconds: 250));
     expect(find.text('Gửi một lần'), findsNothing);
     expect(requests, 1);
-    response.complete(http.Response('{}', 503));
+    expect(home.queuedMessages, ['Nhắc tôi việc khác']);
+    expect(home.message.text, isEmpty);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'đang viết');
+    response.complete(http.Response('{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}', 200));
     await t.pumpAndSettle();
+    expect(requests, 2);
+    expect(home.queuedMessages, isEmpty);
+    expect(home.message.text, 'đang viết');
+    expect(home.chat, ['Bạn · Nhắc tôi trả tiền', 'OK', 'Bạn · Nhắc tôi việc khác', 'OK']);
   });
   testWidgets('hi, chào bạn, 5-1 gửi thẳng tới AI, giữ ngữ cảnh', (t) async {
     final requests = <List>[];

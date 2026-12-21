@@ -111,6 +111,35 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false;
+  final queuedMessages = <String>[];
+  bool queuePaused = false;
+
+  bool get canQueueText => chatFiles.isEmpty && entryPhoto == null &&
+      entryDay == null && entryScope == null && !showPendingPhotos &&
+      !loadingFile && !deviceLocked && !obscured && !viewingHistory;
+
+  void submitText(String text) {
+    if (!aiBusy) return ask(text);
+    if (!canQueueText || text.trim().isEmpty) return;
+    if (text.trim().runes.length > 5000) {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.')));
+      return;
+    }
+    update(() {
+      if (queuedMessages.isEmpty) queuePaused = false;
+      queuedMessages.add(text.trim());
+      message.clear();
+    });
+    composerFocus.requestFocus();
+  }
+
+  void sendNextText() {
+    if (mounted && active && !aiBusy && !busy && canQueueText &&
+        queuedMessages.isNotEmpty && aiGeneration == b.sessionGeneration) {
+      queuePaused = false;
+      ask(queuedMessages.first, queued: true);
+    }
+  }
   Completer<bool>? decision;
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
   final reportCards = <int, J>{};
@@ -238,6 +267,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     followChat.value = true;
     stopVoice();
     aiEpoch++;
+    queuedMessages.clear();
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     clearChatCards();
@@ -3331,6 +3361,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
+          if (queuedMessages.isNotEmpty)
+            SizedBox(
+              height: 46,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: queuedMessages.length,
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: InputChip(
+                    avatar: Icon(aiBusy ? Icons.schedule_rounded : Icons.send_rounded, size: 16),
+                    label: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
+                      child: Text(queuedMessages[i], maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    onPressed: !aiBusy && i == 0 ? sendNextText : null,
+                    onDeleted: () => update(() => queuedMessages.removeAt(i)),
+                  ),
+                ),
+              ),
+            ),
           fileStrip(compact),
           if (entryScope case final scope?)
             InputChip(
@@ -3477,7 +3527,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       keyboardType: TextInputType.multiline,
                       textInputAction: TextInputAction.send,
                       onEditingComplete: () {},
-                      onSubmitted: ask,
+                      onSubmitted: submitText,
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
                         hintText:
@@ -3526,7 +3576,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           tooltip: photosOnly && value.text.trim().isEmpty
                               ? tr('Ghi sổ từ ảnh', 'Record from photo', '从图片记账', 'Записать по фото')
                               : tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
-                          onPressed: aiBusy || loadingFile ? null : () => ask(value.text),
+                          onPressed: loadingFile || (aiBusy && (!canQueueText || value.text.trim().isEmpty)) ? null : () => submitText(value.text),
                           style: IconButton.styleFrom(
                             minimumSize: const Size.square(48),
                             backgroundColor: const Color(0xff673ee3),
@@ -4219,7 +4269,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return current() ? provider : null;
   }
 
-  void ask(String raw, {bool voice = false, String? bankEmail}) async {
+  void ask(String raw, {bool queued = false, bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
@@ -4234,7 +4284,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final scope = entryScope;
-    final typed = voice || raw == message.text;
+    final typed = !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
     final numbered = typed && file == null && pendingPhotos.isNotEmpty
         ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
@@ -4482,10 +4532,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
             : <Uint8List>[];
         var awaitingPhotos = false;
+        var answered = false;
+        var dequeued = false;
         try {
           final provider = await aiSharing();
           if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
+          if (queued) {
+            if (queuedMessages.firstOrNull != raw || !canQueueText) return;
+            queuedMessages.removeAt(0);
+            dequeued = true;
+          }
           consume();
           update(() {
             activeTools.clear();
@@ -4599,6 +4656,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             awaitingPhotos = false;
             fileMessages.clear();
           }
+          answered = true;
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
           } else if (result['conversationId'] is String) {
@@ -4788,9 +4846,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
           }
         } catch (e) {
+          answered = false;
           if (mounted &&
               b.isReminderSession(generation, owner) &&
               epoch == aiEpoch) {
+            if (dequeued) queuedMessages.insert(0, raw);
             if (e is SessionApiError && e.status == 401) {
               Object cause = e;
               try {
@@ -4869,7 +4929,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           partial.dispose();
           if (mounted && epoch == aiEpoch) {
             checkChatDay();
-            if (scanAfterChat) unawaited(scanPhotos());
+            if (!answered && queuedMessages.isNotEmpty) queuePaused = true;
+            if (answered && !queuePaused) sendNextText();
+            if (!aiBusy && scanAfterChat) unawaited(scanPhotos());
           }
         }
         return;

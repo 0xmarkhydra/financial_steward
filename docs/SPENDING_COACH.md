@@ -166,3 +166,7 @@ Sau câu hỏi mất việc, “Nếu từ tháng sau mình kiếm thêm 3 tri�
 ### Khoản chi cao khác thường
 
 Biên nhận từ chat, MCP và lô ảnh có thể nhắc kiểm tra một khoản vừa ghi hôm nay (giờ Việt Nam). So sánh giá trị từng lần mua trước hoàn tiền trong 90 ngày trước hôm nay, cùng tài khoản và toàn bộ nhánh danh mục đã chuẩn hóa. Cần ít nhất 5 ngày có mua; số tiền mới phải từ 3 lần trung vị và lớn hơn phân vị 90. Nếu có nhiều khoản, chọn khoản chênh nhiều nhất so với trung vị. Không tính thu, hoàn tiền hay chuyển nội bộ. Không gửi thông báo nền, không chặn lưu, không kết luận gian lận. Kiểm tra bằng ca unusualReads trên API và TestMCPPostgresIntegration trên PostgreSQL.
+
+### Hoàn tiền khác tháng
+
+Chi ròng và hạn mức danh mục trừ tiền hoàn theo ngày nhận. Khi lập kế hoạch sinh hoạt, chỉ trừ hoàn cho món mua trong tháng tính tới hôm nay. Ví dụ mua thuốc tháng này 2 triệu, hoàn 500 nghìn và nhận lại 2 triệu cho đơn tháng trước: chi ròng âm 500 nghìn, nhưng đã dùng 1,5 triệu trong kế hoạch thiết yếu 3 triệu. Giữ lại 1,5 triệu cho phần còn lại. Tương tự, hoàn đơn cũ không xóa chi linh hoạt mới. Kiểm tra: essentialRefundReads và refundFallbackReads.

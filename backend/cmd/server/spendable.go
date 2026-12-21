@@ -41,20 +41,21 @@ type cashRoom struct {
 	GoalPlan              float64      `json:"savingsNeededThroughMonthEnd"`
 	overdueGoals, undated int
 
-	Gap        *scheduleGap `json:"scheduledCashGap,omitempty"`
-	Carry      float64      `json:"priorUnpaidCashPlans"`
-	Saved      float64      `json:"allocatedSavings"`
-	Cash       *float64     `json:"cashBalanceRecorded"`
-	Due        float64      `json:"unpaidThroughMonthEnd"`
-	Overdue    float64      `json:"overdueIncluded"`
-	Incoming   float64      `json:"expectedIncomeRemaining"`
-	Essentials float64      `json:"essentialRemainingOutsideSchedule"`
-	Reserve    float64      `json:"reserve"`
-	Left       *float64     `json:"afterKnownCommitments"`
-	Spendable  *float64     `json:"spendableNow"`
-	Forecast   *float64     `json:"monthEndBySchedule"`
-	Incomplete bool         `json:"incompleteObligations"`
-	question   string
+	Gap           *scheduleGap `json:"scheduledCashGap,omitempty"`
+	Carry         float64      `json:"priorUnpaidCashPlans"`
+	Saved         float64      `json:"allocatedSavings"`
+	Cash          *float64     `json:"cashBalanceRecorded"`
+	Due           float64      `json:"unpaidThroughMonthEnd"`
+	Overdue       float64      `json:"overdueIncluded"`
+	Incoming      float64      `json:"expectedIncomeRemaining"`
+	EssentialUsed float64      `json:"essentialPurchasesKeptThisMonth"`
+	Essentials    float64      `json:"essentialRemainingOutsideSchedule"`
+	Reserve       float64      `json:"reserve"`
+	Left          *float64     `json:"afterKnownCommitments"`
+	Spendable     *float64     `json:"spendableNow"`
+	Forecast      *float64     `json:"monthEndBySchedule"`
+	Incomplete    bool         `json:"incompleteObligations"`
+	question      string
 }
 
 func checkPaymentMarkers(rows []mcpDeadline) string {
@@ -243,13 +244,14 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 		}
 	}
 	r.applySchedule(d, today, paymentSchedule(d, now, true))
-	var net float64
+	// A refund for a prior month changes cash, not this month's living needs.
+	refunds := refundsThrough(d.Transactions, today)
 	for _, t := range d.Transactions {
-		if t.Need == "essential" && t.Date >= first && t.Date <= today {
-			net += t.Spending()
+		if t.Need == "essential" && t.Spending() > 0 && t.Date >= first && t.Date <= today {
+			r.EssentialUsed += t.Amount - refunds[t.ID]
 		}
 	}
-	r.Essentials = max(0, d.Preferences.Essentials-max(0, net))
+	r.Essentials = max(0, d.Preferences.Essentials-r.EssentialUsed)
 	if r.Cash != nil {
 		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved - r.EarlyDue
 		forecast := *r.Cash - r.Due + r.Incoming

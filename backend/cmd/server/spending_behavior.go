@@ -747,6 +747,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	tagged := 0
 	essentialSpent := 0.0
 	flexibleSpent := 0.0
+	flexibleUsed := 0.0
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
 	keptThisMonth := make(map[string]float64)
@@ -799,7 +800,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				flexibleSpent += t.Spending() // conservative for unclassified purchases
 				currentSum[labels[t.Category]] += t.Spending()
 				if t.RefundOf == "" {
-					keptThisMonth[labels[t.Category]] += t.Amount - refunds[t.ID]
+					kept := t.Amount - refunds[t.ID]
+					keptThisMonth[labels[t.Category]] += kept
+					flexibleUsed += kept
 				}
 			}
 			if t.Trigger == "impulse" || t.Trigger == "promotion" || t.Trigger == "emotion" {
@@ -840,8 +843,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	phuongDue := monthlyPhuongCommitment(d, now)
 	available := math.Max(0, income-reserve-minimumDebt-phuongDue)
 	flexibleCap := math.Max(0, available-essentials)
-	excessEssentials := math.Max(0, essentialSpent-essentials)
-	remaining := math.Max(0, flexibleCap-max(0, flexibleSpent)-excessEssentials)
+	room := spendingRoom(d, now)
+	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
+	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
 	lastDay := first.AddDate(0, 1, -1).Day()
 	daysLeft := lastDay - now.Day() + 1
 	if daysLeft < 1 {
@@ -853,7 +857,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		remaining = 0
 		dayLimit = 0
 	}
-	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
 	var bills float64
 	end := first.AddDate(0, 1, -1).Format(time.DateOnly)
@@ -1055,7 +1058,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,
 		"estimatedFlexibleDailyLimit": dayLimit, "daysLeft": daysLeft,
-		"essentialSpentRecorded": essentialSpent, "flexibleOrUnclassifiedSpent": flexibleSpent,
+		"flexiblePurchasesKeptThisMonth": flexibleUsed,
+		"essentialSpentRecorded":         essentialSpent, "flexibleOrUnclassifiedSpent": flexibleSpent,
 		"impulsiveOrEmotionDrivenSpent": impulseSpent, "labeledTransactions": tagged,
 		"expenseTransactions": expenses, "completeMonthsWithHistory": len(historyCount),
 		"categorySuggestions": top, "suggestionSource": source,

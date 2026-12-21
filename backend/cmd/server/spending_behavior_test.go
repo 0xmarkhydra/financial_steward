@@ -8,6 +8,29 @@ import (
 	"time"
 )
 
+func TestPriorRefundDoesNotResetLivingPlan(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Essentials = 3e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 12e6}
+	d.Transactions = []finance.Transaction{
+		{ID: "old", Date: "2026-11-02", Type: "expense", Amount: 2e6, Need: "essential"},
+		{ID: "new", Date: "2026-12-03", Type: "expense", Amount: 2e6, Need: "essential"},
+		{RefundOf: "old", Date: "2026-12-04", Type: "income", Amount: 2e6, Need: "essential"},
+		{RefundOf: "new", Date: "2026-12-04", Type: "income", Amount: 5e5, Need: "essential"},
+	}
+	now := time.Date(2026, 12, 5, 0, 0, 0, 0, spendZone)
+	room := spendingRoom(d, now)
+	if room.Essentials != 1.5e6 || *room.Cash != 12.5e6 || *room.Spendable != 11e6 {
+		t.Fatal(room)
+	}
+	d.Transactions[1].Amount = 5e6
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	if r["essentialSpentRecorded"] != 2.5e6 || r["estimatedFlexibleRemaining"] != 5.5e6 {
+		t.Fatal(r)
+	}
+}
+
 func TestSpendingBehaviorAggregates(t *testing.T) {
 	d := finance.Empty()
 	d.Preferences.MonthlyIncome = 20000000
@@ -543,7 +566,7 @@ func TestRefundHistoryByPurchaseDate(t *testing.T) {
 	}
 	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
 	raw, _ := json.Marshal(r["categorySuggestions"])
-	if r["expenseTransactions"] != 1 || r["flexibleOrUnclassifiedSpent"] != -460000.0 || !strings.Contains(string(raw), `"suggestedMonthlyLimit":80000`) {
+	if r["expenseTransactions"] != 1 || r["flexibleOrUnclassifiedSpent"] != -460000.0 || r["estimatedFlexibleRemaining"] != 11940000.0 || !strings.Contains(string(raw), `"suggestedMonthlyLimit":80000`) {
 		t.Fatal(r)
 	}
 }

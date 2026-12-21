@@ -1376,7 +1376,26 @@ func TestFundCapacity(t *testing.T) {
 	d.CashPlans = []finance.CashPlan{{Direction: "out", Amount: 1e6, DueDate: "2027-01-10", Status: "planned"}}
 	args := map[string]any{"emergencyMonths": 1.0, "emergencySaved": 1e6, "contributionMonths": 2.0}
 	r, ok := emergencyTool(d, now, args)
-	if !ok || r.report == nil || len(r.report.Rows) != 5 || r.report.Rows[4].Amount != 11e5 || !strings.Contains(r.Message, "thiếu nhiều nhất khi góp 1.100.000 ₫ vào tháng 01/2027") {
+	if !ok || r.report == nil || len(r.report.Rows) != 7 || r.report.Rows[5].Amount != 9e5 || r.report.Rows[6].Amount != 31e5 || r.report.Rows[4].Amount != 11e5 || !strings.Contains(r.Message, "thiếu nhiều nhất khi góp 1.100.000 ₫ vào tháng 01/2027") {
 		t.Fatal(r.Message)
+	}
+}
+
+func TestFundRedistribution(t *testing.T) {
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, spendZone)
+	for _, tc := range []struct {
+		limits []float64
+		want   string
+	}{
+		{[]float64{4, 1, 7}, "01/2027: 4 ₫/tháng; 02/2027: 1 ₫/tháng; 03/2027: 5 ₫/tháng"},
+		{[]float64{9, 0, 5, 5}, "03/2027–04/2027: 3 ₫/tháng"},
+		{[]float64{3, 4}, "vẫn thiếu 3 ₫"},
+		{[]float64{15, -2}, "02/2027 vẫn thiếu 2 ₫ dù tạm dừng góp"},
+	} {
+		c := financeCard{}
+		got := redistributeFund(&c, first, tc.limits, 10)
+		if !strings.Contains(got, tc.want) || strings.Contains(tc.want, "thiếu") && len(c.Rows) > 0 {
+			t.Fatal(got, c)
+		}
 	}
 }

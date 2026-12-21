@@ -636,6 +636,7 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
 	room.allocateGoals(d, today, goals[:horizon+1])
 	left := c.Rows[1].Amount
 	worst := math.Inf(1)
+	capacity := make([]float64, horizon)
 	var when string
 	for i := 1; i <= horizon; i++ {
 		start := first.AddDate(0, i, 0)
@@ -646,7 +647,8 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
 		}
 		pay := min(left, c.Rows[2].Amount)
 		left -= pay
-		free := income - max(d.Preferences.Essentials, c.Rows[3].Amount) - d.Preferences.Reserve - due - goals[i] - pay
+		capacity[i-1] = income - max(d.Preferences.Essentials, c.Rows[3].Amount) - d.Preferences.Reserve - due - goals[i]
+		free := capacity[i-1] - pay
 		if free < worst {
 			worst = free
 			when = start.Format("01/2006")
@@ -662,9 +664,53 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
 		add("Khi góp, dùng mức sinh hoạt đã khai cao hơn: " + vnd(d.Preferences.Essentials) + "/tháng.")
 	}
 	if worst < 0 {
-		add("Cân nhắc kéo dài thời gian góp hoặc giảm phần góp tháng đó.")
+		if months > horizon {
+			add("Mới xét 12 tháng đầu. Cần giảm phần góp tháng thiếu trước khi lập lịch dài hơn.")
+		} else {
+			add(redistributeFund(c, first, capacity, c.Rows[1].Amount))
+		}
 	}
 	add("Đã giữ dự phòng và phần góp mục tiêu có hạn từ hôm nay. Chưa tính chi linh hoạt, mục tiêu quá hạn hoặc chưa có hạn.")
+}
+
+// Cap tight months first, then split the remainder evenly across the others.
+func redistributeFund(c *financeCard, first time.Time, capacity []float64, gap float64) string {
+	order := make([]int, len(capacity))
+	for i, limit := range capacity {
+		if limit < 0 {
+			return fmt.Sprintf("Tháng %s vẫn thiếu %s dù tạm dừng góp. Ưu tiên cân đối khoản bắt buộc trước.", first.AddDate(0, i+1, 0).Format("01/2006"), vnd(-limit))
+		}
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return capacity[order[i]] < capacity[order[j]] })
+	for len(order) > 0 && capacity[order[0]] < math.Ceil(gap/float64(len(order))) {
+		gap -= capacity[order[0]]
+		order = order[1:]
+	}
+	// Round earlier installments up, leaving the smaller remainder for later.
+	slices.Sort(order)
+	for k, i := range order {
+		capacity[i] = math.Ceil(gap / float64(len(order)-k))
+		gap -= capacity[i]
+	}
+	if gap > 0 {
+		return "Dù dành hết phần còn lại từng tháng vẫn thiếu " + vnd(gap) + ". Cần kéo dài thời gian góp hoặc tăng thu nhập."
+	}
+	var parts []string
+	for i := 0; i < len(capacity); {
+		end := i + 1
+		for end < len(capacity) && capacity[end] == capacity[i] {
+			end++
+		}
+		period := first.AddDate(0, i+1, 0).Format("01/2006")
+		if end > i+1 {
+			period += "–" + first.AddDate(0, end, 0).Format("01/2006")
+		}
+		c.Rows = append(c.Rows, cardRow{"Góp " + period, capacity[i], "Mỗi tháng, thay cho góp đều"})
+		parts = append(parts, period+": "+vnd(capacity[i])+"/tháng")
+		i = end
+	}
+	return "Thay vì góp đều, có thể chia như sau: " + strings.Join(parts, "; ") + "."
 }
 
 func emergencyFund(d finance.Data, now time.Time, months int, living *float64) aiProposal {

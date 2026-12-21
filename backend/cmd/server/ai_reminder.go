@@ -769,10 +769,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
 	var fundLiving, fundIncome *float64
-	var fundMinimums map[string]float64
+	var fundMinimums, monthAnswers map[string]float64
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+		monthAnswers = planAnswers(input.Messages)
 		fundMonths, fundLiving, fundMinimums = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
 		if contribution.report == nil {
@@ -839,7 +840,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if input.Photo == nil {
@@ -876,7 +877,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if summary != "" {
 			proposal.call.Name = "get_financial_summary"
-		} else if contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
+		} else if monthAnswers != nil || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1490,6 +1491,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal.report.Detail += " Còn " + strconv.Itoa(proposal.report.More) + " khoản. Nhắn “Xem tiếp” để xem thêm."
 				proposal = reportReply(*proposal.report)
 			}
+			report = proposal.report
+		} else if direct && monthAnswers != nil {
+			proposal = monthlyPlanReply(d, sentAt, monthAnswers)
 			report = proposal.report
 		} else if direct && contribution.report != nil {
 			checkFundPlan(&contribution, d, sentAt, fundIncome, fundPlanMinimums(input.Messages))

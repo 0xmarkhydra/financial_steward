@@ -1671,3 +1671,106 @@ func compareMonthSpend(d finance.Data, now time.Time) string {
 	}
 	return text
 }
+
+var planQuestion = regexp.MustCompile(`^(cú ơi,? )?(lập|gợi ý|lên|chia) (giúp (mình|tôi) )?ngân sách (sinh hoạt )?(cho )?tháng này( giúp (mình|tôi))?$`)
+
+const planIncome = "Để lập ngân sách tháng này, bạn dự kiến thực nhận bao nhiêu tiền, không tính tiền vay?"
+const planLiving = "Trong ngân sách tháng này, bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch?"
+const planReserve = "Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé."
+const planCash = "Để tính thêm mức chi mỗi ngày, bạn đang có bao nhiêu tiền mặt và tiền trong tài khoản?"
+
+func planAnswers(messages []aiMessage) map[string]float64 {
+	answers := map[string]float64{}
+	for i := len(messages) - 1; i >= 0; i -= 2 {
+		q := normalizedQuestion(messages[i].Content)
+		if planQuestion.MatchString(q) {
+			return answers
+		}
+		if i < 2 || messages[i].Role != "user" || messages[i-1].Role != "assistant" || strings.ContainsAny(messages[i].Content, "?？") {
+			break
+		}
+		n, ok := chatVND(q, true)
+		if !ok {
+			break
+		}
+		key := messages[i-1].Content
+		if strings.HasSuffix(key, planCash) {
+			key = planCash
+		}
+		if key != planIncome && key != planLiving && key != planReserve && key != planCash {
+			break
+		}
+		if _, exists := answers[key]; exists {
+			break
+		}
+		answers[key] = n
+	}
+	return nil
+}
+
+func (r cashRoom) monthBeforeGoals(p finance.Preferences, debt, phuong float64) float64 {
+	return p.MonthlyIncome - p.Essentials - p.Reserve - debt - phuong - r.unpaidBills - r.PaidBills
+}
+
+func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
+	p := &d.Preferences
+	for _, item := range []struct {
+		prompt string
+		value  *float64
+	}{{planIncome, &p.MonthlyIncome}, {planLiving, &p.Essentials}, {planReserve, &p.Reserve}} {
+		if n, ok := answers[item.prompt]; ok {
+			*item.value = n
+		} else if *item.value == 0 {
+			return aiProposal{Message: item.prompt}
+		}
+	}
+	if cash, ok := answers[planCash]; ok {
+		d = withTrialCash(d, now, &cash)
+	}
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	room := r["cashRoom"].(cashRoom)
+	if room.Incomplete {
+		return aiProposal{Message: room.question}
+	}
+	debt, phuong := r["minimumDebtPayments"].(float64), r["phuongCommitmentThisMonth"].(float64)
+	net := room.monthBeforeGoals(*p, debt, phuong) - room.GoalPlan
+	limit := max(0, net)
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Ngân sách linh hoạt cả tháng", Amount: &limit, Status: "Tính thử"}
+	c.Rows = []cardRow{{"Thu nhập dự kiến", p.MonthlyIncome, "Không gồm tiền vay"}, {"Sinh hoạt thiết yếu", p.Essentials, "Ngoài hóa đơn"}, {"Dự phòng", p.Reserve, ""}}
+	for _, row := range []cardRow{{"Nợ và phường", debt + phuong, "Theo lịch tháng này, thẻ tính tối thiểu"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
+		if row.Amount > 0 {
+			c.Rows = append(c.Rows, row)
+		}
+	}
+	c.Detail = "Đây là kế hoạch cả tháng, chưa trừ chi linh hoạt đã phát sinh. Chỉ tính thử, chưa đổi sổ."
+	if net < 0 {
+		c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
+		c.Detail += " Ưu tiên sinh hoạt và hạn trả trước khi góp thêm."
+	}
+	if room.overdueGoals+room.undated > 0 {
+		c.Detail += " Chưa tính mục tiêu quá hạn hoặc chưa có hạn."
+	}
+	switch {
+	case room.EarlyQuestion != "":
+		c.Detail += " " + room.EarlyQuestion
+	case room.StatementCheck:
+		c.Detail += " Cần đối chiếu sao kê trước khi tính mức chi ngày."
+	case room.Cash == nil:
+		c.Detail += " " + planCash
+	default:
+		daily := r["dailyLimitAfterDatedGoals"].(*float64)
+		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
+			daily = full
+		}
+		if daily == nil {
+			n := room.cashOnlyDaily(r["daysLeft"].(int))
+			daily = &n
+			c.Detail += " Không có thu nhập tháng này, mức ngày chỉ dựa trên tiền hiện có."
+		}
+		c.Rows = append(c.Rows, cardRow{"Tối đa mỗi ngày", *daily, "Từ hôm nay đến cuối tháng, theo tiền hiện có và phần còn lại"})
+		if room.StatementExtra > 0 {
+			c.Detail += " Mức ngày giữ thêm tiền trả đủ sao kê."
+		}
+	}
+	return reportReply(c)
+}

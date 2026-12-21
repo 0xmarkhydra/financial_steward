@@ -482,7 +482,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	if tool == "suggest_spending_budget" {
 		room := spendingRoom(d, now)
 		phuong := monthlyPhuongCommitment(d, now)
-		beforeGoals := d.Preferences.MonthlyIncome - d.Preferences.Essentials - d.Preferences.Reserve - minTotal - phuong - room.unpaidBills - room.PaidBills
+		beforeGoals := room.monthBeforeGoals(d.Preferences, minTotal, phuong)
 		afterGoals := beforeGoals - room.GoalPlan
 		return map[string]any{
 			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": room, "extraDebtRoom": extraDebtRoom(room, d.Preferences.Essentials > 0), "debtStrategy": d.Preferences.Strategy,

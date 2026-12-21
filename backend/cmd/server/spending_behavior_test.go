@@ -1464,3 +1464,31 @@ func TestFundTwoCards(t *testing.T) {
 		t.Fatal("question used as an answer")
 	}
 }
+
+func TestMonthlyPlanTrial(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 12e6
+	d.Preferences.Essentials = 5e6
+	d.Transactions = []finance.Transaction{{ID: "c", Date: "2026-12-30", Type: "expense", Amount: 2e6}}
+	h := []aiMessage{{"user", "Lập ngân sách tháng này giúp mình"}}
+	for _, a := range []string{"0 đồng", "9 triệu"} {
+		r := monthlyPlanReply(d, now, planAnswers(h))
+		h = append(h, aiMessage{"assistant", r.Message}, aiMessage{"user", a})
+	}
+	r := monthlyPlanReply(d, now, planAnswers(h))
+	if r.report == nil || *r.report.Amount != 7e6 || r.report.Rows[len(r.report.Rows)-1].Amount != 2e6 || d.CashOpening != nil {
+		t.Fatal(r.Message)
+	}
+	for _, text := range []string{"9 triệu?", "cà phê 20k", "9 USD", "đặt ngân sách ăn uống 2 triệu"} {
+		h[len(h)-1].Content = text
+		if planAnswers(h) != nil {
+			t.Fatal(text)
+		}
+	}
+	d.Preferences.Reserve = 8e6
+	r = monthlyPlanReply(d, now, nil)
+	if *r.report.Amount != 0 || !strings.Contains(r.Message, "Thiếu theo kế hoạch: 1.000.000 ₫") {
+		t.Fatal(r.Message)
+	}
+}

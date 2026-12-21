@@ -60,15 +60,20 @@ const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 let selected = ask ? names : reads ? (readInput ? names : ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
-if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id][0]?.fresh && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
+if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
+// Only unpersisted, single-turn calculations may share a blank account.
+function independent(id) {
+  return ids[0]==='--stdin' && cases[id].length===1 &&
+    Object.keys(cases[id][0]).every(k=>['q','match','conclusion'].includes(k));
+}
 const done = new Map();
 if (ids[0]==='--stdin' && ids.length>1) {
   const limit = Number(ids[3]);
   const wait = ids.length===5 && ids[4]==='--wait';
   assert(journal && (ids.length===4 || wait) && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500) [--wait]');
-  assert(Object.values(cases).every(turns=>
-    turns.length===1 && Object.keys(turns[0]).every(k=>['q','match','conclusion'].includes(k)) ||
+  assert(Object.entries(cases).every(([id,turns])=>
+    independent(id) ||
     turns[0].fresh && turns.every(t=>t.noWrite && t.match?.length &&
       Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite'].includes(k)))),
     'Resume requires isolated questions or fresh read-only dialogues');
@@ -179,9 +184,7 @@ let activeTurn;
 async function run(id, owner, provider, login) {
   let conversationId = '', receipt, deleted;
   const messages = [], expectedHistory = [];
-  // Omitting conversationId disables both history retrieval and persistence.
-  const isolated = ids[0]==='--stdin' && cases[id].length===1 &&
-    Object.keys(cases[id][0]).every(k=>['q','match','conclusion'].includes(k));
+  const isolated = independent(id);
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
@@ -290,8 +293,8 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
-      ...(ask ? {turn:index+1,report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    log({id,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
+      ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='response';
     if (isolated) {
       assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
@@ -588,8 +591,8 @@ async function run(id, owner, provider, login) {
 let passed = 0;
 const failures = [], latencies = [], textTimes = [];
 async function evaluate() {
-  const groups = [selected.filter(id => !cases[id][0]?.fresh),
-    ...selected.filter(id => cases[id][0]?.fresh).map(id => [id])];
+  const groups = [selected.filter(independent),
+    ...selected.filter(id => !independent(id)).map(id => [id])];
   for (const group of groups) {
     if (!group.length) continue;
     const email = 'cu-eval-' + randomUUID() + '@example.invalid';
@@ -629,7 +632,7 @@ async function evaluate() {
       for (const id of group) {
         try {
           activeTurn=undefined;
-          if (journal && cases[id][0].fresh) log({id,started:true});
+          if (!ask && !independent(id)) log({id,started:true,freshAccount:true});
           await run(id,owner,provider,login);
           if (ask) return;
           passed++;

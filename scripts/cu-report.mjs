@@ -16,9 +16,13 @@ function readRun(path) {
   assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
   const replies = new Map(), results = new Map();
   const interrupted = [];
+  const fresh = new Set();
   let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
   for (const row of events) {
-    if (row.started) replies.delete(row.id);
+    if (row.started) {
+      replies.delete(row.id);
+      if (row.freshAccount) fresh.add(row.id);
+    }
     if (row.expected) {
       if (!replies.has(row.id)) replies.set(row.id,[]);
       replies.get(row.id).push(row);
@@ -36,9 +40,9 @@ function readRun(path) {
       results.set(row.id,row);
     }
   }
-  return {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
+  return {header,results,replies,fresh,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
 }
-const {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
+const {header,results,replies,fresh,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
 // Diagnostic only. The strict grader remains authoritative.
 function diagnose(result, reply) {
   const expected=reply?.expected.conclusion;
@@ -74,7 +78,7 @@ for (const [id,result] of results) {
     stats.failed++;
     const reason=diagnose(result,reply);
     failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
-    failures.push({id,reason,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
+    failures.push({id,reason,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
     if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
@@ -101,7 +105,7 @@ if (mode==='--compare') {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

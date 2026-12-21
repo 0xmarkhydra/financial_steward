@@ -1,6 +1,6 @@
 // Drive a real session one reply at a time. No model calls or personal data.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
@@ -61,3 +61,17 @@ try {
 assert.equal(child.exitCode,0);
 assert.deepEqual([turns,tools,months.size,cleaned],[6,6,3,true]);
 console.log({turns,tools,cleaned});
+
+// No fresh flag: a real photo write in one scenario must not affect the next.
+const spending = {q:'Hôm nay tôi đã chi bao nhiêu tiền rồi?',tools:['query_spending'],noWrite:true};
+const input = JSON.stringify({
+  firstReads:[{...spending,photos:[[70000,'Ăn sáng']],report:{type:'spending',amount:70000}}],
+  secondReads:[{...spending,report:{type:'spending_limit',amount:0}}]
+});
+const output = execFileSync(process.execPath,[fileURLToPath(new URL('cu-chat.mjs',import.meta.url)),
+  api,'--reads','--stdin'],{input,encoding:'utf8'});
+const events = output.trim().split('\n').map(line=>JSON.parse(line));
+assert.equal(events.at(-1).passed,2);
+assert.equal(events.filter(row=>row.freshAccount).length,2);
+assert.equal(events.filter(row=>row.cleanup).length,2);
+console.log({independentBooks:2});

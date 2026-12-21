@@ -78,7 +78,7 @@ node scripts/cu-matrix.mjs 0 2304 | node scripts/cu-chat.mjs "$API" --stdin --re
 
 Giữ tiến trình chạy; không chạy song song trên cùng nhật ký. Chờ tối đa 24 giờ, không tạo tài khoản trong lúc chờ. Nếu nhật ký đổi trong lúc chờ, lệnh dừng để tránh lặp. Khi không có giờ chờ, chạy ngay. Nếu gặp 429 mới, dừng và lưu mốc mới nếu có. Báo cáo `cleaned` và `cleanupFailures` đếm kết quả xóa tài khoản được ghi nhận; tiến trình bị tắt đột ngột có thể thiếu kết quả.
 
-Với `--stdin`, ca một lượt chỉ có `q` và `match` bỏ hẳn `conversationId` để không nhận tóm tắt từ câu trước, không lưu hội thoại và không chấp nhận đề xuất ghi. Các ca vẫn dùng chung tài khoản thử. Báo cáo `isolated` đếm số câu đã chấm theo chế độ này. Nhật ký cũ không có cờ, không tính là đã cô lập. Dùng nhiều lượt hoặc `fresh:true` để kiểm tra trí nhớ của chat trong app.
+Với `--stdin`, ca một lượt chỉ có `q`, `match` và tùy chọn `conclusion` bỏ hẳn `conversationId` để không nhận tóm tắt từ câu trước, không lưu hội thoại và không chấp nhận đề xuất ghi. Các ca vẫn dùng chung tài khoản thử. Báo cáo `isolated` đếm số câu đã chấm theo chế độ này. Nhật ký cũ không có cờ, không tính là đã cô lập. Dùng nhiều lượt hoặc `fresh:true` để kiểm tra trí nhớ của chat trong app.
 
 Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt chỉ có câu hỏi, đáp án `match` và `noWrite:true`. Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
@@ -99,7 +99,7 @@ node scripts/cu-chat.mjs "$API" --stdin <<'JSON'
 JSON
 ```
 
-Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau bằng lịch sử và conversationId. Mặc định các ca dùng chung sổ và trí nhớ. Đặt `"fresh":true` ở lượt đầu để chạy ca đó sau nhóm chung bằng tài khoản riêng, ví dụ `life` (lập ngân sách, đổi lương, sửa hạn mức, bù thiếu hụt) và `unclearHome` (hỏi phạm vi danh mục trước khi lưu). Kiểm tra cleanup cho từng tài khoản. Chuyển lỗi đã ẩn danh thành ca cố định trong scripts/cu-cases.json.
+Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau bằng lịch sử và conversationId. Mặc định mỗi ca dùng tài khoản riêng, không chia sẻ sổ hoặc trí nhớ. Ngoại lệ là câu tính độc lập qua --stdin không lưu hội thoại. Giữ `"fresh":true` ở lượt đầu khi cần seed, mở lại hoặc resume hội thoại, ví dụ `life` (lập ngân sách, đổi lương, sửa hạn mức, bù thiếu hụt) và `unclearHome` (hỏi phạm vi danh mục trước khi lưu). Kiểm tra cleanup cho từng tài khoản. Chuyển lỗi đã ẩn danh thành ca cố định trong scripts/cu-cases.json.
 
 - checkIn: câu hỏi chủ động của app ngay trước tin nhắn ngắn của người dùng. Kiểm tra phản hồi đúng nhóm, đúng số và không tự ghi khi chỉ trả lời có/không.
 - photos: mỗi dòng là [số tiền, danh mục, ngày YYYY-MM-DD tùy chọn]; mặc định hôm nay theo giờ Việt Nam. Dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
@@ -233,3 +233,5 @@ Thay 0 bằng chỉ số lỗi và 8 bằng 1 để chạy riêng một ca. Mỗ
 ### Đọc nguyên nhân trượt
 
 `cu-report.mjs` có `failureCounts` và `failures[].reason`. Với câu có dòng kết luận chuẩn: sign (đảo dấu), value (sai giá trị), choice (sai phương án), format (khớp sau chuẩn hóa), unparsed (phải đọc lại). Đây là chẩn đoán, không đổi điểm. `expectedConclusion` chỉ nằm trong bộ chấm, không gửi cho mô hình. Với các bước khác, reason ghi bước kiểm tra như tools, arguments, writeSafety, report, confirmation, ledger, history. Lỗi HTTP nằm trong interrupted. Nhật ký cũ thiếu thông tin dùng unknown. Không suy diễn hiểu sai ý định chỉ từ việc không khớp định dạng.
+
+`freshAccounts` đếm số ca đã chấm có tài khoản mới riêng, khác `isolated` (câu độc lập không có hội thoại). `cu-dialog-check.mjs` kiểm tra tách sổ: ca đầu nhập khoản chi 70.000 đồng từ dữ liệu ảnh giả, ca thứ hai hỏi tổng chi phải nhận 0 đồng, cả hai không đặt cờ fresh. Báo cáo lỗi chứa cả thẻ kỳ vọng và thẻ thực nhận khi có.

@@ -3697,9 +3697,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   // Reopened chats retain text, not the image. Never cross a receipt or topic change.
   bool matchesImageSummary(String text, List<J> rows) {
     final save = RegExp(r'^(?:(?:thì|đúng rồi|oke?|vậy) )?(?:lưu|ghi sổ)(?: lại)?(?: đi| nhé| nha)?[.!]*$');
-    if (!save.hasMatch(text) || rows.isEmpty) return false;
+    final group = RegExp(r'^(?:ghi |lưu )?(?:tổng tất cả|gộp tất cả|ghi tổng|gộp lại|tổng hết) (?:là|vào|thành) ([\p{L} >-]+)[.!]*$', unicode: true).firstMatch(text);
+    if (rows.isEmpty || (group == null && !save.hasMatch(text))) return false;
+    if (group != null && (rows.length != 1 || rows.single['type'] != 'expense' ||
+        (rows.single['category'] as String?)?.toLowerCase().split(' > ').last != group[1]!.trim())) return false;
     for (var i = chat.length - 2; i >= 1; i -= 2) {
       final question = chat[i - 1], answer = chat[i];
+      if (group != null && i == chat.length - 2 &&
+          (answer.startsWith('Cú chưa đối chiếu được từng khoản.') ||
+           answer.startsWith('Đề xuất chưa có xác nhận lưu.')) &&
+          question.toLowerCase().endsWith('ghi vào')) continue;
       if ((answer.startsWith('Cú chưa ghi thêm khoản nào.') ||
           answer.startsWith('Đề xuất chưa có xác nhận lưu.')) &&
           save.hasMatch(question.replaceFirst('Bạn · ', '').toLowerCase())) continue;
@@ -3712,6 +3719,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final day = [date[3]!,date[2]!.padLeft(2,'0'),date[1]!.padLeft(2,'0')].join('-');
       if (rows.any((row) => row['date'] != day)) return false;
       final amounts = mentionedAmounts(answer.toLowerCase().replaceFirst(date[0]!, ''));
+      if (group != null) {
+        if (!RegExp(r'(?:^| )(?:ghi vào|ghi sổ|lưu đi|lưu vào)[.!]*$').hasMatch(question.toLowerCase()) ||
+            RegExp(r'không|đừng|chưa|nếu|[?？]').hasMatch(question.toLowerCase()) ||
+            amounts.length < 3 || amounts.length > 13) return false;
+        final sum = numOf(rows.single['amount']);
+        if (!amounts.remove(sum) || total(amounts) != sum) return false;
+        final existing = photoMatches(rows);
+        return !amounts.any((amount) => existing.contains((day, amount)));
+      }
       if (amounts.length > 1 && answer.toLowerCase().contains('tổng')) {
         final sum = amounts.removeLast();
         if (sum != total(amounts)) return false;

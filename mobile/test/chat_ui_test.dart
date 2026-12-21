@@ -1568,6 +1568,25 @@ void main() {
     expect(home.chat.last, contains('Đã ghi sổ'));
     await say('lưu đi');
     expect(writes, 5);
+    home.newChat();
+    home.chat.addAll([
+      'Bạn · [Ảnh] đúng rồi ghi vào',
+      'Không thể ghi sổ trực tiếp. **19/12/2026 — Chi ăn uống: 175.000 VND**, gồm 85.000, 50.000, 10.000 và 30.000 VND. Giao dịch 20:04 bị cắt, chưa tính.',
+      'Bạn · À ăn uống ấy ghi vào',
+      'Cú chưa đối chiếu được từng khoản. Bạn gửi lại ảnh hoặc nhắn ngày và số tiền từng khoản nhé.',
+    ]);
+    const group = 'tổng tất cả là ăn uống';
+    final grouped = <String,dynamic>{'date':'2026-12-19','category':'Ăn uống','amount':175000,'type':'expense'};
+    home.chat.add('Bạn · $group');
+    expect(home.matchesImageSummary(group, [{...grouped, 'amount':175001}]), isFalse);
+    expect(home.matchesImageSummary(group, [{...grouped, 'category':'Đi lại'}]), isFalse);
+    expect(home.matchesImageSummary(group, [grouped]), isTrue);
+    home.chat.removeLast();
+    action['name'] = 'record_transaction';
+    action['arguments'] = grouped;
+    await say(group);
+    expect(writes, 6);
+    expect(home.chat.last, contains('Đã ghi sổ'));
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

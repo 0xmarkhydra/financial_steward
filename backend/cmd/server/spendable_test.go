@@ -1020,13 +1020,13 @@ func TestStatementReviewProtectsOtherCards(t *testing.T) {
 	prompt := "Trong 7 ngày tới, sao kê A đến hạn ngày 23/12. Bạn đã trả đủ tối thiểu. Phần còn lại 3.000.000 ₫" + statementOffer
 	for cash, want := range map[float64]float64{2e6: 0, 5e6: 1e6, 10e6: 3e6} {
 		d.CashOpening.Amount = cash
-		p := statementReviewReply(d, now, prompt)
+		p := statementReviewReply(d, now, prompt, "", nil, nil)
 		if p.report == nil || p.report.Amount == nil || *p.report.Amount != want {
 			t.Fatalf("cash %v: %s", cash, p.Message)
 		}
 	}
 	d.Debts[1].Name = "A"
-	if statementReviewReply(d, now, prompt).report != nil {
+	if statementReviewReply(d, now, prompt, "", nil, nil).report != nil {
 		t.Fatal("ambiguous card")
 	}
 }

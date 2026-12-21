@@ -925,6 +925,21 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			statementReview = true
 		}
 	}
+	statementID := ""
+	if prior := latest.Report; extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.Type == "spendable" && prior.Title == statementTrialTitle && prior.ID != "" && !strings.ContainsAny(last, "?？") {
+		if amount, ok := chatVND(question, true); ok {
+			switch prior.Detail {
+			case debtCashPrompt:
+				debtCash = &amount
+			case debtLivingPrompt:
+				debtLiving = &amount
+				if len(prior.Rows) == 2 && prior.Rows[1].Label == "Số dư tính thử" {
+					debtCash = &prior.Rows[1].Amount
+				}
+			}
+			statementReview, statementID = true, prior.ID
+		}
+	}
 	room := statementReview || extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	var monthlyCash, monthlyLiving *float64
@@ -1874,17 +1889,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
 			}
 		} else if (direct || extended) && tool == "suggest_spending_budget" {
-			if statementReview {
-				proposal = statementReviewReply(d, sentAt.In(spendZone), input.CheckIn)
-				if proposal.report != nil {
-					proposal.report.Revision = revision
+			if statementReview || extraDebt {
+				if statementReview {
+					if statementID != "" && (latest.Report.Revision != revision || latest.Report.Date != sentAt.In(spendZone).Format(time.DateOnly)) {
+						proposal = aiProposal{Message: "Sổ hoặc ngày tính đã thay đổi. Bạn kiểm tra lại sao kê trước khi tính tiếp nhé."}
+					} else {
+						proposal = statementReviewReply(d, sentAt.In(spendZone), input.CheckIn, statementID, debtCash, debtLiving)
+					}
+				} else {
+					scenario := withTrialCash(d, sentAt, debtCash)
+					if debtLiving != nil {
+						scenario.Preferences.Essentials = *debtLiving
+					}
+					proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0 || scenario.Preferences.PlanConfigured)
 				}
-			} else if extraDebt {
-				scenario := withTrialCash(d, sentAt, debtCash)
-				if debtLiving != nil {
-					scenario.Preferences.Essentials = *debtLiving
-				}
-				proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0 || scenario.Preferences.PlanConfigured)
 				if proposal.report != nil {
 					proposal.report.Revision = revision
 				}

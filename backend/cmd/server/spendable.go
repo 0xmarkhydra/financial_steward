@@ -1047,11 +1047,56 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 
 const statementOffer = " có thể phát sinh lãi. Bạn muốn xem có thể trả thêm bao nhiêu không?"
 
-func statementReviewReply(d finance.Data, now time.Time, prompt string) aiProposal {
+const statementTrialTitle = "Tính thử trả thêm sao kê"
+
+func statementReviewReply(d finance.Data, now time.Time, prompt, cardID string, cash, living *float64) aiProposal {
 	today := now.Format(time.DateOnly)
+	d = withTrialCash(d, now, cash)
+	if living != nil {
+		d.Preferences.Essentials = *living
+	}
+	// Match the displayed reminder against current records, never use the quoted amount as input.
+	var name, matchedID string
+	var remaining float64
+	through := now.AddDate(0, 0, 3).Format(time.DateOnly)
+	for _, card := range paymentsThrough(d, today).Debts {
+		if card.Kind != "card" || card.CreatedAt > today || cardID != "" && card.ID != cardID {
+			continue
+		}
+		for _, st := range card.CardStatements {
+			if st.Method != "minimum" || st.DueDate < today || st.DueDate > through {
+				continue
+			}
+			paid := finance.CardStatementPaid(card, st, d.Payments, today)
+			left := st.StatementBalance - paid
+			if paid < st.MinimumDue || left <= 0 || left > card.Balance {
+				continue
+			}
+			when := "ngày " + st.DueDate[8:] + "/" + st.DueDate[5:7]
+			if st.DueDate == today {
+				when = "hôm nay"
+			}
+			if cardID != "" || prompt == weekIntro+"sao kê "+card.Name+" đến hạn "+when+". Bạn đã trả đủ tối thiểu. Phần còn lại "+vnd(left)+statementOffer {
+				if name != "" {
+					return aiProposal{Message: "Có nhiều thẻ trùng tên và số dư. Bạn muốn xem thẻ nào?"}
+				}
+				name, matchedID, remaining = card.Name, card.ID, left
+			}
+		}
+	}
+	if remaining == 0 {
+		return aiProposal{Message: "Lời nhắc không còn khớp với sổ. Bạn kiểm tra lại số dư sao kê hiện tại nhé."}
+	}
 	r := spendingRoom(d, now)
-	if r.Cash == nil {
-		return aiProposal{Message: askCash}
+	if r.Cash == nil || living == nil && !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
+		c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today, ID: matchedID, Title: statementTrialTitle, Status: "Chưa ghi thanh toán", Detail: debtCashPrompt, Rows: []cardRow{{name, remaining, "Sao kê còn lại"}}}
+		if r.Cash != nil {
+			c.Detail = debtLivingPrompt
+			if cash != nil {
+				c.Rows = append(c.Rows, cardRow{"Số dư tính thử", *cash, ""})
+			}
+		}
+		return reportReply(c)
 	}
 	switch {
 	case r.Incomplete:
@@ -1062,36 +1107,9 @@ func statementReviewReply(d finance.Data, now time.Time, prompt string) aiPropos
 		return aiProposal{Message: "Bạn kiểm tra giúp số dư còn phải trả trên sao kê kỳ này nhé."}
 	case r.Overdue > 0 || r.Estimated+r.EarlyEstimated > 0:
 		return aiProposal{Message: "Còn khoản quá hạn hoặc tạm tính. Bạn kiểm tra lịch trả trước khi trả thêm nhé."}
-	case !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0:
-		return aiProposal{Message: "Bạn cần giữ lại bao nhiêu cho sinh hoạt đến cuối tháng?"}
 	}
-	// Match the displayed reminder against current records, never use the quoted amount as input.
-	var name string
-	var remaining float64
-	for _, card := range d.Debts {
-		for _, st := range card.CardStatements {
-			if st.Method != "minimum" || st.DueDate < today || st.DueDate > now.AddDate(0, 0, 3).Format(time.DateOnly) {
-				continue
-			}
-			paid := finance.CardStatementPaid(card, st, d.Payments, today)
-			left := st.StatementBalance - paid
-			if paid < st.MinimumDue || left <= 0 || left != r.reservedStatements[card.ID] {
-				continue
-			}
-			when := "ngày " + st.DueDate[8:] + "/" + st.DueDate[5:7]
-			if st.DueDate == today {
-				when = "hôm nay"
-			}
-			if prompt == weekIntro+"sao kê "+card.Name+" đến hạn "+when+". Bạn đã trả đủ tối thiểu. Phần còn lại "+vnd(left)+statementOffer {
-				if name != "" {
-					return aiProposal{Message: "Có nhiều thẻ trùng tên và số dư. Bạn muốn xem thẻ nào?"}
-				}
-				name, remaining = card.Name, left
-			}
-		}
-	}
-	if remaining == 0 {
-		return aiProposal{Message: "Lời nhắc không còn khớp với sổ. Bạn kiểm tra lại số dư sao kê hiện tại nhé."}
+	if remaining != r.reservedStatements[matchedID] {
+		return aiProposal{Message: "Bạn kiểm tra giúp kỳ sao kê và số tiền còn lại nhé."}
 	}
 	available := max(0, remaining-*r.FullPlanGap)
 	detail := "Tính theo sổ sau khi ưu tiên sinh hoạt, dự phòng, tiết kiệm và nghĩa vụ khác. Chưa ghi thanh toán."

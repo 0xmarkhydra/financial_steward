@@ -1,4 +1,11 @@
 {
+  "statementTrialReads": [
+    {"fresh":true,"seed":{"debts":[
+      {"id":"card","name":"Thẻ xanh","kind":"card","createdAt":"{month-1}-01","original":5000000,"balance":4500000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]}
+    ],"payments":[{"id":"paid","debtId":"card","date":"{today}","principal":500000,"period":"{month-0}","cardMethod":"minimum"}]},"checkIn":"Trong 7 ngày tới, sao kê Thẻ xanh đến hạn hôm nay. Bạn đã trả đủ tối thiểu. Phần còn lại 4.500.000 ₫ có thể phát sinh lãi. Bạn muốn xem có thể trả thêm bao nhiêu không?","q":"Có","tools":["suggest_spending_budget"],"match":["Thẻ xanh","tiền mặt"],"noWrite":true,"reopen":true},
+    {"q":"3 triệu","tools":["suggest_spending_budget"],"match":["sinh hoạt thiết yếu","3.000.000"],"noWrite":true,"reopen":true},
+    {"q":"1 triệu","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":2000000,"rows":{"Sao kê còn lại":4500000,"Còn lại nếu trả thêm":2500000}},"match":["không thay đổi sổ"],"noWrite":true,"reopen":true}
+  ],
   "statementReviewReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":3500000},"preferences":{"essentials":1000000},"debts":[
       {"id":"card","name":"Thẻ xanh","kind":"card","createdAt":"{month-1}-01","original":5000000,"balance":4500000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]}

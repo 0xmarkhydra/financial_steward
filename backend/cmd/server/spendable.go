@@ -31,6 +31,8 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 }
 
 type cashRoom struct {
+	EarlyDue              float64      `json:"nextMonthDueWithinWeek,omitempty"`
+	EarlyQuestion         string       `json:"nextMonthPaymentQuestion,omitempty"`
 	ProtectedGap          *scheduleGap `json:"gapToProtectReserveAndSavings,omitempty"`
 	StatementExtra        float64      `json:"extraToPayStatements,omitempty"`
 	FullPlanGap           *float64     `json:"cashGapAfterStatementsAndGoals"`
@@ -201,10 +203,21 @@ func installmentFollowUp(d finance.Data, now time.Time, previous, answer, follow
 }
 
 func calculateRoom(d finance.Data, now time.Time) cashRoom {
+	return cashRoom{}.calculate(d, now)
+}
+
+// Spending decisions protect imminent bills; calendar forecasts still stop at month end.
+func spendingRoom(d finance.Data, now time.Time) cashRoom {
+	now = now.In(spendZone)
+	_, due, q := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
+	return cashRoom{EarlyDue: due, EarlyQuestion: q}.calculate(d, now)
+}
+
+func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
 	first := today[:7] + "-01"
-	r := cashRoom{Cash: finance.CurrentCash(d, today), Reserve: d.Preferences.Reserve, question: missingPaymentQuestion(d, now)}
+	r.Cash, r.Reserve, r.question = finance.CurrentCash(d, today), d.Preferences.Reserve, missingPaymentQuestion(d, now)
 	daysLeft := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - now.Day() + 1
 	start, _ := time.Parse(time.DateOnly, today)
 	for _, g := range d.SavingsGoals {
@@ -238,13 +251,11 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 	}
 	r.Essentials = max(0, d.Preferences.Essentials-max(0, net))
 	if r.Cash != nil {
-		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved
+		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved - r.EarlyDue
 		forecast := *r.Cash - r.Due + r.Incoming
 		r.Left = &left
 		if !r.Incomplete {
 			r.Forecast = &forecast
-			available := max(0, left)
-			r.Spendable = &available
 			// The scheduled minimum is already in Due. New card purchases need not
 			// belong to this statement, so never substitute the live card balance.
 			for _, card := range paymentsThrough(d, today).Debts {
@@ -268,7 +279,14 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			}
 			if r.StatementCheck {
 				r.StatementExtra = 0
-			} else if r.StatementExtra > 0 {
+			}
+			if r.EarlyQuestion != "" {
+				r.Left = nil
+				return r
+			}
+			available := max(0, left)
+			r.Spendable = &available
+			if r.StatementExtra > 0 {
 				full := max(0, left-r.StatementExtra)
 				r.StatementRoom = &full
 			}
@@ -303,6 +321,13 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		c.Title, c.Amount = "Dự kiến cuối tháng", r.Forecast
 		c.Detail = "Chỉ tính các khoản đã lên lịch. Chưa trừ chi tiêu ngoài lịch."
 	} else {
+		if !r.Incomplete && r.EarlyQuestion != "" {
+			c.Status, c.Title, c.Detail = "Thiếu thông tin", "Cần kiểm tra lịch đầu tháng", r.EarlyQuestion
+			return c
+		}
+		if r.EarlyDue > 0 {
+			c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", r.EarlyDue, "Trong 7 ngày tới, đã giữ riêng"})
+		}
 		if r.Essentials > 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiết yếu còn lại", r.Essentials, "Ngoài các khoản đã lên lịch"})
 		}
@@ -552,7 +577,7 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 }
 
 func roomReply(d finance.Data, now time.Time, q string) aiProposal {
-	r := calculateRoom(d, now)
+	r := spendingRoom(d, now)
 	if r.Cash == nil {
 		return aiProposal{Message: askCash}
 	}

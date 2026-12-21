@@ -829,6 +829,11 @@ func TestCrossMonthPurchase(t *testing.T) {
 					want -= 4e6
 				}
 				r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
+				room := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)["cashRoom"].(cashRoom)
+				reply := roomReply(d, now, "mình còn chi được bao nhiêu")
+				if *room.Spendable != want+1e6 || *reply.report.Amount != *room.Spendable || *room.Forecast != 9e6 || *roomReply(d, now, "cuối tháng").report.Amount != 9e6 {
+					t.Fatal(today, room, reply.Message)
+				}
 				a := r["purchaseAdvice"].(map[string]any)
 				c := dailyReply(d, now).report
 				if *a["oneTimeFlexibleCap"].(*float64) != min(want, 5e6) || c == nil || *c.Amount != float64(int(want)/days) {
@@ -846,12 +851,16 @@ func TestEarlyCardUnknown(t *testing.T) {
 	d.Preferences.MonthlyIncome = 15e6
 	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 2e6}}
 	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 3e6, DueDay: 2, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-02", StatementBalance: 1e6, MinimumDue: 1e5, Method: "minimum"}}}}
-	for _, msg := range []string{dailyReply(d, now).Message, budgetPaceReply(d, budgetKey("Ăn uống"), now).Message} {
+	for _, msg := range []string{roomReply(d, now, "mình còn chi được bao nhiêu").Message, dailyReply(d, now).Message, budgetPaceReply(d, budgetKey("Ăn uống"), now).Message} {
 		if !strings.Contains(msg, "kiểm tra sao kê đầu tháng") {
 			t.Fatal(msg)
 		}
 	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
+	room := r["cashRoom"].(cashRoom)
+	if room.StatementExtra != 900000 || room.StatementRoom != nil || room.Forecast == nil || room.Spendable != nil {
+		t.Fatal(room)
+	}
 	if r["purchaseAdvice"].(map[string]any)["oneTimeFlexibleCap"].(*float64) != nil {
 		t.Fatal("unverified cap")
 	}

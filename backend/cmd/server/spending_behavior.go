@@ -232,7 +232,7 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	if earlyDue > 0 {
 		c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", earlyDue, "Trong 7 ngày tới, đã trừ trước khi chia"})
 	}
-	short := room.GoalPlan + room.StatementExtra + earlyDue - *room.Left
+	short := *room.FullPlanGap
 	switch {
 	case short > 0:
 		c.Rows = append(c.Rows, cardRow{"Tổng tiền còn thiếu", short, "Để giữ đủ các khoản dự trù"})
@@ -704,7 +704,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		remaining = 0
 		dayLimit = 0
 	}
-	room := calculateRoom(d, now)
+	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
 	var lowNet *float64
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
@@ -712,7 +712,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		lowNet = &net
 	}
 	var noIncome map[string]any
-	if room.Spendable != nil && essentials > 0 {
+	if room.Forecast != nil && essentials > 0 {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
 		noIncome = incomeStress(d, first, today, net, essentials, nil)
 		if room.StatementExtra > 0 {
@@ -720,17 +720,16 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			noIncome["cardWarning"] = "Base scenario pays the scheduled minimum. Remaining statement debt may accrue interest."
 		}
 	}
-	_, earlyDue, earlyQuestion := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible, fullDaily, fullFlexible *float64
-	if room.Spendable != nil && income > 0 && earlyQuestion == "" {
-		available := min(remaining, max(0, *room.Spendable-earlyDue))
+	if room.Spendable != nil && income > 0 {
+		available := min(remaining, *room.Spendable)
 		n := math.Floor(available / float64(daysLeft))
 		left := max(0, available-goalPlan)
 		flexible = &left
 		if room.StatementRoom != nil {
 			// Apply the additional payment to cash, not to the category cap.
-			full := max(0, min(remaining, *room.StatementRoom-earlyDue)-goalPlan)
+			full := max(0, min(remaining, *room.StatementRoom)-goalPlan)
 			perDay := math.Floor(full / float64(daysLeft))
 			fullFlexible, fullDaily = &full, &perDay
 		}
@@ -884,7 +883,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"repeatedFlexible30d":               cuts[:min(3, len(cuts))],
 		"dailyLimitAfterStatementsAndGoals": fullDaily,
 		"purchaseAdvice":                    purchase,
-		"nextMonthDueWithinWeek":            earlyDue, "nextMonthPaymentQuestion": earlyQuestion,
+		"nextMonthDueWithinWeek":            room.EarlyDue, "nextMonthPaymentQuestion": room.EarlyQuestion,
 		"noIncomeScenario":   noIncome,
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),

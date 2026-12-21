@@ -146,3 +146,5 @@ Khi mở chat từ 8h đến trước 18h giờ Việt Nam, Cú kiểm tra nguy 
 Chạy `node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud --reads weekReads` để lấy câu cảnh báo từ API bằng tài khoản tạm và trả lời “Có”. Kiểm tra danh sách đến hạn, bỏ khoản đã hủy, không ghi sổ. `TestWeekNoticeAcrossYear` kiểm tra lương trước hạn và cùng ngày trả qua giao năm.
 
 Cuối tháng, các trần mua một lần và mức chi ngày theo tiền thực trong `analyze_spending_behavior` đã giữ `nextMonthDueWithinWeek` cho nghĩa vụ đầu tháng sau trong 7 ngày tới. Không trừ thêm khỏi hạn mức danh mục hoặc cộng lương chưa nhận. Nếu `nextMonthPaymentQuestion` khác rỗng thì hỏi trước khi chốt mức chi. Số dư dự kiến cuối tháng vẫn chỉ tính đến cuối tháng. Kiểm thử `TestCrossMonthPurchase` và `TestEarlyCardUnknown`.
+
+Khi hỏi “Mình còn chi được bao nhiêu?”, thẻ và MCP `suggest_spending_budget` cùng dùng `cashRoom.spendableNow` sau khi giữ khoản đến hạn đầu tháng trong tuần tới. `unpaidThroughMonthEnd` và `monthEndBySchedule` vẫn chỉ tính tháng này. Thiếu sao kê đầu tháng thì hỏi lại trước khi chốt mức chi, vẫn cho xem dự báo cuối tháng nếu lịch tháng này đầy đủ.

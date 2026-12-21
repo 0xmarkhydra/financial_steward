@@ -1720,3 +1720,31 @@ func TestLoanBudgetUsesCashDateAndOpenPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestionBudget(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 500000}, {Category: "Ngân hàng", Limit: 100000}, {Category: "Đi lại", Limit: 10000}}
+	d.Transactions = []finance.Transaction{
+		{Date: "2026-11-30", Type: "expense", Category: "Ăn uống", Amount: 900000},
+		{ID: "meal", Date: "2026-12-01", Type: "expense", Category: "Ăn uống > Ăn tối", Amount: 450000},
+		{RefundOf: "meal", Date: "2026-12-02", Type: "income", Category: "Ăn uống > Ăn tối", Amount: 50000},
+	}
+	next := d
+	next.Transactions = append(slices.Clone(d.Transactions), finance.Transaction{Date: "2026-12-21", Type: "expense", Category: "Ăn uống > Ăn sáng", Amount: 120000})
+	if got := suggestionBudget(d, next, now); !strings.Contains(got, "Ăn uống") || !strings.Contains(got, "vượt "+vnd(20000)) || strings.Contains(got, "Đi lại") {
+		t.Fatal(got)
+	}
+	next.Payments = []finance.Payment{{Date: "2026-12-21", Principal: 5000000, Fee: 30000, Interest: 20000}}
+	if got := suggestionBudget(d, next, now); !strings.Contains(got, "Ăn uống") {
+		t.Fatal(got)
+	}
+	next.Transactions = d.Transactions
+	if got := suggestionBudget(d, next, now); !strings.Contains(got, "Ngân hàng") || !strings.Contains(got, "còn "+vnd(50000)) {
+		t.Fatal(got)
+	}
+	next.Payments[0].Fee, next.Payments[0].Interest = 0, 0
+	if got := suggestionBudget(d, next, now); got != "" {
+		t.Fatal(got)
+	}
+}

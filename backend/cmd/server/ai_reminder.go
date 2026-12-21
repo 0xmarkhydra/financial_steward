@@ -25,15 +25,16 @@ import (
 )
 
 type aiProposal struct {
-	Suggestions []string `json:"suggestions,omitempty"`
-	Monthly     bool     `json:"monthly,omitempty"`
-	call        *aiCall
-	report      *financeCard
-	Action      *aiAction `json:"action,omitempty"`
-	Message     string    `json:"message"`
-	Title       string    `json:"title"`
-	DueAt       string    `json:"dueAt"`
-	TimeZone    string    `json:"timeZone"`
+	budgetContext string
+	Suggestions   []string `json:"suggestions,omitempty"`
+	Monthly       bool     `json:"monthly,omitempty"`
+	call          *aiCall
+	report        *financeCard
+	Action        *aiAction `json:"action,omitempty"`
+	Message       string    `json:"message"`
+	Title         string    `json:"title"`
+	DueAt         string    `json:"dueAt"`
+	TimeZone      string    `json:"timeZone"`
 }
 
 type aiMessage struct {
@@ -405,7 +406,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		answer := []rune(reply.Message)
 		if reply.Action != nil {
-			answer = []rune("Gợi ý bước phân tích tiếp theo sau khi ghi sổ thành công. Không yêu cầu ghi lại.")
+			answer = []rune("Gợi ý bước phân tích tiếp theo sau khi ghi sổ thành công. Không yêu cầu ghi lại." + reply.budgetContext)
 		}
 		if len(answer) > 1800 {
 			answer = append(answer[:900], answer[len(answer)-900:]...)

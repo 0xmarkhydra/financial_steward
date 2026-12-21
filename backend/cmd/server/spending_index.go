@@ -360,19 +360,11 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 		return warnings, nil
 	}
 	start, end := spendRange(now, "month")
-	delta := map[string]int64{}
-	accumulate := func(rows []finance.Transaction, sign int64) {
-		for _, row := range rows {
-			if row.Date >= start && row.Date <= end && row.Spending() != 0 {
-				addBudgetSpend(delta, spendPath(row.Category), sign*int64(row.Spending()))
-			}
-		}
-	}
-	accumulate(before.SpendingTransactions(), -1)
-	accumulate(after.SpendingTransactions(), 1)
+	old, next := budgetSpend(before, start, end), budgetSpend(after, start, end)
 	for _, b := range budgets {
 		key := budgetKey(b.Category)
-		if delta[key] <= 0 || b.Limit <= 0 {
+		delta := next[key] - old[key]
+		if delta <= 0 || b.Limit <= 0 {
 			continue
 		}
 		used, _, _, err := spendTotal(ctx, tx, owner, key, start, end)
@@ -385,7 +377,7 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 		}) {
 			continue
 		}
-		if notice, ok := budgetCrossing(b, float64(used-delta[key]), float64(used)); ok {
+		if notice, ok := budgetCrossing(b, float64(used-delta), float64(used)); ok {
 			warnings = append(warnings, notice)
 		}
 	}

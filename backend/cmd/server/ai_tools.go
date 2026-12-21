@@ -1320,7 +1320,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		action.Signature = a.signAction(s, action)
-		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
+		reply := aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}
+		if r != nil && r.Context().Value(suggestKey{}) == true {
+			reply.budgetContext = suggestionBudget(before, d, now)
+		}
+		return reply, nil
 	}
 	if call.Name == "analyze_spending_behavior" {
 		if reply, ok := emergencyTool(d, now, args); ok {

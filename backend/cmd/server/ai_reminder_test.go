@@ -1819,3 +1819,20 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+func TestBudgetSuggestionOnlyForOptedInChat(t *testing.T) {
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 100000}}
+	for _, enabled := range []bool{false, true} {
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", nil)
+		req = req.WithContext(context.WithValue(req.Context(), suggestKey{}, enabled))
+		reply, err := (&server{}).runAITool(req, session{}, d, nil, nil, aiCall{Name: "record_transaction", Arguments: `{"type":"expense","amount":85000,"category":"Ăn uống > Ăn sáng"}`}, nil, "")
+		if err != nil || reply.Action == nil || strings.Contains(reply.budgetContext, vnd(15000)) != enabled {
+			t.Fatal(err, reply)
+		}
+		wire, _ := json.Marshal(reply)
+		if bytes.Contains(wire, []byte(vnd(15000))) {
+			t.Fatal("private suggestion context in action")
+		}
+	}
+}

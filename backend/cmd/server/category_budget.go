@@ -66,6 +66,43 @@ func addBudgetSpend(spent map[string]int64, path []string, n int64) {
 	}
 }
 
+func budgetSpend(d finance.Data, start, end string) map[string]int64 {
+	totals := map[string]int64{}
+	for _, row := range d.SpendingTransactions() {
+		if row.Date >= start && row.Date <= end && row.Spending() != 0 {
+			addBudgetSpend(totals, spendPath(row.Category), int64(row.Spending()))
+		}
+	}
+	return totals
+}
+
+// Only affected caps, never the action payload or unrelated account details.
+func suggestionBudget(before, after finance.Data, now time.Time) string {
+	if len(after.Budgets) == 0 {
+		return ""
+	}
+	start, end := spendRange(now, "month")
+	old, next := budgetSpend(before, start, end), budgetSpend(after, start, end)
+	var focus string
+	var tightest float64
+	for _, b := range after.Budgets {
+		key := budgetKey(b.Category)
+		if next[key] == old[key] || b.Limit <= 0 || secretChat.MatchString(b.Category) {
+			continue
+		}
+		left := b.Limit - float64(next[key])
+		if focus == "" || left < tightest {
+			tightest = left
+			state := "còn"
+			if left < 0 {
+				state = "vượt"
+			}
+			focus = fmt.Sprintf(" Ngân sách tháng %s sau giao dịch: %s %s trên hạn mức %s.", b.Category, state, vnd(math.Abs(left)), vnd(b.Limit))
+		}
+	}
+	return focus
+}
+
 type budgetOverlap struct {
 	Category string        `json:"category"`
 	Limit    float64       `json:"limit"`

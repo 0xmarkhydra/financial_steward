@@ -844,6 +844,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var report *financeCard
 	var memory string
 	seen := map[string]string{}
+	verifiedReceipt := ""
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	nextMonth := nextMonthQuestion.MatchString(question)
 	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
@@ -1179,6 +1180,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						financeContext = append(financeContext, "canUndo")
 					}
 				} else {
+					if changeAmount.MatchString(question) || deleteLatest.MatchString(question) || strings.Contains(question, "vừa ghi") || strings.Contains(question, "vừa sửa") {
+						verifiedReceipt = card.ID
+					}
 					seen[card.ID] = card.Title + " · " + card.Date
 				}
 			}
@@ -1594,6 +1598,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 				tool = "list_financial_records"
 				params = map[string]any{"kind": kind}
+			} else if choice := transactionChoice(d, tool, params, verifiedReceipt, revision); choice != nil {
+				report = choice
+				proposal = aiProposal{Message: choice.Detail}
+				break
 			}
 			if tool == "record_shared_expense" {
 				credit := strings.Contains(question, "thẻ tín dụng") || strings.Contains(question, "credit card")

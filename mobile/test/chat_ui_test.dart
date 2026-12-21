@@ -1826,6 +1826,21 @@ void main() {
     await t.pumpAndSettle();
     expect(home.entryScope?.tool, 'correct_transaction');
     expect(home.entryScope?.id, 'chosen');
+    home.update(() {
+      home.clearEntry();
+      home.linkReport({'report': {
+        'version':1, 'currency':'VND', 'type':'transaction_choice', 'revision':book.revision,
+        'category':'Ăn trưa', 'date':'2026-12-16', 'amount':-85000,
+      }});
+      home.chat.add('Chọn đúng giao dịch');
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Khoản 1'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sửa bằng AI'));
+    await t.pumpAndSettle();
+    expect(home.entryScope?.id, 'other');
+    expect(writes, 1);
     home.update(home.clearEntry);
     book.data['transactions'] = [];
     home.update(() => home.receipts = {'pending': [

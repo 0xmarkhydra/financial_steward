@@ -3758,7 +3758,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets', 'photo_draft'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }
@@ -3801,7 +3801,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }, 'Tối đa ${cash(left)} · Chỉ ghi khi đã nhận lại tiền');
   }
 
-  Widget savedTransaction(String id, {J? receipt}) {
+  Widget savedTransaction(String id, {J? receipt, int? choice}) {
     final row = b.items('transactions').where((x) => x['id'] == id).firstOrNull;
     if (row == null) {
       return Align(alignment: Alignment.centerLeft, child: txt('Giao dịch không còn trong sổ', 13, muted));
@@ -3836,10 +3836,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ]);
     }
 
-    final status = receipt != null && receipt['revision'] == b.revision
+    final status = choice != null ? 'Khoản $choice' : receipt != null && receipt['revision'] == b.revision
         ? receipt['status'] as String : 'Đã ghi';
     final source = paymentSource(row);
     final subtitle = [status, if (source != null) source,
+      if (choice != null && !hide && row['note'] is String && row['note'].trim().isNotEmpty) row['note'],
       if (!hide && row['originalAmount'] != null) originalLabel(row)].join(' · ');
     return compactReceipt(e.name, e.value, e.day, subtitle, linked || aiBusy || busy ? null : options);
   }

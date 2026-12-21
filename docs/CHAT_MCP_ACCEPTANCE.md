@@ -202,3 +202,7 @@ Chạy `node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud photo` v�
 Chat và MCP dùng cùng phép tính với sổ. Sửa chi tiền mặt 85.000đ thành 65.000đ làm số dư tăng 20.000đ. Dời khoản đó về trước ngày chốt số dư làm số dư tăng 85.000đ. Xóa tiền hoàn trong kỳ làm số dư giảm. Không suy ra số dư khi thiếu mốc đầu kỳ; giao dịch thẻ đối chiếu dư nợ thẻ riêng. Kiểm tra `TestTransactionCashPreview`. Chỉ xem trước, vẫn cần xác nhận.
 
 Ngày 21/12/2026, PostgreSQL cục bộ và API thử nghiệm: 87/87 hội thoại tra sổ, 254 lượt, 113 lần mở lại, đã xóa 87 tài khoản tạm. Không gọi mô hình hay kiểm tra giao diện host MCP trong phép đo này.
+
+### Giao dịch khó phân biệt trong chat
+
+Khi AI tự chọn một giao dịch để sửa, xóa hoặc ghi hoàn tiền nhưng có nhiều dòng cùng loại, ngày, số tiền và danh mục (không phân biệt hoa thường), API trả `transaction_choice`, không cấp đề xuất ghi. Không gộp dòng hoàn vào giao dịch gốc. Biên nhận cuối đã xác minh và lời yêu cầu rõ về khoản vừa ghi, hoặc giao dịch tự chọn trên máy, vẫn dùng đúng ID. App lấy danh sách từ sổ cùng phiên bản, hiển thị nguồn tiền và ghi chú tại máy, khóa lựa chọn cũ. Bấm chọn chưa ghi dữ liệu; xóa vẫn yêu cầu xác nhận. Kiểm tra `TestFullTransactionSearch` và `mobile/test/chat_ui_test.dart`.

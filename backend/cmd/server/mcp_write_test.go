@@ -418,6 +418,19 @@ func TestFullTransactionSearch(t *testing.T) {
 	if err := d.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	for op, fields := range map[string]map[string]any{
+		"correct_transaction":   {"transactionId": "b"},
+		"void_financial_record": {"kind": "transaction", "recordId": "b"},
+		"record_refund":         {"transactionId": "b"},
+	} {
+		card := transactionChoice(d, op, fields, "a", 5)
+		if card == nil || card.Revision != 5 || card.Amount == nil || *card.Amount != -80000 || !strings.Contains(card.Detail, "2 khoản") || strings.Contains(card.Detail, "private") {
+			t.Fatal(op, card)
+		}
+		if transactionChoice(d, op, fields, "b", 5) != nil {
+			t.Fatal("explicit receipt lost", op)
+		}
+	}
 	const tool = "list_financial_records"
 	args := map[string]any{"kind": "transaction", "wallet": "tien mat", "fromDate": date, "toDate": date, "direction": "expense", "amount": float64(80000), "query": "DO UONG", "limit": float64(1)}
 	find := func() map[string]any {

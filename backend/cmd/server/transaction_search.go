@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"financialsteward/backend/internal/finance"
+	"fmt"
 	"math/big"
 	"slices"
 	"strings"
@@ -190,4 +191,44 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 	}
 	result["records"] = transactionRows(page, d)
 	return result, nil
+}
+
+// A model-selected ID proves a lookup, not which identical entry the user meant.
+func transactionChoice(d finance.Data, tool string, args map[string]any, receipt string, revision int64) *financeCard {
+	var id string
+	switch tool {
+	case "correct_transaction", "record_refund":
+		id, _ = args["transactionId"].(string)
+	case "void_financial_record":
+		if args["kind"] != "transaction" {
+			return nil
+		}
+		id, _ = args["recordId"].(string)
+	}
+	if id == "" || id == receipt {
+		return nil
+	}
+	i := slices.IndexFunc(d.Transactions, func(t finance.Transaction) bool { return t.ID == id })
+	if i < 0 {
+		return nil
+	}
+	target := d.Transactions[i]
+	if target.RefundOf != "" {
+		return nil
+	}
+	count := 0
+	for _, t := range d.Transactions {
+		if t.RefundOf == "" && t.Date == target.Date && t.Amount == target.Amount && t.Type == target.Type && strings.EqualFold(t.Category, target.Category) {
+			count++
+		}
+	}
+	if count < 2 {
+		return nil
+	}
+	amount := target.Amount
+	if target.Type == "expense" {
+		amount = -amount
+	}
+	return &financeCard{Version: 1, Type: "transaction_choice", Title: "Chọn giao dịch", Date: target.Date, Category: target.Category, Amount: &amount, Currency: "VND", Revision: revision,
+		Detail: fmt.Sprintf("Có %d khoản %s cùng ngày %s, mỗi khoản %s. Chưa thay đổi sổ. Bạn chọn đúng giao dịch trong danh sách nhé.", count, target.Category, target.Date, vnd(target.Amount))}
 }

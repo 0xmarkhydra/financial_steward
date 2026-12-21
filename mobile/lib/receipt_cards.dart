@@ -160,6 +160,28 @@ extension ReceiptConversation on Home {
         numOf(report['revision']) == b.revision;
     if (report['type'] == 'debtWindow') return debtWindowView(report, latest: latest);
     final amount = report['amount'] as num?;
+    if (report['type'] == 'transaction_choice') {
+      if (hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);
+      if (report['revision'] != b.revision || !latest || viewingHistory) {
+        return txt('Lựa chọn cũ. Hỏi lại Cú để tra sổ mới nhất.', 14, muted);
+      }
+      final matches = b.items('transactions').where((t) =>
+          t['refundOf'] == null && t['date'] == report['date'] &&
+          t['category'].toString().toLowerCase() == report['category'].toString().toLowerCase() &&
+          (t['type'] == 'expense' ? -1 : 1) * numOf(t['amount']) == amount).toList();
+      if (matches.length < 2) return txt('Sổ đã thay đổi. Hãy tải lại trước khi chọn.', 14, muted);
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt('Chọn đúng giao dịch · Chưa thay đổi sổ', 14, ink, FontWeight.w600),
+        if (matches.length > 5)
+          SizedBox(height: 320, child: ListView.builder(
+            itemCount: matches.length,
+            itemBuilder: (_, i) => savedTransaction(matches[i]['id'], choice: i + 1),
+          ))
+        else
+          for (final (index, row) in matches.indexed)
+            savedTransaction(row['id'], choice: index + 1),
+      ]);
+    }
     final incomeReference = report['title'] == 'Thu nhập tham khảo';
     final reference = incomeReference || report['title'] == 'Sinh hoạt thiết yếu tham khảo';
     if (reference && hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);

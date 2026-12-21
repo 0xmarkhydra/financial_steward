@@ -227,7 +227,7 @@ func debtOverview(d finance.Data, today string) aiProposal {
 	}
 	c.Detail = fmt.Sprintf("Gốc vay %s · Dư nợ thẻ %s.", vnd(total-cards), vnd(cards))
 	if len(highest) > 0 {
-		c.Detail += " Trong các khoản có lãi suất đã ghi, cao nhất là " + strings.Join(highest, ", ") + " (" + strings.TrimPrefix(debtRate(open[0]), "Lãi suất: ") + ")."
+		c.Detail += " Trong các khoản có lãi suất cụ thể, cao nhất là " + strings.Join(highest, ", ") + " (" + strings.TrimPrefix(debtRate(open[0]), "Lãi suất: ") + ")."
 	} else if unknown+estimated == 0 {
 		c.Detail += " Tất cả đều được ghi là không tính lãi."
 	} else {

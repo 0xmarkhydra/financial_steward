@@ -709,6 +709,11 @@ func TestChatMCPConfirm(t *testing.T) {
 		if turns == 1 {
 			name, args = "get_financial_summary", map[string]any{}
 		} else if turns == 2 {
+			args = map[string]any{"kind": "debts"}
+		} else if turns == 3 {
+			if !bytes.Contains(body, []byte("invalid kind")) {
+				t.Fatal("missing lookup repair context")
+			}
 			if !bytes.Contains(body, []byte("calendarRemainingPayable")) || !bytes.Contains(body, []byte(`"name":"resolve_card_statement"`)) || bytes.Contains(body, []byte(`"name":"get_financial_summary"`)) {
 				t.Fatal("summary must retain writes and not repeat")
 			}
@@ -725,7 +730,7 @@ func TestChatMCPConfirm(t *testing.T) {
 	})}
 	got.Proposal = aiProposal{}
 	cardQuery := fmt.Sprintf(`{"mode":"chat","agent":true,"consent":true,"owner":"%s","messages":[{"role":"user","content":"Ghi sao kê VPBank, không phải Techcombank"},{"role":"assistant","content":"VPBank dư nợ 100 triệu, đóng tối thiểu 20 triệu ngày 25/12?"},{"role":"user","content":"Đúng rồi"}]}`, owner.ID)
-	if json.Unmarshal(post("chat", cardQuery, 200), &got) != nil || turns != 3 || got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank" || got.Proposal.Action.Name != "set_card_statement" {
+	if json.Unmarshal(post("chat", cardQuery, 200), &got) != nil || turns != 4 || got.Proposal.Action == nil || got.Proposal.Action.Args["debtId"] != "card-VPBank" || got.Proposal.Action.Name != "set_card_statement" {
 		t.Fatal(turns, got)
 	}
 	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})

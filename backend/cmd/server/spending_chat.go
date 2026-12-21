@@ -511,7 +511,7 @@ func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg strin
 	if len(due) == 0 {
 		return msg
 	}
-	note := "Cần trả hôm nay (chưa tính vào chi):\n" + strings.Join(due[:min(5, len(due))], "\n")
+	note := "Dự kiến trả hôm nay (chưa tính vào chi):\n" + strings.Join(due[:min(5, len(due))], "\n")
 	if len(due) > 5 {
 		note += fmt.Sprintf("\nCòn %d khoản khác.", len(due)-5)
 	}

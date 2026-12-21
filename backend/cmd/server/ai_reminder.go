@@ -1138,6 +1138,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if document && (proposal.Title != "" || (proposal.call != nil && (!importFile || (proposal.call.Name != "record_transaction" && proposal.call.Name != "record_transactions")))) {
 		err = errors.New("unexpected document action")
 	}
+	retryRead := ""
 	for step := 0; err == nil && proposal.call != nil; step++ {
 		if feeContext && agentWrite(proposal.call.Name) {
 			var args struct{ CardMethod string }
@@ -1492,8 +1493,19 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					}
 				}
 				args := params
-				if validateExtra(tool, args) != nil {
-					proposal = aiProposal{Message: "Bạn muốn tra cứu khoản nào trong sổ?"}
+				if invalid := validateExtra(tool, args); invalid != nil {
+					if retryRead == "" && step < 3 && !direct {
+						retryRead = tool
+						financeContext[0] += "\nTra cứu chưa chạy: " + tool + " (" + invalid.Error() + "). Sửa tham số theo schema và thử lại cùng công cụ, giữ nguyên bộ lọc người dùng. Nếu thiếu dữ kiện, hỏi đúng thông tin còn thiếu, không lặp câu trước. Không ghi sổ."
+						proposal, err = a.converse(r.Context(), input.Messages, emit, memory, input.Images, financeContext...)
+						if err != nil || (proposal.call != nil && proposal.call.Name == retryRead) {
+							continue
+						}
+						if proposal.call == nil && proposal.Title == "" && proposal.Action == nil {
+							break
+						}
+					}
+					proposal = aiProposal{Message: "Cú chưa tra cứu được do lỗi bộ lọc. Sổ chưa thay đổi."}
 					break
 				}
 				result, e := readMCPRecords(d, tool, args)

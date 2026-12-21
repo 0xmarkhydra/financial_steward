@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:app/book.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -92,12 +93,33 @@ void main() {
   testWidgets('Cảnh báo tuần bỏ qua sổ cũ, chỉ nhắc một lần trong ngày', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
+    t.view.physicalSize = const Size(320, 680);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    const prompt = 'Trong 7 ngày tới, có thể thiếu tiền thanh toán từ 21/12. Ngày đầu cần bù 2.000.000 ₫. Không cộng hai mức. Cần bù tối đa 5.000.000 ₫ ngày 22/12 nếu chi trước thu cùng ngày. Bạn muốn xem những khoản cần ưu tiên không?';
+    const detail = 'Cần bù 2.000.000 ₫ từ 21/12. Không cộng hai mức. Cần bù tối đa 5.000.000 ₫ ngày 22/12. Tính chi trước thu cùng ngày. Nếu chưa đủ tiền, hãy trao đổi dời hạn trước kỳ trả.';
+    final sent = <J>[];
     var requests = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async {
+        if (r.url.path.endsWith('/ai/chat')) {
+          sent.add(jsonDecode(utf8.decode(r.bodyBytes)) as J);
+          return http.Response(jsonEncode({
+            'proposal': {'message': detail, 'title':'', 'dueAt':'', 'timeZone':''},
+            'report': {
+              'version':1, 'type':'deadlines', 'currency':'VND', 'date':'2026-12-21',
+              'title':'Cần trả trong 7 ngày tới', 'status':'Theo hạn trả', 'amount':10000000,
+              'detail':detail, 'rows':[
+                {'label':'Tiền thuê','amount':7000000,'detail':'2026-12-21 · Đã lên lịch'},
+                {'label':'Học phí','amount':3000000,'detail':'2026-12-22 · Đã lên lịch'},
+              ],
+            },
+          }), 200, headers: {'content-type':'application/json; charset=utf-8'});
+        }
         expect(r.url.queryParameters['view'], 'week-check-in');
         expect(r.url.queryParameters['owner'], 'user');
-        return http.Response(jsonEncode({'revision': ++requests, 'date':'2026-12-31','prompt':'Week?'}), 200);
+        return http.Response(jsonEncode({'revision': ++requests, 'date':'2026-12-21','prompt':prompt}), 200, headers: {'content-type':'application/json; charset=utf-8'});
       }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -109,16 +131,37 @@ void main() {
       book.userId = 'user';
       book.data = {};
       book.revision = 2;
-      book.data['cashOpening'] = {'date':'2026-12-31','amount':100000};
+      book.data['cashOpening'] = {'date':'2026-12-21','amount':100000};
     });
     await t.pumpAndSettle();
-    final morning = DateTime.utc(2026,12,31,9);
+    final morning = DateTime.utc(2026,12,21,9);
     expect(await book.weekCheckIn(morning), isNull);
     await h.offerCheckIn(at: morning);
-    expect(h.checkInPrompt, 'Week?');
+    expect(h.checkInPrompt, prompt);
+    expect(requests, 2);
+    expect(h.chat.where((m) => m == prompt), hasLength(1));
+    await t.pumpAndSettle();
+    expect(find.text(prompt), findsOneWidget);
+    h.update(() => h.hide = true);
+    await t.pumpAndSettle();
+    expect(find.text(prompt), findsNothing);
+    expect(find.text('Cảnh báo thanh toán · ••••'), findsOneWidget);
+    h.update(() => h.hide = false);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Có');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(sent.single['checkIn'], prompt);
+    expect(h.checkInPrompt, isNull);
+    expect(find.text('Cần trả trong 7 ngày tới'), findsOneWidget);
+    expect(find.text(detail), findsOneWidget);
     await h.offerCheckIn(at: morning.add(const Duration(hours: 5)));
     expect(requests, 2);
-    expect(h.chat.where((m) => m == 'Week?'), hasLength(1));
+    h.update(() => h.hide = true);
+    await t.pumpAndSettle();
+    expect(find.text(detail), findsNothing);
+    expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
   });
   test('Cú ưu tiên hạn gần, cảnh báo ngân sách và chỉ cộng chi hôm nay', () {
     final b = Book()..sample();

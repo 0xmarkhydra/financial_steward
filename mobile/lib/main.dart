@@ -2553,6 +2553,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? expandedReply;
 
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
+    if (hide && value.startsWith('Trong 7 ngày tới, ')) value = 'Cảnh báo thanh toán · ••••';
     if (hide && value.startsWith('Đã đặt ngân sách tháng')) value = 'Đã đặt ngân sách tháng · ••••';
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);

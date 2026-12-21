@@ -5268,6 +5268,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 () => chat.add(switch (status) {
                   428 => 'Dịch vụ AI đã thay đổi. Hãy gửi lại để xem quyền chia sẻ mới.',
                   413 => 'Tệp quá lớn. Hãy gửi ít ảnh hơn hoặc chia nhỏ tài liệu.',
+                  422 when e is SessionApiError && e.message == 'context_length_exceeded' => tr(
+                    'Cuộc trò chuyện quá dài để Cú xử lý. Hãy bắt đầu cuộc trò chuyện mới và nêu lại thông tin cần thiết. Nếu vừa yêu cầu ghi sổ, hãy kiểm tra sổ trước khi thử lại.',
+                    'This conversation is too long for Cú. Start a new chat and restate the necessary details. If you just requested a transaction, check your records before trying again.',
+                    '对话太长，Cú 无法处理。请开始新对话并重新说明必要信息。如果刚要求记账，请先检查账本再重试。',
+                    'Диалог слишком длинный для Cú. Начните новый и повторите необходимые сведения. Если вы только что просили записать операцию, проверьте записи перед повтором.',
+                  ),
                   400 when file != null => 'Không đọc được dữ liệu đính kèm. Hãy kiểm tra tệp hoặc gửi lại từng ảnh.',
                   409 =>
                     'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',

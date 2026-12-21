@@ -2250,13 +2250,21 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	if started {
 		if err != nil {
-			enc.Encode(map[string]string{"error": "incomplete"})
+			code := "incomplete"
+			if errors.Is(err, errAIContextTooLong) {
+				code = "context_length_exceeded"
+			}
+			enc.Encode(map[string]string{"error": code})
 		} else {
 			enc.Encode(result)
 		}
 		return
 	}
 	if err != nil {
+		if errors.Is(err, errAIContextTooLong) {
+			response(w, http.StatusUnprocessableEntity, map[string]string{"code": "context_length_exceeded", "error": "Cuộc trò chuyện quá dài để Cú xử lý. Hãy bắt đầu cuộc trò chuyện mới và nêu lại thông tin cần thiết. Nếu vừa yêu cầu ghi sổ, hãy kiểm tra sổ trước khi thử lại."})
+			return
+		}
 		fail(w, http.StatusBadGateway, "Không thể nhận đề xuất AI. Hãy thử lại sau.")
 		return
 	}
@@ -2784,6 +2792,12 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
+		if res.StatusCode == http.StatusBadRequest {
+			data, err := io.ReadAll(io.LimitReader(res.Body, 65537))
+			if err == nil && len(data) <= 65536 && contextLengthError(data) {
+				return result, errAIContextTooLong
+			}
+		}
 		return result, invalid
 	}
 	if emit != nil {

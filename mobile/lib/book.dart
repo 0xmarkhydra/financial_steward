@@ -849,6 +849,8 @@ class Book {
           onTool?.call(event['tool'] as String);
         } else if (event['delta'] is String) {
           onDelta(event['delta'] as String);
+        } else if (event['error'] == 'context_length_exceeded' && req.url.path.endsWith('/ai/chat')) {
+          throw const SessionApiError(422, 'context_length_exceeded');
         } else {
           throw const FormatException('Phản hồi AI bị gián đoạn.');
         }
@@ -878,6 +880,14 @@ class Book {
           'Повторите запрос к ИИ в $at (время Вьетнама).'));
     }
     if (response.statusCode >= 300) {
+      if (response.statusCode == 422 && req.url.path.endsWith('/ai/chat')) {
+        try {
+          final problem = jsonDecode(utf8.decode(response.bodyBytes));
+          if (problem is J && problem['code'] == 'context_length_exceeded') {
+            throw const SessionApiError(422, 'context_length_exceeded');
+          }
+        } on FormatException { /* Keep generic error for invalid responses. */ }
+      }
       if (const {'password', 'verify-email', 'reset-password'}.contains(req.url.pathSegments.last) &&
           const {400, 403, 429, 503}.contains(response.statusCode)) {
         final problem = jsonDecode(utf8.decode(response.bodyBytes));

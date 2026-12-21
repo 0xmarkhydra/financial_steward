@@ -1199,6 +1199,28 @@ void main() {
     expect(writes,1);
     expect(reads,3);
   });
+  testWidgets('Hội thoại quá dài hướng dẫn kiểm tra sổ trước khi thử lại', (t) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((req) async {
+      if (req.url.path.endsWith('/ai/chat')) {
+        return http.Response('{"code":"context_length_exceeded","error":"private secret"}', 422);
+      }
+      return http.Response('{}', 200);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'hi');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Cuộc trò chuyện quá dài'), findsOneWidget);
+    expect(find.textContaining('kiểm tra sổ'), findsOneWidget);
+    expect(find.textContaining('private secret'), findsNothing);
+  });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient.streaming((req, _) async {

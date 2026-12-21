@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+var errAIContextTooLong = errors.New("AI context too long")
+
+func contextLengthError(data []byte) bool {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(data, &envelope) == nil && envelope.Error.Code == "context_length_exceeded"
+}
+
 func readAIStream(body io.Reader, emit func(string) error, tools bool) (aiProposal, error) {
 	invalid := errors.New("invalid AI stream")
 	scanner := bufio.NewScanner(io.LimitReader(body, 2<<20))
@@ -18,6 +29,9 @@ func readAIStream(body io.Reader, emit func(string) error, tools bool) (aiPropos
 		line, ok := strings.CutPrefix(scanner.Text(), "data:")
 		if !ok {
 			continue
+		}
+		if contextLengthError([]byte(line)) {
+			return aiProposal{}, errAIContextTooLong
 		}
 		var chunk struct {
 			Error   json.RawMessage

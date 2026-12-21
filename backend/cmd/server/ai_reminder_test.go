@@ -1041,9 +1041,6 @@ func TestChatMCPConfirm(t *testing.T) {
 		before := calls
 		raw := post("chat", string(msg), 200)
 		expectedCalls := before + 1
-		if text == "hôm nay chi bao nhiêu" {
-			expectedCalls = before
-		}
 		if calls != expectedCalls || !bytes.Contains(raw, []byte(want)) || bytes.Contains(raw, []byte(`"balanceSaved":true`)) {
 			t.Fatal(text, string(raw))
 		}
@@ -1590,6 +1587,7 @@ func TestDueChatFollowup(t *testing.T) {
 		}
 		for _, text := range turns {
 			input := map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
+			input["noModel"] = text == tc.ask
 			wantName := "FE Credit"
 			if text == tc.answer && tc.status == "partial" {
 				wantName = "Khoản 7"
@@ -1634,7 +1632,7 @@ func TestDueChatFollowup(t *testing.T) {
 	}
 	thread := ""
 	for _, text := range []string{"Cho mình xem", "Cân đối giúp mình"} {
-		input := map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
+		input := map[string]any{"mode": "chat", "agent": true, "noModel": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
 		if thread == "" {
 			input["checkIn"] = "Ăn uống đã vượt ngân sách tháng 40.000 ₫. Bạn muốn xem các khoản lớn nhất không?"
 		}
@@ -1690,9 +1688,10 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	thread := ""
+	offline := a.aiClient
 	chat := func(text string) aiProposal {
 		t.Helper()
-		body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "revision": rev, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}})
+		body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": a.aiClient == offline, "conversationId": thread, "revision": rev, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}})
 		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		out := httptest.NewRecorder()
@@ -1707,7 +1706,6 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		thread = result.ConversationID
 		return result.Proposal
 	}
-	offline := a.aiClient
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		raw, _ := io.ReadAll(r.Body)
 		if !bytes.Contains(raw, []byte("unlistedBills")) {
@@ -1872,7 +1870,12 @@ func TestReportSuggestionsReopen(t *testing.T) {
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
 		body, _ := io.ReadAll(r.Body)
-		if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("góc nhìn người dùng")) || !bytes.Contains(body, []byte("Ưu tiên trả nợ hay tiết kiệm?")) {
+		if bytes.Contains(body, []byte(`"tools"`)) {
+			content, _ := json.Marshal(aiProposal{Message: "Bạn muốn xem lịch nợ nào?"})
+			raw, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
+		}
+		if !bytes.Contains(body, []byte("góc nhìn người dùng")) || !bytes.Contains(body, []byte("Ưu tiên trả nợ hay tiết kiệm?")) {
 			t.Fatal("unexpected recommendation request")
 		}
 		content, _ := json.Marshal(aiProposal{Message: "其他|Другое|Khác|OTHER|[detail]Xem lại từng khoản?|[plan]So sánh tháng trước?|[caution]OTP: 123456|x\u202eẩn"})
@@ -1889,7 +1892,7 @@ func TestReportSuggestionsReopen(t *testing.T) {
 		Proposal                        aiProposal
 		ModelUsed, SuggestionsGenerated bool
 	}
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || result.ModelUsed || !result.SuggestionsGenerated || len(result.Proposal.Suggestions) != 2 || !reflect.DeepEqual(result.Proposal.SuggestionTones, map[string]string{"Xem lại từng khoản?": "detail", "So sánh tháng trước?": "plan"}) {
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 2 || !result.ModelUsed || !result.SuggestionsGenerated || len(result.Proposal.Suggestions) != 2 || !reflect.DeepEqual(result.Proposal.SuggestionTones, map[string]string{"Xem lại từng khoản?": "detail", "So sánh tháng trước?": "plan"}) {
 		t.Fatal(out.Code, out.Body, calls)
 	}
 	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
@@ -1908,7 +1911,10 @@ func TestReportSuggestionsReopen(t *testing.T) {
 		blocked.Header = req.Header.Clone()
 		out := httptest.NewRecorder()
 		a.withAuth(a.aiReminderProposal)(out, blocked)
-		if out.Code != 200 || calls != 1 || !strings.Contains(out.Body.String(), `"suggestionsGenerated":false`) {
+		if production && out.Code == http.StatusForbidden && calls == 2 {
+			continue
+		}
+		if production || out.Code != 200 || calls != 2 || !strings.Contains(out.Body.String(), `"suggestionsGenerated":false`) {
 			t.Fatal(production, out.Code, out.Body, calls)
 		}
 	}
@@ -1932,7 +1938,21 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		var body string
 		history, _ := json.Marshal(req.Messages)
-		if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
+		if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
+			if bytes.Contains(history, []byte("Kết quả query_savings_goals")) {
+				body = `data: {"choices":[{"delta":{"content":"Bạn cần góp 4 triệu mỗi tháng cho học phí."},"finish_reason":"stop"}]}` + "\n\n"
+			} else {
+				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_savings_goals","arguments":"{\"view\":\"monthly\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+			}
+		} else if req.Stream && req.Messages[len(req.Messages)-1].Content == "Xem ngân sách tháng này" {
+			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_spending","arguments":"{\"view\":\"budgets\",\"period\":\"month\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+		} else if req.Stream && bytes.Contains(history, []byte("Lập ngân sách tháng này")) {
+			if !bytes.Contains(history, []byte("Kết quả analyze_spending_behavior")) {
+				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+			} else {
+				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
+			}
+		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", `{"trialReserve":1000000,"unlistedBills":[3000000,500000]}`)
 		} else if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {
 			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
@@ -1988,7 +2008,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue", "billDialogue", "agentGoal")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

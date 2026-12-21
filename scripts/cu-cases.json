@@ -101,9 +101,12 @@
     {"fresh":true,"seed":{"budgets":[{"category":"Ăn uống","limit":100000}]},"q":"Ghi chi ăn sáng hôm nay 85k vào Ăn uống > Ăn sáng","rows":[["expense",85000,"Ăn uống > Ăn sáng","{today}"]],"alert":["Ăn uống · Ngân sách tháng còn",15000],"suggestionTopic":"ăn|ngân sách|hạn mức|còn lại|cân đối","retry":true},
     {"q":"Xem ngân sách tháng này","noWrite":true,"tools":["query_spending"],"report":{"type":"budgets","rows":{"Ăn uống":15000}},"suggestionTopic":"chi|ăn|ngân sách|hạn mức|còn lại|cân đối|tiết kiệm"}
   ],
+  "agentGoal": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"monthlyIncome":12000000,"reserve":1000000,"essentials":3000000},"savingsGoals":[{"id":"school","name":"Học phí","target":8000000,"saved":0,"dueDate":"{month+1}-10"}]},"q":"Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu?","tools":["query_savings_goals"],"requireModel":true,"noWrite":true,"report":{"type":"savings","amount":4000000,"rows":{"Thu nhập cần tháng sau":8000000}}}
+  ],
   "suggestedBudget": [
-    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"match":["Ngân sách linh hoạt"],"suggestionTopic":"chi|ngân sách|tiết kiệm|dự phòng|thu nhập|kế hoạch|sinh hoạt","noWrite":true,"reopen":true},
-    {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["mỗi ngày"],"suggestionTopic":"chi|tiết kiệm|ngày|tuần|tháng|hạn mức|khoản","noWrite":true,"reopen":true}
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","requireModel":true,"tools":["analyze_spending_behavior"],"match":["Ngân sách linh hoạt"],"suggestionTopic":"chi|ngân sách|tiết kiệm|dự phòng|thu nhập|kế hoạch|sinh hoạt","noWrite":true,"reopen":true},
+    {"q":"Mỗi ngày nên chi bao nhiêu?","requireModel":true,"tools":["analyze_spending_behavior"],"match":["mỗi ngày"],"suggestionTopic":"chi|tiết kiệm|ngày|tuần|tháng|hạn mức|khoản","noWrite":true,"reopen":true}
   ],
   "suggestedEmergency": [
     {"fresh":true,"q":"How can I build an emergency fund on an irregular income? Give two options without changing my records.","requireModel":true,"match":["emergency|savings|reserve"],"suggestionTopic":"fund|sav|goal|income|budget|month|expense","noWrite":true,"reopen":true},

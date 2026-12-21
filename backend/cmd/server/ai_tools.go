@@ -1474,6 +1474,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if reply.Title != "" || (!extended && reply.call != nil) {
 			return aiProposal{}, invalid
 		}
+		if err == nil && reply.call == nil && call.Name == "query_savings_goals" {
+			card := result["card"].(financeCard)
+			if monthlyGoals {
+				card = result["monthlyPlan"].(financeCard)
+			}
+			reply.report = &card
+		}
 		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
 			card := reportCard(call.Name, result, d)
 			// Older clients ignore unknown cards and retain the model's answer.

@@ -2028,9 +2028,10 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 		}
 		answers[prompt] = total
 	}
+	// Apply the explicit scenario balance in this copy, even if the ledger has one.
 	if _, ok := answers[planCash]; ok {
 		d.CashOpening = nil
-	} // Use the explicit scenario cash only in this copy.
+	}
 	return monthlyPlanReply(d, now, answers), true
 }
 
@@ -2147,8 +2148,8 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	if unlisted > 0 {
 		c.Detail += " Đã giữ riêng " + vnd(unlisted) + " trong dòng hóa đơn cho các khoản chưa ghi. Khoản này chỉ tính cho tháng này."
 	}
-	_, answeredCash := answers[planCash] // Older chats asked for cash directly.
-	if unlisted < 0 || (newPlan && !answered && !answeredCash && remaining > 0) {
+	canSpendSavings := p.MonthlyIncome == 0 && room.Left != nil && room.flexibleCash() > 0
+	if unlisted < 0 || (newPlan && !answered && (remaining > 0 || canSpendSavings)) {
 		c.Title = "Tạm tính trước các khoản chưa ghi"
 		if unlisted < 0 {
 			c.Detail += " " + planPending

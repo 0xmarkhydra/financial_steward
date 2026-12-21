@@ -1624,8 +1624,13 @@ func TestPlanIncomeReserve(t *testing.T) {
 		t.Fatal(card)
 	}
 	legacy := append(slices.Clone(h[:7]), h[9:]...)
-	if c := monthlyPlanReply(d, now, planAnswers(legacy)).report; c == nil || !strings.Contains(c.Detail, "Chỉ tính thử") || c.Title != "Ngân sách linh hoạt cả tháng" || *c.Amount != 6e6 {
-		t.Fatal(c)
+	pending := monthlyPlanReply(d, now, planAnswers(legacy))
+	if !strings.HasSuffix(pending.Message, planUnlisted) || strings.Contains(pending.Message, "Tối đa mỗi ngày") {
+		t.Fatal(pending.Message)
+	}
+	legacy = append(legacy, aiMessage{"assistant", pending.Message}, aiMessage{"user", "Không có"})
+	if got := monthlyPlanReply(d, now, planAnswers(legacy)); !strings.Contains(got.Message, "Tối đa mỗi ngày: 176.470 ₫") {
+		t.Fatal(got.Message)
 	}
 	for _, index := range []int{2, 4, 6, 8, 10} {
 		copy := slices.Clone(h[:index+1])
@@ -1851,6 +1856,22 @@ func TestBudgetTrialTools(t *testing.T) {
 		call.Arguments = raw
 		if _, err := (&server{}).runAITool(nil, session{}, d, nil, nil, call, nil, ""); err == nil {
 			t.Fatal(raw)
+		}
+	}
+}
+
+func TestTrialCashDoesNotConfirmBills(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	for _, income := range []float64{0, 12e6} {
+		args := map[string]any{"trialIncome": income, "trialEssentials": 4e6, "trialReserve": 1e6, "trialCash": 10e6}
+		pending, ok := budgetTrial(finance.Empty(), now, args)
+		if !ok || !strings.HasSuffix(pending.Message, planUnlisted) || strings.Contains(pending.Message, "Tối đa mỗi ngày") {
+			t.Fatal(pending.Message)
+		}
+		args["unlistedBills"] = []any{}
+		answered, ok := budgetTrial(finance.Empty(), now, args)
+		if !ok || !strings.Contains(answered.Message, "Tối đa mỗi ngày: 294.117 ₫") {
+			t.Fatal(answered.Message)
 		}
 	}
 }

@@ -544,3 +544,28 @@ func TestPriorityProtectOnly(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestWeekNoticeAcrossYear(t *testing.T) {
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.UTC) // 29/12 VN
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{
+		{Title: "Thuê nhà", Direction: "out", Status: "planned", Amount: 7e6, DueDate: "2027-01-05"},
+		{Title: "Sau tuần", Direction: "out", Status: "planned", Amount: 9e6, DueDate: "2027-01-06"},
+		{Title: "Lương", Direction: "in", Status: "planned", Amount: 10e6, DueDate: "2027-01-05"},
+	}
+	if weekNotice(d, now) != "" {
+		t.Fatal("missing cash")
+	}
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-29", Amount: 5e6}
+	if msg := weekNotice(d, now); !strings.Contains(msg, "2.000.000 ₫ ngày 05/01") {
+		t.Fatal(msg)
+	}
+	r, rows := weekSchedule(d, now)
+	if len(rows) != 2 || r.Due != 7e6 || r.Incoming != 10e6 {
+		t.Fatal(rows, r)
+	}
+	d.CashPlans[2].DueDate = "2027-01-04"
+	if msg := weekNotice(d, now); msg != "" {
+		t.Fatal(msg)
+	}
+}

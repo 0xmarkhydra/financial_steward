@@ -229,46 +229,7 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			r.GoalPlan += math.Ceil(left * float64(daysLeft) / float64(days))
 		}
 	}
-	for _, p := range d.CashPlans {
-		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
-			r.Carry += p.Amount
-			r.Due += p.Amount
-			r.Overdue += p.Amount
-		}
-	}
-	rows := paymentSchedule(d, now, true)
-	if r.question == "" {
-		r.question = checkPaymentMarkers(rows)
-	}
-	// The schedule is date-sorted. Same-day receipts may arrive after debits.
-	r.Incomplete = r.question != ""
-	checkGap := func(day string, credited float64) {
-		if r.Cash == nil || r.Incomplete {
-			return
-		}
-		short := r.Due - (*r.Cash + credited)
-		r.Gap = r.Gap.include(day, short)
-		if protected := r.Reserve + r.Saved; protected > 0 {
-			r.ProtectedGap = r.ProtectedGap.include(day, short+protected)
-		}
-	}
-	checkGap(today, 0)
-	day, credited := today, 0.0
-	for _, row := range rows {
-		if row.Date > day {
-			day, credited = row.Date, r.Incoming
-		}
-		switch {
-		case outflowLabels[row.Kind] != "":
-			r.Due += row.Amount
-			checkGap(day, credited)
-			if row.Date < today {
-				r.Overdue += row.Amount
-			}
-		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
-			r.Incoming += row.Amount
-		}
-	}
+	r.applySchedule(d, today, paymentSchedule(d, now, true))
 	var net float64
 	for _, t := range d.Transactions {
 		if t.Need == "essential" && t.Date >= first && t.Date <= today {
@@ -420,19 +381,99 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	return c
 }
 
+func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadline) {
+	first := today[:7] + "-01"
+	for _, p := range d.CashPlans {
+		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
+			r.Carry += p.Amount
+			r.Due += p.Amount
+			r.Overdue += p.Amount
+		}
+	}
+	if r.question == "" {
+		r.question = checkPaymentMarkers(rows)
+	}
+	// The schedule is date-sorted. Same-day receipts may arrive after debits.
+	r.Incomplete = r.question != ""
+	checkGap := func(day string, credited float64) {
+		if r.Cash == nil || r.Incomplete {
+			return
+		}
+		short := r.Due - (*r.Cash + credited)
+		r.Gap = r.Gap.include(day, short)
+		if protected := r.Reserve + r.Saved; protected > 0 {
+			r.ProtectedGap = r.ProtectedGap.include(day, short+protected)
+		}
+	}
+	checkGap(today, 0)
+	day, credited := today, 0.0
+	for _, row := range rows {
+		if row.Date > day {
+			day, credited = row.Date, r.Incoming
+		}
+		switch {
+		case outflowLabels[row.Kind] != "":
+			r.Due += row.Amount
+			checkGap(day, credited)
+			if row.Date < today {
+				r.Overdue += row.Amount
+			}
+		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
+			r.Incoming += row.Amount
+		}
+	}
+}
+
+const weekIntro = "Trong 7 ngày tới, "
+
+func weekSchedule(d finance.Data, now time.Time) (cashRoom, []mcpDeadline) {
+	now = now.In(spendZone)
+	today, end := now.Format(time.DateOnly), now.AddDate(0, 0, 7).Format(time.DateOnly)
+	r := cashRoom{Cash: finance.CurrentCash(d, today), Reserve: d.Preferences.Reserve, question: missingPaymentQuestion(d, now)}
+	for _, g := range d.SavingsGoals {
+		r.Saved += g.Saved
+	}
+	rows := paymentSchedule(d, now, true)
+	if end[:7] != today[:7] {
+		next := nextMonthPayments(d, now)
+		rows = append(rows, next["deadlines"].([]mcpDeadline)...)
+		if next["missingStatementCount"].(int) > 0 && r.question == "" {
+			r.question = "Bạn đã có sao kê thẻ tháng sau chưa?"
+		}
+	}
+	rows = slices.DeleteFunc(rows, func(row mcpDeadline) bool { return row.Date > end })
+	r.applySchedule(d, today, rows)
+	return r, rows
+}
+
+func weekNotice(d finance.Data, now time.Time) string {
+	r, _ := weekSchedule(d, now)
+	if r.Due <= 0 || r.Gap == nil && r.ProtectedGap == nil {
+		return ""
+	}
+	g, what := r.Gap, "có thể thiếu tiền thanh toán"
+	if g == nil {
+		g, what = r.ProtectedGap, "có thể phải dùng tiền đã để riêng"
+	}
+	date := func(day string) string { return day[8:] + "/" + day[5:7] }
+	return weekIntro + what + " từ " + date(g.FirstDate) + ". Cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + " nếu chi trước thu cùng ngày. " + priorityPrompt
+}
+
 const priorityPrompt = "Bạn muốn xem những khoản cần ưu tiên không?"
 
 func priorityReply(d finance.Data, now time.Time) aiProposal {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
-	room := calculateRoom(d, now)
+	return priorityCard(d, today, calculateRoom(d, now), paymentSchedule(d, now, true), "đến cuối tháng")
+}
+
+func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadline, period string) aiProposal {
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
 	}
 	if room.Due == 0 {
-		return aiProposal{Message: "Không còn khoản phải trả theo lịch đến cuối tháng. Cú chưa tính chi ngoài lịch."}
+		return aiProposal{Message: "Không còn khoản phải trả theo lịch " + period + ". Cú chưa tính chi ngoài lịch."}
 	}
-	rows := paymentSchedule(d, now, true)
 	if room.Carry > 0 {
 		for _, p := range d.CashPlans {
 			if p.Direction == "out" && p.Status == "planned" && p.DueDate < today[:7]+"-01" {
@@ -441,7 +482,7 @@ func priorityReply(d finance.Data, now time.Time) aiProposal {
 		}
 		slices.SortStableFunc(rows, func(a, b mcpDeadline) int { return strings.Compare(a.Date, b.Date) })
 	}
-	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả đến cuối tháng", Amount: &room.Due, Status: "Theo hạn trả"}
+	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả " + period, Amount: &room.Due, Status: "Theo hạn trả"}
 	for _, r := range rows {
 		label := outflowLabels[r.Kind]
 		if label == "" || r.Amount <= 0 {

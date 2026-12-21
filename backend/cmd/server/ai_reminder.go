@@ -732,10 +732,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
 	cuts := extended && cutQuestion.MatchString(question)
-	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && input.CheckIn == "" {
+	week := extended && input.Photo == nil && strings.HasPrefix(input.CheckIn, weekIntro) && strings.HasSuffix(input.CheckIn, priorityPrompt)
+	if n := len(input.Messages); week || extended && n >= 3 && input.Photo == nil && input.CheckIn == "" {
 		switch question {
 		case "có", "ừ", "ok", "xem đi", "có, cho mình xem":
-			prompt := input.Messages[n-2].Content
+			prompt := input.CheckIn
+			if !week {
+				prompt = input.Messages[n-2].Content
+			}
 			cuts = cuts || strings.HasSuffix(prompt, cutPrompt)
 			priority = priority || strings.HasSuffix(prompt, priorityPrompt)
 		}
@@ -1390,7 +1394,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
 			report = proposal.report
 		} else if direct && priority {
-			proposal = priorityReply(d, sentAt)
+			if week {
+				room, rows := weekSchedule(d, sentAt)
+				proposal = priorityCard(d, sentAt.In(spendZone).Format(time.DateOnly), room, rows, "trong 7 ngày tới")
+			} else {
+				proposal = priorityReply(d, sentAt)
+			}
 			report = proposal.report
 		} else if direct && stress {
 			proposal = stressProjection(d, sentAt, trial, stressAdjustment.MatchString(question))

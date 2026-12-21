@@ -168,6 +168,13 @@ async function run(id, owner, provider, login) {
       log({id,category,purchaseAdvice});
       assert.partialDeepStrictEqual(purchaseAdvice,expected);
     }
+    if (t.weekNotice) {
+      const {prompt,revision,date} = await request('state?view=week-check-in&owner='+owner);
+      assert.equal(revision,before.revision);
+      assert.equal(date,day);
+      assert(prompt.includes(t.weekNotice));
+      t.checkIn = prompt;
+    }
     if (t.savingsNotice) {
       const {notice,revision} = await request('state?view=savings-check-in&owner='+owner);
       assert.equal(revision,before.revision);

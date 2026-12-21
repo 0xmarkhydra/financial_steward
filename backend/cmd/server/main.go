@@ -710,12 +710,17 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
 	}
-	if view := r.URL.Query().Get("view"); view == "savings-check-in" || view == "categories" {
+	if view := r.URL.Query().Get("view"); view == "week-check-in" || view == "savings-check-in" || view == "categories" {
 		if r.URL.Query().Get("owner") != s.user.ID {
 			fail(w, 409, "Tài khoản đã thay đổi.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if view == "week-check-in" {
+			now := time.Now().In(spendZone)
+			response(w, 200, map[string]any{"revision": rev, "date": now.Format(time.DateOnly), "prompt": weekNotice(d, now)})
+			return
+		}
 		if view == "categories" {
 			response(w, 200, map[string]any{"revision": rev, "categories": categoryCatalog(d), "personal": personalCategories(d), "defaults": defaultGroups})
 			return

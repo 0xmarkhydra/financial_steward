@@ -1852,7 +1852,7 @@ func TestBudgetTrialTools(t *testing.T) {
 	if err != nil || got.Action != nil || got.report == nil || *got.report.Amount != 3.5e6 || !strings.Contains(got.Message, "Có thể chi từ tiền hiện có: 1.500.000 ₫") || d.CashOpening.Amount != 20e6 || len(d.CashPlans) > 0 {
 		t.Fatal(err, got.Message)
 	}
-	for _, raw := range []string{`{"reservePercent":101}`, `{"reservePercent":10,"trialReserve":0}`, `{"reservePercent":-1}`, `{"reservePercent":0.5}`, `{"trialIncome":-1}`, `{"unlistedBills":[50000,0.5]}`, `{"unlistedBills":[9000000000000000,1]}`, `{"unlistedBills":null}`, `{"trialCash":"1000"}`, `{"save":true}`} {
+	for _, raw := range []string{`{"continueTrial":true}`, `{"reservePercent":101}`, `{"reservePercent":10,"trialReserve":0}`, `{"reservePercent":-1}`, `{"reservePercent":0.5}`, `{"trialIncome":-1}`, `{"unlistedBills":[50000,0.5]}`, `{"unlistedBills":[9000000000000000,1]}`, `{"unlistedBills":null}`, `{"trialCash":"1000"}`, `{"save":true}`} {
 		call.Arguments = raw
 		if _, err := (&server{}).runAITool(nil, session{}, d, nil, nil, call, nil, ""); err == nil {
 			t.Fatal(raw)

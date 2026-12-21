@@ -1930,6 +1930,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	a := &server{db: db, aiEndpoint: "https://api.openai.com/v1/chat/completions", aiModel: "test", aiKey: "test"}
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		var req struct {
+			Tools    json.RawMessage
 			Stream   bool
 			Messages []aiMessage
 		}
@@ -1960,19 +1961,21 @@ func TestAgentSuggestionCLI(t *testing.T) {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
+			if bytes.Contains(req.Tools, []byte(`"continueTrial"`)) != bytes.Contains(history, []byte("previousBudgetTrial:")) {
+				t.Error("continuation option must match the active trial")
+			}
 			args := map[string]any{"trialReserve": 1000000, "unlistedBills": []int{3000000, 500000}}
 			if bytes.Contains(history, []byte("12 triệu")) {
 				if !bytes.Contains(history, []byte("previousBudgetTrial:")) {
 					t.Error("missing reopened trial")
 				}
-				args["trialCash"] = 12000000
+				args = map[string]any{"continueTrial": true, "trialCash": 12000000}
 			}
 			if bytes.Contains(history, []byte("dự phòng 10%")) {
-				delete(args, "trialReserve")
-				args["reservePercent"] = 10
+				args = map[string]any{"continueTrial": true, "reservePercent": 10}
 			}
 			if bytes.Contains(history, []byte("thu nhập 20 triệu")) {
-				args["trialIncome"] = 20000000
+				args = map[string]any{"continueTrial": true, "trialIncome": 20000000}
 			}
 			raw, _ := json.Marshal(args)
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", string(raw))

@@ -85,6 +85,10 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if extended && name == "suggest_spending_budget" && slices.Contains(lookedUp, "budgetTrial") {
+			schema["properties"].(map[string]any)["continueTrial"] = map[string]any{"type": "boolean", "enum": []bool{true}}
+			tool["description"] = "For a follow-up set continueTrial=true and send only changed fields. unlistedBills replaces the entire list. For a new scenario omit continueTrial. " + tool["description"].(string)
+		}
 		if name == "create_category" || name == "edit_category" || name == "record_transactions" {
 			continue
 		} // In-app category previews and transaction batches have dedicated schemas.

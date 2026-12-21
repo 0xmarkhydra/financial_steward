@@ -1810,15 +1810,7 @@ func resumeMonthlyPlan(messages []aiMessage, prior map[string]float64) (map[stri
 	for i := len(messages) - 1; i >= 0; i -= 2 {
 		if prior != nil && i == len(messages)-3 {
 			// The model supplied the previous assumptions, not a fixed sequence of prompts.
-			merged := maps.Clone(prior)
-			if _, fixed := answers[planReserve]; fixed {
-				delete(merged, "reservePercent")
-			}
-			if _, percent := answers["reservePercent"]; percent {
-				delete(merged, planReserve)
-			}
-			maps.Copy(merged, answers)
-			return merged, prompts
+			return mergeBudgetTrial(prior, answers), prompts
 		}
 		q := normalizedQuestion(messages[i].Content)
 		if q == "tính lại ngân sách với số liệu mới" && messages[i].Role == "user" {
@@ -2020,10 +2012,29 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 		Title: livingReferenceTitle, Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
 }
 
+func mergeBudgetTrial(prior, answers map[string]float64) map[string]float64 {
+	merged := maps.Clone(prior)
+	if _, fixed := answers[planReserve]; fixed {
+		delete(merged, "reservePercent")
+	}
+	if _, percent := answers["reservePercent"]; percent {
+		delete(merged, planReserve)
+	}
+	maps.Copy(merged, answers)
+	return merged
+}
+
 func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	return budgetTrialWithPrior(d, now, args, nil)
+}
+
+func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64) (aiProposal, bool) {
 	fields := map[string]string{"reservePercent": "reservePercent", "trialIncome": planIncome, "trialEssentials": planLiving, "trialReserve": planReserve, "trialCash": planCash, "unlistedBills": planUnlisted}
 	answers := map[string]float64{}
 	for key, raw := range args {
+		if key == "continueTrial" {
+			continue
+		}
 		prompt, ok := fields[key]
 		if !ok {
 			return aiProposal{}, false
@@ -2049,6 +2060,12 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 		if _, fixed := answers[planReserve]; fixed || pct > 100 {
 			return aiProposal{}, false
 		}
+	}
+	if reuse, ok := args["continueTrial"]; ok {
+		if reuse != true || prior == nil {
+			return aiProposal{}, false
+		}
+		answers = mergeBudgetTrial(prior, answers)
 	}
 	// Apply the explicit scenario balance in this copy, even if the ledger has one.
 	if _, ok := answers[planCash]; ok {

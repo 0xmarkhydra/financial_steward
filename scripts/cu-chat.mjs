@@ -38,6 +38,7 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(interactive || turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.requireModel != null) assert(t.requireModel===true,id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
     if (t.reopen) assert(t.reopen===true && turns[0].fresh && (t.report || t.noWrite && (t.match?.length || t.askFor)) && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
@@ -74,7 +75,7 @@ const api = new URL(origin);
 assert(api.origin === origin && (api.protocol === 'https:' || ['localhost','127.0.0.1'].includes(api.hostname)));
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 let selected = ask ? names : reads ? (readInput ? names : ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
-if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id].every(t=>(t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
+if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id].every(t=>!t.requireModel && (t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
 // Only unpersisted, single-turn calculations may share a blank account.
 function independent(id) {
@@ -311,6 +312,7 @@ async function run(id, owner, provider, login) {
     log({id,modelUsed:r.modelUsed,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
       ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='response';
+    if (t.requireModel) assert.equal(r.modelUsed,true,'expected a verified model call');
     if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
     if (isolated) {
       assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');

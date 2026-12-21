@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -1272,4 +1273,60 @@ func TestAIStreamConnectionReuse(t *testing.T) {
 		t.Error("stream tail forced a new connection")
 	}
 	ask("/chat/completions?stall")
+}
+func TestSalaryToolReportSurvivesReopen(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"salary@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses"}
+
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !bytes.Contains(body, []byte("salaryDelayDays")) {
+			t.Fatal("missing tool schema", err)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3}"}]}`))}, nil
+	})}
+	now := time.Now().In(spendZone)
+	today := now.Format(time.DateOnly)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: today, Amount: 2e6}
+	d.CashPlans = []finance.CashPlan{
+		{ID: "salary", Title: "Lương", Direction: "in", Status: "planned", DueDate: today, Amount: 10e6},
+		{ID: "rent", Title: "Nhà", Direction: "out", Status: "planned", DueDate: now.AddDate(0, 0, 1).Format(time.DateOnly), Amount: 5e6},
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Công ty báo sẽ chuyển lương muộn ba hôm, liệu mình có đủ trả tiền nhà?"}]}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Cu-Evaluation", "1")
+	out := httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	var result struct {
+		ModelUsed      bool
+		Report         *financeCard
+		ConversationID string
+	}
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || !result.ModelUsed || result.Report == nil || result.ConversationID == "" || !strings.Contains(out.Body.String(), "3.000.000") {
+		t.Fatal(out.Code, out.Body)
+	}
+	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
+	var turns []chatReceipt
+	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Report, result.Report) {
+		t.Fatal(status, string(saved["messages"]))
+	}
 }

@@ -231,6 +231,7 @@ func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReser
 				c.Detail += " Để góp ngay và giữ đủ các khoản dự trù, còn thiếu " + vnd(monthly-available) + "."
 			}
 		}
+		nextContribution := min(monthly, total-monthly)
 		if first != nil {
 			initial := min(*first, total)
 			c.Rows = append(c.Rows, cardRow{"Thử góp tháng này", initial, "Không thay đổi mục tiêu"})
@@ -254,7 +255,9 @@ func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReser
 					next = max(next, math.Ceil((required-initial)/float64(months)))
 				}
 			}
+			nextContribution = min(next, total-initial)
 			if miss > 0 {
+				nextContribution = 0
 				c.Rows = append(c.Rows, cardRow{"Cần bù trong tháng này", miss, "Để kịp các hạn tháng này"})
 				c.Detail += " Nếu góp " + vnd(initial) + ", không kịp hạn " + firstMiss + ". Tăng mức góp từ tháng sau sẽ quá muộn."
 				if question == "" {
@@ -263,6 +266,25 @@ func goalPlan(d finance.Data, now time.Time, first *float64, hasLiving, hasReser
 			} else {
 				c.Rows = append(c.Rows, cardRow{"Mỗi tháng từ tháng sau", next, "Góp đầu tháng, dừng khi đủ"})
 				c.Detail += " Nếu góp " + vnd(initial) + " tháng này, từ tháng sau cần " + vnd(next) + "/tháng."
+			}
+		}
+		if cash != nil && nextContribution > 0 {
+			start := now.AddDate(0, 0, 1-now.Day()).AddDate(0, 1, 0)
+			dueNext, ask := futureOutflow(paymentsThrough(d, today), start, today, nil)
+			if ask != "" {
+				c.Detail += " Chưa thể kiểm tra khả năng góp tháng sau. " + ask
+			} else {
+				p := d.Preferences
+				required := nextContribution + dueNext + p.Essentials + p.Reserve
+				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
+				if p.MonthlyIncome > 0 || p.PlanConfigured {
+					if gap := required - p.MonthlyIncome; gap > 0 {
+						c.Rows = append(c.Rows, cardRow{"Thiếu so với thu nhập tháng sau", gap, "Chưa dùng số dư chuyển sang"})
+						c.Detail += " Thu nhập dự kiến tháng sau thấp hơn mức cần " + vnd(gap) + ". Nếu không dùng tiền tích lũy, bạn có thể lùi hạn hoặc giảm mục tiêu."
+					}
+				} else {
+					c.Detail += " Chưa biết thu nhập tháng sau nên chưa thể kết luận bạn góp được mức này."
+				}
 			}
 		}
 	}

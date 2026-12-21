@@ -352,7 +352,32 @@ func budgetFocus(args map[string]any) (string, bool) {
 	}
 	label, _ := args["category"].(string)
 	key, valid := spendFilterKey(label)
-	return key, len(args) == 1 && valid && key != "" && !secretChat.MatchString(label)
+	if price, exists := args["purchasePrice"]; exists {
+		n, ok := price.(float64)
+		if len(args) != 2 || !ok || !(n >= 1 && n <= 9e15 && math.Trunc(n) == n) {
+			return "", false
+		}
+	} else if len(args) != 1 {
+		return "", false
+	}
+	return key, valid && key != "" && !secretChat.MatchString(label)
+}
+
+// Positive differences are unused room, negative differences are over the cap,
+// not the total cash deficit (a cap can already be zero before the purchase).
+func priceComparison(result, args map[string]any) {
+	price, ok := args["purchasePrice"].(float64)
+	if !ok {
+		return
+	}
+	advice := result["purchaseAdvice"].(map[string]any)
+	advice["purchasePrice"] = price
+	if cap, _ := advice["oneTimeFlexibleCap"].(*float64); cap != nil {
+		advice["roomAfterPurchase"] = *cap - price
+	}
+	if cap, _ := advice["capIfStatementsPaid"].(*float64); cap != nil {
+		advice["roomAfterPurchaseIfStatementsPaid"] = *cap - price
+	}
 }
 
 var stressQuestion = regexp.MustCompile(`^(nếu |giả sử )?(mình |tôi )?(mất việc|mất thu nhập|không có (thêm )?thu nhập|không còn thu nhập)( từ hôm nay)?[,]? (thì )?(mình |tôi )?(trụ|cầm cự|sống) được (bao lâu|mấy tháng|bao nhiêu tháng)$`)

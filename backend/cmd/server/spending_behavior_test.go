@@ -243,7 +243,7 @@ func TestBudgetFocusOutsideTopTen(t *testing.T) {
 			t.Fatal(string(raw), r)
 		}
 	}
-	for _, args := range []map[string]any{{"category": 42}, {"category": ""}, {"category": "Nhà cửa", "amount": 1}} {
+	for _, args := range []map[string]any{{"category": "Cafe", "purchasePrice": 1.5}, {"purchasePrice": 1000.0}, {"category": "Cafe", "purchasePrice": 0.0}, {"category": 42}, {"category": ""}, {"category": "Nhà cửa", "amount": 1}} {
 		if _, ok := budgetFocus(args); ok {
 			t.Fatal(args)
 		}
@@ -461,6 +461,14 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 		}
 		r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
 		a := r["purchaseAdvice"].(map[string]any)
+		args := map[string]any{"category": "Cafe", "purchasePrice": 1e6}
+		if _, ok := budgetFocus(args); !ok {
+			t.Fatal(args)
+		}
+		priceComparison(r, args)
+		if a["roomAfterPurchase"] != tc.limit-1e6 || a["roomAfterPurchaseIfStatementsPaid"] != tc.full-1e6 {
+			t.Fatal(tc, a)
+		}
 		if *a["oneTimeFlexibleCap"].(*float64) != tc.limit || *a["capIfStatementsPaid"].(*float64) != tc.full || *r["dailyLimitAfterStatementsAndGoals"].(*float64) != tc.daily {
 			t.Fatal(tc, a)
 		}

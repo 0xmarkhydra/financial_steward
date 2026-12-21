@@ -1438,6 +1438,10 @@ func TestDueChatFollowup(t *testing.T) {
 	d := finance.Empty()
 	d.CashPlans = []finance.CashPlan{{ID: "fe", Title: "FE Credit", Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: 1900000}}
 	d.CashPlans = append(d.CashPlans, finance.CashPlan{ID: "rent", Title: "Tiền nhà", Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: 3000000})
+	for i := 3; i <= 7; i++ {
+		d.CashPlans = append(d.CashPlans, finance.CashPlan{ID: fmt.Sprint(i), Title: fmt.Sprintf("Khoản %d", i), Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: float64(i * 100000)})
+	}
+	d.Transactions = []finance.Transaction{{ID: "tea", Type: "expense", Category: "Ăn uống", Date: now.Format(time.DateOnly), Amount: 40000}}
 	raw, _ := json.Marshal(d)
 	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
 		t.Fatal(err)
@@ -1457,12 +1461,16 @@ func TestDueChatFollowup(t *testing.T) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
 		})}
 		thread := ""
-		for _, text := range []string{tc.ask, tc.answer} {
+		turns := []string{tc.ask, tc.answer}
+		if tc.status == "partial" {
+			turns = []string{tc.ask, "Xem tiếp", tc.answer}
+		}
+		for _, text := range turns {
 			input := map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
 			wantName := "FE Credit"
-			if thread != "" && tc.status == "partial" {
-				wantName = "Tiền nhà"
-				input["dueChoice"] = cardRow{Label: wantName, Amount: 3000000}
+			if text == tc.answer && tc.status == "partial" {
+				wantName = "Khoản 7"
+				input["dueChoice"] = cardRow{Label: wantName, Amount: 700000}
 			}
 			body, _ := json.Marshal(input)
 			req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
@@ -1478,10 +1486,17 @@ func TestDueChatFollowup(t *testing.T) {
 				t.Fatal(text, out.Body)
 			}
 			if thread == "" {
-				if result.Report == nil || !strings.HasSuffix(result.Report.Detail, dueCheckIn) {
+				if result.Report == nil || result.Report.DueNext != 5 || !strings.HasSuffix(result.Report.Detail, dueCheckIn) {
 					t.Fatal(text, out.Body)
 				}
+				if tc.status == "paid" && result.Report.Type != "spending" {
+					t.Fatal("expected expense breakdown", out.Body)
+				}
 				thread = result.ConversationID
+			} else if text == "Xem tiếp" {
+				if result.Report == nil || result.Report.DueNext != 0 || len(result.Report.DueToday) != 2 || result.Report.DueToday[0].Label != "Khoản 6" {
+					t.Fatal(text, out.Body)
+				}
 			} else if !strings.Contains(result.Proposal.Message, tc.want) || !strings.Contains(result.Proposal.Message, wantName) {
 				t.Fatal(text, out.Body)
 			}

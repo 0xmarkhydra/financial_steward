@@ -3211,7 +3211,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       },
       if (payment || priority)
         'Ưu tiên trả khoản nào trong 7 ngày tới?': tr('Ưu tiên 7 ngày', 'This week', '未来七天', 'На неделю'),
-      if (schedule && numOf(report?['more']) > 0)
+      if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
       if (schedule || priority)
         'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),

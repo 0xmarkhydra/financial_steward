@@ -524,16 +524,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	cash, save, clarify := contextualCash(input.Messages)
 	dueQuestion := input.CheckIn
+	priorDue := latest.Report
+	todayReport := priorDue != nil && (priorDue.Type == "spending_limit" || priorDue.Type == "spending") &&
+		priorDue.From == sentAt.In(spendZone).Format(time.DateOnly) && len(priorDue.DueToday) > 0
 	if choice := input.DueChoice; choice != nil && input.CheckIn == "" {
-		prior := latest.Report
-		if prior == nil || prior.Type != "spending_limit" || prior.From != sentAt.In(spendZone).Format(time.DateOnly) || !slices.Contains(prior.DueToday, *choice) {
+		if !todayReport || !slices.Contains(priorDue.DueToday, *choice) {
 			finish(aiProposal{Message: "Lịch đã thay đổi. Bạn mở lại báo cáo hôm nay để chọn khoản cần đối chiếu nhé. Cú chưa ghi tiền."}, false)
 			return
 		}
 		dueQuestion = choice.Label + " · " + vnd(choice.Amount) + dueCheckIn
-	}
-	if prior := latest.Report; dueQuestion == "" && prior != nil && prior.Type == "spending_limit" && prior.From == sentAt.In(spendZone).Format(time.DateOnly) && strings.HasSuffix(prior.Detail, dueCheckIn) {
-		dueQuestion = prior.Detail[strings.LastIndex(prior.Detail, "\n")+1:]
+	} else if dueQuestion == "" && todayReport {
+		first := priorDue.DueToday[0]
+		dueQuestion = first.Label + " · " + vnd(first.Amount) + dueCheckIn
 	}
 	duePrompt := strings.HasSuffix(dueQuestion, dueCheckIn) && (input.CheckIn == "" || strings.HasPrefix(input.CheckIn, "Theo lịch, "))
 	if duePrompt && save && implicitCash.MatchString(normalizedQuestion(last)) {
@@ -919,7 +921,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			direct = true
 		}
 	}
+	dueOffset := 0
 	var spendRead spendCommand
+	if extended && standalone && input.Photo == nil && input.CheckIn == "" && priorDue != nil && priorDue.DueNext > 0 &&
+		(question == "xem tiếp" || question == "xem thêm" || question == "các khoản còn lại") {
+		if !loadBook() {
+			return
+		}
+		if !todayReport || priorDue.Revision != revision {
+			finish(aiProposal{Message: "Ngày hoặc lịch trả đã thay đổi. Bạn hỏi lại “Hôm nay có những khoản gì?” để xem lịch mới nhé."}, false)
+			return
+		}
+		dueOffset = priorDue.DueNext
+		spendRead, direct = spendCommand{op: "items", period: "day"}, true
+	}
 	if extended && standalone && !direct {
 		if input.Photo == nil {
 			if amount, ok := morningTarget(input.CheckIn, last, latest.Report, sentAt); ok {
@@ -1452,7 +1467,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
 					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query" && cmd.period == "day" && cmd.key == "") {
-						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message)
+						report.Revision = revision
+						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message, dueOffset)
 					}
 				case "query_balance":
 					date := sentAt.In(spendZone).Format(time.DateOnly)

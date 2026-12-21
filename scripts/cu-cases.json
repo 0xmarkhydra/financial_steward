@@ -1,4 +1,8 @@
 {
+  "todayDuePageReads": [
+    {"fresh":true,"seed":{"cashPlans":[{"id":"bill1","title":"Hóa đơn 1","amount":100000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill2","title":"Hóa đơn 2","amount":200000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill3","title":"Hóa đơn 3","amount":300000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill4","title":"Hóa đơn 4","amount":400000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill5","title":"Hóa đơn 5","amount":500000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill6","title":"Hóa đơn 6","amount":600000,"direction":"out","dueDate":"{today}","status":"planned"},{"id":"bill7","title":"Hóa đơn 7","amount":700000,"direction":"out","dueDate":"{today}","status":"planned"}]},"q":"Hôm nay có những khoản gì","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":0,"dueNext":5,"dueToday":[100000,200000,300000,400000,500000]},"reopen":true},
+    {"q":"Xem tiếp","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":0,"dueNext":0,"dueToday":[600000,700000]}}
+  ],
   "reserveRevisionReads": [
     {"fresh":true,"q":"Tính lại ngân sách với số liệu mới","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"thực nhận"},
     {"q":"15 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"sinh hoạt thiết yếu"},

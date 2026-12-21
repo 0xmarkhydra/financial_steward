@@ -366,7 +366,7 @@ func TestTodaySeparatesPendingDebt(t *testing.T) {
 	d.Debts = []finance.Debt{{ID: "fe", Name: "FE Credit", Kind: "bank", Original: 10e6, Balance: 10e6, Minimum: 1900000, DueDay: 21, CreatedAt: "2026-01-01"}}
 	paid := float64(670000)
 	card := financeCard{Amount: &paid, Detail: "Phí đáo thẻ"}
-	msg := includeDueToday(d, now, &card, "Đã chi 670.000")
+	msg := includeDueToday(d, now, &card, "Đã chi 670.000", 0)
 	if len(card.DueToday) != 1 || card.DueToday[0].Amount != 1900000 || !strings.Contains(msg, "FE Credit · 1.900.000") || !strings.Contains(card.Detail, "chưa tính vào chi") || paid != 670000 {
 		t.Fatal(msg)
 	}
@@ -380,7 +380,7 @@ func TestTodaySeparatesPendingDebt(t *testing.T) {
 		}
 	}
 	d.Payments = []finance.Payment{{DebtID: "fe", Date: "2026-12-21", Principal: 1900000}}
-	if includeDueToday(d, now, &financeCard{}, "ok") != "ok" {
+	if includeDueToday(d, now, &financeCard{}, "ok", 0) != "ok" {
 		t.Fatal("paid debt still pending")
 	}
 }

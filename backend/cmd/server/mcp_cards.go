@@ -28,6 +28,7 @@ type financeCard struct {
 	Amount   *float64  `json:"amount,omitempty"`
 	ID       string    `json:"id,omitempty"`
 	Revision int64     `json:"revision,omitempty"`
+	DueNext  int       `json:"dueNext,omitempty"`
 	DueToday []cardRow `json:"dueToday,omitempty"`
 	Rows     []cardRow `json:"rows,omitempty"`
 	More     int       `json:"more,omitempty"`

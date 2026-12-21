@@ -405,6 +405,10 @@ async function run(id, owner, provider, login) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');
       assert.equal(r.report.amount,t.report.amount);
+      if (t.report.dueToday) {
+        assert.deepEqual(r.report.dueToday.map(row=>row.amount),t.report.dueToday);
+        assert.equal(r.report.dueNext ?? 0,t.report.dueNext);
+      }
       for (const text of t.report.detail ?? []) assert(r.report.detail.includes(text),text);
       if (t.report.category) assert.equal(r.report.category,t.report.category);
       for (const [label,amount] of Object.entries(t.report.rows ?? {}))

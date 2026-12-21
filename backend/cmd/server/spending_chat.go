@@ -497,17 +497,21 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	return message, card, nil
 }
 
-func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg string) string {
+func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg string, offset int) string {
 	local := now.In(spendZone)
 	today := local.Format(time.DateOnly)
 	var due []string
+	count := 0
 	for _, row := range paymentSchedule(d, local, true) {
-		if row.Date == today && outflowLabels[row.Kind] != "" && row.Amount > 0 {
-			due = append(due, row.Name+" · "+vnd(row.Amount))
-			if len(due) <= 5 {
-				card.DueToday = append(card.DueToday, cardRow{Label: row.Name, Amount: row.Amount})
-			}
+		if row.Date != today || outflowLabels[row.Kind] == "" || row.Amount <= 0 {
+			continue
 		}
+		count++
+		if count <= offset || len(due) == 5 {
+			continue
+		}
+		due = append(due, row.Name+" · "+vnd(row.Amount))
+		card.DueToday = append(card.DueToday, cardRow{Label: row.Name, Amount: row.Amount})
 	}
 	if len(due) == 0 {
 		return msg
@@ -516,8 +520,9 @@ func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg strin
 	if len(due) > 1 {
 		note += "\n" + strings.Join(due[1:min(5, len(due))], "\n")
 	}
-	if len(due) > 5 {
-		note += fmt.Sprintf("\nCòn %d khoản khác.", len(due)-5)
+	if count > offset+len(due) {
+		card.DueNext = offset + len(due)
+		note += fmt.Sprintf("\nCòn %d khoản khác.", count-card.DueNext)
 	}
 	note += "\n" + due[0] + dueCheckIn
 	card.Detail = strings.TrimSpace(card.Detail + "\n\n" + note)

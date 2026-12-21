@@ -1,5 +1,13 @@
 # Agent kiểm thử Cú qua API thật
 
+Trong `--interactive`, gõ từng lệnh trên dòng riêng:
+
+- `/book`: đọc sổ tài khoản tạm trực tiếp từ API. So sánh trước/sau để kiểm tra số tiền, danh mục, giao dịch trùng và lời báo đã lưu.
+- `/reopen`: sau một lượt đã lưu, đăng nhập lại, kiểm tra sổ và lịch sử không đổi, bỏ tin nhắn trong bộ nhớ máy. Chờ `reopened:true` rồi hỏi tiếp bằng câu ngắn để kiểm tra trí nhớ phía máy chủ.
+- `/exit`: kết thúc và kiểm tra `cleanup:true`.
+
+Hai lệnh kiểm tra không gửi tin nhắn, không tính lượt AI. Chỉ tính câu trả lời có `modelUsed:true` khi đánh giá mô hình.
+
 Node 22.13+. Không cần khóa nhà cung cấp AI hay tài khoản cá nhân. Không truyền URL thì chỉ kiểm tra và liệt kê bộ ca. Có URL thì tạo tài khoản tạm, gọi AI thật (tốn hạn mức), xoá tài khoản trong finally. Chỉ dùng dữ liệu giả. Ưu tiên môi trường thử nghiệm.
 
 ```sh

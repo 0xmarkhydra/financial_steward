@@ -12,13 +12,21 @@ const child = spawn(process.execPath, [fileURLToPath(new URL('cu-chat.mjs', impo
 const closed = once(child,'close');
 const lines = createInterface({input:child.stdout});
 const months = new Set();
-let tools=0, turns=0, cleaned=false;
+let tools=0, turns=0, cleaned=false, inspected=false, reopened=false;
 try {
   for await (const line of lines) {
     const event = JSON.parse(line);
     if (event.ready) {
       assert(event.noModel);
       child.stdin.write(JSON.stringify({q:'Phân tích tệp',document:'Mã OTP của tôi là 123456'})+'\n');
+    } else if (event.book) {
+      assert.equal(event.revision,0);
+      assert.equal(event.book.transactions.length,0);
+      inspected=true;
+    } else if (event.reopened) {
+      assert(inspected);
+      assert.equal(event.storedMessages,8);
+      reopened=true;
     } else if (event.toolEvent) {
       assert.equal(event.toolEvent,'analyze_spending_behavior');
       tools++;
@@ -42,8 +50,9 @@ try {
         child.stdin.write(JSON.stringify({q:[8,12,10][months.size-1]+' triệu'})+'\n');
       } else if (turns===4) {
         assert.match(event.message,/sinh hoạt thiết yếu/);
-        child.stdin.write('5 triệu\n');
+        child.stdin.write('/book\n/reopen\n5 triệu\n');
       } else if (turns===5) {
+        assert(reopened);
         const left = event.report.rows.find(r=>r.label==='Còn trước các khoản khác').amount;
         assert.equal(left,3000000);
         child.stdin.write('Nếu để dành thêm '+(left/1e6+1)+' triệu thì sao?\n');

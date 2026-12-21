@@ -170,7 +170,7 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
 
 const noModel = reads || interactive && ids[1]==='--no-model';
 let requested = 0;
-async function* dialogue() {
+async function* dialogue(inspect) {
   const input = createInterface({input:process.stdin,terminal:false});
   let timer, stopped=false;
   const stop = () => { stopped=true; input.close(); };
@@ -185,6 +185,10 @@ async function* dialogue() {
       clearTimeout(timer);
       if (done || stopped || value.trim()==='/exit') break;
       if (!value.trim()) continue;
+      if (['/book','/reopen'].includes(value.trim())) {
+        await inspect(value.trim());
+        continue;
+      }
       const t = value.trimStart().startsWith('{') ? JSON.parse(value) : {q:value};
       assert(Object.keys(t).every(k=>k==='q'||k==='document') && typeof t.q==='string' && t.q.trim() &&
         (t.document===undefined || typeof t.document==='string'),'Expected a question or {"q":"...","document":"..."}');
@@ -208,7 +212,23 @@ async function run(id, owner, provider, login) {
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day)
     .replaceAll('{tomorrow}',new Date(Date.parse(day)+86400000).toISOString().slice(0,10)).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
-  for await (const [index,t] of interactive ? dialogue() : turns.entries()) {
+  async function inspect(command) {
+    activeTurn={stage:'history'};
+    const book = await request('state');
+    if (command==='/book') return log({book:book.data,revision:book.revision});
+    assert(conversationId,'Send a saved message before /reopen');
+    const path='ai/chats/'+conversationId+'?owner='+owner;
+    const history=await request(path);
+    const old=token;
+    token=await login();
+    await request('auth/logout',{},'POST',old);
+    assert.equal((await request('me')).user.id,owner);
+    assert.deepEqual(await request(path),history);
+    assert.deepEqual(await request('state'),book);
+    messages.length=0;
+    log({reopened:true,storedMessages:history.messages.length,revision:book.revision});
+  }
+  for await (const [index,t] of interactive ? dialogue(inspect) : turns.entries()) {
     activeTurn={stage:"setup",turn:index+1,question:interactive ? undefined : t.q};
     let before = await request('state');
     if (t.seed) {

@@ -104,7 +104,7 @@ func TestFlowBridge(t *testing.T) {
 	for _, row := range c.Rows[2:] {
 		total += row.Amount
 	}
-	if *c.Amount != 680000 || c.Rows[2].Amount != 695000 || total != *c.Amount {
+	if *c.Amount != 680000 || c.Rows[1].Amount != 320000 || c.Rows[2].Amount != 680000 || total != *c.Amount {
 		t.Fatal(c)
 	}
 }

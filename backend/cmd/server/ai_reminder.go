@@ -901,7 +901,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			// A short category reply may describe the photo, not a previous report.
 			turns = turns[len(turns)-1:]
 		}
-		if cmd, ok := spendThread(turns); ok && (cmd.op == "query" || cmd.op == "budgets") {
+		if cmd, ok := spendThread(turns); ok && (cmd.op == "query" || cmd.op == "items" || cmd.op == "budgets") {
 			spendRead, direct = cmd, true
 		}
 	}
@@ -1114,7 +1114,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		modelUsed = true
 		tryAstra := !feeContext && groupCategory == "" && a.astraKey != "" && input.Provider != nil && extended && len(financeContext) == 2 && financeContext[0] == "" && len(input.Images) == 0
 		if tryAstra {
-			short, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			short, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 			proposal, err = aiConversation(short, a.aiClient, astraEndpoint, a.astraKey, "gpt-6.3-astra", input.Messages, nil, memory, nil, financeContext...)
 			cancel()
 			if err == nil && emit != nil && proposal.call == nil && proposal.Title == "" && emit(proposal.Message) != nil {
@@ -2338,7 +2338,7 @@ func aiFinanceSummary(d finance.Data, now time.Time) string {
 	day, month := local.Format("2006-01-02"), local.Format("2006-01")
 	loans, cards, receivable, _ := balancesAt(d, day)
 	var dailyIncome, dailyExpense, monthlyIncome, monthlyExpense, debtPaid float64
-	for _, t := range d.CashTransactions() {
+	for _, t := range d.SpendingTransactions() {
 		if t.Date > day || !strings.HasPrefix(t.Date, month) {
 			continue
 		}

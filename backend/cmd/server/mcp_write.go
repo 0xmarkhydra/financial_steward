@@ -1660,7 +1660,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
  FROM financial_states s JOIN ledger_checkpoint l USING(user_id)
  JOIN spend_index i USING(user_id)
  WHERE s.user_id=$1 AND s.revision=l.revision
- AND i.revision=s.revision AND i.path_version=3`, userID).Scan(&raw)
+ AND i.revision=s.revision AND i.path_version=4`, userID).Scan(&raw)
 		if err != nil && err != sql.ErrNoRows {
 			return nil, err
 		}

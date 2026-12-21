@@ -110,8 +110,8 @@ func syncSpendIndex(ctx context.Context, tx *sql.Tx, owner string, rev int64, ol
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision,path_version) VALUES($1,$2,3)
- ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,path_version=3`, owner, rev); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO spend_index(user_id,revision,path_version) VALUES($1,$2,4)
+ ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,path_version=4`, owner, rev); err != nil {
 		return err
 	}
 	var up []spendItem
@@ -159,7 +159,7 @@ func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	if err := tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1 FOR UPDATE", owner).Scan(&rev); err != nil {
 		return err
 	}
-	err := tx.QueryRowContext(ctx, "SELECT (SELECT revision FROM spend_index WHERE user_id=$1 AND path_version=3)", owner).Scan(&indexed)
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT revision FROM spend_index WHERE user_id=$1 AND path_version=4)", owner).Scan(&indexed)
 	if err != nil || indexed.Valid && indexed.Int64 == rev {
 		return err
 	}
@@ -171,7 +171,7 @@ func ensureSpendIndex(ctx context.Context, tx *sql.Tx, owner string) error {
 	if err != nil {
 		return err
 	}
-	return syncSpendIndex(ctx, tx, owner, rev, nil, d.CashTransactions(), true)
+	return syncSpendIndex(ctx, tx, owner, rev, nil, d.SpendingTransactions(), true)
 }
 
 var spendZone = time.FixedZone("ICT", 7*3600)
@@ -288,7 +288,7 @@ func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, err
 // total immediately without re-arming an already delivered warning.
 func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time, added, receipt []finance.Transaction) ([]cardRow, error) {
 	var indexed int64
-	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=3 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
+	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=4 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The compact append path requires a current index. A missing index
 		// therefore always has the complete after image available.
@@ -300,7 +300,7 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	if added != nil && indexed == rev-1 {
 		before, after = finance.Data{}, finance.Data{Transactions: added}
 	}
-	if err = syncSpendIndex(ctx, tx, owner, rev, before.CashTransactions(), after.CashTransactions(), indexed != rev-1); err != nil {
+	if err = syncSpendIndex(ctx, tx, owner, rev, before.SpendingTransactions(), after.SpendingTransactions(), indexed != rev-1); err != nil {
 		return nil, err
 	}
 	rules, err := spendRules(ctx, tx, owner)
@@ -368,8 +368,8 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 			}
 		}
 	}
-	accumulate(before.CashTransactions(), -1)
-	accumulate(after.CashTransactions(), 1)
+	accumulate(before.SpendingTransactions(), -1)
+	accumulate(after.SpendingTransactions(), 1)
 	for _, b := range budgets {
 		key := budgetKey(b.Category)
 		if delta[key] <= 0 || b.Limit <= 0 {

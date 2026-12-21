@@ -426,7 +426,7 @@ func largestBudgetExpenses(d finance.Data, key string, now time.Time) aiProposal
 		return aiProposal{Message: "Hạn mức đã thay đổi. Bạn muốn xem nhóm nào?"}
 	}
 	start, end := spendRange(now, "month")
-	items := d.CashTransactions()
+	items := d.SpendingTransactions()
 	refunded := refundsThrough(items, end)
 	var rows []cardRow
 	for _, t := range items {

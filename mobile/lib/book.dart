@@ -207,8 +207,18 @@ class Event {
     return cardPayment ? value + numOf(raw['principal']) : value;
   }
   int get displayAmount => transfer ? numOf(raw['amount']) : value;
-  int get spent => transfer ? -value : kind == 'transactions' ? spending(raw) : 0;
-  String? get spendingCategory => transfer ? 'Phí chuyển tiền' : raw['category'];
+  int get spent => switch (kind) {
+    'payments' when done => numOf(raw['interest']) + numOf(raw['fee']),
+    'transactions' => spending(raw),
+    _ => transfer ? -value : 0,
+  };
+  String? get spendingCategory {
+    if (kind != 'payments') return transfer ? 'Phí chuyển tiền' : raw['category'];
+    if (raw['cardMethod'] == 'rollover') return 'Ngân hàng > Phí đáo thẻ';
+    if (numOf(raw['interest']) == 0) return 'Ngân hàng > Phí vay và thẻ';
+    if (numOf(raw['fee']) == 0) return 'Ngân hàng > Lãi vay và thẻ';
+    return 'Ngân hàng > Lãi và phí vay';
+  }
   Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference});
 }
 

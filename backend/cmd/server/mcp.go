@@ -398,9 +398,9 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		return spendingBehaviorMCP(d, now, minTotal, focus...)
 	}
 	if tool == "get_financial_summary" {
-		var income, expense, paid, refunds, cardSpend float64
+		var income, expense, paid, principalPaid, refunds, cardSpend float64
 		month := now.Format("2006-01")
-		for _, v := range d.CashTransactions() {
+		for _, v := range d.SpendingTransactions() {
 			if v.Date > today || len(v.Date) < 7 || v.Date[:7] != month {
 				continue
 			}
@@ -419,6 +419,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		for _, v := range d.Payments {
 			if v.Date <= today && len(v.Date) >= 7 && v.Date[:7] == month {
 				paid += v.Principal + v.Interest + v.Fee
+				principalPaid += v.Principal
 			}
 		}
 		phuongIn, phuongOut := 0.0, 0.0
@@ -473,7 +474,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"calendarRemainingPayable": room.Due, "priorUnpaidCashPlans": room.Carry, "incompleteObligations": room.Incomplete,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
-			"monthRefundsReceived": refunds, "monthExpenseRecorded": expense, "monthDebtPaid": paid,
+			"monthRefundsReceived": refunds, "monthExpenseRecorded": expense, "monthDebtPaid": paid, "monthPrincipalPaid": principalPaid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
 			"monthNetRecorded": movement.Net, "monthCardSpendingNet": cardSpend, "monthIncomeLessSpending": income - expense,
 			"note": "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",

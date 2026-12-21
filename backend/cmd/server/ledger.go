@@ -322,11 +322,11 @@ func (a *server) backfillNext(ctx context.Context, cursor string) (string, error
 	var raw []byte
 	var rebuild bool
 	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.revision,s.data,
- (i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 3)
+ (i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 4)
  FROM financial_states s LEFT JOIN spend_index i USING(user_id)
  LEFT JOIN ledger_checkpoint l USING(user_id)
  WHERE s.user_id>$1 AND s.revision>0 AND
- (l.revision IS DISTINCT FROM s.revision OR i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 3)
+ (l.revision IS DISTINCT FROM s.revision OR i.revision IS DISTINCT FROM s.revision OR i.path_version IS DISTINCT FROM 4)
  ORDER BY s.user_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, cursor).Scan(&user, &revision, &raw, &rebuild)
 	if err == sql.ErrNoRows {
 		return "", nil
@@ -346,7 +346,7 @@ func (a *server) backfillNext(ctx context.Context, cursor string) (string, error
 		return user, errors.New("ledger mismatch")
 	}
 	if rebuild {
-		if err = syncSpendIndex(ctx, tx, user, revision, nil, d.CashTransactions(), true); err != nil {
+		if err = syncSpendIndex(ctx, tx, user, revision, nil, d.SpendingTransactions(), true); err != nil {
 			return user, err
 		}
 	}

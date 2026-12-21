@@ -152,6 +152,14 @@ void main() {
     expect(book.walletBalances(DateTime(2026,10,2),events), {'BANK':997000, 'Tiền mặt':null});
   });
 
+  test('Báo cáo chi cộng phí đáo, lãi và phí vay đúng một lần, bỏ gốc', () {
+    final fee = debtPaymentEvent({'kind':'card'}, {'date':'2026-12-21','cardMethod':'rollover','fee':670000});
+    final loan = debtPaymentEvent({'kind':'bank'}, {'date':'2026-12-21','principal':1000000,'interest':200000,'fee':10000});
+    expect(fee.spendingCategory, 'Ngân hàng > Phí đáo thẻ');
+    expect(fee.spent + loan.spent, 880000);
+    expect(fee.cashValue + loan.cashValue, -1880000);
+  });
+
   test('Chi thẻ và hoàn về thẻ chỉ ảnh hưởng tiền mặt khi trả nợ', () {
     final b = Book();
     b.data['cashOpening'] = {'date':'2026-12-01', 'amount':5000000};

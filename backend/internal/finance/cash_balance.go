@@ -58,6 +58,28 @@ func (d Data) CashTransactions() []Transaction {
 	return rows
 }
 
+// Spending includes financing costs, never the principal already represented by a purchase.
+// Keep payment IDs separate from transaction IDs, which can coincide in imported books.
+func (d Data) SpendingTransactions() []Transaction {
+	rows := d.CashTransactions()
+	for _, p := range d.Payments {
+		cost := p.Interest + p.Fee
+		if cost == 0 {
+			continue
+		}
+		category := "Lãi và phí vay"
+		if p.CardMethod == "rollover" {
+			category = "Phí đáo thẻ"
+		} else if p.Interest == 0 {
+			category = "Phí vay và thẻ"
+		} else if p.Fee == 0 {
+			category = "Lãi vay và thẻ"
+		}
+		rows = append(rows, Transaction{ID: "payment:" + p.ID, Date: p.Date, Amount: cost, Type: "expense", Category: "Ngân hàng > " + category})
+	}
+	return rows
+}
+
 // CashMovement is based only on recorded cash events; debts imported as opening
 // balances, credit purchases, and planned cash flows are deliberately excluded.
 type CashMovementResult struct{ Net, Borrowed float64 }

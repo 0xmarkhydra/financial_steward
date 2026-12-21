@@ -125,7 +125,7 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		if len(date) < 7 {
 			return financeCard{}
 		}
-		for _, v := range d.CashTransactions() {
+		for _, v := range d.SpendingTransactions() {
 			if v.Spending() != 0 && v.Date >= date[:7]+"-01" && v.Date <= date {
 				totals[v.Category] += v.Spending()
 				total += v.Spending()
@@ -216,7 +216,7 @@ func monthSummaryReply(d finance.Data, now time.Time, title string, previous boo
 		}{
 			{"monthCardSpendingNet", "Điều chỉnh chi qua thẻ tín dụng", 1},
 			{"monthBorrowedCash", "Tiền vay thực nhận", 1},
-			{"monthDebtPaid", "Trả nợ và thẻ", -1},
+			{"monthPrincipalPaid", "Trả gốc vay và thẻ", -1},
 			{"monthLentCash", "Cho vay bằng tiền", -1},
 			{"monthPrincipalCollected", "Gốc cho vay thu hồi", 1},
 			{"monthSharedAdvancedCash", "Ứng hộ khi chia hóa đơn", -1},

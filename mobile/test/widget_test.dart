@@ -782,7 +782,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-2026-12-31')).hitTestable(), findsOneWidget);
     final cell = find.byKey(const ValueKey('day-2026-12-12'));
-    for (final amount in ['−3,085tr', '+3tr']) {
+    for (final amount in ['−85k', '+3tr']) {
       expect(find.descendant(of: cell, matching: find.text(amount)), findsOneWidget);
     }
     await t.tap(find.byKey(const ValueKey('day-2026-12-12')));
@@ -819,6 +819,9 @@ void main() {
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);
+      expect(find.text('−3,085tr'), findsNothing);
+      expect(find.textContaining('Cần trả · 3.000.000'), findsOneWidget);
+      expect(find.textContaining('Chờ thu · 3.000.000'), findsOneWidget);
       await t.ensureVisible(find.text('Đáo thẻ'));
       await t.pumpAndSettle();
       await t.tap(find.text('Đáo thẻ'));

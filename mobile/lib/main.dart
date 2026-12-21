@@ -1487,6 +1487,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ],
       );
       final a = on(day);
+      final recorded = a.where((e) => e.done);
+      final pending = a.where((e) => !e.done && !e.marker);
+      final due = -sum(pending, -1), expected = sum(pending, 1);
+      final income = sum(recorded, 1);
+      final spent = total(recorded.map((e) => e.spent));
       Widget stat(String label, int v, Color col) => Expanded(
         child: Column(
           children: [txt(label, 11, muted), gap(4), fit(cash(v), 13, col)],
@@ -1510,11 +1515,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               gap(),
               Row(
                 children: [
-                  stat(tr('Thu', 'Income', '收入', 'Доход'), sum(a, 1), green),
-                  stat(tr('Chi', 'Expenses', '支出', 'Расход'), -sum(a, -1), red),
-                  stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), sum(a), ink),
+                  stat(tr('Đã thu', 'Received', '已收', 'Получено'), income, green),
+                  stat(tr('Đã chi', 'Spent', '已支', 'Потрачено'), spent, red),
+                  stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), income - spent, ink),
                 ],
               ),
+              if (due > 0 || expected > 0) ...[
+                gap(8),
+                Wrap(spacing: 12, children: [
+                  if (due > 0) txt('${tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 13, muted),
+                  if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
+                ]),
+              ],
               if (week || wide) ...[
                 gap(7),
                 if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () => startEntry(day)),
@@ -1552,7 +1564,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final past = DateUtils.dateOnly(d).isBefore(DateUtils.dateOnly(b.today));
     final ghost = !week && d.month != day.month;
     final a = ghost ? const <Event>[] : on(d);
-    final marker = a.any((e) => e.marker);
+    final marker = a.any((e) => e.marker || (!e.done && (past || today)));
     final dateColor =
         selected
             ? Colors.white
@@ -1569,7 +1581,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             : past
             ? 'Đã qua'
             : 'Sắp tới';
-    final income = ghost ? 0 : sum(a, 1), expense = ghost ? 0 : sum(a, -1);
+    final recorded = a.where((e) => e.done);
+    final pending = a.where((e) => !e.done && !e.marker);
+    final received = sum(recorded, 1);
+    final spent = total(recorded.map((e) => e.spent));
+    final income = received != 0 ? received : sum(pending, 1);
+    final expense = spent != 0 ? -spent : sum(pending, -1);
     Widget amount(int n, Color color) => SizedBox(
       height: compact ? 13 : 15,
       child: FittedBox(
@@ -1587,7 +1604,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
     return Semantics(
       label:
-          '${dm(d)}, $status${marker ? ', có mốc cần kiểm tra' : ''}${income != 0 ? ', thu ${cash(income)}' : ''}${expense != 0 ? ', chi ${cash(-expense)}' : ''}',
+          '${dm(d)}, $status${marker ? ', có mốc cần kiểm tra' : ''}${income != 0 ? ', ${received == 0 ? 'dự thu' : 'thu'} ${cash(income)}' : ''}${expense != 0 ? ', ${spent == 0 ? 'dự chi' : 'chi'} ${cash(-expense)}' : ''}',
       selected: selected,
       child: tap(
         AnimatedContainer(
@@ -1758,8 +1775,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     11,
                     muted,
                   ),
-                  if ((e.kind == 'debts' ? e.raw : e.debt) case final debt?)
-                    txt(annualLabel(debt), 11, expensive(debt) ? red : muted, FontWeight.w600),
+                  if (e.raw['cardMethod'] != 'rollover')
+                    if ((e.kind == 'debts' ? e.raw : e.debt) case final debt?)
+                      txt(annualLabel(debt), 11, expensive(debt) ? red : muted, FontWeight.w600),
                 ],
               ),
             ),

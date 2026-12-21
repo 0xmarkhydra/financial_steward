@@ -50,7 +50,7 @@ func morningTarget(checkIn, text string, prior *financeCard, now time.Time) (flo
 var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tuần trước": "last_week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
 var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
-var todayItems = regexp.MustCompile(`(?:^| )hôm nay (?:tôi |mình )?(?:đã )?(?:(?:chi|tiêu|xài|thi được|chi được) (?:những )?gì|(?:có )?(?:những|các) khoản chi(?: tiêu)?(?: nào| gì)?)(?: rồi)?$`)
+var todayItems = regexp.MustCompile(`(?:^| )hôm nay (?:tôi |mình )?(?:đã )?(?:có những khoản gì|(?:chi|tiêu|xài|thi được|chi được) (?:những )?gì|(?:có )?(?:những|các) khoản chi(?: tiêu)?(?: nào| gì)?)(?: rồi)?$`)
 
 var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước)$`)
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)

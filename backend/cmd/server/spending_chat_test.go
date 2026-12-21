@@ -13,6 +13,7 @@ import (
 
 func TestSpendCommand(t *testing.T) {
 	for text, want := range map[string]spendCommand{
+		"Hôm nay có những khoản gì":                                     {"items", "day", "", 0},
 		"Hôm nay tôi đã có những khoản chi":                             {"items", "day", "", 0},
 		"Hôm nay có những khoản chi nào?":                               {"items", "day", "", 0},
 		"Lại là hôm nay tôi đã chi những gì":                            {"items", "day", "", 0},

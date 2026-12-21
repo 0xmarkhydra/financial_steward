@@ -127,10 +127,17 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 		when := "hôm nay"
 		if row.Date == tomorrow {
 			when = "ngày mai"
+		} else if row.Date == now.AddDate(0, 0, 2).Format(time.DateOnly) {
+			when = "sau 2 ngày"
+		} else if row.Date == now.AddDate(0, 0, 3).Format(time.DateOnly) {
+			when = "sau 3 ngày"
 		} else if row.Date != today {
 			continue
 		}
 		name := row.Name
+		if row.Kind == "recurring_estimate" && prompt == "Theo lịch, Lãi "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
+			name = "Lãi " + name
+		}
 		switch row.Kind {
 		case "card_minimum":
 			name = "Nạp tối thiểu: " + name

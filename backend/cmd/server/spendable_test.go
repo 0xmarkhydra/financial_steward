@@ -25,6 +25,10 @@ func TestDueCheckIn(t *testing.T) {
 			t.Fatal(answer, got)
 		}
 	}
+	early := strings.NewReplacer("ngày mai", "sau 3 ngày", "1.300.000", "2.000.000").Replace(prompt)
+	if got := dueReply(d, now.AddDate(0, 0, -2), early, "unpaid", 0, ""); !strings.Contains(got, "01/01/2027") {
+		t.Fatal(got)
+	}
 	const follow = "Bạn chuyển hôm nào?"
 	if got := dueReply(d, now, prompt, "partial", 0, follow); !strings.Contains(got, follow) || strings.Contains(got, "bao nhiêu") {
 		t.Fatal(got)

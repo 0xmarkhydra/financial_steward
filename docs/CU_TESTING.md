@@ -213,3 +213,7 @@ Dùng hai nhật ký --resume riêng với cùng URL, cùng bộ câu hỏi và 
     node scripts/cu-report.mjs new.jsonl --compare old.jsonl
 
 Chỉ tính ca đã chấm ở cả hai lần. Xem uncompared trước khi kết luận. regressions là ca từng đúng nay sai (mã thoát 1), fixes là chiều ngược lại. Đọc lại câu trả lời trong báo cáo từng lần để phân biệt lỗi định dạng, lỗi API và sai nghiệp vụ.
+
+### Kiểm tra phân loại cùng số tiền
+
+Mỗi phần tử `rows` là [loại, số tiền, danh mục, ngày]. Tên đơn khớp một cấp; đường dẫn có dấu > phải khớp nguyên nhánh. Mỗi dòng thực tế chỉ được dùng một lần, không phụ thuộc thứ tự trả về. Ca `samePriceBranches` dùng mô hình thật: hai hóa đơn 50.000 đồng cùng ngày cho hai nhánh Cafe, gửi lại xác nhận, kiểm tra tổng vẫn là 100.000 đồng. Chạy `node scripts/cu-matrix-check.mjs` để kiểm tra bộ chấm ngoại tuyến.

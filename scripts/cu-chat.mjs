@@ -1,3 +1,4 @@
+import { matchesRows } from './cu-rows.mjs';
 import { createInterface } from 'node:readline';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
@@ -514,12 +515,9 @@ async function run(id, owner, provider, login) {
         assert.equal(added[0].date,today);
         assert.deepEqual(after.data,{...before.data,transactions:[...old,added[0]]});
       }
-      log({id,saved:added.map(({type,amount,category})=>({type,amount,category}))});
+      log({id,saved:added.map(({type,amount,category,date})=>({type,amount,category,date}))});
       assert.equal(after.data.transactions.length,old.length+t.rows.length);
-      assert.deepEqual(added.map(x=>[x.type,x.amount]).sort(),t.rows.map(x=>x.slice(0,2)).sort());
-      for (const [type,amount,category,date] of t.rows) if (category || date)
-        assert(added.some(x=>x.type===type && x.amount===amount && (!date || x.date===date) &&
-          (!category || x.category.split(' > ').includes(category))),date ?? category);
+      assert(matchesRows(added,t.rows),'saved transactions differ in amount, type, category path or date');
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {

@@ -1,3 +1,4 @@
+import { matchesRows } from './cu-rows.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,6 +6,14 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+
+const saved = ['Công tác > Cafe','Ăn uống > Cafe'].map(category =>
+  ({type:'expense',amount:50000,category,date:'2026-12-21'}));
+const work = ['expense',50000,'Công tác > Cafe','2026-12-21'];
+assert(matchesRows(saved,[['expense',50000,'Cafe'],work]));
+assert(!matchesRows(saved,[work,work]));
+assert(!matchesRows(saved,[work,['expense',50000,'Cafe','2026-12-20']]));
+assert(!matchesRows(saved,[work,['expense',50000,'Du lịch > Cafe']]));
 
 const source = fileURLToPath(new URL('cu-matrix.mjs',import.meta.url));
 const cases = JSON.parse(execFileSync(process.execPath,[source,'2304','1152'],{maxBuffer:2**22}));

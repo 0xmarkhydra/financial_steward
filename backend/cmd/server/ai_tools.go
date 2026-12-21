@@ -1285,6 +1285,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		action.Signature = a.signAction(s, action)
 		return aiProposal{Message: "Kiểm tra đề xuất trước khi ghi sổ.", Action: &action}, nil
 	}
+	if call.Name == "analyze_spending_behavior" {
+		if support := supportArg(args); support != nil {
+			return stressProjection(d, now, stressTrial{support: support}, false), nil
+		}
+	}
 	focus, validFocus := budgetFocus(args)
 	for _, raw := range mcpReadTools() {
 		initial, validGoal := monthlyGoalArgs(args)

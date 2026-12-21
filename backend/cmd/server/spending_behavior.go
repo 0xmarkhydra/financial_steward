@@ -368,7 +368,18 @@ var minimumPrompt = regexp.MustCompile(`Theo sao kê tháng [0-9]{2}/[0-9]{4}, m
 
 var futureLiving = regexp.MustCompile(`^(?:nếu )?(?:từ tháng sau )?(?:mình |tôi )?(?:giảm (?:chi |sinh hoạt |chi thiết yếu )?|chi |sinh hoạt |chi thiết yếu )còn (.+?)(?: mỗi tháng)?(?: từ tháng sau)?(?: thì sao)?$`)
 
+var supportQuestion = regexp.MustCompile(`^(?:nếu |giả sử )(?:từ tháng sau )?(?:mình |tôi )?(?:kiếm thêm|làm thêm được|có thêm thu nhập|được hỗ trợ) (.+?)(?: mỗi tháng|/tháng)(?: từ tháng sau)?(?: thì sao| thì trụ được bao lâu)?$`)
+
+func supportArg(args map[string]any) *float64 {
+	n, ok := args["monthlySupport"].(float64)
+	if !ok || len(args) != 1 || n < 0 || n > 9e15 || math.Trunc(n) != n {
+		return nil
+	}
+	return &n
+}
+
 type stressTrial struct {
+	support         *float64
 	current, future float64
 	minimums        map[string]float64
 }
@@ -395,6 +406,17 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 			break
 		}
 		if stressAdjustment.MatchString(answer) {
+			active = true
+			continue
+		}
+		if m := supportQuestion.FindStringSubmatch(answer); m != nil {
+			n, valid := chatVND(m[1], true)
+			if !valid {
+				break
+			}
+			if trial.support == nil {
+				trial.support = &n
+			}
 			active = true
 			continue
 		}
@@ -448,8 +470,8 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	if trial.future > 0 {
 		d.Preferences.Essentials = trial.future
 	}
-	if len(trial.minimums) > 0 || trial.future > 0 {
-		plan = incomeStress(d, first, now.Format(time.DateOnly), net, d.Preferences.Essentials, trial.minimums)
+	if len(trial.minimums) > 0 || trial.future > 0 || trial.support != nil {
+		plan = incomeStress(d, first, now.Format(time.DateOnly), net, d.Preferences.Essentials, trial)
 	}
 	costs := plan["costsByMonth"].(map[string]float64)
 	for i := 1; i <= 3; i++ {
@@ -534,12 +556,22 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	if len(trial.minimums) > 0 {
 		c.Detail += " Các mức tối thiểu bạn vừa nêu chỉ dùng để tính thử, chưa ghi vào sổ."
 	}
-	c.Detail += " Không tính tiền sắp về. Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. " + question
+	if trial.support != nil {
+		c.Rows = append(c.Rows, cardRow{"Thu thêm giả định mỗi tháng", *trial.support, "Từ đầu tháng sau, chưa ghi sổ"})
+		c.Detail += " Chỉ tính khoản thu thử này vào đầu mỗi tháng từ tháng sau, trước khi trả hóa đơn. Không cộng dự thu khác."
+	} else {
+		c.Detail += " Không tính tiền sắp về."
+	}
+	c.Detail += " Dùng cả dự phòng, giữ tiền đã dành và tạm ngừng góp mới. " + question
 	return reportReply(c)
 }
 
 // Use the same calendar as the payment reminders, frozen at today's ledger.
-func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64, minimums map[string]float64) map[string]any {
+func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64, trial stressTrial) map[string]any {
+	var support float64
+	if trial.support != nil {
+		support = *trial.support
+	}
 	d = paymentsThrough(d, today)
 	left, covered := net, 0.0
 	monthlyTopUp := 0.0
@@ -550,7 +582,7 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		short = today[:7]
 	}
 	var runway map[string]any
-	var gapThree float64
+	gapThree := firstGap
 	for i := 1; i <= 12; i++ {
 		start := first.AddDate(0, i, 0)
 		month := start.Format("2006-01")
@@ -565,7 +597,7 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 						label = debt.Name
 					}
 					question = "Theo sao kê tháng " + start.Format("01/2006") + ", mức trả tối thiểu của " + label + " là bao nhiêu?"
-					amount, ok := minimums[question]
+					amount, ok := trial.minimums[question]
 					if !ok {
 						break
 					}
@@ -592,7 +624,7 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 				runway["incompleteFrom"], runway["question"] = month, question
 				break
 			}
-			left -= essentials + assumed + upcomingOutflows(rows)[month]
+			left += support - (essentials + assumed + upcomingOutflows(rows)[month])
 			if left < 0 {
 				runway["firstShortMonth"], runway["firstShortfall"] = month, -left
 				runway["topUpThroughShortMonth"] = math.Ceil(-left / float64(i))
@@ -605,18 +637,18 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 			return map[string]any{"monthEndNetIncludingReserve": net, "costsByMonth": costs, "firstShortMonth": short, "firstShortfall": firstGap, "incompleteFrom": month, "question": question}
 		}
 		costs[month] = essentials + assumed + upcomingOutflows(rows)[month]
-		left -= costs[month]
+		left += support - costs[month]
+		gapThree = max(gapThree, -left)
 		// Cover any current deficit separately. Later deposits cannot pay an earlier bill.
 		monthlyTopUp = max(monthlyTopUp, math.Ceil((-left+min(0, net))/float64(i)))
-		if left >= 0 {
+		if left >= 0 && short == "" {
 			covered++
 		} else if short == "" {
 			short = month
 			firstGap = -left
 		}
 		if i == 3 {
-			gapThree = max(0, -left)
-			if left < 0 {
+			if short != "" {
 				break
 			}
 			runway = map[string]any{"coveredMonths": covered}
@@ -630,7 +662,7 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		"firstShortMonth":             short,
 		"fullMonthsAfterThisMonth":    covered,
 		"gapForThreeMoreMonths":       gapThree, "minimumMonthlyTopUp": monthlyTopUp,
-		"assumptions": "Three-month budget. If covered, runway checks up to 12 months until a shortfall or missing data. No inflows. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
+		"assumptions": "Three-month budget. If covered, runway checks up to 12 months until a shortfall or missing data. Only explicit monthly support from next month. Uses reserve, protects allocated savings, pauses new contributions. Essentials plus scheduled outflows. Ask about unrecorded bills.",
 	}
 }
 
@@ -804,7 +836,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	var noIncome map[string]any
 	if room.Forecast != nil && essentials > 0 {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
-		noIncome = incomeStress(d, first, today, net, essentials, nil)
+		noIncome = incomeStress(d, first, today, net, essentials, stressTrial{})
 		if room.StatementExtra > 0 {
 			noIncome["monthEndNetIfStatementsPaid"] = net - room.StatementExtra
 			noIncome["cardWarning"] = "Base scenario pays the scheduled minimum. Remaining statement debt may accrue interest."

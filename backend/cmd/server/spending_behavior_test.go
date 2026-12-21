@@ -648,7 +648,7 @@ func TestMonthlySupportMustArriveBeforeBills(t *testing.T) {
 		if tc.bill > 0 {
 			d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: tc.bill, DueDate: first.AddDate(0, tc.month, 0).Format(time.DateOnly)}}
 		}
-		r := incomeStress(d, first, "2026-12-21", tc.cash, 2e6, nil)
+		r := incomeStress(d, first, "2026-12-21", tc.cash, 2e6, stressTrial{})
 		if r["minimumMonthlyTopUp"] != tc.want {
 			t.Fatal(tc, r)
 		}
@@ -932,7 +932,7 @@ func TestExtendedRunway(t *testing.T) {
 			{Title: "Học phí", Direction: "out", Status: "planned", DueDate: first.AddDate(0, i, 0).Format(time.DateOnly), Amount: 15e6},
 			{Title: "Lương", Direction: "in", Status: "planned", DueDate: first.AddDate(0, 4, 0).Format(time.DateOnly), Amount: 100e6},
 		}
-		r := incomeStress(d, first, "2027-12-31", 12e6, 1e6, nil)
+		r := incomeStress(d, first, "2027-12-31", 12e6, 1e6, stressTrial{})
 		run := r["runway"].(map[string]any)
 		if r["gapForThreeMoreMonths"] != float64(0) || r["minimumMonthlyTopUp"] != float64(0) || run["coveredMonths"] != float64(i-1) {
 			t.Fatal(i, r)
@@ -950,8 +950,39 @@ func TestExtendedRunway(t *testing.T) {
 	}
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Name: "Visa", Balance: 3e6, CreatedAt: "2028-04-01"}}
-	run := incomeStress(d, first, "2027-12-31", 12e6, 1e6, nil)["runway"].(map[string]any)
+	run := incomeStress(d, first, "2027-12-31", 12e6, 1e6, stressTrial{})["runway"].(map[string]any)
 	if run["incompleteFrom"] != "2028-04" || run["firstShortMonth"] != nil || run["coveredMonths"] != float64(3) {
 		t.Fatal(run)
+	}
+}
+
+func TestTrialSupportTiming(t *testing.T) {
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: 9e6, DueDate: "2027-01-02"}}
+	support := 5e6
+	r := incomeStress(d, first, "2026-12-31", 1e6, 1e6, stressTrial{support: &support})
+	// 1 + 5 - 10 = -4, then 0, then +4. Recovery cannot pay the January bill on time.
+	if r["firstShortMonth"] != "2027-01" || r["fullMonthsAfterThisMonth"] != 0.0 || r["gapForThreeMoreMonths"] != 4e6 || r["minimumMonthlyTopUp"] != 4e6 {
+		t.Fatal(r)
+	}
+	d.CashPlans = nil
+	r = incomeStress(d, first, "2026-12-31", -2e6, 1e6, stressTrial{support: &support})
+	if r["gapForThreeMoreMonths"] != 2e6 || r["minimumMonthlyTopUp"] != 0.0 {
+		t.Fatal(r)
+	}
+	for _, amount := range []any{-1.0, 1.5, "5 triệu", nil} {
+		if supportArg(map[string]any{"monthlySupport": amount}) != nil {
+			t.Fatal(amount)
+		}
+	}
+	history := []aiMessage{{"user", "mất việc"}, {"assistant", stressTitle + ": 1 triệu"}, {"user", "Nếu kiếm thêm 3 triệu mỗi tháng thì sao?"}, {"assistant", stressTitle + ": 1 triệu"}, {"user", "Nếu giảm còn 4 triệu thì sao?"}}
+	trial, ok := stressAnswers(history)
+	if !ok || trial.future != 4e6 || trial.support == nil || *trial.support != 3e6 {
+		t.Fatal(trial)
+	}
+	history[4].Content = "Ghi thu 3 triệu mỗi tháng"
+	if _, ok := stressAnswers(history); ok {
+		t.Fatal("write treated as trial")
 	}
 }

@@ -1834,6 +1834,43 @@ void main() {
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
   });
+  testWidgets('Phí đáo thẻ: một số tiền, một kỳ, không lặp nội dung trả nợ', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 720);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    const name = 'Shinhan – thẻ tín dụng (dư nợ CIC tạm tính)';
+    final done = home.confirmFinance({
+      'name':'record_debt_payment',
+      'arguments': <String,dynamic>{'debtId':'card','cardMethod':'rollover','period':'2026-12',
+        'date':'2026-12-21','principal':0,'interest':0,'fee':670000},
+      'preview':['Phí đáo thẻ · Không giảm gốc hoặc số tối thiểu phải trả',name,
+        'Kỳ 12/2026','Dư gốc sau khi trả: 37.000.000 ₫'],
+    }, book.sessionGeneration, 'owner', home.aiEpoch, null, null, 'Đáo thẻ', fromFile:false);
+    await t.pumpAndSettle();
+    expect(find.text('Phí đáo thẻ'), findsOneWidget);
+    expect(find.text(name), findsOneWidget);
+    expect(find.textContaining('670.000'), findsOneWidget);
+    expect(find.textContaining('Kỳ 12/2026'), findsOneWidget);
+    expect(find.textContaining('Dư gốc sau'), findsNothing);
+    expect(find.text('Lưu phí đáo'), findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('670.000'), findsNothing);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    await done;
+    expect(home.decision, isNull);
+  });
+
   testWidgets('Chi phí thẻ chỉ cộng lãi và phí đã trả đúng thẻ', (t) async {
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
     await t.pumpWidget(AIChatApp(book));

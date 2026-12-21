@@ -148,7 +148,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final transactionCards = <int, List<String>>{};
   final importSummaries = <int, String>{};
   final financeCards =
-      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets})>{};
+      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets, J? payment})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
   final followChat = ValueNotifier(true);
   ValueNotifier<String>? streaming;
@@ -3704,9 +3704,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ]),
       );
     }
+    final payment = item.payment;
+    final rollover = payment?['cardMethod'] == 'rollover';
     final income = item.label == 'Ghi hoàn tiền' || item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
     final deleting = item.label.startsWith('Xóa');
-    final accent = deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
+    final accent = payment != null ? const Color(0xff6246d9) : deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
     void choose(bool save) {
       if (!pending.isCompleted) pending.complete(save);
     }
@@ -3720,31 +3722,71 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         decoration: BoxDecoration(
           color: dark ? const Color(0xff192a4b) : Colors.white,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: chatLine),
+          border: payment == null ? Border.all(color: chatLine) : null,
+          boxShadow: payment == null ? null : const [
+            BoxShadow(color: Color(0x12604da0), blurRadius: 20, offset: Offset(0, 5)),
+            BoxShadow(color: Color(0x0d372975), blurRadius: 4),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              [item.debt ?? item.label, if (item.date.isNotEmpty) item.date].join(' · '),
-              style: TextStyle(color: chatInk, fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            if (item.amount >= 0) ...[
-              const SizedBox(height: 2),
-              fit(cash(item.amount), 23, chatInk),
-            ],
-            for (final row in item.budgets)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(children: [
-                  Expanded(child: Text(row['category'] as String, style: TextStyle(color: chatMuted))),
-                  const SizedBox(width: 10),
-                  Flexible(child: fit(cash(numOf(row['amount'])), 15, chatInk)),
-                ]),
+            if (payment != null) ...[
+              Row(children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: dark ? Colors.white12 : const Color(0xffefeaff),
+                  child: Icon(rollover ? Icons.credit_card_rounded : Icons.account_balance_rounded,
+                      size: 20, color: dark ? Colors.white : accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: txt(item.label, 15, chatInk, FontWeight.w600)),
+                txt(item.date, 12, chatMuted),
+              ]),
+              gap(8),
+              fit(cash(item.amount), 26, chatInk),
+              gap(2),
+              txt(item.title, 14, chatInk, FontWeight.w500),
+              gap(6),
+              Wrap(spacing: 12, runSpacing: 4, children: [
+                if (payment['period'] case final String period when period.isNotEmpty)
+                  txt('Kỳ ${period.split('-').reversed.join('/')}', 13, chatMuted),
+                if (payment['wallet'] case final String wallet when wallet.isNotEmpty)
+                  txt('Ví: $wallet', 13, chatMuted),
+                if (!rollover)
+                  for (final part in const {'principal':'Gốc','interest':'Lãi','fee':'Phí'}.entries)
+                    if (numOf(payment[part.key]) > 0)
+                      txt('${part.value} ${cash(numOf(payment[part.key]))}', 13, chatMuted),
+              ]),
+              if (!rollover && !hide)
+                for (final line in (payment['preview'] as List? ?? []).cast<String>())
+                  txt(line, 13, chatMuted),
+              if (rollover) ...[
+                gap(4),
+                txt('Không giảm dư nợ hay mức trả tối thiểu.', 13, chatMuted),
+              ],
+            ] else ...[
+              Text(
+                [item.debt ?? item.label, if (item.date.isNotEmpty) item.date].join(' · '),
+                style: TextStyle(color: chatInk, fontSize: 15, fontWeight: FontWeight.w600),
               ),
-            if (item.title.isNotEmpty && !(hide && item.budgets.isNotEmpty)) ...[
-              const SizedBox(height: 6),
-              loanTerms(item.title, chatMuted),
+              if (item.amount >= 0) ...[
+                const SizedBox(height: 2),
+                fit(cash(item.amount), 23, chatInk),
+              ],
+              for (final row in item.budgets)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(children: [
+                    Expanded(child: Text(row['category'] as String, style: TextStyle(color: chatMuted))),
+                    const SizedBox(width: 10),
+                    Flexible(child: fit(cash(numOf(row['amount'])), 15, chatInk)),
+                  ]),
+                ),
+              if (item.title.isNotEmpty && !(hide && item.budgets.isNotEmpty)) ...[
+                const SizedBox(height: 6),
+                loanTerms(item.title, chatMuted),
+              ],
             ],
             ...[
               const SizedBox(height: 10),
@@ -3779,7 +3821,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         foregroundColor: Colors.white,
                         minimumSize: const Size(0, 48),
                       ),
-                      child: Text(deleting ? 'Xác nhận xóa' : 'Xác nhận lưu'),
+                      child: Text(rollover ? 'Lưu phí đáo' : deleting ? 'Xác nhận xóa' : 'Xác nhận lưu'),
                     ),
                   ),
                 ],
@@ -3848,7 +3890,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
     final args = action['arguments'] as J;
+    final payment = action['name'] == 'record_debt_payment' ? args : null;
     final label = switch (action['name']) {
+      'record_debt_payment' when payment?['cardMethod'] == 'rollover' => 'Phí đáo thẻ',
       'record_transaction' =>
         args['type'] == 'income' ? 'Khoản thu' : 'Khoản chi',
       'update_financial_preferences' when args['expenseAlias'] != null =>
@@ -3956,7 +4000,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final budgets = action['name'] == 'set_budget'
         ? (args['budgets'] as List?)?.cast<J>() ?? <J>[args]
         : <J>[];
-    final title = [
+    final title = payment != null
+        ? targetName ??
+            (b.items('debts').where((d) => d['id'] == args['debtId']).firstOrNull?['name'] as String?) ??
+            (action['preview'] as List?)?.cast<String>().where((line) => !line.startsWith('Phí đáo thẻ ·')).firstOrNull ?? ''
+        : [
       ...? (action['preview'] as List?)?.cast<String>().skip(budgets.length > 1 ? budgets.length : 0),
       if (action['name'] == 'record_transfer')
         '${args["from"]} → ${args["to"]} · ${numOf(args["fee"]) > 0 ? "Chỉ tính phí vào chi tiêu" : "Tổng số dư không đổi"}',
@@ -4031,7 +4079,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['minimumDue'] != null) 'Tối thiểu ${cash(numOf(args['minimumDue']))}',
       if (args['date'] != null && args['dueDate'] != null) 'Hạn ${args['dueDate']}',
     ].where((line) => line.isNotEmpty).join('\n');
-    final item = (label: label, title: summary, date: date, amount: budgets.isEmpty ? amount : -1, budgets: budgets,
+    final item = (label: label, title: summary, payment: payment == null ? null : {
+        ...payment,
+        'preview': (action['preview'] as List? ?? []).where((line) => line != title).toList(),
+      }, date: date, amount: budgets.isEmpty ? amount : -1, budgets: budgets,
         debt: debt == null ? null : 'Thêm khoản nợ · $debt');
     final detail = [
       label,

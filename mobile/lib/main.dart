@@ -4080,22 +4080,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ? text.replaceFirst(RegExp(r'\d+(?:[.,]\d+)?\s*' + code.toLowerCase() + r'\b'), '')
         : text;
     final amounts = mentionedAmounts(vndText);
-    // A short confirmation must match both the original fee and Cú's question.
-    if (single && onlyExpenses && !fromFile && photo == null && chat.length >= 3 &&
-        const {'rồi', 'rồi ạ', 'đã trả rồi', 'đã thanh toán', 'đúng rồi'}.contains(text) &&
-        args['category'] == 'Ngân hàng') {
-      final originalFee = chat[chat.length - 3].toLowerCase();
-      final prompt = chat[chat.length - 2].toLowerCase();
-      final stated = mentionedAmounts(originalFee);
-      if (originalFee.startsWith('bạn · ') &&
-          RegExp(r'đáo (?:hạn )?thẻ').hasMatch(originalFee) &&
-          RegExp(r'phí đáo (?:hạn )?thẻ').hasMatch(prompt) &&
-          RegExp(r'(?:thanh toán|trả|đóng).*phí.*chưa').hasMatch(prompt) &&
-          stated.length == 1 && stated.single == args['amount'] &&
-          listEquals(stated, mentionedAmounts(prompt))) {
-        amounts.add(stated.single);
-      }
-    }
     if (previousExpenses != null) {
       final remaining = [...expenseRows];
       for (final old in previousExpenses) {

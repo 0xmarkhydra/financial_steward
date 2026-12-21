@@ -203,6 +203,8 @@ func scheduleTerms(d finance.Debt) string {
 }
 
 type paymentTotals struct {
+	Total    float64 `json:"financingCostPaid"`
+	Rollover float64 `json:"rolloverFeesPaid"`
 	Interest float64 `json:"interestPaid"`
 	Fees     float64 `json:"feesPaid"`
 }
@@ -213,6 +215,10 @@ func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
 		v := paid[p.DebtID]
 		v.Interest += p.Interest
 		v.Fees += p.Fee
+		v.Total = v.Interest + v.Fees
+		if p.CardMethod == "rollover" {
+			v.Rollover += p.Fee
+		}
 		paid[p.DebtID] = v
 	}
 	return paid
@@ -658,6 +664,18 @@ func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) 
 	knownPrincipal := args["principal"] != nil
 	knownInterest := args["interest"] != nil || debt.InterestFree
 	knownFee := args["fee"] != nil
+	if p.CardMethod == "rollover" {
+		if debt.Kind != "card" || p.Principal != 0 || p.Interest != 0 || p.Fee <= 0 || reported && total != p.Fee {
+			return "Phí đáo thẻ chỉ gồm phí dịch vụ. Bạn đã trả bao nhiêu phí?"
+		}
+		if p.Period == "" {
+			if len(p.Date) < 7 {
+				return "Bạn trả phí ngày nào?"
+			}
+			p.Period = p.Date[:7]
+		}
+		return ""
+	}
 	if debt.InterestFree && p.Interest > 0 {
 		return "Khoản " + debt.Name + " đang được ghi là không lãi. Bạn kiểm tra lại phần lãi và phí nhé."
 	}

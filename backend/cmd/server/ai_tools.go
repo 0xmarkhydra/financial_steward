@@ -938,7 +938,7 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if date < v.CreatedAt {
 				return "Ngày trả đang trước ngày bắt đầu khoản " + v.Name + ". Bạn trả ngày nào?"
 			}
-			if v.Balance == 0 {
+			if v.Balance == 0 && args["cardMethod"] != "rollover" {
 				return "Khoản " + v.Name + " đã hết dư gốc. Bạn muốn kiểm tra lại giao dịch nào?"
 			}
 			if v.InterestFree {
@@ -1198,6 +1198,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if payment, ok := record.(finance.Payment); ok && call.Name == "record_debt_payment" {
 			args["principal"], args["interest"], args["fee"] = payment.Principal, payment.Interest, payment.Fee
 			args["date"] = payment.Date
+			if payment.CardMethod == "rollover" {
+				args["period"] = payment.Period
+				action.Preview = append(action.Preview, "Phí đáo thẻ · Không giảm gốc hoặc số tối thiểu phải trả")
+			}
 			snapshot := currentDebts(d, today)
 			for _, debt := range snapshot.Debts {
 				if debt.ID == payment.DebtID {

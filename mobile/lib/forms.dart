@@ -3223,6 +3223,34 @@ extension Panels on Home {
     ];
   }
 
+  List<Widget> debtCosts(J debt, List<J> paid, {required bool detail}) {
+    var interest = 0, fees = 0, rollover = 0;
+    for (final p in paid) {
+      if (p['debtId'] != debt['id']) continue;
+      interest += numOf(p['interest']);
+      fees += numOf(p['fee']);
+      if (p['cardMethod'] == 'rollover') rollover += numOf(p['fee']);
+    }
+    if (interest + fees == 0) return [];
+    return [
+      gap(10),
+      Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          txt('Lãi & phí đã trả', 13, muted),
+          txt(cash(interest + fees), 15, ink, FontWeight.w700),
+        ],
+      ),
+      if (detail) ...[
+        gap(4),
+        txt('Lãi ${cash(interest)} · Phí ${cash(fees)}', 13, muted),
+        if (rollover > 0)
+          txt('Trong đó phí đáo thẻ ${cash(rollover)}', 13, muted),
+      ],
+    ];
+  }
+
   Widget debtTile(J x, Event? due, List<J> throughToday, {bool detail = false}) {
     final isCard = x['kind'] == 'card';
     final balance = numOf(x['balance']), original = numOf(x['original']);
@@ -3299,6 +3327,7 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
+          ...debtCosts(x, throughToday, detail: detail),
           if (detail && needsRate(x)) ...[
             gap(6),
             txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
@@ -3927,6 +3956,7 @@ extension Panels on Home {
       ),
       gap(10),
       rateBadge({...x, 'balance': current.balances[x['id']]}),
+      ...debtCosts(x, payments, detail: true),
       if (!b.demo)
         action('Ghi chi bằng thẻ', Icons.credit_card_rounded, () {
           startTool('record_card_purchase', x);

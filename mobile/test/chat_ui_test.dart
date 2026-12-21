@@ -1728,9 +1728,7 @@ void main() {
     ]);
     action['arguments'] = {...grouped, 'category':'Ngân hàng', 'amount':670000};
     await say('Rồi');
-    expect(writes, 7);
-    await say('Rồi');
-    expect(writes, 7);
+    expect(writes, 6, reason: 'Phí đáo phải gắn với thẻ, không ghi chi rời');
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

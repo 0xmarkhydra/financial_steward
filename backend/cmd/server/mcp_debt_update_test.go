@@ -552,3 +552,26 @@ func TestActualPaymentBoundary(t *testing.T) {
 		t.Fatal("modified historical interest")
 	}
 }
+
+func TestCardCostNotPrincipal(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Name: "Shinhan", CreatedAt: "2026-01-01", Original: 10000000, Balance: 10000000, DueDay: 15}}
+	rev := int64(1)
+	proposal, err := (&server{aiKey: "test"}).runAITool(nil, session{}, d, nil, nil, aiCall{Name: "record_debt_payment", Arguments: `{"debtId":"card","date":"2026-02-10","cardMethod":"rollover","fee":670000}`, revision: &rev}, nil, "")
+	if err != nil || proposal.Action == nil {
+		t.Fatal(err, proposal)
+	}
+	_, err = applyMCPWrite(&d, "record_debt_payment", proposal.Action.Args, "payment", "2026-02-10")
+	if err != nil || len(d.Payments) != 1 || len(d.Transactions) != 0 || d.Debts[0].Balance != 10000000 || d.Payments[0].Period != "2026-02" {
+		t.Fatal(err, d)
+	}
+	s := finance.CardStatement{Period: "2026-02", MinimumDue: 500000, RolloverFee: 670000}
+	if finance.CardMinimumRemaining(d.Debts[0], s, d.Payments, "") != 500000 || finance.CardRolloverFeeRemaining(d.Debts[0], s, d.Payments, "") != 0 {
+		t.Fatal("wrong statement credit")
+	}
+	d.Payments = append(d.Payments, finance.Payment{DebtID: "card", Principal: 1e6, Interest: 200000, Fee: 10000}, finance.Payment{DebtID: "loan", Interest: 50000})
+	cost := paymentsByDebt(d.Payments)
+	if cost["card"].Total != 880000 || cost["card"].Rollover != 670000 || cost["loan"].Total != 50000 {
+		t.Fatal(cost)
+	}
+}

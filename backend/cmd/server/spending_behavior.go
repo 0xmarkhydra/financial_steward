@@ -2244,7 +2244,6 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 			answers = mergeBudgetTrial(map[string]float64{"reservePercent": float64(p.ReservePercent)}, answers)
 		}
 	}
-	newPlan := !p.PlanConfigured && p.MonthlyIncome == 0 && len(d.Debts) == 0 && len(d.CashPlans) == 0 && len(d.Transactions) == 0
 	for _, item := range []struct {
 		prompt string
 		value  *float64
@@ -2361,7 +2360,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 		c.Detail += " Đã giữ riêng " + vnd(unlisted) + " trong dòng hóa đơn cho các khoản chưa ghi. Khoản này chỉ tính cho tháng này."
 	}
 	canSpendSavings := p.MonthlyIncome == 0 && room.Left != nil && room.flexibleCash() > 0
-	if unlisted < 0 || (newPlan && !answered && (remaining > 0 || canSpendSavings)) {
+	if unlisted < 0 || (!answered && (remaining > 0 || canSpendSavings)) {
 		c.Title = "Tạm tính trước các khoản chưa ghi"
 		if unlisted < 0 {
 			c.Detail += " " + planPending

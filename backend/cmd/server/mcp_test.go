@@ -122,8 +122,8 @@ func TestMCPBudgetUnknownVsZero(t *testing.T) {
 		{0, 0, 0, false, planIncome},
 		{12e6, 0, 0, false, planLiving},
 		{12e6, 2e6, 0, false, planReserve},
-		{12e6, 2e6, 1e6, false, ""},
-		{0, 0, 0, true, ""},
+		{12e6, 2e6, 1e6, false, planUnlisted},
+		{0, 0, 0, true, planUnlisted},
 	} {
 		p := &d.Preferences
 		p.MonthlyIncome, p.Essentials, p.Reserve, p.PlanConfigured = tc.income, tc.living, tc.reserve, tc.configured

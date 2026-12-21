@@ -169,6 +169,10 @@ func TestMonthlyPlanArrears(t *testing.T) {
 	}
 	// 15m income - 3m essentials - 3m reserve - 4m arrears - 1m current.
 	p := step("Chưa trả")
+	if p.report == nil || !strings.HasSuffix(p.Message, planUnlisted) {
+		t.Fatal(p.Message)
+	}
+	p = step("Không có")
 	if p.report == nil || *p.report.Amount != 4e6 || p.report.Rows[2].Amount != 3e6 || !strings.HasSuffix(p.Message, planCash) {
 		t.Fatal(p.Message)
 	}

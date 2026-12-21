@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -1624,7 +1625,7 @@ func TestMonthlyPlanTrial(t *testing.T) {
 	d.Preferences.Essentials = 5e6
 	d.Transactions = []finance.Transaction{{ID: "c", Date: "2026-12-30", Type: "expense", Amount: 2e6}}
 	h := []aiMessage{{"user", "Lập ngân sách tháng này giúp mình"}}
-	for _, a := range []string{"0 đồng", "9 triệu"} {
+	for _, a := range []string{"0 đồng", "Không có", "9 triệu"} {
 		r := monthlyPlanReply(d, now, planAnswers(h))
 		h = append(h, aiMessage{"assistant", r.Message}, aiMessage{"user", a})
 	}
@@ -1687,6 +1688,54 @@ func TestPlanIncomeReserve(t *testing.T) {
 	h[2].Content = "Không có thu nhập"
 	if c := monthlyPlanReply(d, now, planAnswers(h)).report; c == nil || c.Rows[2].Amount != 0 || c.Status != "Thiếu theo kế hoạch" {
 		t.Fatal(c)
+	}
+}
+
+func TestMonthlyPlanAsksAboutUnlistedObligationsWithExistingTransactions(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-15", Amount: 12e6}
+	d.Transactions = []finance.Transaction{{ID: "snack", Date: "2026-12-15", Type: "expense", Amount: 1e6}}
+	base := map[string]float64{planIncome: 15e6, planLiving: 4e6, planReserve: 1e6}
+	initial := monthlyPlanReply(d, now, base)
+	if !strings.Contains(initial.Message, planUnlisted) || strings.Contains(initial.Message, "Tối đa mỗi ngày") {
+		t.Fatalf("unlisted obligations not checked: %s", initial.Message)
+	}
+	unknown := maps.Clone(base)
+	unknown[planUnlisted] = -1
+	if r := monthlyPlanReply(d, now, unknown); !strings.Contains(r.Message, planPending) || strings.Contains(r.Message, "Tối đa mỗi ngày") {
+		t.Fatalf("unknown obligations treated as known: %s", r.Message)
+	}
+	for _, amount := range []float64{0, 2e6} {
+		known := maps.Clone(base)
+		known[planUnlisted] = amount
+		r := monthlyPlanReply(d, now, known)
+		if strings.Contains(r.Message, planUnlisted) || strings.Contains(r.Message, planPending) || !strings.Contains(r.Message, "Tối đa mỗi ngày") {
+			t.Fatalf("confirmed obligations %.0f not used: %s", amount, r.Message)
+		}
+		if amount > 0 && !strings.Contains(r.Message, "2.000.000") {
+			t.Fatalf("unlisted obligation not reserved: %s", r.Message)
+		}
+	}
+}
+
+func TestBudgetTrialCountsRecordedAndAdditionalBillsOnce(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{{ID: "rent", Title: "Nhà", Direction: "out", Amount: 3e6, DueDate: "2026-12-20", Status: "planned"}}
+	args := map[string]any{"trialIncome": 15e6, "trialEssentials": 4e6, "trialReserve": 1e6, "trialCash": 12e6, "unlistedBills": []any{}}
+	for _, tc := range []struct {
+		bills []any
+		want  float64
+	}{{[]any{}, 7e6}, {[]any{2e6}, 5e6}} {
+		args["unlistedBills"] = tc.bills
+		p, ok := budgetTrial(d, now, args)
+		if !ok || p.report == nil || p.report.Amount == nil || *p.report.Amount != tc.want {
+			t.Fatalf("additional bills %v: %+v", tc.bills, p)
+		}
+	}
+	if len(d.CashPlans) != 1 || d.CashPlans[0].Amount != 3e6 {
+		t.Fatal("trial changed the saved bill", d.CashPlans)
 	}
 }
 

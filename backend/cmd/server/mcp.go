@@ -564,6 +564,8 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			question = planLiving
 		case !reserveKnown:
 			question = planReserve
+		default:
+			question = planUnlisted
 		}
 		result := map[string]any{
 			"configuredIncome": incomeKnown, "configuredEssentials": livingKnown, "configuredReserve": reserveKnown, "monthlyPlanQuestion": question,

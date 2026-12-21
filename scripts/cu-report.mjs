@@ -17,6 +17,7 @@ const replies = new Map(), results = new Map();
 const interrupted = [];
 let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
 for (const row of events) {
+  if (row.started) replies.delete(row.id);
   if (row.expected) {
     if (!replies.has(row.id)) replies.set(row.id,[]);
     replies.get(row.id).push(row);
@@ -50,7 +51,7 @@ for (const [id,result] of results) {
   else {
     stats.failed++;
     failures.push({id,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
-    if (reply) retry[id] = [reply.expected];
+    if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
 if (mode==='--failed') {

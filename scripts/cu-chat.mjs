@@ -64,8 +64,11 @@ if (ids[0]==='--stdin' && ids.length>1) {
   const limit = Number(ids[3]);
   const wait = ids.length===5 && ids[4]==='--wait';
   assert(journal && (ids.length===4 || wait) && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500) [--wait]');
-  assert(names.every(id=>cases[id].length===1 && Object.keys(cases[id][0]).every(k=>['q','match'].includes(k))),
-    'Resume requires independent read-only questions');
+  assert(Object.values(cases).every(turns=>
+    turns.length===1 && Object.keys(turns[0]).every(k=>['q','match'].includes(k)) ||
+    turns[0].fresh && turns.every(t=>t.noWrite && t.match?.length &&
+      Object.keys(t).every(k=>['q','match','fresh','noWrite'].includes(k)))),
+    'Resume requires isolated questions or fresh read-only dialogues');
   const suite = createHash('sha256').update(JSON.stringify({origin,cases})).digest('hex');
   const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';
   if (history) {
@@ -586,6 +589,7 @@ async function evaluate() {
       for (const id of group) {
         try {
           activeTurn=undefined;
+          if (journal && cases[id][0].fresh) log({id,started:true});
           await run(id,owner,provider,login);
           if (ask) return;
           passed++;

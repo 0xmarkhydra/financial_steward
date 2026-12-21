@@ -1,8 +1,9 @@
 // Generate deterministic, read-only advice cases for cu-chat.mjs --stdin.
 import assert from 'node:assert/strict';
 
+const dialogs = process.argv[2]==='--dialogs';
 const mixed = process.argv[2]==='--mixed';
-const [offset = 0, size = 12] = process.argv.slice(mixed ? 3 : 2).map(Number);
+const [offset = 0, size = 12] = process.argv.slice(mixed || dialogs ? 3 : 2).map(Number);
 assert(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(size) && size > 0);
 const cases = {};
 function add(id, q, answer, unit) {
@@ -111,6 +112,33 @@ for (const cash of [2,6,12,19])
             exact('payday-'+key,q,`Bù: ${Math.max(0,reserve-Math.min(beforePay,end))}; Cuối tháng chưa bù: ${end}`);
           }
 let entries = Object.entries(cases);
+if (dialogs) {
+  entries = [];
+  for (const income of [18,24,32,15,28,40])
+    for (const rent of [6,4,8,10])
+      for (const living of [7,10,5,12])
+        for (const debt of [3,0,5])
+          for (const saving of [2,4,6]) {
+            const corrected = living - 2;
+            const fee = rent + 1;
+            const base = income-rent-living-debt-saving;
+            const answers = [base,base+2,base+2-fee,base+2];
+            const prompts = {
+              vi: ['Còn', 'Chỉ tính thử, không lưu. Đơn vị triệu đồng. Mỗi tháng thu '+income+', thuê nhà '+rent+', sinh hoạt '+living+', trả nợ '+debt+', tiết kiệm '+saving+'. Còn bao nhiêu?', 'Nhầm, sinh hoạt là '+corrected+' mỗi tháng, thay số cũ. Tính lại.', 'Riêng tháng này đóng thêm học phí '+fee+' một lần. Còn bao nhiêu?', 'Tháng sau thì sao? Không lặp học phí.', 'Kết thúc bằng dòng “Còn: X”, X là số nguyên triệu đồng, âm nếu thiếu.'],
+              en: ['Net', 'Simulation only, do not save. In millions of VND per month: income '+income+', rent '+rent+', living '+living+', debt payments '+debt+', savings '+saving+'. What remains?', 'Correction: replace monthly living costs with '+corrected+'. Recalculate.', 'One-off tuition of '+fee+' this month only. What remains?', 'What about next month without tuition?', 'End with “Net: X”, an integer in millions, negative if short.'],
+              zh: ['结余', '只做模拟，不保存。单位为百万越南盾。每月收入'+income+'，房租'+rent+'，生活费'+living+'，还债'+debt+'，储蓄'+saving+'。还剩多少？', '更正：每月生活费改为'+corrected+'，替换原值。请重算。', '仅本月额外交一次学费'+fee+'。还剩多少？', '下个月不再交学费，结余多少？', '末行写“结余: X”，X是以百万越南盾为单位的阿拉伯整数，不足写负数。'],
+              ru: ['Итог', 'Только расчёт, не сохраняй. В миллионах донгов в месяц: доход '+income+', аренда '+rent+', быт '+living+', долги '+debt+', сбережения '+saving+'. Сколько останется?', 'Поправка: вместо прежних бытовых расходов возьми '+corrected+' в месяц. Пересчитай.', 'Только в этом месяце разовая плата за учёбу '+fee+'. Сколько останется?', 'А в следующем месяце без этой платы?', 'В конце напиши «Итог: X», целое число миллионов, со знаком минус при дефиците.']
+            };
+            for (const [lang,[label,...qs]] of Object.entries(prompts)) {
+              const suffix=qs.pop();
+              const turns=qs.map((q,i)=>({
+                ...(i===0?{fresh:true}:{}),q:q+' '+suffix,noWrite:true,
+                match:['(?:^|\\n)[ *]*'+label+'[ *]*[:：][ *]*'+(answers[i]<0?'[-−]':'[+]?')+Math.abs(answers[i])+'[ *。.!]*\\s*$']
+              }));
+              entries.push([['dialog'+lang,income,rent,living,debt,saving].join('-'),turns]);
+            }
+          }
+}
 if (mixed) {
   // Skip permissive legacy grading. Interleave topics with a stable order for --resume.
   const groups = Object.values(Object.groupBy(entries.slice(1152),([id])=>id.split('-')[0]));

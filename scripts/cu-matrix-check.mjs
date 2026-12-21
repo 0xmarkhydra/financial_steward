@@ -117,6 +117,25 @@ assert(sample.some(id=>{
 }));
 assert.deepEqual(Object.keys(JSON.parse(execFileSync(process.execPath,[source,'--mixed','16','32']))),sample.slice(16));
 
+const dialogs = JSON.parse(execFileSync(process.execPath,[source,'--dialogs','0','3456'],{maxBuffer:2**24}));
+assert.equal(Object.keys(dialogs).length,3456);
+const labels={dialogvi:'Còn',dialogen:'Net',dialogzh:'结余',dialogru:'Итог'};
+for (const [id,turns] of Object.entries(dialogs)) {
+  const [lang,...values]=id.split('-');
+  const [income,rent,living,debt,saving]=values.map(Number);
+  assert.equal(turns.length,4);
+  assert(turns[0].fresh && turns.every(t=>t.noWrite));
+  for (const [i,t] of turns.entries()) {
+    const outflows=[rent,i===0?living:living-2,debt,saving,i===2?rent+1:0];
+    const net=outflows.reduce((left,expense)=>left-expense,income);
+    const line=n=>labels[lang]+': '+n;
+    const pattern=new RegExp(t.match[0],'iu');
+    assert.match('**'+line(net)+'**',pattern,id);
+    assert.doesNotMatch(line(net)+'\n'+line(net===0?1:-net),pattern,id);
+    assert.doesNotMatch(line(net*10+1),pattern,id);
+  }
+}
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {
@@ -137,6 +156,15 @@ try {
   assert.equal(result.waitingUntil,null);
   assert.equal(result.remaining,0);
   assert.equal(result.cleaned,1);
+  const [id,turns]=Object.entries(dialogs)[0];
+  const attempt=[{id,started:true},{id,expected:turns[0],message:'partial'}];
+  const log=[{origin,suite:'dialogs',total:1},...attempt,{id,started:true},
+    ...turns.slice(0,3).map(expected=>({id,expected,message:'response'})),
+    {id,turn:3,pass:false,error:'wrong sign'}];
+  writeFileSync(path,log.map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const replay=JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),path,'--failed']));
+  assert.deepEqual(replay,{[id]:turns.slice(0,3)});
+  assert.equal(report().failures[0].history.length,2);
   const session = [
     {id:'plan',expected:{q:'Budget?'},message:'Income?',ms:800,tools:['analyze_spending_behavior']},
     {id:'plan',expected:{q:'12 million'},message:'Missing',ms:100},

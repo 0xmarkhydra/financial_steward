@@ -771,6 +771,30 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(report, err)
 		}
 	})
+	t.Run("unusual purchases use separate days and full paths", func(t *testing.T) {
+		_, token := seed("unusual@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		post := func(key, category string, days, amount int, want bool) {
+			t.Helper()
+			out, err := call(token, "record_transaction", map[string]any{"requestKey": "unusual-" + key, "date": now.AddDate(0, 0, -days).Format(time.DateOnly), "type": "expense", "category": category, "amount": amount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(out["spendingAlerts"])
+			if want && !strings.Contains(string(raw), "trung vị") || !want && string(raw) != "null" {
+				t.Fatal(key, string(raw))
+			}
+		}
+		for i := 1; i <= 4; i++ {
+			post(fmt.Sprint(i), "Cafe", i, 30000+i, false)
+		}
+		post("extra", "Cafe", 1, 31000, false)
+		post("early", "Cà phê", 0, 140000, false)
+		post("fifth", "Cafe", 5, 32000, false)
+		post("branch", "Công tác > Cafe", 0, 160000, false)
+		post("normal", "Cafe", 0, 50000, false)
+		post("high", "Cà phê", 0, 150000, true)
+	})
 	t.Run("monthly budget crossing on compact writes", func(t *testing.T) {
 		owner, token := seed("budget-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		if _, err := call(token, "set_budget", map[string]any{"requestKey": "monthly-budget", "category": "Ăn uống", "amount": 100000}); err != nil {

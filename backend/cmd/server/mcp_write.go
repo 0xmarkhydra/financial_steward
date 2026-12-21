@@ -1746,7 +1746,11 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err = syncLedger(ctx, tx, userID, revision, previous, next, source, added); err != nil {
 		return nil, fmt.Errorf("cannot post ledger: %w", err)
 	}
-	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now(), added)
+	var receiptRows []finance.Transaction
+	if len(next.Transactions) > len(previous.Transactions) {
+		receiptRows = next.Transactions[len(previous.Transactions):]
+	}
+	alerts, err := spendAfterWrite(ctx, tx, userID, revision, previous, next, time.Now(), added, receiptRows)
 	if err != nil {
 		return nil, fmt.Errorf("cannot update spending totals: %w", err)
 	}

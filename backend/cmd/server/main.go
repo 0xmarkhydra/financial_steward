@@ -879,7 +879,11 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 500, "Không thể ghi bút toán. Chưa lưu thay đổi.")
 		return
 	}
-	alerts, err := spendAfterWrite(r.Context(), tx, s.user.ID, revision, previous, data, time.Now(), nil)
+	var receiptRows []finance.Transaction
+	if in.PhotoExpenses != nil {
+		receiptRows = data.Transactions[len(previous.Transactions):]
+	}
+	alerts, err := spendAfterWrite(r.Context(), tx, s.user.ID, revision, previous, data, time.Now(), nil, receiptRows)
 	if err != nil {
 		fail(w, 500, "Không thể cập nhật tổng chi.")
 		return

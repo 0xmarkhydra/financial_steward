@@ -286,7 +286,7 @@ func spendRules(ctx context.Context, tx *sql.Tx, owner string) ([]spendRule, err
 
 // Return one notice per rule and period. A correction updates the displayed
 // total immediately without re-arming an already delivered warning.
-func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time, added []finance.Transaction) ([]cardRow, error) {
+func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, before, after finance.Data, now time.Time, added, receipt []finance.Transaction) ([]cardRow, error) {
 	var indexed int64
 	err := tx.QueryRowContext(ctx, "SELECT CASE WHEN path_version=3 THEN revision ELSE -1 END FROM spend_index WHERE user_id=$1", owner).Scan(&indexed)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -324,6 +324,37 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 			return nil, err
 		}
 		warnings = append(warnings, cardRow{fmt.Sprintf("%s · %s vượt", spendPeriod[r.period], spendLabel(r.key)), float64(total - r.limit), "Hạn mức " + vnd(float64(r.limit))})
+	}
+	// Compare only newly posted purchases. Never treat an edit or import as a receipt.
+	today := now.In(spendZone).Format(time.DateOnly)
+	var ids []string
+	for _, row := range receipt {
+		if row.Date == today && row.Spending() > 0 {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) > 0 {
+		var category string
+		var amount, median int64
+		err = tx.QueryRowContext(ctx, `WITH recent AS (
+ SELECT DISTINCT ON (path) path,group_key,category,amount,spent_on FROM spend_items
+ WHERE user_id=$1 AND record_id=ANY($2::text[]) AND NOT is_refund
+ ORDER BY path,amount DESC,record_id
+), stats AS (
+ SELECT r.path,r.category,r.amount,
+ percentile_disc(0.5) WITHIN GROUP (ORDER BY h.amount) AS typical,
+ percentile_disc(0.9) WITHIN GROUP (ORDER BY h.amount) AS high
+ FROM recent r JOIN spend_items h ON h.user_id=$1 AND h.group_key=r.group_key AND h.path=r.path
+ AND h.spent_on >= r.spent_on-90 AND h.spent_on < r.spent_on AND NOT h.is_refund
+ GROUP BY r.path,r.category,r.amount HAVING count(DISTINCT h.spent_on)>=5
+)
+SELECT category,amount,typical FROM stats WHERE amount>=3*typical AND amount>high
+ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amount, &median)
+		if err == nil {
+			warnings = append(warnings, cardRow{fmt.Sprintf("Kiểm tra lại %s nhé: %s, trung vị 90 ngày là", category, vnd(float64(amount))), float64(median), "So sánh từng lần chi cùng danh mục trước hoàn tiền."})
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
 	}
 	if len(budgets) == 0 {
 		return warnings, nil

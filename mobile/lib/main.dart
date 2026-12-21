@@ -74,6 +74,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       released = false,
       micReady = false;
   Completer<String>? holdResult;
+  (int, double)? micPress;
   final voiceLevel = ValueNotifier<double>(0);
   int? reading;
   int voiceEpoch = 0;
@@ -127,6 +128,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final activeTools = <String>{};
   bool lastWasSpending = false;
   final chatFiles = <ChatFile>[];
+  final sentPhotos = <int, List<Uint8List>>{};
   final fileMessages = <J>[];
   bool loadingFile = false;
   Completer<void>? fileReturn;
@@ -239,6 +241,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     clearChatCards();
+    sentPhotos.clear();
     pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
@@ -2593,6 +2596,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     const prefix = 'Bạn · ';
     final mine = !markdown && value.startsWith(prefix);
     final photo = mine && value.startsWith('${prefix}[Ảnh] ');
+    final images = sentPhotos[index];
     final style = TextStyle(
       fontSize: 16,
       height: mine ? 1.4 : 1.5,
@@ -2680,7 +2684,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         horizontal: 16,
                         vertical: 10,
                       ),
-                      child: photo ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      child: images != null ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          sentPhotoGrid(images),
+                          gap(8),
+                          text,
+                        ],
+                      ) : photo ? Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.image_outlined, size: 18, color: chatInk,
                           semanticLabel: tr('Ảnh', 'Photo', '图片', 'Фото')),
                         const SizedBox(width: 8),
@@ -4124,7 +4136,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
-      if (fromFile && photosOnly) update(clearEntry);
       celebrate();
       await b.reload();
       if (!current()) return;
@@ -4466,8 +4477,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final receipt = receiptCards[chat.length - 1];
         final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
         update(() => aiBusy = true);
+        final files = chatFiles.toList();
+        final images = bankEmail == null
+            ? files.map((f) => f.image).whereType<Uint8List>().toList()
+            : <Uint8List>[];
+        var awaitingPhotos = false;
         try {
-          final files = chatFiles.toList();
           final provider = await aiSharing();
           if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
@@ -4475,6 +4490,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           update(() {
             activeTools.clear();
             streaming = partial;
+            if (images.isNotEmpty) {
+              awaitingPhotos = true;
+              chatFiles.clear();
+              // Keep only recent attachments in memory, never in synced chat history.
+              if (sentPhotos.length >= 8) sentPhotos.remove(sentPhotos.keys.first);
+              sentPhotos[chat.length] = images;
+            }
             chat.add('Bạn · ${file == null ? raw.trim() : input}');
           });
           while (turns.length > 10 ||
@@ -4534,11 +4556,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 'missing': draft(pending.missing, includeAmount: pending.inferred),
               },
               if (file != null) 'document': file,
-              if (file != null && chatFiles.any((f) => f.image != null))
-                'images': [
-                  for (final f in chatFiles)
-                    if (f.image != null) base64Encode(f.image!),
-                ],
+              if (images.isNotEmpty) 'images': images.map(base64Encode).toList(),
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
@@ -4577,6 +4595,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               proposal['dueAt'] is! String ||
               proposal['timeZone'] is! String)
             throw 'Phản hồi AI không hợp lệ.';
+          if (awaitingPhotos) {
+            awaitingPhotos = false;
+            fileMessages.clear();
+          }
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
           } else if (result['conversationId'] is String) {
@@ -4586,6 +4608,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ..clear()
                 ..add('Bạn · ${file == null ? raw.trim() : input}');
               clearChatCards();
+              sentPhotos.clear();
+              if (images.isNotEmpty) sentPhotos[0] = images;
               markdownReplies.clear();
               usedTools.clear();
               expandedReply = null;
@@ -4668,7 +4692,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             linkReport(result);
             markdownReplies.add(chat.length);
             aiGeneration = generation;
-            turns.addAll([
+            (images.isEmpty ? turns : aiMessages).addAll([
               {'role': 'user', 'content': input.trim()},
               {
                 'role': 'assistant',
@@ -4781,6 +4805,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           cause is SessionApiError ? cause.message : '$cause',
                 );
             } else {
+              if (awaitingPhotos && chatFiles.isEmpty) {
+                chatFiles.addAll(files);
+                sentPhotos.remove(chat.length - 1);
+              }
               if (typed && !voice && message.text.isEmpty) {
                 entryScope = scope;
                 entryDay = selectedPhoto == null ? date : DateTime.parse(selectedPhoto['date']);

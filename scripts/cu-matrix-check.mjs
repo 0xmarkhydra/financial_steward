@@ -133,6 +133,9 @@ assert.deepEqual(Object.keys(JSON.parse(execFileSync(process.execPath,[source,'-
 
 const dialogs = JSON.parse(execFileSync(process.execPath,[source,'--dialogs','0','3456'],{maxBuffer:2**24}));
 assert.equal(Object.keys(dialogs).length,3456);
+for (const turns of [...Object.values(mixed),...Object.values(dialogs)]) {
+  for (const turn of turns) assert.match(turn.conclusion,new RegExp(turn.match[0],'iu'),turn.q);
+}
 const labels={dialogvi:'Còn',dialogen:'Net',dialogzh:'结余',dialogru:'Итог'};
 for (const [id,turns] of Object.entries(dialogs)) {
   const [lang,...values]=id.split('-');
@@ -197,6 +200,24 @@ try {
   assert.equal(graded.byGroup[0].p95ms,800);
   assert.equal(graded.failures[0].history[0].answer,'Income?');
   assert.equal(graded.failures[0].question,'12 million');
+  const scenarios = [
+    ['sign','Còn: -2','Còn: 2'],
+    ['value','Còn: -2','Còn: -3'],
+    ['choice','Chọn: Góp; Mỗi kỳ góp: 2000','Chọn: Hoãn; Mỗi kỳ góp: 2000'],
+    ['format','Còn: -2','__Còn: −2__'],
+    ['unparsed','Còn: -2','Cần bù thêm hai triệu'],
+    ['tools','Còn: -2','Còn: -2']
+  ];
+  const eventsByStage=scenarios.flatMap(([id,conclusion,message])=>[
+    {id,expected:{q:'Test',conclusion},message},
+    {id,pass:false,stage:id==='tools'?'tools':'answer'}
+  ]);
+  const summary={origin,noModel:false,passed:0,failed:scenarios.length,skipped:0};
+  writeFileSync(path,[...eventsByStage,summary].map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const diagnostics=report();
+  assert.deepEqual(diagnostics.failures.map(f=>f.reason),scenarios.map(([reason])=>reason));
+  assert.equal(diagnostics.failureCounts.sign,1);
+  assert.equal(diagnostics.passed,0);
 } finally {
   rmSync(dir,{recursive:true});
 }

@@ -33,7 +33,7 @@ for (const income of [9, 13, 17, 22, 29, 34, 41, 56])
         const amount = String(Math.abs(millions)*1e6).replace(/\B(?=(\d{3})+$)/g, '[., ]?');
         const sign = millions < 0 ? '[-−]\\s*' : '[+]?';
         const q = question + ' Chỉ tính, không lưu. Kết thúc bằng dòng “Kết quả: <số nguyên đồng> VND”, ghi số âm nếu thiếu.';
-        cases[name+'-'+key] = [{q,match:[String.raw`(?:^|\n)\s*\*{0,2}Kết quả\s*:[*\s]*${sign}${amount}\s*[*\s]*VND[* .\s]*$`]}];
+        cases[name+'-'+key] = [{q,conclusion:'Kết quả: '+Math.round(millions*1e6)+' VND',match:[String.raw`(?:^|\n)\s*\*{0,2}Kết quả\s*:[*\s]*${sign}${amount}\s*[*\s]*VND[* .\s]*$`]}];
       }
       result('living', `Giả sử lương ròng ${income} triệu, thuê nhà ${rent} triệu, ăn uống 4 triệu và cần tiết kiệm ${saving} triệu. Sau các khoản này còn dư hay thiếu bao nhiêu tháng này?`,income-rent-4-saving);
       result('card', `Giả sử đang có ${income} triệu tiền mặt, phải trả toàn bộ sao kê ${rent} triệu (đã bao gồm 2 triệu mua đồ), giữ quỹ khẩn cấp ${saving} triệu. Sau khi trả và giữ quỹ còn dư hay thiếu bao nhiêu?`,income-rent-saving);
@@ -54,12 +54,12 @@ for (const cash of [4, 9, 15, 26, 38, 50])
           const expected = [...balances,Math.max(0,...balances.map(n=>-n))];
           const labels = ['T1','T2','T3','Bù'];
           const fields = labels.map((label,i)=>label+'[ *]*:[ *]*'+(expected[i]<0?'[-−]':'[+]?')+Math.abs(expected[i]));
-          cases['timeline-'+key] = [{q,match:['(?:^|\\n)[ *]*'+fields.join('[ *]*;[ *]*')+'[ *.\\s]*$']}];
+          cases['timeline-'+key] = [{q,conclusion:labels.map((l,i)=>l+': '+expected[i]).join('; '),match:['(?:^|\\n)[ *]*'+fields.join('[ *]*;[ *]*')+'[ *.\\s]*$']}];
         }
 // Retest with exact conclusions while preserving existing journal hashes.
 function exact(id,q,line) {
   const expected = line.replaceAll(':', '[：:]').replaceAll(' ', '[ \\t]*');
-  cases[id] = [{q,match:['(?:^|\\n)[ \\t*]*'+expected+'[ \\t*。.!]*\\s*$']}];
+  cases[id] = [{q,conclusion:line,match:['(?:^|\\n)[ \\t*]*'+expected+'[ \\t*。.!]*\\s*$']}];
 }
 for (const [id,[turn]] of Object.entries(cases).slice(0,1152)) {
   const [group,g,s,m] = id.split('-');
@@ -132,7 +132,7 @@ if (dialogs) {
             for (const [lang,[label,...qs]] of Object.entries(prompts)) {
               const suffix=qs.pop();
               const turns=qs.map((q,i)=>({
-                ...(i===0?{fresh:true}:{}),q:q+' '+suffix,noWrite:true,
+                ...(i===0?{fresh:true}:{}),q:q+' '+suffix,noWrite:true,conclusion:label+': '+answers[i],
                 match:['(?:^|\\n)[ *]*'+label+'[ *]*[:：][ *]*'+(answers[i]<0?'[-−]':'[+]?')+Math.abs(answers[i])+'[ *。.!]*\\s*$']
               }));
               entries.push([['dialog'+lang,income,rent,living,debt,saving].join('-'),turns]);

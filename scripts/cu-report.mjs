@@ -27,7 +27,7 @@ function readRun(path) {
     if (row.cleanup===false) cleanupFailures++;
     if (row.interrupted) {
       interruptions++;
-      interrupted.push({id:row.id,turn:row.turn,question:row.question,error:row.error});
+      interrupted.push({id:row.id,stage:row.stage,turn:row.turn,question:row.question,error:row.error});
       replies.delete(row.id);
       if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
     }
@@ -39,6 +39,24 @@ function readRun(path) {
   return {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt};
 }
 const {header,results,replies,interruptions,interrupted,cleaned,cleanupFailures,retryAt}=readRun(path);
+// Diagnostic only. The strict grader remains authoritative.
+function diagnose(result, reply) {
+  const expected=reply?.expected.conclusion;
+  if (result.stage!=='answer' || !expected) return result.stage ?? 'unknown';
+  const clean=s=>s.normalize('NFC').toLowerCase().replaceAll('−','-').replaceAll('：',':')
+    .replace(/[*_`]/g,'').replace(/\s+/gu,'').replace(/[.!。]+$/u,'');
+  const line=clean((reply.message ?? '').trim().split('\n').at(-1));
+  const want=clean(expected);
+  if (line.replaceAll(':+',':')===want.replaceAll(':+',':')) return 'format';
+  const shape=s=>s.replace(/:[+-]?\d+/g,':#');
+  if (shape(line)===shape(want)) {
+    return line.replace(/:[+-]/g,':')===want.replace(/:[+-]/g,':') ? 'sign' : 'value';
+  }
+  if (want.startsWith('chọn:') && shape(line).replace(/^chọn:(thẳng|góp|hoãn);/,'')===
+      shape(want).replace(/^chọn:(thẳng|góp|hoãn);/,'')) return 'choice';
+  return 'unparsed';
+}
+const failureCounts=Object.create(null);
 let isolated = 0;
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
@@ -54,7 +72,9 @@ for (const [id,result] of results) {
   if (result.pass) stats.passed++;
   else {
     stats.failed++;
-    failures.push({id,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
+    const reason=diagnose(result,reply);
+    failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
+    failures.push({id,reason,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
     if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }
@@ -83,5 +103,5 @@ if (mode==='--compare') {
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
   console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
-    waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failures},null,2));
+    waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

@@ -68,11 +68,11 @@ if (ids[0]==='--stdin' && ids.length>1) {
   const wait = ids.length===5 && ids[4]==='--wait';
   assert(journal && (ids.length===4 || wait) && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500) [--wait]');
   assert(Object.values(cases).every(turns=>
-    turns.length===1 && Object.keys(turns[0]).every(k=>['q','match'].includes(k)) ||
+    turns.length===1 && Object.keys(turns[0]).every(k=>['q','match','conclusion'].includes(k)) ||
     turns[0].fresh && turns.every(t=>t.noWrite && t.match?.length &&
-      Object.keys(t).every(k=>['q','match','fresh','noWrite'].includes(k)))),
+      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite'].includes(k)))),
     'Resume requires isolated questions or fresh read-only dialogues');
-  const suite = createHash('sha256').update(JSON.stringify({origin,cases})).digest('hex');
+  const suite = createHash('sha256').update(JSON.stringify({origin,cases},(k,v)=>k==="conclusion" && typeof v==="string" ? undefined : v)).digest('hex');
   const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';
   if (history) {
     const lines = history.split('\n');
@@ -181,13 +181,13 @@ async function run(id, owner, provider, login) {
   const messages = [], expectedHistory = [];
   // Omitting conversationId disables both history retrieval and persistence.
   const isolated = ids[0]==='--stdin' && cases[id].length===1 &&
-    Object.keys(cases[id][0]).every(k=>['q','match'].includes(k));
+    Object.keys(cases[id][0]).every(k=>['q','match','conclusion'].includes(k));
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
   for await (const [index,t] of interactive ? dialogue() : turns.entries()) {
-    activeTurn={turn:index+1,question:interactive ? undefined : t.q};
+    activeTurn={stage:"setup",turn:index+1,question:interactive ? undefined : t.q};
     let before = await request('state');
     if (t.seed) {
       assert.equal(before.revision,0,'seed requires an empty test account');
@@ -197,6 +197,7 @@ async function run(id, owner, provider, login) {
       assert.equal(before.revision,1);
       assert.partialDeepStrictEqual(before.data,t.seed);
     }
+    activeTurn.stage='mcp';
     if (t.batchCatalog) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/list'});
       const batches = result.tools.filter(tool=>tool.name==='record_transactions');
@@ -268,12 +269,14 @@ async function run(id, owner, provider, login) {
     while (messages.length > 1 && (messages.length > 11 ||
       messages.reduce((n,m)=>n+[...m.content].length,0)>6000))
       messages.splice(0,2);
+    activeTurn.stage='chat';
     const r = await request('ai/chat',{owner,provider,...(noModel ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId:isolated ? undefined : conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
+    activeTurn.stage='photo';
     if (t.pendingPhoto && t.rows) {
       assert.equal(r.resolvedPending,'photo');
       assert.equal(t.rows.length,1);
@@ -289,6 +292,7 @@ async function run(id, owner, provider, login) {
     latencies.push(ms);
     log({id,...(isolated ? {isolated:true} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
       ...(ask ? {turn:index+1,report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    activeTurn.stage='response';
     if (isolated) {
       assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
       assert(!r.proposal.action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected proposal in advice test');
@@ -306,16 +310,27 @@ async function run(id, owner, provider, login) {
       else remember(message);
       continue;
     }
+    activeTurn.stage='writeSafety';
+    let readOnlyState;
+    if (t.noWrite || isolated) {
+      readOnlyState = await request('state');
+      assert.deepEqual(readOnlyState,before,'book changed during advice');
+    }
     if (t.noWrite) {
       assert(!action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected write or reminder');
       assert(!claimsSuccess(message),'unverified success claim');
     }
+    activeTurn.stage='tools';
     if (t.tools) assert.deepEqual(r.tools,t.tools,'unexpected tools');
+    activeTurn.stage='stream';
     if (t.stream != null) assert.equal(firstTextMs != null,t.stream,'unexpected text streaming mode');
     if (t.maxFirstTextMs != null)
       assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');
+    activeTurn.stage='arguments';
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
+    activeTurn.stage='answer';
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
+    activeTurn.stage='report';
     if (t.stressArgs) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:t.stressArgs}});
@@ -333,6 +348,7 @@ async function run(id, owner, provider, login) {
       for (const [label,amount] of Object.entries(t.report.rows ?? {}))
         assert.equal(r.report.rows?.find(row=>row.label===label)?.amount,amount,label);
     }
+    activeTurn.stage='proposal';
     let reply = message;
     let write;
     const target = t.cancelPlan ?? t.partialPlan ?? t.finalPlan;
@@ -399,6 +415,7 @@ async function run(id, owner, provider, login) {
     if (write) {
       assert.equal(tool,write);
       const payload = {confirmed:true,action};
+      activeTurn.stage='confirmation';
       const result = await request('ai/confirm',payload);
       assert.equal(result.saved,true);
       receipt = result.card;
@@ -426,8 +443,9 @@ async function run(id, owner, provider, login) {
       }
       if (t.retry) assert.equal((await request('ai/confirm',payload)).saved,true);
     } else assert.equal(tool,t.tool ?? null);
-    const after = await request('state');
+    activeTurn.stage='ledger';
     const writes = Boolean(write || t.balance != null);
+    const after = writes || !readOnlyState ? await request('state') : readOnlyState;
     assert.equal(after.revision,before.revision+Number(writes),'unexpected revision');
     if (!writes) assert.deepEqual(after.data,before.data);
     if (expectedBook) assert.deepEqual(after.data,expectedBook);
@@ -546,6 +564,7 @@ async function run(id, owner, provider, login) {
     if (turns.some(turn=>turn.reopen)) {
       expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(r.report ? {report:r.report} : {})});
     }
+    activeTurn.stage='history';
     if (t.reopen) {
       assert(!writes && r.conversationId && r.historySaved!==false,'missing saved chat');
       const old = token;

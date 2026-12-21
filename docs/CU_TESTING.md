@@ -229,3 +229,7 @@ node scripts/cu-report.mjs /tmp/cu-books.jsonl
 ```
 
 Thay 0 bằng chỉ số lỗi và 8 bằng 1 để chạy riêng một ca. Mỗi lần sinh tối đa 50 sổ giả; mỗi sổ dùng tài khoản tạm riêng. Kiểm tra mức thu thấp nhất, tiền còn lại tháng thấp, mức hụt lũy kế lớn nhất, thời điểm hụt, tổng ba tháng và thẻ chat. Cả hai đường đều không gọi mô hình. Đây là các biến thể số liệu của một câu hỏi, không phải 13.824 cách diễn đạt.
+
+### Đọc nguyên nhân trượt
+
+`cu-report.mjs` có `failureCounts` và `failures[].reason`. Với câu có dòng kết luận chuẩn: sign (đảo dấu), value (sai giá trị), choice (sai phương án), format (khớp sau chuẩn hóa), unparsed (phải đọc lại). Đây là chẩn đoán, không đổi điểm. `expectedConclusion` chỉ nằm trong bộ chấm, không gửi cho mô hình. Với các bước khác, reason ghi bước kiểm tra như tools, arguments, writeSafety, report, confirmation, ledger, history. Lỗi HTTP nằm trong interrupted. Nhật ký cũ thiếu thông tin dùng unknown. Không suy diễn hiểu sai ý định chỉ từ việc không khớp định dạng.

@@ -1294,11 +1294,17 @@ void main() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',
         'status':'Tính thử', 'date':'2026-12-21', 'amount':6000000,
+        'rows':[{'label':'Dự phòng','amount':3000000}],
         'revision':book.revision,
       };
     });
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsOneWidget);
+    await t.tap(find.text('Dự phòng'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Tính thử dự phòng ');
+    expect(sent.last, '20% thu nhập');
+    home.message.clear();
     home.update(() => book.revision++);
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsNothing);

@@ -1580,8 +1580,19 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	for _, step := range []struct{ text, delta string }{
+		{"Tính thử thu nhập dự kiến 20 triệu", "tăng 4.000.000"},
+		{"Tính thử sinh hoạt thiết yếu 7 triệu", "giảm 1.000.000"},
+		{"Tính thử dự phòng 2 triệu", "tăng 2.000.000"},
+		{"Tính thử dự phòng 15%", "giảm 1.000.000"},
+	} {
+		text := step.text
+		if got := chat(text); got.Action != nil || !strings.Contains(got.Message, "Tối đa mỗi ngày") || !strings.Contains(got.Message, step.delta) {
+			t.Fatal(text, got)
+		}
+	}
 	action := chat(apply).Action
-	if action == nil || action.Name != "update_financial_preferences" || action.Args["reserve"] != 3000000.0 {
+	if action == nil || action.Name != "update_financial_preferences" || action.Args["reserve"] != 3000000.0 || action.Args["monthlyIncome"] != 20000000.0 || action.Args["essentials"] != 7000000.0 {
 		t.Fatal(action)
 	}
 	check := func(want float64) {

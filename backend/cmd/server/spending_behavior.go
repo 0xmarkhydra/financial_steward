@@ -1687,6 +1687,8 @@ const planLiving = "Trong ngân sách tháng này, bạn cần bao nhiêu cho si
 const planReserve = "Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé."
 const planCash = "Để tính thêm mức chi mỗi ngày, bạn đang có bao nhiêu tiền mặt và tiền trong tài khoản?"
 
+var planAdjustment = regexp.MustCompile(`^(?:tính thử|thử|tính lại với|sửa trong bản tính) (thu nhập(?: dự kiến)?|sinh hoạt(?: thiết yếu)?|dự phòng) (?:là |thành |còn )?(.+)$`)
+
 var reservePercent = regexp.MustCompile(`^(?:dự phòng |để riêng )?(100|[1-9]?[0-9]) ?%(?: thu nhập)?$`)
 
 func planAnswers(messages []aiMessage) map[string]float64 {
@@ -1704,13 +1706,26 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 			break
 		}
 		key := messages[i-1].Content
+		if edit := planAdjustment.FindStringSubmatch(q); edit != nil && (strings.HasPrefix(key, "Ngân sách linh hoạt cả tháng:") || key == planIncome || key == planLiving || key == planReserve) {
+			switch edit[1] {
+			case "thu nhập", "thu nhập dự kiến":
+				key = planIncome
+			case "sinh hoạt", "sinh hoạt thiết yếu":
+				key = planLiving
+			case "dự phòng":
+				key = planReserve
+			}
+			q = edit[2]
+		}
+		// Walk newest first: a correction replaces the old amount or percentage.
 		if key == planReserve {
+			_, fixed := answers[planReserve]
+			_, percent := answers["reservePercent"]
 			if match := reservePercent.FindStringSubmatch(q); match != nil {
-				if _, exists := answers["reservePercent"]; exists {
-					break
+				if !fixed && !percent {
+					pct, _ := strconv.Atoi(match[1])
+					answers["reservePercent"] = float64(pct)
 				}
-				pct, _ := strconv.Atoi(match[1])
-				answers["reservePercent"] = float64(pct)
 				continue
 			}
 		}
@@ -1727,10 +1742,12 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 		if key != planIncome && key != planLiving && key != planReserve && key != planCash {
 			break
 		}
-		if _, exists := answers[key]; exists {
-			break
+		if _, percent := answers["reservePercent"]; percent && key == planReserve {
+			continue
 		}
-		answers[key] = n
+		if _, exists := answers[key]; !exists {
+			answers[key] = n
+		}
 	}
 	return nil
 }

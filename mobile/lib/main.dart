@@ -3287,7 +3287,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
                   }
                   if (reportCards[i] case final report?) {
-                    return financeReplies(i, reportView(report));
+                    return financeReplies(i, reportView(report, latest: i == chat.length - 1));
                   }
                   if (receiptCards[i] case final card?) {
                     return withSpendWarnings(i, receiptView(card));

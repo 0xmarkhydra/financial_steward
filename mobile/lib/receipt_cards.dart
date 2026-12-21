@@ -96,7 +96,10 @@ extension ReceiptConversation on Home {
     );
   }
 
-  Widget reportView(J report) {
+  Widget reportView(J report, {bool latest = false}) {
+    final adjust = latest && !hide && !aiBusy && !dictating && canQueueText &&
+        report['title'] == 'Ngân sách linh hoạt cả tháng' && conversationId.isNotEmpty &&
+        numOf(report['revision']) == b.revision;
     if (report['type'] == 'debtWindow') return debtWindowView(report);
     final amount = report['amount'] as num?;
     final worth = report['type'] == 'net_worth';
@@ -159,13 +162,27 @@ extension ReceiptConversation on Home {
               const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 runSpacing: 2,
                 children: [
-                  Text(
-                    row['label'],
-                    style: TextStyle(color: ink, fontSize: 14),
-                  ),
+                  if (adjust && const {'Thu nhập dự kiến', 'Sinh hoạt thiết yếu', 'Dự phòng'}.contains(row['label']))
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: Text(row['label']),
+                      onPressed: () {
+                        if (!canQueueText || aiBusy || dictating) return;
+                        if (message.text.isEmpty) {
+                          final draft = 'Tính thử ${row["label"].toString().toLowerCase()} ';
+                          message.value = TextEditingValue(text: draft,
+                              selection: TextSelection.collapsed(offset: draft.length));
+                        }
+                        composerFocus.requestFocus();
+                      },
+                    )
+                  else
+                    Text(row['label'], style: TextStyle(color: ink, fontSize: 14)),
                   Text(
                     budgets && !hide
                         ? '${numOf(row["amount"]) < 0 ? "Vượt" : "Còn"} ${cash(numOf(row["amount"]).abs())}'

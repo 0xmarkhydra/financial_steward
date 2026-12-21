@@ -67,7 +67,7 @@ void main() {
       client:MockClient((r) async {
         if (offline) throw http.ClientException('offline');
         expect(r.url.queryParameters, {'view':'daily-check-in','owner':'trial'});
-        return http.Response(jsonEncode(result),200);
+        return http.Response.bytes(utf8.encode(jsonEncode(result)),200);
       }));
     addTearDown(b.dispose);
     b.token = 'test';
@@ -77,8 +77,11 @@ void main() {
       {'type':'expense','date':iso(now),'category':'Ăn trưa','amount':120000},
     ]};
     final limit = await b.dailyCheckIn(now);
-    expect(limit,0);
-    expect(b.checkIn(now,trial:150000,dailyLimit:limit),contains('Nên hoãn'));
+    expect(limit?.limit,0);
+    result['reason'] = 'Số dư còn thiếu 200.000 ₫.';
+    final daily = await b.dailyCheckIn(now);
+    expect(b.checkIn(now,trial:150000,dailyLimit:daily?.limit,dailyReason:daily?.reason), contains('thiếu 200.000 ₫'));
+    expect(b.checkIn(now,trial:150000,dailyLimit:limit?.limit),contains('Nên hoãn'));
     expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains(money(30000)));
     expect(b.checkIn(now,trial:150000,dailyLimit:10000),contains(money(10000)));
     expect(b.checkIn(now,trial:100000,dailyLimit:10000),contains('đã vượt'));
@@ -88,7 +91,7 @@ void main() {
     offline = true;
     final offlineLimit = await b.dailyCheckIn(now);
     expect(offlineLimit,isNull);
-    expect(b.checkIn(now,trial:150000,dailyLimit:offlineLimit),isNot(contains(money(30000))));
+    expect(b.checkIn(now,trial:150000,dailyLimit:offlineLimit?.limit),isNot(contains(money(30000))));
   });
 
   testWidgets('Nhắc cuối ngày dùng mức thử mới nhất trong chat hôm nay', (t) async {

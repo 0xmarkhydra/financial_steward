@@ -22,6 +22,24 @@ const morningPrompt = "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi 
 const morningSafeTitle = "Có thể chi linh hoạt thêm hôm nay"
 const morningTitle = "Còn lại theo mức dự tính hôm nay"
 
+func dailyLimitReason(analysis map[string]any) string {
+	limit := analysis["recommendedDailyLimit"].(*float64)
+	if limit == nil || *limit != 0 {
+		return ""
+	}
+	room := analysis["cashRoom"].(cashRoom)
+	if gap := room.FullPlanGap; gap != nil && *gap > 0 {
+		return "Số dư còn thiếu " + vnd(*gap) + " để giữ đủ các khoản dự trù, chưa tính tiền sắp về."
+	}
+	if room.flexibleCash() == 0 {
+		return "Tiền hiện có đã dành hết cho các khoản cần giữ lại."
+	}
+	if net := analysis["monthlyNetAfterSpendingAndGoals"].(float64); net < 0 {
+		return "Kế hoạch tháng đang thiếu " + vnd(-net) + " so với thu nhập dự kiến."
+	}
+	return "Phần chi linh hoạt còn lại không đủ để chia đều đến cuối tháng."
+}
+
 func compareMorningTarget(d finance.Data, now time.Time, card *financeCard) string {
 	if *card.Amount > 0 {
 		analysis := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
@@ -32,7 +50,7 @@ func compareMorningTarget(d finance.Data, now time.Time, card *financeCard) stri
 			card.Title, card.Amount = morningSafeTitle, &allowed
 			card.Detail = "Chỉ tính thử, không thay đổi nhắc chi tiêu. "
 			if allowed == 0 {
-				card.Detail += "Dù chưa chạm mức bạn chọn, nên hoãn khoản chưa cần thiết."
+				card.Detail += "Dù chưa chạm mức bạn chọn, nên hoãn khoản chưa cần thiết. " + dailyLimitReason(analysis)
 			} else {
 				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Vẫn cần xét hạn mức từng danh mục."
 			}

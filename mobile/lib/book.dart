@@ -1695,14 +1695,17 @@ class Book {
     }
   }
 
-  Future<int?> dailyCheckIn(DateTime now) async {
+  Future<({int limit, String? reason})?> dailyCheckIn(DateTime now) async {
     if (data['cashOpening'] == null) return null;
     final owner = userId, generation = sessionGeneration, rev = revision;
     try {
       final response = await api('state?view=daily-check-in&owner=${Uri.encodeQueryComponent(owner)}');
       final limit = response['limit'];
       if (isReminderSession(generation, owner) && revision == rev && response['revision'] == rev &&
-          response['date'] == iso(now) && limit is int && limit >= 0) return limit;
+          response['date'] == iso(now) && limit is int && limit >= 0) {
+        final reason = response['reason'];
+        return (limit: limit, reason: limit == 0 && reason is String ? reason : null);
+      }
     } catch (_) {
       // Keep the local spending recap without promising any allowance.
     }
@@ -1799,7 +1802,7 @@ class Book {
   String noticeId(String prompt) => prompt.codeUnits.fold<int>(
       0, (hash, unit) => (hash * 31 + unit) & 0x7fffffff).toString();
 
-  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit, String? shownBudget}) {
+  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit, String? dailyReason, String? shownBudget}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     if (!skipDebts) {
@@ -1890,7 +1893,7 @@ class Book {
       return '$summary Bạn chưa chạm mức tự chọn, nhưng Cú chưa xác định được ngân sách còn lại. Còn khoản nào chưa vào sổ không?';
     }
     if (left > 0 && dailyLimit != null) {
-      final advice = dailyLimit == 0 ? 'Nên hoãn chi chưa cần thiết.'
+      final advice = dailyLimit == 0 ? [if (dailyReason != null) dailyReason, 'Nên hoãn chi chưa cần thiết.'].join(' ')
           : 'Hôm nay có thể chi linh hoạt thêm tối đa ${money(left < dailyLimit ? left : dailyLimit)}.';
       return '$summary $advice Còn khoản nào chưa vào sổ không?';
     }

@@ -721,7 +721,11 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 		if view == "daily-check-in" {
 			now := time.Now().In(spendZone)
 			analysis := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
-			response(w, 200, map[string]any{"revision": rev, "date": now.Format(time.DateOnly), "limit": analysis["recommendedDailyLimit"]})
+			daily := map[string]any{"revision": rev, "date": now.Format(time.DateOnly), "limit": analysis["recommendedDailyLimit"]}
+			if reason := dailyLimitReason(analysis); reason != "" {
+				daily["reason"] = reason
+			}
+			response(w, 200, daily)
 			return
 		}
 		if view == "week-check-in" {

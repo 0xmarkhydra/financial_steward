@@ -71,7 +71,12 @@ void main() {
   testWidgets('Mở chat buổi tối: ưu tiên nợ hôm nay, gom kỳ qua năm và báo thiếu', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    final sent = <J>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/ai/chat')) sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response('{"proposal":{"message":"OK"}}', 200);
+      }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final h = t.state<AIChatHome>(find.byType(AIChatApp));
@@ -102,8 +107,24 @@ void main() {
     expect(find.textContaining('24%/năm'), findsOneWidget);
     expect(find.text('Ưu tiên 7 ngày'), findsOneWidget);
     expect(find.text('Chưa trả'), findsOneWidget);
+    await t.ensureVisible(find.text('Bank 2'));
+    await t.tap(find.text('Bank 2'));
+    await t.pumpAndSettle();
+    expect(h.checkInPrompt, contains('Bank 2 đến hạn sau 3 ngày'));
+    expect(h.chat.single, h.checkInPrompt);
+    expect(find.textContaining('Bạn đã trả Bank 2 ngày 2/1'), findsOneWidget);
+    expect(find.textContaining('Bạn đã trả Bank 30'), findsNothing);
+    expect(book.items('payments'), isEmpty);
     await h.offerCheckIn(at: evening);
     expect(h.chat, hasLength(1));
+    expect(sent, isEmpty);
+    final selected = h.checkInPrompt;
+    await t.ensureVisible(find.text('Chưa trả'));
+    await t.tap(find.text('Chưa trả'));
+    await t.pumpAndSettle();
+    expect(sent.single['checkIn'], selected);
+    expect(sent.single['messages'].last['content'], 'Chưa trả');
+    expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
     h.update(() => h.hide = true);
     await t.pumpAndSettle();
     expect(find.text('Bank 2'), findsNothing);

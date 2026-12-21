@@ -26,14 +26,17 @@ extension ReceiptConversation on Home {
   String paymentName(String name) =>
       name.replaceFirst(RegExp(r' \(ngày và mức trả tạm tính\)$', caseSensitive: false), '');
 
-  Widget spendingLine(J item, {bool pending = false}) {
+  Widget spendingLine(J item, {bool pending = false, bool? selected}) {
     final label = item['label'].toString();
     final title = pending ? paymentName(label) : label;
     final path = title.split(' > ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
-        if (pending || path.first.toLowerCase() == 'ngân hàng')
+        if (selected != null)
+          SizedBox(width: 30, child: Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+              color: selected ? design.accent : muted, size: 21))
+        else if (pending || path.first.toLowerCase() == 'ngân hàng')
           Container(
             width: 30, height: 30,
             decoration: BoxDecoration(color: design.accent.withAlpha(20), borderRadius: BorderRadius.circular(10)),
@@ -58,11 +61,41 @@ extension ReceiptConversation on Home {
     );
   }
 
-  Widget debtWindowView(J report) {
+  Widget debtWindowView(J report, {required bool latest}) {
     if (hide) return Text('Đang ẩn chi tiết tài chính', style: TextStyle(color: muted));
     final dues = report['dues'] as List<Event>;
     final today = report['date'] as String;
-    final focus = b.debtFocus(dues, today)!;
+    final focus = report['focus'] as Event? ?? b.debtFocus(dues, today)!;
+    final selectable = latest && dues.length > 1 && !aiBusy && !dictating &&
+        checkInPrompt != null && chat.lastOrNull == checkInPrompt;
+    Widget row(Event debt) {
+      final selected = debt == focus;
+      final line = spendingLine({'label': debt.name, 'amount': -debt.value},
+          pending: true, selected: selectable ? selected : null);
+      if (!selectable) return line;
+      return Semantics(
+        button: true, selected: selected,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            if (aiBusy || chat.lastOrNull != checkInPrompt || reportCards[chat.length - 1] != report) return;
+            update(() {
+              report['focus'] = debt;
+              checkInPrompt = b.debtPrompt(debt, DateTime.parse(today));
+              chat.last = checkInPrompt!;
+            });
+          },
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(page) ? Duration.zero : const Duration(milliseconds: 160),
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(color: selected ? design.accent.withAlpha(20) : Colors.transparent,
+                borderRadius: BorderRadius.circular(12)),
+            child: line,
+          ),
+        ),
+      );
+    }
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
     final available = report['cash'] as int?;
@@ -99,7 +132,7 @@ extension ReceiptConversation on Home {
           txt(day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
               13, day.compareTo(today) <= 0 ? red : muted, FontWeight.w600),
           for (final debt in dues.where((e) => e.day == day)) ...[
-            spendingLine({'label': debt.name, 'amount': -debt.value}, pending: true),
+            row(debt),
             if (expensive(debt.raw)) rateBadge(debt.raw),
           ],
         ],
@@ -115,7 +148,7 @@ extension ReceiptConversation on Home {
     final adjust = latest && !hide && !aiBusy && !dictating && canQueueText &&
         report['title'] == 'Ngân sách linh hoạt cả tháng' && conversationId.isNotEmpty &&
         numOf(report['revision']) == b.revision;
-    if (report['type'] == 'debtWindow') return debtWindowView(report);
+    if (report['type'] == 'debtWindow') return debtWindowView(report, latest: latest);
     final amount = report['amount'] as num?;
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';

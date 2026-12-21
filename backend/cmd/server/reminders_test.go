@@ -887,3 +887,51 @@ func TestAgentChatAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Send only the newest message so the server must recover each account's own plan.
+func TestConcurrentBudgetChats(t *testing.T) {
+	base, _ := isolatedServer(t, "AI_REMINDERS_ENABLED=1", "OPENAI_API_KEY=offline", "OPENAI_MODEL=offline", "OPENAI_BASE_URL=https://127.0.0.1:1")
+	for i := range 32 {
+		code, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", fmt.Sprintf(`{"email":"budget%d@example.invalid","password":"local-test-password!"}`, i))
+		var token string
+		var owner user
+		if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil || owner.ID == "" || token == "" {
+			t.Fatalf("registration %d: HTTP %d", i, code)
+		}
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			var thread string
+			questions := []string{"Lập ngân sách tháng này", fmt.Sprintf("%d triệu", 12+i), "4 triệu", "1 triệu", "2 triệu", "Nhầm, hóa đơn chưa ghi là 1 triệu"}
+			for turn, q := range questions {
+				body, err := json.Marshal(map[string]any{"owner": owner.ID, "conversationId": thread, "consent": true, "agent": true, "mode": "chat", "noModel": true, "messages": []aiMessage{{"user", q}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				status, res := reminderRequest(t, base, "POST", "/api/v1/ai/chat", token, string(body))
+				var next string
+				if status != 200 || json.Unmarshal(res["conversationId"], &next) != nil || next == "" || thread != "" && thread != next {
+					t.Fatalf("turn %d: HTTP %d, missing or changed thread", turn, status)
+				}
+				thread = next
+				if turn >= 4 {
+					var card financeCard
+					bill := []int{2, 1}[turn-4]
+					want := float64(12+i-4-1-bill) * 1e6
+					if json.Unmarshal(res["report"], &card) != nil || card.Amount == nil || *card.Amount != want {
+						t.Fatalf("turn %d: expected %v, got %s", turn, want, res["report"])
+					}
+				}
+			}
+			status, history := reminderRequest(t, base, "GET", "/api/v1/ai/chats/"+thread+"?owner="+owner.ID, token, "")
+			var messages []aiMessage
+			if status != 200 || json.Unmarshal(history["messages"], &messages) != nil || len(messages) != 2*len(questions) {
+				t.Fatalf("incomplete history: HTTP %d, %d messages", status, len(messages))
+			}
+			for j, q := range questions {
+				if messages[2*j].Role != "user" || messages[2*j].Content != q {
+					t.Fatalf("wrong history at turn %d", j)
+				}
+			}
+		})
+	}
+}

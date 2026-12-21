@@ -343,3 +343,9 @@ Dòng cuối của cu-chat có scores cho lần chạy này. cu-report cộng sk
 - suggestions: có 2–3 gợi ý hợp lệ và ít nhất một gợi ý khớp chủ đề.
 
 Điểm kỹ năng không thay thế kết quả cả kịch bản. Tách báo cáo mô hình thật khỏi kiểm thử mô phỏng và chế độ --reads.
+
+### Lập ngân sách đồng thời
+
+`REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestConcurrentBudgetChats$' -parallel 32 -count=1 -v`
+
+Máy chủ và PostgreSQL tạm trên máy. Đăng ký tuần tự, sau đó chạy song song 32 tài khoản, mỗi tài khoản 6 lượt chỉ gửi câu mới nhất. Kiểm tra trần chi theo thu nhập riêng trước và sau khi sửa hóa đơn, mở lại đủ 12 tin đúng thứ tự cho từng người. Không đo tốc độ mô hình hay sức tải máy chủ công khai.

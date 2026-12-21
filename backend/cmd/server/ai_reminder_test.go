@@ -1974,14 +1974,22 @@ func TestAgentSuggestionCLI(t *testing.T) {
 				t.Error("budget explanation must not have tools")
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
-		} else if req.Stream && bytes.Contains(history, []byte("Quỹ phòng thân một tháng")) {
-			args := `{"emergencyMonths":1}`
-			if req.Messages[len(req.Messages)-1].Content == "500k" {
+		} else if req.Stream && bytes.Contains(history, []byte("Quỹ phòng thân hai tháng")) {
+			args := `{"emergencyMonths":2}`
+			last := req.Messages[len(req.Messages)-1].Content
+			if last != "Quỹ phòng thân hai tháng cần bao nhiêu?" {
 				if !bytes.Contains(req.Tools, []byte("cardMinimums")) {
 					t.Error("missing card minimum schema")
 				}
 				now := time.Now().In(spendZone)
-				args = fmt.Sprintf(`{"continueScenario":true,"cardMinimums":[{"card":"Visa","month":"%s","amount":500000}]}`, now.AddDate(0, 1, 1-now.Day()).Format("2006-01"))
+				month, amount := 1, 500000
+				switch last {
+				case "300k":
+					month, amount = 2, 300000
+				case "Kỳ đầu chỉ 200k":
+					amount = 200000
+				}
+				args = fmt.Sprintf(`{"continueScenario":true,"cardMinimums":[{"card":"Visa","month":"%s","amount":%d}]}`, now.AddDate(0, month, 1-now.Day()).Format("2006-01"), amount)
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Nếu mình nghỉ việc")) {

@@ -623,6 +623,20 @@ func minimumQuestion(month time.Time, card string) string {
 	return "Theo sao kê tháng " + month.Format("01/2006") + ", mức trả tối thiểu của " + card + " là bao nhiêu?"
 }
 
+// Both lists have passed trialMinimums; the tool validates the combined limit again.
+func mergeCardMinimums(old, updates []any) []any {
+	key := func(item any) string {
+		row := item.(map[string]any)
+		return row["month"].(string) + ":" + spendKey(row["card"].(string))
+	}
+	changed := make(map[string]bool, len(updates))
+	for _, item := range updates {
+		changed[key(item)] = true
+	}
+	rows := slices.DeleteFunc(slices.Clone(old), func(item any) bool { return changed[key(item)] })
+	return append(rows, updates...)
+}
+
 func trialMinimums(d finance.Data, now time.Time, raw any) (map[string]float64, bool) {
 	rows, ok := raw.([]any)
 	if !ok || len(rows) == 0 || len(rows) > 60 {

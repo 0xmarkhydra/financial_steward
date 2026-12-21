@@ -107,6 +107,24 @@ func TestMonthlyRemainingAndCashFollowUp(t *testing.T) {
 	}
 }
 
+func TestMonthlyReplyUsesUpdatedCash(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-31", Amount: 20e6}
+	d.Transactions = []finance.Transaction{{ID: "meal", Date: "2026-12-31", Type: "expense", Amount: 1e5}}
+	d.Preferences.Essentials = 2e6
+	d.Preferences.Reserve = 1e6
+	d.CashPlans = []finance.CashPlan{{ID: "rent", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 4e6}}
+	cash := 8e6
+	if got := monthlyReply(d, now, &cash); !strings.Contains(got, "linh hoạt **1.000.000 ₫**") || d.CashOpening.Amount != 20e6 {
+		t.Fatal(got)
+	}
+	cash = 6e6
+	if got := monthlyReply(d, now, &cash); !strings.Contains(got, "còn thiếu **1.000.000 ₫**") {
+		t.Fatal(got)
+	}
+}
+
 func TestDeclaredCash(t *testing.T) {
 	for _, q := range []string{"Tôi còn 8tr5", "Số dư hiện tại là 8.500.000 ₫", "số tiền còn lại của tôi còn lại khoảng 8tr5", "Mình còn 8,5 triệu", "Số tiền còn lại của tôi là 8.500.000 đồng", "Tôi còn 8,5 triệu đồng"} {
 		if n, ok := declaredCash(q); !ok || n != 8500000 {

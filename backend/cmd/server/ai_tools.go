@@ -495,7 +495,15 @@ func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Spri
 
 func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	now = now.In(spendZone)
-	room := calculateRoom(d, now)
+	var room cashRoom
+	if cash == nil {
+		room = calculateRoom(d, now)
+	} else {
+		// The caller may still have the snapshot from before this chat turn.
+		today := now.Format(time.DateOnly)
+		d.CashOpening = &finance.CashOpening{Date: today, Amount: *cash - finance.CashMovement(d, today, today).Net}
+		room = spendingRoom(d, now)
+	}
 	total, past := room.Due, room.Overdue
 	p := message.NewPrinter(language.Vietnamese)
 	text := p.Sprintf("Theo lịch tháng %s, bạn còn phải trả **%.0f ₫**.", now.Format("01/2006"), total)
@@ -506,8 +514,38 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 		text = "Riêng các khoản đã có lịch, bạn còn phải trả **" + vnd(total) + "**."
 	}
 	breakdown := ""
+	if cash != nil && *cash >= total && !room.Incomplete && room.question == "" {
+		switch {
+		case room.EarlyQuestion != "":
+			breakdown = "\n\n" + room.EarlyQuestion
+		case room.StatementCheck:
+			breakdown = "\n\nCần đối chiếu sao kê trước khi tính tiền có thể chi."
+		case room.FullPlanGap != nil:
+			for _, item := range []cardRow{
+				{"Sinh hoạt còn lại", room.Essentials, ""},
+				{"Dự phòng", room.Reserve, ""},
+				{"Tiết kiệm và mục tiêu", room.Saved + room.GoalPlan, ""},
+				{"Đến hạn đầu tháng sau trong 7 ngày tới", room.EarlyDue, ""},
+				{"Trả thêm để hết sao kê", room.StatementExtra, ""},
+			} {
+				if item.Amount > 0 {
+					breakdown += "\n- " + item.Label + ": " + vnd(item.Amount)
+				}
+			}
+			if breakdown != "" {
+				breakdown = "\n\nCần giữ riêng:" + breakdown
+			}
+			if *room.FullPlanGap > 0 {
+				breakdown += "\n\nTheo kế hoạch, còn thiếu **" + vnd(*room.FullPlanGap) + "**."
+			} else if !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
+				breakdown += "\n\nChưa tính sinh hoạt thiết yếu nên chưa thể chốt mức chi linh hoạt."
+			} else if breakdown != "" {
+				breakdown += "\n\nCó thể chi linh hoạt **" + vnd(room.flexibleCash()) + "**."
+			}
+		}
+	}
 	if room.Carry > 0 {
-		breakdown = p.Sprintf("\n\n- Kế hoạch chi từ tháng trước chưa ghi trả: **%.0f ₫**\n- Lịch tháng này: **%.0f ₫**", room.Carry, total-room.Carry)
+		breakdown = p.Sprintf("\n\n- Kế hoạch chi từ tháng trước chưa ghi trả: **%.0f ₫**\n- Lịch tháng này: **%.0f ₫**", room.Carry, total-room.Carry) + breakdown
 	}
 	if room.Estimated > 0 {
 		text = "Theo lịch tháng " + now.Format("01/2006") + ", dự kiến cần **" + vnd(total) + "**. Trong đó **" + vnd(room.Estimated) + "** chưa xác minh ngày và số tiền."
@@ -524,15 +562,13 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	}
 	if cash != nil {
 		diff := *cash - total
-		result := "dư"
-		if diff < 0 {
-			result = "thiếu"
-			diff = -diff
-		}
-		if diff == 0 {
+		switch {
+		case diff < 0:
+			text = p.Sprintf("So với %.0f ₫ còn phải trả tháng này, bạn thiếu khoảng **%.0f ₫** nếu không phát sinh thêm thu chi.", total, -diff)
+		case diff == 0:
 			text = "Số tiền này vừa đủ cho các khoản còn phải trả trong tháng."
-		} else {
-			text = p.Sprintf("So với %.0f ₫ còn phải trả tháng này, bạn %s khoảng **%.0f ₫** nếu không phát sinh thêm thu chi.", total, result, diff)
+		default:
+			text = p.Sprintf("Trừ %.0f ₫ theo lịch trả tháng này, số dư còn **%.0f ₫**.", total, diff)
 		}
 	}
 	text += breakdown

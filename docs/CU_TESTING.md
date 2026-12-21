@@ -302,3 +302,7 @@ Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai
 Agent kiểm tra sáu lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng và đổi chủ đề từ dự phòng sang phí vay) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedBudget suggestedEmergency suggestedChinese suggestedRussian`. Không chạy các ca này trên dịch vụ dùng chung.
 
 `suggestionTopic` yêu cầu 2–3 lựa chọn khác nhau, không có ký tự điều khiển, ít nhất một lựa chọn khớp chủ đề. Đây là phép kiểm tra từ khóa, không chấm chất lượng lời khuyên. `reopen` so khớp cả danh sách và thứ tự gợi ý. `modelUsed` chỉ phản ánh câu trả lời chính; `suggestionsGenerated` đánh dấu có gợi ý, kể cả khi phần chính do công cụ tính trực tiếp. `--interactive` và `--ask` in nội dung các nút khi có, không tự chọn.
+
+### Chi phí theo sản phẩm và quyền MCP
+
+`--reads settledCardBudgetReads financingSwitchReads` kiểm tra kỳ theo ngày thực trả, chuyển thẻ sang vay, chuyển tháng, lưu lịch sử và giữ nguyên sổ. Phiên ứng dụng gọi trực tiếp MCP lấy chi tiết phải nhận yêu cầu cấp quyền mở rộng, không được tự đổi quyền. Với OAuth thử nghiệm, `MCP_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestMCPPostgresIntegration$/^financing_reports' -count=1` đối chiếu số tiền của hai nhóm với báo cáo chat, kiểm tra quyền chỉ đọc và cách ly tài khoản.

@@ -56,6 +56,8 @@ for (const [id, turns] of Object.entries(cases)) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.suggestionTopic != null) assert(t.noWrite && !readCases.includes(id) && typeof t.suggestionTopic==='string' &&
       t.suggestionTopic.trim() && !new RegExp(t.suggestionTopic,'iu').test(''),id);
+    if (t.costKind) assert(t.noWrite && ['loan_costs','card_costs'].includes(t.costKind) &&
+      ['{month+0}-01','{month-1}-01'].includes(t.costFrom) && t.report,id);
     if (t.requireModel != null) assert(t.requireModel===true,id);
     if (t.noWrite != null) assert.equal(typeof t.noWrite,'boolean',id);
     if (t.noWrite || readCases.includes(id))
@@ -419,6 +421,17 @@ async function run(id, owner, provider, login) {
     activeTurn.stage='answer';
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
     activeTurn.stage='report';
+    if (t.costKind) {
+      const {from,date}=r.report;
+      assert.equal(from,t.costFrom);
+      assert.equal(date,t.costFrom.slice(0,7)===day.slice(0,7)?day:new Date(Date.UTC(y,month-1,0)).toISOString().slice(0,10));
+      const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'list_financial_records',arguments:{kind:t.costKind,fromDate:from,toDate:date}}});
+      // An app session cannot grant expanded MCP access to individual records.
+      assert.equal(result?.isError,true);
+      assert.equal(result.content[0].text,'finance:write permission required');
+      assert.deepEqual(await request('state'),before);
+    }
     if (t.stressArgs) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:t.stressArgs}});

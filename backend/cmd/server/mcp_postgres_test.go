@@ -197,6 +197,45 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
+	t.Run("financing reports respect scope and match monthly chat", func(t *testing.T) {
+		owner, token := seed("costs@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		from, today := spendRange(now, "month")
+		d := finance.Empty()
+		d.Debts = []finance.Debt{
+			{ID: "card", Name: "Thẻ đỏ", Kind: "card", Original: 1e6, DueDay: 25, CreatedAt: from},
+			{ID: "loan", Name: "Vay xe", Kind: "bank", Original: 2e6, DueDay: 25, CreatedAt: from},
+		}
+		d.Payments = []finance.Payment{
+			{ID: "a", DebtID: "card", Date: today, Principal: 1e6, Interest: 20000, Fee: 5000},
+			{ID: "b", DebtID: "loan", Date: today, Principal: 2e6, Interest: 70000, Fee: 15000},
+		}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		for kind, want := range map[string]float64{"card_costs": 25000, "loan_costs": 85000} {
+			args := map[string]any{"kind": kind, "fromDate": from, "toDate": today}
+			if _, err := call(read, "list_financial_records", args); err == nil || !strings.Contains(err.Error(), oauthWriteScope) {
+				t.Fatal(err)
+			}
+			if other, err := call(write, "list_financial_records", args); err != nil || len(other["records"].([]any)) != 0 {
+				t.Fatal(err, other)
+			}
+			result, err := call(token, "list_financial_records", args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := result["records"].([]any)
+			report := financingReport(d, now, kind, "month").report
+			if len(rows) != 1 || rows[0].(map[string]any)["financingCostPaid"] != want || *report.Amount != want {
+				t.Fatal(kind, rows, report)
+			}
+		}
+	})
 	t.Run("atomic equal price purchases in different branches", func(t *testing.T) {
 		owner, tok := seed("equal-batch@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		const name = "record_transactions"

@@ -155,7 +155,7 @@ func TestFinancingCostLookup(t *testing.T) {
 			t.Fatal("ignored amount filter")
 		}
 	}
-	r := cardCostReport(d, time.Date(2024, 3, 31, 12, 0, 0, 0, spendZone), "last_month").report
+	r := financingReport(d, time.Date(2024, 3, 31, 12, 0, 0, 0, spendZone), "card_costs", "last_month").report
 	if *r.Amount != 45000 || r.Rows[0].Label != "Xanh" || r.Rows[1].Amount != 15000 {
 		t.Fatal(r)
 	}

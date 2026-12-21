@@ -251,14 +251,50 @@ func financingCosts(d finance.Data, cards bool, needle, from, to string) []produ
 }
 
 const cardCostTitle = "Lãi và phí thẻ đã trả · "
+const loanCostTitle = "Lãi và phí vay đã trả · "
 
-var cardCostPeriod = regexp.MustCompile(`^(?:(thang nay|thang truoc) )?(?:(?:toi |minh )?(?:da )?(?:mat|ton) bao nhieu(?: tien)? (?:vi |cho )?(?:dung |su dung )?the|(?:tong )?(?:chi phi (?:dung |su dung )?|lai (?:va )?phi )the)(?: tin dung)?(?: (thang nay|thang truoc))?(?: la bao nhieu)?$`)
+var costQuestion = regexp.MustCompile(`^(?:(thang nay|thang truoc) )?(?:(?:toi |minh )?(?:da )?(?:mat|ton) bao nhieu(?: tien)? (?:vi |cho )?(?:dung |su dung )?|(?:tong )?(?:chi phi (?:dung |su dung )?|lai (?:va )?phi ))(the(?: tin dung)?|(?:cac )?khoan vay|vay)(?: (thang nay|thang truoc))?(?: la bao nhieu)?$`)
 
-func cardCostReport(d finance.Data, now time.Time, period string) aiProposal {
+func financingQuery(question string, prior *financeCard, now time.Time) (string, string) {
+	q := searchText(question)
+	if prior != nil && prior.Type == "spendable" && (strings.HasPrefix(prior.Title, cardCostTitle) || strings.HasPrefix(prior.Title, loanCostTitle)) {
+		short := strings.TrimSuffix(strings.TrimPrefix(q, "con "), " thi sao")
+		switch short {
+		case "thang nay", "thang truoc":
+			q = "chi phi the " + short
+			if strings.HasPrefix(prior.Title, loanCostTitle) {
+				q = "chi phi vay " + short
+			}
+		case "the", "the tin dung", "khoan vay", "cac khoan vay":
+			for _, period := range []string{"month", "last_month"} {
+				from, _ := spendRange(now, period)
+				if from == prior.From {
+					q = "chi phi " + short + " " + searchText(spendPeriod[period])
+					break
+				}
+			}
+		}
+	}
+	m := costQuestion.FindStringSubmatch(q)
+	if m == nil {
+		return "", ""
+	}
+	period := map[string]string{"thang nay": "month", "thang truoc": "last_month"}[m[1]+m[3]]
+	if strings.HasPrefix(m[2], "the") {
+		return "card_costs", period
+	}
+	return "loan_costs", period
+}
+
+func financingReport(d finance.Data, now time.Time, kind, period string) aiProposal {
+	title := cardCostTitle
+	if kind == "loan_costs" {
+		title = loanCostTitle
+	}
 	from, to := spendRange(now, period)
 	var total float64
-	c := financeCard{Version: 1, Type: "spendable", Title: cardCostTitle + spendPeriod[period], Status: "Theo ngày thanh toán", Date: to, From: from, Currency: "VND", Amount: &total}
-	for _, row := range financingCosts(d, true, "", from, to) {
+	c := financeCard{Version: 1, Type: "spendable", Title: title + spendPeriod[period], Status: "Theo ngày thanh toán", Date: to, From: from, Currency: "VND", Amount: &total}
+	for _, row := range financingCosts(d, kind == "card_costs", "", from, to) {
 		if row.Total == 0 {
 			continue
 		}
@@ -276,7 +312,7 @@ func cardCostReport(d finance.Data, now time.Time, period string) aiProposal {
 	}
 	c.Detail += "Không tính tiền mua hàng, gốc và phí dự kiến."
 	if total == 0 {
-		c.Detail = "Chưa thấy khoản lãi hoặc phí thẻ đã trả trong sổ kỳ này. Có thể còn khoản chưa ghi."
+		c.Detail = "Chưa thấy khoản lãi hoặc phí đã trả trong sổ kỳ này. Có thể còn khoản chưa ghi."
 	}
 	return reportReply(c)
 }

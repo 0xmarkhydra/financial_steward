@@ -853,18 +853,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
 	debtList := extended && input.Photo == nil && input.CheckIn == "" && debtListQuestion.MatchString(question)
-	costPeriod := ""
+	costKind, costPeriod := "", ""
 	if extended && input.Photo == nil && input.CheckIn == "" {
-		q := searchText(question)
-		if prior := latest.Report; prior != nil && prior.Type == "spendable" && strings.HasPrefix(prior.Title, cardCostTitle) {
-			q = strings.TrimSuffix(strings.TrimPrefix(q, "con "), " thi sao")
-			if q == "thang nay" || q == "thang truoc" {
-				q = "chi phi the " + q
-			}
-		}
-		if m := cardCostPeriod.FindStringSubmatch(q); m != nil {
-			costPeriod = map[string]string{"thang nay": "month", "thang truoc": "last_month"}[m[1]+m[2]]
-		}
+		costKind, costPeriod = financingQuery(question, latest.Report, sentAt)
 	}
 	var receivable []string
 	if extended && input.Photo == nil && input.CheckIn == "" {
@@ -1086,7 +1077,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		} else if costPeriod != "" {
 			from, to := spendRange(sentAt, costPeriod)
-			proposal.call = &aiCall{Name: "list_financial_records", Arguments: fmt.Sprintf(`{"kind":"card_costs","fromDate":"%s","toDate":"%s"}`, from, to)}
+			proposal.call = &aiCall{Name: "list_financial_records", Arguments: fmt.Sprintf(`{"kind":"%s","fromDate":"%s","toDate":"%s"}`, costKind, from, to)}
 		} else if debtList {
 			proposal.call.Name = "list_financial_records"
 			proposal.call.Arguments = `{"kind":"debt"}`
@@ -1631,7 +1622,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 				today := sentAt.In(spendZone).Format(time.DateOnly)
 				if costPeriod != "" {
-					proposal = cardCostReport(d, sentAt, costPeriod)
+					proposal = financingReport(d, sentAt, costKind, costPeriod)
 				} else if debtList {
 					proposal = debtOverview(d, today)
 				} else {

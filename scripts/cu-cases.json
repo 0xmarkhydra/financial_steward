@@ -15,8 +15,13 @@
   ],
   "settledCardBudgetReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":10000000,"essentials":2000000,"reserve":1000000},"debts":[{"id":"closed","name":"Thẻ xanh","kind":"card","original":3000000,"balance":0,"dueDay":25,"createdAt":"{month-1}-01"}],"payments":[{"id":"paid","debtId":"closed","date":"{today}","principal":3000000,"interest":80000,"fee":20000}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":6900000,"rows":{"Lãi và phí thẻ đã trả":100000}},"reopen":true},
-    {"q":"Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":100000,"rows":{"Thẻ xanh":100000}},"reopen":true},
-    {"q":"Còn tháng trước thì sao?","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
+    {"q":"Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?","costKind":"card_costs","costFrom":"{month+0}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":100000,"rows":{"Thẻ xanh":100000}},"reopen":true},
+    {"q":"Còn tháng trước thì sao?","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
+  ],
+  "financingSwitchReads": [
+    {"fresh":true,"seed":{"debts":[{"id":"loan","name":"Vay xe","kind":"bank","original":2000000,"balance":0,"dueDay":25,"createdAt":"{month-2}-01"},{"id":"card","name":"Thẻ cam","kind":"card","original":1000000,"balance":0,"dueDay":21,"createdAt":"{month-2}-01"}],"payments":[{"id":"pay","debtId":"loan","date":"{month-1}-07","principal":2000000,"interest":70000,"fee":15000},{"id":"bill","debtId":"card","date":"{month-1}-18","principal":1000000,"interest":20000,"fee":5000}]},"q":"Chi phí thẻ tháng trước","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":25000,"rows":{"Thẻ cam":25000}},"reopen":true},
+    {"q":"Còn khoản vay thì sao?","costKind":"loan_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":85000,"rows":{"Vay xe":85000}},"reopen":true},
+    {"q":"Còn tháng này?","costKind":"loan_costs","costFrom":"{month+0}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
   ],
   "monthlyArrearsReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":15000000,"essentials":5000000,"reserve":1000000},"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},

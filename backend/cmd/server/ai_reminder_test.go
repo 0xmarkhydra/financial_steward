@@ -1923,8 +1923,23 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	api := httptest.NewServer(mux)
 	defer api.Close()
 	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+	lines := bytes.Split(bytes.TrimSpace(out), []byte("\n"))
+	var summary struct {
+		Scores     map[string]struct{ Correct, Total int }
+		ModelTurns int
+	}
+	if json.Unmarshal(lines[len(lines)-1], &summary) != nil || summary.ModelTurns < 4 {
+		t.Fatal(string(out))
+	}
+	for key, want := range map[string]int{"categorizedEntries": 1, "suggestions": 8} {
+		score := summary.Scores[key]
+		if score.Total != want || score.Correct != want {
+			t.Fatalf("%s: %+v", key, summary)
+		}
 	}
 }
 

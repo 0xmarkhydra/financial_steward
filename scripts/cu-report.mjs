@@ -1,4 +1,5 @@
 // Inspect cu-chat JSONL without calling AI or changing the journal.
+import { mergeSkills } from './cu-rows.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -143,9 +144,11 @@ if (mode==='--compare') {
     const n=score.passed+score.failed;
     score.passRate=n ? score.passed/n : null;
   }
+  const skills = Object.create(null);
+  for (const row of results.values()) mergeSkills(skills,row.skills);
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,scores,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:routes.model+routes.direct+routes.unknown,total:header.total,completed:results.size,isolated,routes,scores,skills,received,afterReopen,freshAccounts:[...results.keys()].filter(id=>fresh.has(id)).length,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,interruptionCounts,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failureCounts,failures},null,2));
 }

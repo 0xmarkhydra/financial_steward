@@ -1,9 +1,10 @@
-import { matchesRows } from './cu-rows.mjs';
+import { matchesRows, mergeSkills } from './cu-rows.mjs';
 import { createInterface } from 'node:readline';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 
 const [origin, ...ids] = process.argv.slice(2);
 const interactive = ids[0]==='--interactive';
@@ -383,6 +384,14 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
+    if (!ask) {
+      if (r.modelUsed) modelTurns++;
+      if (t.tools) grade('toolSequence',isDeepStrictEqual(r.tools,t.tools));
+      if (t.askFor) grade('requiredQuestion',asks(message ?? '',t.askFor));
+      if (t.dontAsk) grade('avoidedRedundantQuestion',!asks(message ?? '',t.dontAsk));
+      if (t.suggestionTopic) grade('suggestions',false);
+      if (t.rows?.some(row=>row[2])) grade('categorizedEntries',false);
+    }
     log({id,modelUsed:r.modelUsed,suggestions,...(isolated ? {isolated:true} : {}),...(deltas && r.streamed.trim()!==message?.trim() ? {streamedText:r.streamed} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
       ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='stream';
@@ -402,6 +411,7 @@ async function run(id, owner, provider, login) {
     if (t.suggestionTopic) {
       assert.equal(r.suggestionsGenerated,true,'Missing AI suggestions');
       checkSuggestions(suggestions,t.suggestionTopic);
+      scores.suggestions.correct++;
       assert(!message.includes('␞'),'Suggestion delimiter in visible text');
     }
     if (noModel) assert.equal(suggestions,undefined,'Unexpected generated suggestions');
@@ -711,6 +721,8 @@ async function run(id, owner, provider, login) {
       }
       log({id,saved:added.map(({type,amount,category,date,need,trigger})=>({type,amount,category,date,need,trigger}))});
       assert.equal(after.data.transactions.length,old.length+t.rows.length);
+      if (t.rows.some(row=>row[2]) && matchesRows(added,t.rows.map(row=>row.slice(0,3))))
+        scores.categorizedEntries.correct++;
       assert(matchesRows(added,t.rows),'saved transactions differ in amount, type, category path, date or labels');
     }
     remember(reply);
@@ -738,7 +750,18 @@ async function run(id, owner, provider, login) {
   }
 }
 
-let passed = 0;
+let passed = 0, modelTurns = 0;
+let scores;
+const totals = Object.create(null);
+function finishCase(result) {
+  mergeSkills(totals,scores);
+  log({...result,skills:scores});
+}
+function grade(metric,correct) {
+  const score = scores[metric] ??= {correct:0,total:0};
+  score.total++;
+  if (correct) score.correct++;
+}
 const failures = [], latencies = [], textTimes = [];
 async function evaluate() {
   const groups = [selected.filter(independent),
@@ -781,13 +804,14 @@ async function evaluate() {
       const {provider} = await request('ai/provider');
       for (const id of group) {
         try {
+          scores = Object.create(null);
           activeTurn=undefined;
           if (!ask && (journal || !independent(id))) log({id,started:true,freshAccount:!independent(id)});
           await run(id,owner,provider,login);
           if (ask) return;
           passed++;
           done.set(id,true);
-          log({id,pass:true});
+          finishCase({id,pass:true});
         } catch (e) {
           if (e.code!=='ERR_ASSERTION') {
             log({id,...activeTurn,pass:false,interrupted:true,error:e.message,retryAt:e.retryAt});
@@ -796,7 +820,7 @@ async function evaluate() {
           }
           failures.push(id);
           done.set(id,false);
-          log({id,...activeTurn,pass:false,error:e.message,...(journal ? {replay:cases[id]} : {})});
+          finishCase({id,...activeTurn,pass:false,error:e.message,...(journal ? {replay:cases[id]} : {})});
           process.exitCode = 1;
         }
       }
@@ -833,7 +857,7 @@ try {
   textTimes.sort((a,b)=>a-b);
   const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;
   if (ask) log({responses:latencies.length,requested:interactive ? requested : ids.length-1,noModel,graded:false});
-  else log({origin,noModel:reads,passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
+  else log({origin,noModel:reads,modelTurns,scores:totals,passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
     streamed:textTimes.length,firstTextP50ms:percentile(.5,textTimes),firstTextP95ms:percentile(.95,textTimes),
     responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});
 }

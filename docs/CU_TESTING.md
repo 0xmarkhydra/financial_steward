@@ -322,3 +322,14 @@ STEWARD_LIVE_AI=1 CU_TEST_API_MODE=chat_completions REMINDER_TEST_LOCAL_POSTGRES
 ### Chi phí theo sản phẩm và quyền MCP
 
 `--reads settledCardBudgetReads financingSwitchReads` kiểm tra kỳ theo ngày thực trả, chuyển thẻ sang vay, chuyển tháng, lưu lịch sử và giữ nguyên sổ. Phiên ứng dụng gọi trực tiếp MCP lấy chi tiết phải nhận yêu cầu cấp quyền mở rộng, không được tự đổi quyền. Với OAuth thử nghiệm, `MCP_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestMCPPostgresIntegration$/^financing_reports' -count=1` đối chiếu số tiền của hai nhóm với báo cáo chat, kiểm tra quyền chỉ đọc và cách ly tài khoản.
+
+### Chấm từng kỹ năng
+
+Dòng cuối của cu-chat có scores cho lần chạy này. cu-report cộng skills của các kịch bản đã chấm trong nhật ký, kể cả khi chạy tiếp; bỏ qua lượt bị gián đoạn. Mỗi mục gồm correct và total, tính theo lượt nhận phản hồi có tiêu chí tương ứng, không tính câu chưa chạy. Không có mục nghĩa là chưa đo. modelTurns đếm phản hồi chính qua mô hình, không tính lượt chỉ bổ sung gợi ý.
+
+- toolSequence: đúng danh sách và thứ tự công cụ.
+- requiredQuestion, avoidedRedundantQuestion: hỏi đúng chủ đề cần làm rõ hoặc tránh hỏi lại, đo bằng mẫu câu hỏi trong bộ đề.
+- categorizedEntries: cả lô đã lưu đúng loại, tiền và danh mục được yêu cầu, kể cả hai khoản cùng giá. Không lưu được tính là trượt. Ngày và nhãn hành vi được kiểm tra riêng khi chấm cả kịch bản.
+- suggestions: có 2–3 gợi ý hợp lệ và ít nhất một gợi ý khớp chủ đề.
+
+Điểm kỹ năng không thay thế kết quả cả kịch bản. Tách báo cáo mô hình thật khỏi kiểm thử mô phỏng và chế độ --reads.

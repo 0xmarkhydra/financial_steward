@@ -18,3 +18,14 @@ export function matchesRows(saved, expected) {
   }
   return expected.every(row => place(row, new Set()));
 }
+
+// Aggregate completed scenarios only; interrupted attempts may be replayed.
+export function mergeSkills(total, scores = {}) {
+  for (const [key,{correct,total:n}] of Object.entries(scores)) {
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(correct) || correct < 0 || correct > n)
+      throw Error('Invalid skill score');
+    const value = total[key] ??= {correct:0,total:0};
+    value.correct += correct;
+    value.total += n;
+  }
+}

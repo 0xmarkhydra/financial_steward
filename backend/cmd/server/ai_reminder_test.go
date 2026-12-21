@@ -534,6 +534,12 @@ func TestPurchaseAdviceRetainsChat(t *testing.T) {
 	if err != nil || p.Message != "Nên hoãn." || p.Action != nil || p.report == nil || p.report.Type != "purchase" || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 150000 {
 		t.Fatal(err, p, p.report)
 	}
+	call.Arguments = `{"purchasePrice":650000,"category":"Ăn uống","trialCash":1300000,"trialIncome":0,"trialEssentials":1000000}`
+	p, err = a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Nếu tháng này không có thu nhập, trong ví còn 1tr3?"}}, []string{"", "agent"}, call, nil, "")
+	if err != nil || p.report == nil || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 350000 ||
+		d.CashOpening.Amount != 2e6 || d.Preferences.MonthlyIncome != 12e6 || p.Action != nil {
+		t.Fatal(err, p.report)
+	}
 }
 
 func TestChatMCPConfirm(t *testing.T) {

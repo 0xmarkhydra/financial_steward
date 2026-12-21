@@ -1,4 +1,8 @@
 {
+  "trialPurchaseReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"monthlyIncome":10000000,"essentials":2000000,"reserve":1000000},"budgets":[{"category":"Ăn uống","limit":500000}]},"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":650000,"trialCash":2400000,"trialIncome":0,"trialEssentials":1000000,"oneTimeFlexibleCap":400000,"roomAfterPurchase":-250000}},
+    {"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":650000,"oneTimeFlexibleCap":500000,"overallCap":5000000,"roomAfterPurchase":-150000}}
+  ],
   "monthlyCashReads": [
     {"fresh":true,"seed":{"cashPlans":[{"id":"rent","title":"Tiền nhà","dueDate":"{today}","amount":4000000,"direction":"out","status":"planned"}]},"q":"Tháng này tôi còn phải trả bao nhiêu?","match":["4.000.000","so với lịch trả"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
     {"q":"8tr","match":["Chỉ tính thử","sinh hoạt cả tháng"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},

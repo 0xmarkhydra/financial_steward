@@ -478,17 +478,43 @@ func budgetFocus(args map[string]any) (string, bool) {
 	label, _ := args["category"].(string)
 	key, valid := spendFilterKey(label)
 	if price, exists := args["purchasePrice"]; exists {
-		n, ok := price.(float64)
-		if len(args) > 2 || !ok || !(n >= 1 && n <= 9e15 && math.Trunc(n) == n) {
+		if n, ok := price.(float64); !ok || n < 1 {
 			return "", false
 		}
-		if len(args) == 1 {
+		for field, value := range args {
+			switch field {
+			case "category":
+				continue
+			case "purchasePrice", "trialCash", "trialIncome", "trialEssentials":
+				if n, ok := value.(float64); !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+					return "", false
+				}
+			default:
+				return "", false
+			}
+		}
+		if _, exists := args["category"]; !exists {
 			return "", true
 		}
 	} else if len(args) != 1 {
 		return "", false
 	}
 	return key, valid && key != "" && !secretChat.MatchString(label)
+}
+
+// Only called after budgetFocus validates a read-only purchase simulation.
+func purchaseScenario(d finance.Data, now time.Time, args map[string]any) finance.Data {
+	if cash, ok := args["trialCash"].(float64); ok {
+		today := now.In(spendZone).Format(time.DateOnly)
+		d.CashOpening = &finance.CashOpening{Date: today, Amount: cash - finance.CashMovement(d, today, today).Net}
+	}
+	if income, ok := args["trialIncome"].(float64); ok {
+		d.Preferences.MonthlyIncome = income
+	}
+	if living, ok := args["trialEssentials"].(float64); ok {
+		d.Preferences.Essentials = living
+	}
+	return d
 }
 
 // Positive differences are unused room, negative differences are over the cap,
@@ -500,7 +526,30 @@ func priceComparison(result, args map[string]any) {
 	}
 	advice := result["purchaseAdvice"].(map[string]any)
 	advice["purchasePrice"] = price
+	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials"} {
+		if value, ok := args[key]; ok {
+			advice[key] = value
+		}
+	}
 	// A category cap is not the budget for all the remaining days.
+	if args["trialIncome"] == float64(0) && advice["ambiguous"] != true {
+		room := result["cashRoom"].(cashRoom)
+		if room.Spendable != nil && !room.StatementCheck {
+			overall := max(0, *room.Spendable-room.GoalPlan)
+			limit := overall
+			for _, row := range result["recurringCategoryBudgets"].([]budgetStatus) {
+				if row.focused {
+					limit = min(limit, row.Shared)
+				}
+			}
+			advice["overallCap"], advice["oneTimeFlexibleCap"] = &overall, &limit
+			if room.StatementRoom != nil {
+				full := max(0, *room.StatementRoom-room.GoalPlan)
+				cap := min(limit, full)
+				advice["overallCapIfStatementsPaid"], advice["capIfStatementsPaid"] = &full, &cap
+			}
+		}
+	}
 	days := float64(result["daysLeft"].(int))
 	if cap, _ := advice["overallCap"].(*float64); cap != nil {
 		advice["overallDailyAfterPurchase"] = math.Floor(max(0, *cap-price) / days)

@@ -193,6 +193,9 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 		if room.StatementExtra > 0 {
 			c.Detail = "Đã giữ tiền trả đủ sao kê. "
 		}
+		if advice["trialIncome"] == float64(0) {
+			c.Detail += "Không có thu nhập tháng này, chỉ tính trên tiền hiện có. "
+		}
 		if advice["sharedOnly"] == true {
 			c.Detail += "Dùng chung hạn mức nhóm cha. "
 		} else if advice["categoryUnchecked"] == true && len(d.Budgets) > 0 {
@@ -200,7 +203,7 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 		} else if advice["matchedBudgets"] == 0 {
 			c.Detail += "Không có hạn mức riêng, chỉ xét ngân sách chung. "
 		}
-		if !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
+		if !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 && advice["trialEssentials"] == nil {
 			c.Rows[0].Label = "Trần tạm tính"
 			c.Detail += "Chưa trừ sinh hoạt thiết yếu. " + dailyLivingPrompt
 		}

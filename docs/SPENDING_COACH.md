@@ -104,6 +104,8 @@ Thẻ ngân sách hiển thị số còn dùng được theo cả nhóm cha và 
 
 Nếu chưa đặt hạn mức riêng cho nhóm con, tra các hạn mức áp dụng theo cùng đường dẫn dùng khi ghi chi. Ví dụ Cà phê dùng chung Đồ uống và Ăn uống: còn tối đa số nhỏ hơn giữa hai nhóm, không âm, không cộng dồn. Nếu không có hạn mức áp dụng thì báo chưa đặt, không suy ra từ số dư.
 
+Khi tính thử mua hàng, `trialCash` là tổng tiền hiện có, `trialIncome` là thu nhập tháng và `trialEssentials` là sinh hoạt cả tháng ngoài lịch. Chỉ gửi cùng `purchasePrice` khi người dùng đã nêu giả định. Lặp lại giả định cho cùng món, không tự lưu. `trialIncome: 0` dùng tiền hiện có sau khi giữ các nghĩa vụ, mục tiêu và hạn mức danh mục. Kiểm tra bằng `trialPurchaseReads`.
+
 Truyền thêm `purchasePrice` (số nguyên dương VND) và `category` nếu biết để thử một lần mua mà không ghi sổ. `roomAfterPurchase` là trần chi trừ giá; ưu tiên `roomAfterPurchaseIfStatementsPaid` nếu có. Ví dụ mua 1 triệu: trả tối thiểu còn trần 3 triệu nhưng trả hết sao kê sẽ vượt 500 nghìn. Đây là phần vượt trần, không phải số dư âm. Thiếu trường kết quả thì hỏi thêm, không suy ra bằng 0. Khi chỉ có giá, `categoryUnchecked` báo chưa xét hạn mức nhóm. `overallDailyAfterPurchase` và `overallDailyAfterPurchaseIfStatementsPaid` chia phần linh hoạt chung còn lại cho số ngày kể cả hôm nay, làm tròn xuống, không chia hạn mức của một nhóm.
 
 Khi truyền `category`, `purchaseAdvice` trả trần chi một lần kể cả khi nhóm nằm ngoài 10 dòng đầu. Nếu chỉ có hạn mức chung (`sharedOnly`), lấy trần thấp nhất của các nhóm áp dụng. Không có hạn mức nào (`matchedBudgets=0`) thì chỉ xét tiền và kế hoạch. Nhiều nhánh cùng tên (`ambiguous`) hoặc thiếu dữ liệu thì không chốt mức mua. Không ghi giao dịch.

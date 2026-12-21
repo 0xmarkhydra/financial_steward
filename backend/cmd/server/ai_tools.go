@@ -1413,6 +1413,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			continue
 		}
 		summary := financeContext[0]
+		if call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
+			d = purchaseScenario(d, now, args)
+		}
 		var result map[string]any
 		if next {
 			result = nextMonthPayments(d, now)

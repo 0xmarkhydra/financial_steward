@@ -125,6 +125,8 @@ Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “N
 
 “Thu nhập thất thường, nên lập ngân sách thế nào?” dùng 3 tháng dương lịch đã kết thúc. Nếu có tháng chưa ghi thu, hỏi lại thay vì coi như thu nhập bằng 0. Khi đã có thu cả 3 tháng, có thiết lập thiết yếu và lịch nợ đủ thông tin, `lowIncomePlanNet` là mức thu thấp nhất trừ thiết yếu, dự phòng, trả nợ theo kế hoạch và đóng phường. Số âm là thiếu hụt theo kịch bản. Đây là mốc lập kế hoạch trước các hóa đơn khác và mục tiêu, không thay đổi thiết lập hay số dư. Kiểm tra `irregular2Reads`, `irregular3Reads`.
 
+`lowIncomeAfterBillsAndGoals` trừ tiếp kế hoạch chi chưa trả đến cuối tháng (gồm quá hạn, bỏ khoản hủy) và phần cần góp cho mục tiêu có hạn. Dùng làm mốc thử tiết kiệm thêm, không phải số dư sẵn có. “Nếu tiết kiệm thêm 60% thì sao?” rồi “Nếu để dành thêm 1 triệu mỗi tháng thì sao?” thay mức cũ, không cộng dồn. Nếu vẫn thiếu khi ngừng tiết kiệm thêm, báo riêng phần thiếu đó. Ca `irregularGoalReads` đối chiếu MCP với chat sau khi mở lại, kiểm tra sổ không đổi.
+
 Sau câu hỏi về tháng trống, trả lời “Tháng đó không có thu nhập” hoặc một số tiền. Cú lần lượt hỏi các tháng thiếu rồi hỏi mức thiết yếu nếu cần. Chỉ dùng các câu đáp liền nhau để tính thử. Không ghi giao dịch, không đổi cấu hình. `trialIncomeReads` kiểm tra mở lại chat giữa từng bước; `irregular2Reads` kiểm tra tháng thu bằng 0 sau khi người dùng nói rõ.
 
 Khi vừa xem kịch bản, có thể sửa riêng mức thiết yếu (“Nhầm, chi thiết yếu là 4 triệu”) hoặc thử “Nếu để dành thêm 20% thì sao?”. Phần trăm tính trên mức thu tham chiếu, ngoài dự phòng. Đổi tỷ lệ thay thế tỷ lệ cũ. Không tự lưu. Câu ghi tiền, số trống ngữ cảnh hoặc nhiều khoản cùng lúc không áp dụng theo cách này.

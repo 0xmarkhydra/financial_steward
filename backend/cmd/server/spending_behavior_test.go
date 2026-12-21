@@ -605,7 +605,7 @@ func TestTrialBudgetCorrections(t *testing.T) {
 	if a := irregularAnswers(m); a["essentials"] != 4e6 || a["extraPercent"] != 20 {
 		t.Fatal(a)
 	}
-	for _, q := range []string{"ghi tiết kiệm thêm 20%", "tiết kiệm thêm 120%", "4 triệu", "chi 50k", "chi thiết yếu 3 triệu và học phí 1 triệu"} {
+	for _, q := range []string{"ghi tiết kiệm thêm 20%", "ghi tiết kiệm thêm 1 triệu", "nếu tiết kiệm thêm 1 triệu và chuyển 5 triệu", "tiết kiệm thêm 120%", "4 triệu", "chi 50k", "chi thiết yếu 3 triệu và học phí 1 triệu"} {
 		m[4].Content = q
 		if len(irregularAnswers(m)) != 0 {
 			t.Fatal(q)
@@ -867,5 +867,23 @@ func TestEarlyCardUnknown(t *testing.T) {
 	d.Debts[0].DueDay = 8
 	if _, _, q := earlyNextMonth(d, now, "2027-01-07"); q != "" {
 		t.Fatal(q)
+	}
+}
+
+func TestTrialSavingShortfall(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.Essentials = 3e6
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	m := []aiMessage{{"user", "lập ngân sách"}, {"assistant", trialTitle + ": 2 triệu"}, {"user", "Tiết kiệm thêm 50%"}, {"assistant", trialTitle + ": 2 triệu"}, {"user", "Nếu để dành thêm 500k mỗi tháng thì sao?"}}
+	a := irregularAnswers(m)
+	if len(a) != 1 || a["extraAmount"] != 500000 {
+		t.Fatal(a)
+	}
+	for _, month := range []string{"09/2026", "10/2026", "11/2026"} {
+		a[month] = 2e6
+	}
+	msg := irregularReply(d, now, a).Message
+	if !strings.Contains(msg, "Thiếu theo kế hoạch: 1.500.000") || !strings.Contains(msg, "vẫn thiếu 1.000.000") {
+		t.Fatal(msg)
 	}
 }

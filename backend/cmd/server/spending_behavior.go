@@ -59,6 +59,8 @@ const trialTitle = "Mức thu tham chiếu mỗi tháng"
 var trialEssentials = regexp.MustCompile(`^(nhầm,? |đính chính,? |nếu )?(chi |chi phí |sinh hoạt )?thiết yếu (là |còn |thành )?(.+?)( thì sao)?$`)
 var trialSaving = regexp.MustCompile(`^(nếu |vậy )?(tiết kiệm|để dành) thêm (100|[1-9]?[0-9]) ?%( thu nhập)?( thì sao)?$`)
 
+var trialFixedSaving = regexp.MustCompile(`^(?:nếu |thử )(?:tiết kiệm|để dành) thêm (.+?)(?: mỗi tháng)?(?: thì sao)?$`)
+
 const essentialPrompt = "Mỗi tháng bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản đã lên lịch?"
 
 var missingIncomePrompt = regexp.MustCompile(`Tháng ([01][0-9]/[0-9]{4}) chưa có khoản thu trong sổ[.] Bạn không có thu nhập tháng đó hay còn khoản chưa ghi[?]$`)
@@ -71,10 +73,22 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 		answer := normalizedQuestion(messages[i].Content)
 		key := ""
 		if strings.HasPrefix(prompt, trialTitle+":") {
+			_, pctSet := answers["extraPercent"]
+			_, amountSet := answers["extraAmount"]
 			if m := trialSaving.FindStringSubmatch(answer); m != nil {
-				if _, seen := answers["extraPercent"]; !seen {
+				if !pctSet && !amountSet {
 					pct, _ := strconv.Atoi(m[3])
 					answers["extraPercent"] = float64(pct)
+				}
+				continue
+			}
+			if m := trialFixedSaving.FindStringSubmatch(answer); m != nil {
+				n, ok := chatVND(m[1], false)
+				if !ok {
+					break
+				}
+				if !pctSet && !amountSet {
+					answers["extraAmount"] = n
 				}
 				continue
 			}
@@ -150,9 +164,31 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		c.Amount = &low
 		net := low - essentials - r["monthlyBaseExcludingEssentials"].(float64)
 		c.Rows = append(c.Rows, cardRow{"Chi thiết yếu", essentials, ""}, cardRow{"Dự phòng, trả nợ và phường", r["monthlyBaseExcludingEssentials"].(float64), ""})
-		if pct, ok := answers["extraPercent"]; ok {
-			extra := math.Ceil(low * pct / 100)
-			c.Rows = append(c.Rows, cardRow{"Tiết kiệm thêm", extra, fmt.Sprintf("%.0f%% mức thu tham chiếu, ngoài dự phòng", pct)})
+		bills := r["unpaidCashPlansThroughMonthEnd"].(float64)
+		if bills > 0 {
+			c.Rows = append(c.Rows, cardRow{"Hóa đơn chưa trả", bills, "Gồm cả kế hoạch chi quá hạn"})
+		}
+		if room.GoalPlan > 0 {
+			c.Rows = append(c.Rows, cardRow{"Góp theo mục tiêu", room.GoalPlan, "Tiến độ tháng này"})
+		}
+		net -= bills + room.GoalPlan
+		extra, fixed := answers["extraAmount"]
+		pct, percent := answers["extraPercent"]
+		note := "Mức cố định ngoài dự phòng và mục tiêu"
+		if percent {
+			extra = math.Ceil(low * pct / 100)
+			note = fmt.Sprintf("%.0f%% mức thu tham chiếu, ngoài dự phòng và mục tiêu", pct)
+		}
+		advice := ""
+		if fixed || percent {
+			c.Rows = append(c.Rows, cardRow{"Tiết kiệm thêm", extra, note})
+			if extra > net {
+				if net < 0 {
+					advice = " Tạm dừng tiết kiệm thêm vẫn thiếu " + vnd(-net) + ". Ưu tiên sinh hoạt thiết yếu và khoản đến hạn."
+				} else {
+					advice = " Để không vượt kế hoạch, giảm phần tiết kiệm thêm xuống tối đa " + vnd(net) + "."
+				}
+			}
 			net -= extra
 		}
 		if net < 0 {
@@ -160,7 +196,7 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		} else {
 			c.Rows = append(c.Rows, cardRow{"Còn trước các khoản khác", net, ""})
 		}
-		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Chưa trừ các hóa đơn ngoài nhóm này và mục tiêu tiết kiệm. Đây không phải số tiền có thể tiêu ngay."
+		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Đã tính kế hoạch chi chưa trả và tiến độ mục tiêu có hạn tháng này. Chưa tính chi ngoài kế hoạch. Đây không phải số tiền có thể tiêu ngay." + advice
 		if len(answers) > 0 {
 			c.Detail += " Chỉ tính thử, chưa thay đổi sổ hoặc ngân sách."
 		}
@@ -706,10 +742,19 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
-	var lowNet *float64
+	var bills float64
+	end := first.AddDate(0, 1, -1).Format(time.DateOnly)
+	for _, p := range d.CashPlans {
+		if p.Direction == "out" && p.Status == "planned" && p.DueDate <= end {
+			bills += p.Amount
+		}
+	}
+	var lowNet, lowAfter *float64
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
 		net := *lowIncome - essentials - base
 		lowNet = &net
+		after := net - bills - room.GoalPlan
+		lowAfter = &after
 	}
 	var noIncome map[string]any
 	if room.Forecast != nil && essentials > 0 {
@@ -888,7 +933,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
-		"monthComparison":       compareMonthSpend(d, now),
+		"monthComparison":                compareMonthSpend(d, now),
+		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,

@@ -39,6 +39,8 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 
 type cashRoom struct {
 	firstEstimate, firstOverdue mcpDeadline
+	spendThrough                string
+	EarlyStatementExtra         float64      `json:"nextMonthStatementExtraIncluded,omitempty"`
 	EarlyEstimated              float64      `json:"nextMonthEstimatedIncluded,omitempty"`
 	EarlyDue                    float64      `json:"nextMonthDueWithinWeek,omitempty"`
 	EarlyQuestion               string       `json:"nextMonthPaymentQuestion,omitempty"`
@@ -404,8 +406,9 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 // Spending decisions protect imminent bills; calendar forecasts still stop at month end.
 func spendingRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
-	rows, due, q := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
-	r := cashRoom{EarlyDue: due, EarlyQuestion: q}
+	through := now.AddDate(0, 0, 7).Format(time.DateOnly)
+	rows, due, q := earlyNextMonth(d, now, through)
+	r := cashRoom{EarlyDue: due, EarlyQuestion: q, spendThrough: through}
 	for _, row := range rows {
 		if outflowLabels[row.Kind] != "" && estimatedPayment.MatchString(row.Name) {
 			r.EarlyEstimated += row.Amount
@@ -494,22 +497,37 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 					continue
 				}
 				statement, ok := finance.CardStatementFor(card, today[:7])
-				if !ok {
+				var remaining float64
+				if ok {
+					paid := finance.CardStatementPaid(card, statement, d.Payments, today)
+					remaining = max(0, statement.StatementBalance-paid)
+					if remaining > 0 && (statement.Method != "minimum" || remaining > card.Balance) {
+						r.StatementCheck = true
+						break
+					}
+					r.StatementExtra += max(0, statement.StatementBalance-max(paid, statement.MinimumDue))
+				}
+				if r.spendThrough == "" || r.spendThrough[:7] == today[:7] || r.EarlyQuestion != "" {
 					continue
 				}
-				paid := finance.CardStatementPaid(card, statement, d.Payments, today)
-				remaining := max(0, statement.StatementBalance-paid)
-				if remaining == 0 {
+				next, ok := finance.CardStatementFor(card, r.spendThrough[:7])
+				if !ok || next.DueDate > r.spendThrough {
 					continue
 				}
-				if statement.Method != "minimum" || remaining > card.Balance {
-					r.StatementCheck = true
-					break
+				paid := finance.CardStatementPaid(card, next, d.Payments, today)
+				if next.StatementBalance <= paid {
+					continue
 				}
-				r.StatementExtra += max(0, statement.StatementBalance-max(paid, statement.MinimumDue))
+				// A later statement may carry forward the earlier balance.
+				if remaining > 0 || next.Method != "minimum" || next.StatementBalance-paid > card.Balance {
+					r.EarlyQuestion = "Bạn kiểm tra giúp số dư sao kê đầu tháng còn phải trả, đã trừ phần chuyển từ kỳ này chưa?"
+					continue
+				}
+				r.EarlyStatementExtra += max(0, next.StatementBalance-max(paid, next.MinimumDue))
 			}
+			r.StatementExtra += r.EarlyStatementExtra
 			if r.StatementCheck {
-				r.StatementExtra = 0
+				r.StatementExtra, r.EarlyStatementExtra = 0, 0
 			}
 			if r.EarlyQuestion != "" {
 				r.Left = nil

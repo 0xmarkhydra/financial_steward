@@ -351,8 +351,12 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 		c.Rows = append(c.Rows, cardRow{"Có thể chi hiện tại", max(0, net), note})
 		if r.StatementExtra > 0 {
 			net -= r.StatementExtra
-			c.Rows = append(c.Rows, cardRow{"Sau khi trả hết sao kê tháng này", max(0, net), "Đã trừ thêm " + vnd(r.StatementExtra)})
-			c.Detail = "Nếu trả hết sao kê tháng này, còn " + vnd(max(0, net)) + " để góp. Chỉ trả tối thiểu có thể phát sinh lãi. "
+			label := "trả hết sao kê tháng này"
+			if r.EarlyStatementExtra > 0 {
+				label = "trả hết cả sao kê đầu tháng"
+			}
+			c.Rows = append(c.Rows, cardRow{"Sau khi " + label, max(0, net), "Đã trừ thêm " + vnd(r.StatementExtra)})
+			c.Detail = "Nếu " + label + ", còn " + vnd(max(0, net)) + " để góp. Chỉ trả tối thiểu có thể phát sinh lãi. "
 		}
 		available := max(0, net)
 		if total > available {

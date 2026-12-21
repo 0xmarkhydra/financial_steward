@@ -264,14 +264,29 @@ func choiceRows(d finance.Data, card *financeCard) []finance.Transaction {
 	return rows
 }
 
+// Zero leaves the topic open; -1 asks again without sending a guess to the model.
 func transactionNumber(text string) int {
 	q := normalizedQuestion(text)
+	question := strings.Contains(text, "?")
 	if m := debtChoiceNumber.FindStringSubmatch(q); m != nil {
 		n, _ := strconv.Atoi(m[1])
+		if n == 0 || question {
+			return -1
+		}
 		return n
+	}
+	if q == "năm" {
+		return -1
 	}
 	q = strings.TrimPrefix(q, "chọn ")
 	q = strings.TrimPrefix(q, "khoản ")
 	q = strings.TrimPrefix(strings.TrimPrefix(q, "thứ "), "số ")
-	return slices.Index([]string{"nhất", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười"}, q) + 1
+	if q == "nhất" {
+		q = "một"
+	}
+	n := slices.Index([]string{"một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười"}, q) + 1
+	if n != 0 && question {
+		return -1
+	}
+	return n
 }

@@ -1748,3 +1748,31 @@ func TestSuggestionBudget(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestEarlyStatementSpending(t *testing.T) {
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-31", Amount: 10e6}
+	d.Preferences.MonthlyIncome = 15e6
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 5e6, DueDay: 2, CardStatements: []finance.CardStatement{
+		{Period: "2026-12", DueDate: "2026-12-02", Method: "minimum"},
+		{Period: "2027-01", DueDate: "2027-01-02", StatementBalance: 5e6, MinimumDue: 5e5, Method: "minimum"},
+	}}}
+	r := spendingRoom(d, now)
+	if r.EarlyDue != 5e5 || r.EarlyStatementExtra != 4.5e6 || r.StatementRoom == nil || *r.StatementRoom != 5e6 || r.Forecast == nil || *r.Forecast != 10e6 {
+		t.Fatalf("%+v", r)
+	}
+	d.Payments = []finance.Payment{{DebtID: "card", Period: "2027-01", Date: "2026-12-30", Principal: 1e6}}
+	r = spendingRoom(d, now)
+	if r.EarlyDue != 0 || r.StatementExtra != 4e6 {
+		t.Fatal(r)
+	}
+	d.Debts[0].CardStatements[0].StatementBalance = 1e6
+	if r = spendingRoom(d, now); r.EarlyQuestion == "" || r.Spendable != nil {
+		t.Fatal(r)
+	}
+	d.Debts[0].CardStatements[1].DueDate = "2027-01-08"
+	if r = spendingRoom(d, now); r.EarlyQuestion != "" || r.StatementExtra != 1e6 {
+		t.Fatal(r)
+	}
+}

@@ -12,7 +12,13 @@ import (
 )
 
 func TestSpendCommand(t *testing.T) {
+	if _, ok := parseSpend("Riêng ăn uống tháng trước tôi chi những gì?"); ok {
+		t.Fatal("must not silently drop the category filter")
+	}
 	for text, want := range map[string]spendCommand{
+		"Mình đã tiêu những gì hôm qua?":                                {"items", "yesterday", "", 0},
+		"Tuần này đã chi tiêu những gì?":                                {"items", "week", "", 0},
+		"Tháng trước có những khoản chi nào?":                           {"items", "last_month", "", 0},
 		"Hôm nay có những khoản gì":                                     {"items", "day", "", 0},
 		"Hôm nay tôi đã có những khoản chi":                             {"items", "day", "", 0},
 		"Hôm nay có những khoản chi nào?":                               {"items", "day", "", 0},
@@ -60,6 +66,14 @@ func TestSpendCommand(t *testing.T) {
 }
 
 func TestSpendFollowup(t *testing.T) {
+	items := []aiMessage{{"user", "Hôm nay chi gì?"}, {"assistant", "Ăn uống: 50k"}, {"user", "Còn hôm qua?"}, {"assistant", "Cà phê: 30k"}, {"user", "Tuần trước thì sao?"}}
+	if got, ok := spendThread(items); !ok || got != (spendCommand{"items", "last_week", "", 0}) {
+		t.Fatal(got, ok)
+	}
+	items[4].Content = "Còn ăn uống?"
+	if got, ok := spendThread(items); !ok || got != (spendCommand{"query", "yesterday", "ăn uống", 0}) {
+		t.Fatal(got, ok)
+	}
 	drinks := []aiMessage{{"user", "Tháng này ca cao ở quán bao nhiêu?"}, {"assistant", "40k"}, {"user", "Còn ở nhà?"}, {"assistant", "0đ"}, {"user", "Hôm qua thì sao?"}}
 	if got, ok := spendThread(drinks); !ok || got != (spendCommand{"query", "yesterday", "ăn uống > ăn nhà > đồ uống > cacao", 0}) {
 		t.Fatal(got, ok)

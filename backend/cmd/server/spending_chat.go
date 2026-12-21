@@ -50,7 +50,11 @@ func morningTarget(checkIn, text string, prior *financeCard, now time.Time) (flo
 var spendWhen = map[string]string{"hôm nay": "day", "nay": "day", "hôm qua": "yesterday", "tuần này": "week", "tuần trước": "last_week", "tháng này": "month", "tháng trước": "last_month", "ngày": "day", "tuần": "week", "tháng": "month"}
 var spendSet = regexp.MustCompile(`^(?:(?:nếu )?(.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng),? (?:thì )?nhắc(?: tôi| mình)?|nhắc(?: tôi| mình)? (?:nếu|khi) (.+?) (?:quá|vượt|trên) ([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,4}|[0-9]{1,9},[0-9]{1,2}) *(k|nghìn|ngàn|triệu|tr|đ|đồng|₫|vnd) (?:mỗi|hàng|hằng) (ngày|tuần|tháng))$`)
 var spendStop = regexp.MustCompile(`^(?:tắt|hủy|huỷ) nhắc (.+?) (?:mỗi|hàng|hằng) (ngày|tuần|tháng)$`)
-var todayItems = regexp.MustCompile(`(?:^| )hôm nay (?:tôi |mình )?(?:đã )?(?:có những khoản gì|(?:chi|tiêu|xài|thi được|chi được) (?:những )?gì|(?:có )?(?:những|các) khoản chi(?: tiêu)?(?: nào| gì)?)(?: rồi)?$`)
+
+const itemQuestion = `(?:tôi |mình )?(?:đã )?(?:có những khoản gì|(?:chi tiêu|chi|tiêu|xài|thi được|chi được) (?:những )?gì|(?:có )?(?:những|các) khoản chi(?: tiêu)?(?: nào| gì)?)(?: rồi)?$`
+
+var spendItemsWithPrefix = regexp.MustCompile(`^(?:lại là|cú ơi|cho (?:tôi|mình) xem|sao [\p{L} ]+ thế|thế|vậy|còn),? (hôm nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) ` + itemQuestion)
+var spendItems = regexp.MustCompile(`^` + itemQuestion)
 
 var spendTime = regexp.MustCompile(`^(hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước) (.+)$|^(.+) (hôm nay|nay|hôm qua|tuần này|tuần trước|tháng này|tháng trước)$`)
 var spendAsk = regexp.MustCompile(`^(?:(?:tôi|mình) )?(?:đã )?(?:(?:chi tiêu|chi|tiêu|xài) )?(.+?)? *(?:đã chi |chi |hết |tốn )?(?:bao nhiêu(?: tiền)?(?: rồi)?|hết nhiêu)(?: (?:cho |vào )?(.+))?$`)
@@ -201,8 +205,8 @@ func parseSpend(text string) (spendCommand, bool) {
 	if strings.Contains(q, "nhắc") && (strings.Contains(q, "vượt ") || strings.Contains(q, "quá ") || strings.Contains(q, "trên ")) && (strings.Contains(q, "chi ") || strings.Contains(q, "ăn uống")) {
 		return spendCommand{op: "help"}, true
 	}
-	if todayItems.MatchString(q) {
-		return spendCommand{op: "items", period: "day"}, true
+	if m := spendItemsWithPrefix.FindStringSubmatch(q); m != nil {
+		return spendCommand{op: "items", period: spendWhen[m[1]]}, true
 	}
 	m := spendTime.FindStringSubmatch(q)
 	if m == nil {
@@ -211,6 +215,9 @@ func parseSpend(text string) (spendCommand, bool) {
 	period, ask := m[1], m[2]
 	if period == "" {
 		period, ask = m[4], m[3]
+	}
+	if spendItems.MatchString(ask) {
+		return spendCommand{op: "items", period: spendWhen[period]}, true
 	}
 	ask = strings.TrimSuffix(ask, " rồi")
 	match := spendAsk.FindStringSubmatch(ask)
@@ -238,10 +245,10 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		if i != last {
 			c, ok := parseSpend(messages[i].Content)
 			if ok {
-				if c.op == "items" {
+				if c.op == "items" && key != "" {
 					c.op = "query"
 				}
-				if c.op != "query" && (c.op != "budgets" || period != "" && period != "month") {
+				if c.op != "query" && c.op != "items" && (c.op != "budgets" || period != "" && period != "month") {
 					break
 				}
 				if period != "" {
@@ -434,21 +441,23 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	if c.op == "items" {
 		card.From = start
 		if count == 0 && refunded == 0 {
-			card.Title = "Hôm nay chưa có khoản chi nào được lưu"
+			card.Title = spendPeriod[c.period] + " chưa có khoản chi nào được lưu"
 			card.Detail = "Khoản đang chờ xác nhận chưa được tính vào sổ."
 			return card.Title + ". " + card.Detail, card, nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT category,amount,is_refund,count(*) OVER() FROM spend_items WHERE user_id=$1 AND spent_on=$2 ORDER BY amount DESC, record_id LIMIT 8`, owner, start)
+		rows, err := tx.QueryContext(ctx, `SELECT category,amount,is_refund,to_char(spent_on,'DD/MM'),count(*) OVER()
+ FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3
+ ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8`, owner, start, end)
 		if err != nil {
 			return "", nil, err
 		}
 		defer rows.Close()
 		var n int
 		for rows.Next() {
-			var category string
+			var category, date string
 			var value int64
 			var refund bool
-			if err = rows.Scan(&category, &value, &refund, &n); err != nil {
+			if err = rows.Scan(&category, &value, &refund, &date, &n); err != nil {
 				return "", nil, err
 			}
 			category = spendLabel(category)
@@ -456,7 +465,10 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 				category = "Hoàn " + category
 				value = -value
 			}
-			card.Rows = append(card.Rows, cardRow{Label: category, Amount: float64(value)})
+			if start == end {
+				date = ""
+			}
+			card.Rows = append(card.Rows, cardRow{Label: category, Amount: float64(value), Detail: date})
 		}
 		if err = rows.Err(); err != nil {
 			return "", nil, err
@@ -464,7 +476,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		if n > len(card.Rows) {
 			card.Detail = fmt.Sprintf("Còn %d khoản khác.", n-len(card.Rows))
 		}
-		return reportReply(*card).Message, card, nil
+		return spendPeriod[c.period] + " · " + strings.TrimSpace(reportReply(*card).Message), card, nil
 	}
 	if c.op == "query" {
 		card.From, card.Category = start, c.key

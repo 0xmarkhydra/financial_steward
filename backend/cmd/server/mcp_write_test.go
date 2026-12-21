@@ -405,6 +405,18 @@ func TestSelectedSharedCard(t *testing.T) {
 	}
 }
 
+func TestTransactionNumber(t *testing.T) {
+	for text, want := range map[string]int{
+		"0": -1, "năm": -1, "hai?": -1, "5?": -1,
+		"khoản thứ nhất": 1, "một": 1, "chọn số năm": 5, "5": 5,
+		"năm nay chi bao nhiêu?": 0, "đổi thành 5 triệu": 0,
+	} {
+		if got := transactionNumber(text); got != want {
+			t.Errorf("%q: got %d, want %d", text, got, want)
+		}
+	}
+}
+
 func TestFullTransactionSearch(t *testing.T) {
 	d := finance.Empty()
 	const date = "2026-11-08"

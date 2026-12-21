@@ -1039,9 +1039,9 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	}
 	if room.StatementCheck {
 		c.Detail += " Cần đối chiếu dư nợ với sao kê trước khi tính phương án trả hết thẻ."
-	} else if room.StatementExtra > 0 {
-		full := net - room.StatementExtra
-		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
+	} else if extra := room.StatementExtra - room.EarlyStatementExtra; extra > 0 {
+		full := net - extra
+		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", extra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
 		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
 	}
 	if trial.cash != nil {
@@ -1379,8 +1379,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	if room.Forecast != nil && knownLiving {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
 		noIncome = incomeStress(d, first, today, net, essentials, stressTrial{})
-		if room.StatementExtra > 0 {
-			noIncome["monthEndNetIfStatementsPaid"] = net - room.StatementExtra
+		if extra := room.StatementExtra - room.EarlyStatementExtra; extra > 0 {
+			noIncome["monthEndNetIfStatementsPaid"] = net - extra
 			noIncome["cardWarning"] = "Base scenario pays the scheduled minimum. Remaining statement debt may accrue interest."
 		}
 	}

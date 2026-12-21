@@ -444,6 +444,13 @@ async function run(id, owner, provider, login) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');
       assert.equal(r.report.amount,t.report.amount);
+      if (t.report.itemAmounts) {
+        assert.deepEqual(r.report.rows.map(row=>row.amount),t.report.itemAmounts);
+        if (r.report.from !== r.report.date) {
+          assert(!r.report.dueToday?.length);
+          for (const row of r.report.rows) assert.match(row.detail,/\d{2}\/\d{2}/);
+        }
+      }
       if (t.report.dueToday) {
         assert.deepEqual(r.report.dueToday.map(row=>row.amount),t.report.dueToday);
         assert.equal(r.report.dueNext ?? 0,t.report.dueNext);

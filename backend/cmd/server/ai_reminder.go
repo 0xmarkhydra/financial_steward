@@ -459,7 +459,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	if card := latest.Report; card != nil && card.Type == "transaction_choice" && card.Amount != nil && input.Mode == "chat" && input.Agent && input.EntryTool == "" && input.CheckIn == "" && input.Photo == nil && input.Batch == nil && !document {
-		if n := transactionNumber(last); n > 0 {
+		if n := transactionNumber(last); n != 0 {
 			if !loadBook() {
 				return
 			}
@@ -468,7 +468,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				return
 			}
 			rows := choiceRows(d, card)
-			if n > min(10, len(rows)) {
+			if n < 1 || n > min(10, len(rows)) {
 				finish(aiProposal{Message: card.Detail, report: card}, false)
 				return
 			}
@@ -1611,7 +1611,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						break
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
-					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query" && cmd.period == "day" && cmd.key == "") {
+					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query") && cmd.period == "day" && cmd.key == "" {
 						report.Revision = revision
 						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message, dueOffset)
 					}

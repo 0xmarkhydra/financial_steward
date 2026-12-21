@@ -152,6 +152,8 @@ Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá
 
 `ledgerReads` kiểm tra các câu tra cứu sổ độc lập khi đã hết lượt mô hình: số dư, mức còn chi, nghĩa vụ tháng và mục tiêu tiết kiệm. Công cụ đọc vẫn kiểm tra chủ tài khoản và lấy dữ liệu từ sổ hiện tại. Không áp dụng cho câu hỏi ghép, tệp hoặc yêu cầu ghi. Sau lời nhắc, câu hỏi đọc sổ độc lập vẫn đi trực tiếp.
 
+`spendItemsReads` kiểm tra câu nói vấp, hai giao dịch cùng nhóm, chuyển kỳ sau khi mở lại chat, ngày từng khoản, hoàn tiền và tránh lẫn hóa đơn hôm nay vào tháng trước.
+
 `spendingReads` ghi dữ liệu ảnh giả, kiểm tra tổng chi, thay nhóm và đổi kỳ qua câu hỏi tiếp nối. `report.category` đối chiếu bộ lọc trên thẻ, kể cả khi số tiền bằng 0.
 
 Trong ca đọc sổ, `"pendingPhoto":87500` mô phỏng ảnh chuyển đi hôm nay đang chờ phân loại. Agent kiểm tra ảnh chưa được xử lý, tổng chi chỉ gồm khoản đã lưu và sổ không đổi.

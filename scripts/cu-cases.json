@@ -1,4 +1,16 @@
 {
+  "spendItemsReads": [
+    {"fresh":true,"seed":{"transactions":[
+      {"id":"lunch","type":"expense","date":"{today}","category":"Ăn uống","amount":65000},
+      {"id":"snack","type":"expense","date":"{today}","category":"Ăn uống","amount":25000},
+      {"id":"ride","type":"expense","date":"{month-1}-01","category":"Đi lại","amount":80000},
+      {"id":"refund","type":"income","date":"{month-1}-02","category":"Đi lại","amount":15000,"refundOf":"ride"}
+    ],"cashPlans":[{"id":"bill","title":"Điện","amount":300000,"direction":"out","dueDate":"{today}","status":"planned"}]},
+    "q":"Sao mà phức tạp thế nhở thế hôm nay tôi thi được những gì rồi","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":90000,"itemAmounts":[65000,25000],"dueToday":[300000],"dueNext":0},"reopen":true},
+    {"q":"Lại là hôm nay tôi đã chi những gì","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":90000,"itemAmounts":[65000,25000]},"reopen":true},
+    {"q":"Còn tháng trước?","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":65000,"itemAmounts":[-15000,80000]},"reopen":true},
+    {"q":"Tháng trước tôi đã chi những gì?","tools":["query_spending"],"noWrite":true,"report":{"type":"spending_limit","amount":65000,"itemAmounts":[-15000,80000]},"reopen":true}
+  ],
   "categoryCatalogReads": [
     {"fresh":true,"seed":{"budgets":[{"category":"Người yêu > Học phí","limit":10000000}],"transactions":[{"id":"ride","date":"{today}","type":"expense","category":"Taxi tiếp khách","amount":120000}]},"q":"Tóm lại là danh mục Cú có những cái gì?","noWrite":true,"tools":["list_financial_records"],"match":["Đi lại","Taxi/thuê xe","Ăn uống","Lương","Cho vay","Người yêu › Học phí"],"reopen":true},
     {"q":"Xem toàn bộ danh mục thu chi","noWrite":true,"tools":["list_financial_records"],"match":["Người yêu › Học phí","Ăn sáng","Tiền lãi"],"reopen":true}

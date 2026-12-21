@@ -722,8 +722,10 @@ func TestChatMCPConfirm(t *testing.T) {
 			}
 			return out.Proposal
 		}
-		if invalid := choose("3", version); invalid.Action != nil || !strings.Contains(invalid.Message, "Ví đỏ") {
-			t.Fatal(invalid)
+		for _, text := range []string{"3", "0", "chọn số 0", "năm", "khoản 2?"} {
+			if invalid := choose(text, version); invalid.Action != nil || !strings.Contains(invalid.Message, "Ví đỏ") {
+				t.Fatal(text, invalid)
+			}
 		}
 		if act := choose("khoản thứ hai", version).Action; act == nil || act.Name != "void_financial_record" || act.Args["recordId"] != "meal1" || !strings.Contains(strings.Join(act.Preview, " "), "Ví đỏ") {
 			t.Fatal(act)

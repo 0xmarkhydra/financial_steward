@@ -3172,10 +3172,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
     final priority = question.endsWith('Bạn muốn xem những khoản cần ưu tiên không?');
     final cuts = question.endsWith('Bạn muốn xem khoản chi nào có thể giảm không?');
-    final plan = schedule || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
+    final large = question.endsWith('Bạn muốn xem các khoản lớn nhất không?');
+    final pace = question.endsWith('Bạn muốn Cú gợi ý cách cân đối không?');
+    final ranked = report?['type'] == 'spending' && report?['amount'] == null &&
+        report?['category'] != null && report?['status'] == 'Đã trừ tiền hoàn';
+    final budget = report?['type'] == 'budgets';
+    final month = report?['title'] == 'Ngân sách linh hoạt cả tháng';
+    final plan = schedule || budget || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
         report?['title'] == 'Khoản có thể cân nhắc giảm';
-    if (!payment && !plan && !priority && !cuts) return child;
     final choices = {
+      if (large)
+        'Cho mình xem': tr('Xem khoản lớn nhất', 'Top expenses', '大额支出', 'Крупные расходы'),
+      if (pace || ranked || large)
+        'Cân đối giúp mình': tr('Cân đối nhóm này', 'Review limit', '调整预算', 'Проверить лимит'),
+      if (month || ranked || pace || large)
+        'Xem ngân sách tháng này': tr('Hạn mức từng nhóm', 'Category limits', '分类限额', 'Лимиты категорий'),
       if (payment) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
         'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
@@ -3190,10 +3201,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),
       if (plan)
         'Lập ngân sách tháng này': tr('Lập ngân sách', 'Plan budget', '制定预算', 'Составить бюджет'),
-      if (schedule || cuts)
+      if (schedule || cuts || budget || month)
         'Nên giảm khoản chi nào?': tr('Tìm khoản có thể giảm', 'Find savings', '可节省开支', 'На чём сэкономить'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
+    if (choices.length == 1) return child;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       child,
       Wrap(spacing: 6, children: [

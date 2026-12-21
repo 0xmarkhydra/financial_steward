@@ -1480,4 +1480,39 @@ func TestDueChatFollowup(t *testing.T) {
 			}
 		}
 	}
+	// Follow the budget alert through saved history without a model or a ledger write.
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 100000}}
+	d.Transactions = []finance.Transaction{{ID: "meal", Type: "expense", Category: "Ăn sáng", Amount: 140000, Date: now.Format(time.DateOnly)}}
+	raw, _ = json.Marshal(d)
+	if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	thread := ""
+	for _, text := range []string{"Cho mình xem", "Cân đối giúp mình"} {
+		input := map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
+		if thread == "" {
+			input["checkIn"] = "Ăn uống đã vượt ngân sách tháng 40.000 ₫. Bạn muốn xem các khoản lớn nhất không?"
+		}
+		body, _ := json.Marshal(input)
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		var result struct {
+			Report         *financeCard
+			ConversationID string
+			ModelUsed      bool
+		}
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || result.Report == nil || result.ConversationID == "" || result.ModelUsed {
+			t.Fatal(text, out.Body)
+		}
+		if thread == "" {
+			if result.Report.Rows[0].Detail != now.Format("02/01") {
+				t.Fatal(out.Body)
+			}
+			thread = result.ConversationID
+		} else if result.Report.Title != "Cân đối Ăn uống" || !strings.Contains(out.Body.String(), "Đã vượt") {
+			t.Fatal(out.Body)
+		}
+	}
 }

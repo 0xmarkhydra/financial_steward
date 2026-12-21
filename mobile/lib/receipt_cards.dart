@@ -36,7 +36,8 @@ extension ReceiptConversation on Home {
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(path.last, style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600)),
-          if (path.length > 1) Text(path.first, style: TextStyle(color: muted, fontSize: 12)),
+          if (item['detail'] is String) Text(item['detail'], style: TextStyle(color: muted, fontSize: 12))
+          else if (path.length > 1) Text(path.first, style: TextStyle(color: muted, fontSize: 12)),
         ])),
         const SizedBox(width: 6),
         Flexible(child: fit(cash(numOf(item['amount'])), 14, pending ? muted : ink)),
@@ -146,7 +147,7 @@ extension ReceiptConversation on Home {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            if (drill && report['type'] == 'spending_limit')
+            if (drill && (report['type'] == 'spending_limit' || amount == null))
               for (final row in rows) spendingLine(row)
             else if (drill && report['type'] == 'spending' && rows.length == 1)
               tap(spendingLine(rows.first), () => openSpending(report, rows.first['label']))

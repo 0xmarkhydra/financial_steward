@@ -1264,6 +1264,22 @@ void main() {
     await t.tap(find.text('Lập ngân sách'));
     await t.pumpAndSettle();
     expect(sent, ['Chưa trả', 'Lập ngân sách tháng này']);
+    home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spending', 'title':'Khoản chi lớn nhất tháng này',
+        'status':'Đã trừ tiền hoàn', 'date':'2026-12-21', 'from':'2026-12-01',
+        'category':'ăn uống', 'rows':[
+          {'label':'Ăn sáng','amount':90000,'detail':'02/12'},
+          {'label':'Ăn sáng','amount':50000,'detail':'01/12'},
+        ],
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('02/12'), findsOneWidget);
+    expect(find.text('01/12'), findsOneWidget);
+    await t.tap(find.text('Cân đối nhóm này'));
+    await t.pumpAndSettle();
+    expect(sent.last, 'Cân đối giúp mình');
   });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});

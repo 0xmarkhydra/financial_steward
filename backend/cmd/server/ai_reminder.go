@@ -899,6 +899,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
 			spendRead, direct = spendCommand{op: "largest", period: "month", key: key}, true
 		}
+		if question == "cân đối giúp mình" && input.Photo == nil && input.Batch == nil {
+			key := largestBudgetReply(input.CheckIn, "có")
+			if prior := latest.Report; input.CheckIn == "" && prior != nil && prior.Type == "spending" && prior.Status == "Đã trừ tiền hoàn" && prior.Amount == nil {
+				key = prior.Category
+			}
+			if key != "" {
+				spendRead, direct = spendCommand{op: "pace", period: "month", key: key}, true
+			}
+		}
 		if m := pacePrompt.FindStringSubmatch(input.CheckIn); m != nil {
 			switch question {
 			case "có", "ừ", "ok", "gợi ý đi", "có, gợi ý đi", "cân đối giúp mình":
@@ -910,7 +919,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			// A short category reply may describe the photo, not a previous report.
 			turns = turns[len(turns)-1:]
 		}
-		if cmd, ok := spendThread(turns); ok && (cmd.op == "query" || cmd.op == "items" || cmd.op == "budgets") {
+		if cmd, ok := spendThread(turns); !direct && ok && (cmd.op == "query" || cmd.op == "items" || cmd.op == "budgets") {
 			spendRead, direct = cmd, true
 		}
 	}

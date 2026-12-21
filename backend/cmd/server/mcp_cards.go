@@ -6,6 +6,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -79,7 +80,15 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		}
 		card.Detail = "Chỉ tính tiền và công nợ đã ghi. Chưa tính tài sản khác, dự thu hay lãi tương lai."
 	case "suggest_spending_budget":
-		return out["cashRoom"].(cashRoom).card(date, false)
+		card = out["cashRoom"].(cashRoom).card(date, false)
+		if question, _ := out["monthlyPlanQuestion"].(string); question != "" && card.Amount != nil {
+			card.Status = "Tạm tính"
+			card.Title = strings.Replace(card.Title, "Có thể chi", "Còn lại", 1)
+			if !strings.Contains(card.Detail, "?") {
+				card.Detail += " " + question
+			}
+		}
+		return card
 	case "get_financial_summary":
 		card.Type, card.Title, card.Status = "balance", "Số dư theo sổ", "Chưa có số dư đầu kỳ"
 		if value, ok := out["cashBalanceRecorded"].(*float64); ok && value != nil {

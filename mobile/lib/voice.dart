@@ -9,10 +9,11 @@ String spokenReply(String text) =>
         .trim();
 
 class _VoiceHighlight extends StatefulWidget {
-  const _VoiceHighlight({required this.child, this.enabled = true});
+  const _VoiceHighlight({required this.child, this.enabled = true, this.onHold});
 
   final Widget child;
   final bool enabled;
+  final void Function(int, double)? onHold;
 
   @override
   State<_VoiceHighlight> createState() => _VoiceHighlightState();
@@ -22,7 +23,7 @@ class _VoiceHighlightState extends State<_VoiceHighlight> {
   int? pointer;
 
   void release(PointerEvent event) {
-    if (pointer == event.pointer) setState(() => pointer = null);
+    if (mounted && pointer == event.pointer) setState(() => pointer = null);
   }
 
   @override
@@ -58,23 +59,24 @@ class _VoiceHighlightState extends State<_VoiceHighlight> {
             ),
           ],
         ),
-        child: widget.child,
+        child: widget.onHold == null ? widget.child : GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPressStart: (d) {
+            final id = pointer;
+            if (id != null) widget.onHold!(id, d.globalPosition.dy);
+          },
+          child: widget.child,
+        ),
       ),
     );
   }
 }
 
 extension ChatVoice on Home {
-  Widget voiceButton() {
-    final recording = dictating && micReady;
-    final label = dictating ? tr('Dừng nghe', 'Stop listening', '停止收听', 'Остановить запись') : tr('Cú lắng nghe', 'Talk to Cú', '和 Cú 说话', 'Говорить с Cú');
+  Widget voiceGesture(Widget child, {PointerDownEventListener? onPointerDown}) {
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (e) {
-        if (dictating || aiBusy || busy || loadingFile) return;
-        dictate();
-        micPress = (e.pointer, e.position.dy);
-      },
+      onPointerDown: onPointerDown,
       onPointerMove: (e) {
         final start = micPress;
         if (start == null || start.$1 != e.pointer) return;
@@ -92,7 +94,15 @@ extension ChatVoice on Home {
       onPointerCancel: (e) {
         if (micPress?.$1 == e.pointer) update(stopVoice);
       },
-      child: Tooltip(
+      child: child,
+    );
+  }
+
+  Widget voiceButton() {
+    final recording = dictating && micReady;
+    final label = dictating ? tr('Dừng nghe', 'Stop listening', '停止收听', 'Остановить запись') : tr('Cú lắng nghe', 'Talk to Cú', '和 Cú 说话', 'Говорить с Cú');
+    return voiceGesture(
+      Tooltip(
         triggerMode: TooltipTriggerMode.manual,
         message: label,
         child: Semantics(
@@ -142,32 +152,30 @@ extension ChatVoice on Home {
           )),
         ),
       ),
+      onPointerDown: (e) {
+        if (dictating || aiBusy || busy || loadingFile) return;
+        dictate();
+        micPress = (e.pointer, e.position.dy);
+      },
     );
   }
 
-  Widget holdOwl(Widget child, VoidCallback tap) => Listener(
-    onPointerCancel: (e) {
-      if (holdResult != null) update(stopVoice);
-    },
-    child: GestureDetector(
+  Widget holdOwl(Widget child, VoidCallback tap) => voiceGesture(
+    GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: tap,
-      onLongPressStart: (_) {
-        if (dictating || aiBusy || busy) return;
-        if (tab != 2) go(2);
-        dictate();
-      },
-      onLongPressMoveUpdate: (d) {
-        final cancel = d.offsetFromOrigin.dy < -64;
-        if (holdResult != null && cancel != cancelHold) {
-          update(() => cancelHold = cancel);
-          HapticFeedback.selectionClick();
-        }
-      },
-      onLongPressEnd: (_) => releaseOwl(),
       child: ValueListenableBuilder<double>(
         valueListenable: voiceLevel,
-        child: _VoiceHighlight(enabled: !aiBusy && !busy && !cancelHold, child: child),
+        child: _VoiceHighlight(
+          enabled: !aiBusy && !busy && !cancelHold,
+          onHold: (pointer, y) {
+            if (dictating || aiBusy || busy || loadingFile) return;
+            if (tab != 2) go(2);
+            dictate();
+            micPress = (pointer, y);
+          },
+          child: child,
+        ),
         builder:
             (_, level, owl) => AnimatedScale(
               duration:
@@ -297,6 +305,7 @@ extension ChatVoice on Home {
 
   void stopVoice() {
     micPress = null;
+    cancelHold = false;
     if (holdResult != null) {
       if (!holdResult!.isCompleted) holdResult!.complete('');
       holdResult = null;

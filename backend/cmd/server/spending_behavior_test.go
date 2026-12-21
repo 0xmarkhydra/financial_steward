@@ -1787,3 +1787,43 @@ func TestEarlyStatementSpending(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestPatternsRetainPaidCostsAfterPayoff(t *testing.T) {
+	d := finance.Empty()
+	d.Payments = []finance.Payment{
+		{ID: "a", Date: "2026-11-01", CardMethod: "rollover", Fee: 50000},
+		{ID: "b", Date: "2026-12-01", CardMethod: "rollover", Fee: 90000},
+		{ID: "c", Date: "2026-12-02", Principal: 5000000},
+		{ID: "d", Date: "2026-12-03", Principal: 5000000},
+		{ID: "e", Date: "2026-12-31", CardMethod: "rollover", Fee: 120000},
+	}
+	got := spendingPatterns(d, time.Date(2026, 12, 21, 0, 0, 0, 0, spendZone))
+	if len(got) != 1 || got[0] != (spendingPattern{"Ngân hàng > Phí đáo thẻ", 2, 70000, 90000, 50000}) {
+		t.Fatal(got)
+	}
+}
+
+func TestMonthlyGoalCutIncludesPurchasesAlreadyMade(t *testing.T) {
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 6e6
+	d.Preferences.Essentials = 4e6
+	d.Preferences.Reserve = 1e6
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 15e5, DueDate: "2026-12-31"}}
+	d.Transactions = []finance.Transaction{
+		{ID: "food", Type: "expense", Need: "essential", Date: "2026-12-01", Amount: 45e5},
+		{ID: "gift", Type: "expense", Date: "2026-12-02", Amount: 12e5},
+		{ID: "refund", Type: "income", Date: "2026-12-03", RefundOf: "gift", Amount: 2e5},
+	}
+	before := monthlyPlanReply(d, now, nil)
+	for _, want := range []string{"tháng này thiếu 2.000.000 ₫", "ít nhất 8.000.000 ₫/tháng", "vẫn thiếu 500.000 ₫"} {
+		if !strings.Contains(before.Message, want) {
+			t.Fatal(want, before.Message)
+		}
+	}
+	after := monthlyPlanReply(d, now, map[string]float64{planIncome: 7e6})
+	if !strings.Contains(compareMonthlyPlans(before.report, after.report), "còn thiếu 1.000.000 ₫") ||
+		!strings.Contains(after.Message, "giảm phần góp mục tiêu tháng này 1.000.000 ₫, kế hoạch tháng sẽ cân bằng") {
+		t.Fatal(after.Message)
+	}
+}

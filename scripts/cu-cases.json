@@ -14,7 +14,7 @@
     ]},"q":"Hôm nay mình nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"checkDailyMCP":true,"dailyRoom":1000000,"match":["không có thu nhập","Trả thêm để hết sao kê"],"noWrite":true,"reopen":true}
   ],
   "unknownLivingReads": [
-    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"monthlyIncome":12000000}},"q":"Hôm nay mình nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"checkDailyMCP":true,"match":["chưa phải mức chi an toàn","sinh hoạt thiết yếu"],"noWrite":true}
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"monthlyIncome":12000000}},"q":"Hôm nay mình nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"checkDailyMCP":true,"monthlyBudgetCheck":{"configuredIncome":true,"configuredEssentials":false,"configuredReserve":false,"monthlyPlanQuestion":"Trong ngân sách tháng này, bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch?"},"match":["chưa phải mức chi an toàn","sinh hoạt thiết yếu"],"noWrite":true}
   ],
   "statementTrialReads": [
     {"fresh":true,"seed":{"debts":[
@@ -263,7 +263,7 @@
     {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"match":["Học phí","tạm tính","ngày và số tiền"],"noWrite":true}
   ],
   "confirmedZeroLivingReads": [
-    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":8000000,"essentials":0,"reserve":1000000,"planConfigured":true},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"monthlyBudgetCheck":{"extraDebtRoom":4000000},"report":{"type":"spendable","amount":4000000},"noWrite":true,"reopen":true},
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":8000000,"essentials":0,"reserve":1000000,"planConfigured":true},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"monthlyBudgetCheck":{"extraDebtRoom":4000000,"configuredIncome":true,"configuredEssentials":true,"configuredReserve":true,"monthlyPlanQuestion":""},"report":{"type":"spendable","amount":4000000},"noWrite":true,"reopen":true},
     {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["Chi linh hoạt tối đa mỗi ngày"],"dailyRoom":4000000,"noWrite":true}
   ],
   "extraDebtReads": [

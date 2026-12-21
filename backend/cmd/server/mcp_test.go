@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"strings"
 	"testing"
 	"time"
 )
@@ -106,5 +107,33 @@ func TestFlowBridge(t *testing.T) {
 	}
 	if *c.Amount != 680000 || c.Rows[1].Amount != 320000 || c.Rows[2].Amount != 680000 || total != *c.Amount {
 		t.Fatal(c)
+	}
+}
+
+func TestMCPBudgetUnknownVsZero(t *testing.T) {
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-15", Amount: 5e6}
+	for _, tc := range []struct {
+		income, living, reserve float64
+		configured              bool
+		question                string
+	}{
+		{0, 0, 0, false, planIncome},
+		{12e6, 0, 0, false, planLiving},
+		{12e6, 2e6, 0, false, planReserve},
+		{12e6, 2e6, 1e6, false, ""},
+		{0, 0, 0, true, ""},
+	} {
+		p := &d.Preferences
+		p.MonthlyIncome, p.Essentials, p.Reserve, p.PlanConfigured = tc.income, tc.living, tc.reserve, tc.configured
+		out := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)
+		card := reportCard("suggest_spending_budget", out, d)
+		if out["configuredIncome"] != (tc.income > 0 || tc.configured) || out["configuredEssentials"] != (tc.living > 0 || tc.configured) || out["configuredReserve"] != (tc.reserve > 0 || tc.configured) || out["monthlyPlanQuestion"] != tc.question {
+			t.Fatal(tc, out)
+		}
+		if card.Amount == nil || *card.Amount != 5e6-tc.living-tc.reserve || (card.Status == "Tạm tính") != (tc.question != "") || !strings.Contains(card.Detail, tc.question) {
+			t.Fatal(tc, card)
+		}
 	}
 }

@@ -648,6 +648,48 @@ void main() {
     expect(find.textContaining('Quyền Ảnh giới hạn'), findsOneWidget);
     expect(find.text('Quét lại'), findsOneWidget);
   });
+  testWidgets('Mở rộng quyền Ảnh: nhận ảnh cũ một lần, không dọn ảnh chưa đọc', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):
+        '{"cursor":100000.0,"enabledAt":1000.0,"limited":true}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final cursors = <double>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'thumbnail') return null;
+      if (call.method == 'cleanup') {
+        return [for (final id in ['transfer','unread','blank','other']) {'id':id,'name':id,'date':96000.0}];
+      }
+      expectSync(call.method, 'scan');
+      cursors.add(call.arguments);
+      return {'cursor':100100.0,'limited':cursors.length == 1,'texts':[
+        if (call.arguments < 96000) ...[
+          {'asset':'transfer','created':96000.0,'text':'Đã thanh toán 80.000 đồng'},
+          {'asset':'other','created':96000.0,'text':'ảnh khác'},
+          {'asset':'blank','created':96000.0,'text':' '},
+        ],
+      ]};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    await home.scanPhotos();
+    await home.scanPhotos();
+    home.photoRetry?.cancel();
+    expect(cursors,[13600.0,13700.0,100040.0]);
+    expect(home.pendingPhotos.single['asset'],'transfer');
+    final review = home.cleanScreens();
+    await t.pumpAndSettle();
+    expect(find.text('other'),findsOneWidget);
+    expect(find.text('unread'),findsNothing);
+    expect(find.text('Tất cả 1 ảnh'),findsOneWidget);
+    home.close();
+    await t.pumpAndSettle();
+    await review;
+  });
   testWidgets('ảnh chưa có dữ liệu trên máy được thử lại mà không lùi mốc quét', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));
@@ -2406,7 +2448,10 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     await notify('notifyStatus','listening');
     await words(0, 'Cuối');
+    expect(home.micPress, isNotNull);
+    expect(home.dictating, isTrue);
     await owl.up();
+    expect(home.released, isTrue);
     await t.pump();
     expect(home.chat, isEmpty);
     await words(2, 'Cuối tháng');
@@ -2419,6 +2464,19 @@ void main() {
     await t.pump(const Duration(milliseconds: 80));
     await notify('notifyStatus','listening');
     await words(0, 'Số dư');
+    final menuOwl = t.getCenter(find.byKey(const ValueKey('owl-hold')));
+    final second = await t.startGesture(menuOwl);
+    await t.pump(const Duration(milliseconds: 600));
+    await second.moveBy(const Offset(0, -90));
+    await t.pump();
+    expect(home.cancelHold, isFalse);
+    await second.up();
+    await t.pump();
+    expect(home.released, isFalse);
+    final interrupted = await t.startGesture(menuOwl);
+    await interrupted.cancel();
+    await t.pump();
+    expect(home.dictating, isTrue);
     await quick.up();
     await t.pump();
     await words(2, 'Số dư hiện tại');

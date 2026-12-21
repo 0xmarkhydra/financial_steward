@@ -1790,6 +1790,19 @@ func TestSuggestedRepliesStream(t *testing.T) {
 	}
 }
 
+func TestSuggestionSeparators(t *testing.T) {
+	var reply aiProposal
+	reply.addSuggestions("[plan]看下个月的预算？｜[detail]查看明细？\r\n  [caution]OTP: 123456\n[positive]已还清")
+	if !reflect.DeepEqual(reply.Suggestions, []string{"看下个月的预算？", "查看明细？", "已还清"}) || reply.SuggestionTones["已还清"] != "positive" {
+		t.Fatal(reply)
+	}
+	var broken aiProposal
+	broken.addSuggestions("[plan]Dòng đầu\nkhông có nhãn")
+	if len(broken.Suggestions) != 0 {
+		t.Fatal(broken)
+	}
+}
+
 func TestReportSuggestionsReopen(t *testing.T) {
 	base, url := reminderTestServer(t)
 	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"suggestions@example.invalid","password":"test-only-password-123!"}`)
@@ -1957,5 +1970,33 @@ func TestBudgetSuggestionOnlyForOptedInChat(t *testing.T) {
 		if bytes.Contains(wire, []byte(vnd(15000))) {
 			t.Fatal("private suggestion context in action")
 		}
+	}
+}
+
+func TestVerifiedDebtMemory(t *testing.T) {
+	now := time.Date(2026, 12, 21, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "closed", Kind: "bank", Name: "Paid loan", Balance: 0},
+		{ID: "future", Kind: "bank", Name: "Future loan", CreatedAt: "2026-12-22", Balance: 1e6},
+	}
+	for n := 0; n <= 31; n++ {
+		var snapshot struct {
+			OpenDebtCount      int
+			VerifiedDebts      []finance.Debt
+			DebtDetailsOmitted bool
+		}
+		raw := verifiedDebtMemory(d, now)
+		if err := json.Unmarshal([]byte(raw), &snapshot); err != nil || snapshot.OpenDebtCount != n || snapshot.DebtDetailsOmitted != (n > 30) {
+			t.Fatalf("n=%d: %s", n, raw)
+		}
+		if n <= 30 {
+			if snapshot.VerifiedDebts == nil || len(snapshot.VerifiedDebts) != n || n > 0 && snapshot.VerifiedDebts[0].Kind != "card" {
+				t.Fatal(raw)
+			}
+		} else if strings.Contains(raw, "verifiedDebts") {
+			t.Fatal(raw)
+		}
+		d.Debts = append(d.Debts, finance.Debt{ID: fmt.Sprint(n), Kind: "card", Name: "Card", Balance: 500000})
 	}
 }

@@ -171,6 +171,44 @@ void main() {
     payment['principal'] = 2000000;
     expect(b.debtWindow(DateTime.utc(2027,1,2)), isEmpty);
   });
+  testWidgets('Mở lại app không nhắc trùng ngân sách, vẫn báo khoản vượt mới', (t) async {
+    SharedPreferences.setMockInitialValues({'cu.checkIn.user.week':'2026-12-21'});
+    FlutterSecureStorage.setMockInitialValues({});
+    final morning = DateTime.utc(2026,12,21,9);
+    final afternoon = morning.add(const Duration(hours:5));
+    final rows = <J>[
+      {'type':'expense','date':'2026-12-20','category':'Ăn sáng','amount':120000},
+    ];
+    Future<AIChatHome> open() async {
+      final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice());
+      await t.pumpWidget(AIChatApp(book));
+      await t.pumpAndSettle();
+      final h = t.state<AIChatHome>(find.byType(AIChatApp));
+      h.update(() {
+        h.active = true;
+        h.tab = 2;
+        book.token = 'test';
+        book.userId = 'user';
+        book.data = {
+          'cashOpening':{'date':iso(morning),'amount':500000},
+          'transactions':rows,
+          'budgets':[{'category':'Ăn uống','limit':100000}, {'category':'Nhà cửa','limit':500000}],
+        };
+      });
+      return h;
+    }
+    final first = await open();
+    await first.offerCheckIn(at:morning);
+    expect(first.checkInPrompt,contains('Ăn uống đã vượt'));
+    await t.pumpWidget(const SizedBox.shrink());
+    final second = await open();
+    await second.offerCheckIn(at:afternoon);
+    expect(second.checkInPrompt,isNull);
+    rows.add({'type':'expense','date':iso(morning),'category':'Thuê nhà','amount':510000});
+    await second.offerCheckIn(at:afternoon);
+    expect(second.checkInPrompt,contains('Nhà cửa đã vượt'));
+    await t.pumpAndSettle();
+  });
   test('Dự báo trưa theo chi ròng, không ngoại suy hóa đơn đơn lẻ', () {
     final b = Book();
     addTearDown(b.dispose);
@@ -197,6 +235,14 @@ void main() {
     expect(at(10,13), isNot(contains('vượt')));
     rows.add({'type':'expense','date':'2028-02-09','amount':2200000,'category':'Ăn trưa'});
     expect(at(10,13), contains(money(700000)));
+    final afternoon = DateTime.utc(2028,2,10,13);
+    final shown = b.noticeId(at(10,13)!);
+    rows.add({'type':'expense','date':'2028-02-10','amount':50000,'category':'Ăn sáng'});
+    expect(b.checkIn(afternoon, shownBudget:shown),contains(money(750000)));
+    b.data['cashPlans'] = [
+      {'title':'Tiền nhà','amount':5000000,'dueDate':'2028-02-10','direction':'out','status':'planned'},
+    ];
+    expect(b.checkIn(afternoon, shownBudget:shown),contains('Tiền nhà'));
   });
   test('Giao thừa: nhắc đúng phần còn thiếu của kỳ tháng 1, không nhắc khi đã đủ', () {
     final b = Book();

@@ -332,6 +332,30 @@ try {
   assert.equal(mismatch.failures[0].answer,'final');
   assert.equal(mismatch.failures[0].streamedText,'wrong');
   assert.deepEqual(JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),broken,'--failed'])),full);
+  // Malformed suggestions count as failed attempts; silence isn't a successful clarification.
+  writeFileSync(mock,`let email;
+    globalThis.fetch=async (url,opts)=>{
+      if(url.endsWith('/auth/register')) email=JSON.parse(opts.body).email;
+      if(url.endsWith('/ai/chat')) {
+        const q=JSON.parse(opts.body).messages[0].content;
+        const proposal={message:q==='empty'?'':q==='delimiter'?'ok␞':'ok',suggestions:['budget','loan']};
+        if(q==='tone') proposal.suggestionTones={loan:'unknown'};
+        return Response.json({proposal,suggestionsGenerated:true,modelUsed:true});
+      }
+      if(url.endsWith('/account')) return Response.json({deleted:true});
+      return Response.json({token:'fake',revision:0,user:{id:'test',email}});
+    };`);
+  const badReplies=Object.fromEntries(['empty','tone','delimiter'].map(q=>[q,[{
+    q,noWrite:true,match:['ok'],dontAsk:'income',suggestionTopic:'loan'
+  }]]));
+  assert.throws(()=>execFileSync(process.execPath,['--import',mock,cli('cu-chat.mjs'),origin,'--stdin'],
+    {input:JSON.stringify(badReplies)}),e=>{
+      const summary=JSON.parse(e.stdout.toString().trim().split('\n').at(-1));
+      assert.equal(summary.failed,3);
+      assert.deepEqual(summary.scores.suggestions,{correct:0,total:3});
+      assert.deepEqual(summary.scores.avoidedRedundantQuestion,{correct:2,total:3});
+      return e.status===1;
+    });
   const scenarios = [
     ['sign','Còn: -2','Còn: 2'],
     ['value','Còn: -2','Còn: -3'],

@@ -1011,9 +1011,6 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if date < v.CreatedAt {
 				return "Ngày trả đang trước ngày bắt đầu khoản " + v.Name + ". Bạn trả ngày nào?"
 			}
-			if v.Balance == 0 && args["cardMethod"] != "rollover" {
-				return "Khoản " + v.Name + " đã hết dư gốc. Bạn muốn kiểm tra lại giao dịch nào?"
-			}
 			if v.InterestFree {
 				if interest, _ := args["interest"].(float64); interest > 0 {
 					return "Khoản " + v.Name + " đang được ghi là không lãi. Số tiền " + vnd(interest) + " là phí hay khoản lãi mới?"
@@ -1192,7 +1189,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "record_debt_payment" && call.target == "" {
 			for _, debt := range d.Debts {
 				if debt.ID == args["debtId"] {
-					rows := namedDebts(d, spendKey(debt.Name), true)
+					// A settled account can still incur interest or a service fee.
+					principal, _ := args["principal"].(float64)
+					rows := namedDebts(d, spendKey(debt.Name), principal > 0)
 					if len(rows) > 1 {
 						return aiProposal{Message: debtChoices(rows, payDebt)}, nil
 					}
@@ -1278,7 +1277,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			snapshot := currentDebts(d, today)
 			for _, debt := range snapshot.Debts {
 				if debt.ID == payment.DebtID {
-					if call.target != "" && len(namedDebts(before, spendKey(debt.Name), true)) > 1 {
+					if call.target != "" && len(namedDebts(before, spendKey(debt.Name), payment.Principal > 0)) > 1 {
 						action.Preview = append(action.Preview, debt.Name+" · Ngày bắt đầu "+debt.CreatedAt+" · Gốc ban đầu "+vnd(debt.Original))
 					}
 					if call.target == "" {

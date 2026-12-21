@@ -3492,6 +3492,15 @@ extension Panels on Home {
       return;
     }
     final rows = b.items(k);
+    final budgetLeft = <String, int>{};
+    if (k == 'budgets') {
+      final today = iso(b.today);
+      for (final row in rows) {
+        final name = row['category'] as String;
+        budgetLeft[name] = numOf(row['limit']) - total(month.where((e) =>
+            e.day.compareTo(today) <= 0 && inCategory(e.spendingCategory, name)).map((e) => e.spent));
+      }
+    }
     final (label, empty) = switch (k) {
       'debts' => (
         'Dư nợ hiện tại',
@@ -3567,7 +3576,7 @@ extension Panels on Home {
           gap(8),
           txt('Các nhóm có thể trùng nhau. Chi ròng đã trừ tiền hoàn.', 13, muted),
         ],
-        for (final x in rows) record(k, x),
+        for (final x in rows) record(k, x, budgetLeft),
       ],
       gap(),
       if (!b.demo)
@@ -3614,14 +3623,22 @@ extension Panels on Home {
       numOf(x['amount']) - total(list(x, 'receipts')
           .where((p) => includeFuture || p['date'].compareTo(iso(b.today)) <= 0)
           .map((p) => numOf(p['amount'])));
-  Widget record(String k, J x) {
+  Widget record(String k, J x, Map<String, int> budgetLeft) {
     final name = x['name'] ?? x['borrower'] ?? x['category'] ?? x['dueDate'];
     if (k == 'budgets') {
-      final spent = total(month.where((e) => e.day.compareTo(iso(b.today)) <= 0 &&
-          inCategory(e.spendingCategory, name)).map((e) => e.spent));
       final limit = numOf(x['limit']);
-      final remaining = limit - spent;
-      final color = remaining < 0 ? red : incomeColor;
+      final own = budgetLeft[name]!;
+      final spent = limit - own;
+      var remaining = own;
+      String? shared;
+      for (final entry in budgetLeft.entries) {
+        final cap = math.max(0, entry.value);
+        if (cap < remaining && inCategory(name, entry.key)) {
+          remaining = cap;
+          shared = entry.key;
+        }
+      }
+      final color = remaining <= 0 ? red : incomeColor;
       return tap(Padding(
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
         child: Column(
@@ -3654,6 +3671,8 @@ extension Panels on Home {
             ],
             row(txt('Chi ròng ${cash(spent)} / ${cash(limit)}', 13, muted),
                 Icon(LucideIcons.chevronRight, size: 18, color: muted)),
+            if (shared != null)
+              txt('Riêng nhóm còn ${cash(own)} · Giới hạn bởi $shared', 13, muted),
           ],
         ),
       ), () {

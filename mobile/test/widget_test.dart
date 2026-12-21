@@ -147,6 +147,28 @@ void main() {
     }
     expect(h.b.items('budgets').single['category'],'Ăn uống');
   });
+  testWidgets('Ngân sách con giữ trần chung sau chi và hoàn tiền ở nhóm anh em', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['budgets'] = [
+      {'category':'Ăn uống','limit':1000000},
+      {'category':'Cà phê','limit':500000},
+    ];
+    final today = iso(h.b.today);
+    h.month = [
+      Event(today, 'Bữa trưa', -1050000, true, 'transactions',
+        {'type':'expense','amount':1050000,'category':'Ăn trưa'}),
+      Event(today, 'Hoàn', 100000, true, 'transactions',
+        {'type':'income','refundOf':'lunch','amount':100000,'category':'Ăn trưa'}),
+    ];
+    h.module('budgets');
+    await t.pumpAndSettle();
+    expect(find.text('Còn ${money(50000)}'), findsNWidgets(2));
+    expect(find.text('Riêng nhóm còn ${money(500000)} · Giới hạn bởi Ăn uống'), findsOneWidget);
+  });
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
     expect(inCategory('Nhà ở', 'Nhà cửa'), isTrue);
     expect(inCategory('Thuê nhà', 'Nhà cửa > Thuê nhà'), isTrue);

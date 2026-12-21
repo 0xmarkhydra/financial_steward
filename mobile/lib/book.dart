@@ -1795,7 +1795,11 @@ class Book {
     }
   }
 
-  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit}) {
+  // Stable across launches without saving the text of a financial reminder.
+  String noticeId(String prompt) => prompt.codeUnits.fold<int>(
+      0, (hash, unit) => (hash * 31 + unit) & 0x7fffffff).toString();
+
+  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit, String? shownBudget}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     if (!skipDebts) {
@@ -1838,6 +1842,7 @@ class Book {
         }
       }
       String? warning;
+      var repeated = false;
       var priority = (0, 0);
       for (final budget in budgets) {
         final limit = numOf(budget['limit']);
@@ -1852,16 +1857,22 @@ class Book {
         final rank = remaining <= 0 ? 3 : excess > 0 ? 2 : used >= limit * .8 ? 1 : 0;
         final impact = remaining <= 0 ? -remaining : excess;
         if (rank == 0 || rank < priority.$1 || rank == priority.$1 && impact <= priority.$2) continue;
-        priority = (rank, impact);
+        final String candidate;
         if (remaining < 0) {
-          warning = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
+          candidate = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
         } else if (remaining > 0 && excess > 0) {
-          warning = '$label còn ${money(remaining)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
+          candidate = '$label còn ${money(remaining)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
         } else {
-          warning = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
+          candidate = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }
+        if (shownBudget != null && noticeId(candidate) == shownBudget) {
+          repeated = true;
+          continue;
+        }
+        priority = (rank, impact);
+        warning = candidate;
       }
-      if (warning != null) return warning;
+      if (warning != null || repeated && trial == null) return warning;
       if (now.hour < 12) return 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?';
       if (trial == null && todayItems.isNotEmpty) return null;
     }

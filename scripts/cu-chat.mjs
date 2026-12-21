@@ -378,9 +378,6 @@ async function run(id, owner, provider, login) {
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
     const {message,action,suggestions,suggestionTones} = r.proposal;
-    for (const [label,tone] of Object.entries(suggestionTones ?? {})) {
-      assert(suggestions?.includes(label) && ['positive','caution','plan','detail'].includes(tone),'Invalid suggestion tone');
-    }
     const tool = action?.name ?? null;
     const args = action?.arguments;
     const {ms,firstTextMs,toolMs,deltas} = r;
@@ -390,7 +387,7 @@ async function run(id, owner, provider, login) {
       if (r.modelUsed) modelTurns++;
       if (t.tools) grade('toolSequence',isDeepStrictEqual(r.tools,t.tools));
       if (t.askFor) grade('requiredQuestion',asks(message ?? '',t.askFor));
-      if (t.dontAsk) grade('avoidedRedundantQuestion',!asks(message ?? '',t.dontAsk));
+      if (t.dontAsk) grade('avoidedRedundantQuestion',message?.trim() && !asks(message,t.dontAsk));
       if (t.suggestionTopic) grade('suggestions',false);
       if (t.rows?.some(row=>row[2])) grade('categorizedEntries',false);
     }
@@ -410,17 +407,20 @@ async function run(id, owner, provider, login) {
       assert.equal(r.proposal.action?.arguments?.type,'expense');
     } else if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
     activeTurn.stage='response';
+    assert(message?.trim() || action, 'empty answer');
+    for (const [label,tone] of Object.entries(suggestionTones ?? {})) {
+      assert(Array.isArray(suggestions) && suggestions.includes(label) && ['positive','caution','plan','detail'].includes(tone),'Invalid suggestion tone');
+    }
     if (t.suggestionTopic) {
       assert.equal(r.suggestionsGenerated,true,'Missing AI suggestions');
       checkSuggestions(suggestions,t.suggestionTopic);
+      assert(!message?.includes('␞'),'Suggestion delimiter in visible text');
       scores.suggestions.correct++;
-      assert(!message.includes('␞'),'Suggestion delimiter in visible text');
     }
     if (noModel) assert.equal(suggestions,undefined,'Unexpected generated suggestions');
     if (t.requireModel) assert.equal(r.modelUsed,true,'expected a verified model call');
     if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
     if (isolated) assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
-    assert(message?.trim() || action, 'empty answer');
     function remember(reply) {
       if (turns.length===1) return;
       assert(r.conversationId && (!conversationId || conversationId===r.conversationId),'history missing');

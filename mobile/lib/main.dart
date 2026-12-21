@@ -200,7 +200,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         reportCards[chat.length - 1]?['type'] == 'photo_draft' ||
         composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
       final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
-      if (blocked() || prefs.getString('$key.slot') == slot ||
+      final previous = prefs.getString('$key.slot')?.split('|');
+      if (blocked() || previous?.first == slot ||
           now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
       final debts = b.debtWindow(now);
       final focus = b.debtFocus(debts, iso(now));
@@ -219,7 +220,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
       final daily = trial != null && trial > 0 ? await b.dailyCheckIn(now) : null;
       if (blocked()) return;
-      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true, trial: trial, dailyLimit: daily);
+      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true, trial: trial, dailyLimit: daily,
+          shownBudget: previous?.first == '${iso(now)}:0' && previous?.length == 2 ? previous!.last : null);
       final warning = now.hour < 18 && local?.startsWith('Theo lịch, ') != true &&
           prefs.getString('$key.week') != iso(now) ? await b.weekCheckIn(now) : null;
       if (blocked()) return;
@@ -248,7 +250,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (remind) await prefs.setString('$key.debt', stamp!);
       if (warning != null) await prefs.setString('$key.week', iso(now));
       if (notice != null) await prefs.setString('$key.savings', iso(now));
-      await prefs.setString('$key.slot', slot);
+      await prefs.setString('$key.slot', now.hour < 12 && !remind && warning == null
+          ? '$slot|${b.noticeId(prompt)}' : slot);
       await prefs.setInt('$key.last', now.millisecondsSinceEpoch);
     } finally {
       checkingIn = false;

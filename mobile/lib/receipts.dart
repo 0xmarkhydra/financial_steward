@@ -173,7 +173,10 @@ extension Receipts on Home {
       num? cursor = todayOnly && oldCursor != null ? start : oldCursor;
       // PhotoKit may index a screenshot after the first foreground scan.
       if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
-        cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
+        // A newly allowed photo keeps its original creation time. Replay one
+        // day once per foreground scan, including the transition to full access.
+        final lookback = !retry && state['limited'] == true ? 86400 : 60;
+        cursor = math.max(state['enabledAt'] as num, oldCursor - lookback);
       }
       // Build 34 reports only a count. Replay at most the last day on reopen;
       // newer PhotoKit bridges retry the exact asset IDs instead.
@@ -204,6 +207,9 @@ extension Receipts on Home {
         final queue = [...pendingPhotos],
             seen = List<String>.from(state['seen'] ?? []);
         final texts = batch['texts'] as List;
+        final reviewed = Set<String>.from(state['reviewedAssets'] ?? []);
+        final limited = batch['limited'] == true || state['limited'] == true &&
+            (todayOnly || retry || recovering || batch['more'] == true);
         final failed = List<String>.from(batch['unavailable'] ?? []);
         if (recovering) {
           backlog.removeAll(ids);
@@ -236,9 +242,11 @@ extension Receipts on Home {
             asset: image['asset'],
           );
           if (draft == null) {
+            if (image['asset'] case final String asset when text.trim().isNotEmpty) reviewed.add(asset);
             unmatched++;
             continue;
           }
+          reviewed.remove(image['asset']);
           if (recordedAssets.contains(image['asset']) || seen.contains(draft['key']) ||
               queue.any(
                 (e) =>
@@ -300,7 +308,8 @@ extension Receipts on Home {
           if (!todayOnly) 'retryFrom': batch['more'] == true && !recovering
               ? retryFrom ?? previousRetry : retryFrom,
           'enabledAt': state['enabledAt'] ?? oldCursor,
-          'limited': batch['limited'] == true,
+          'limited': limited,
+          if (!b.androidPhotos) 'reviewedAssets': reviewed.skip(math.max(0, reviewed.length - 500)).toList(),
           if (todayOnly || scanned > 0 && (!retry || scanned > duplicate))
             'report': [
               'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
@@ -710,8 +719,14 @@ extension Receipts on Home {
       for (final e in savedPhotos) e['asset'],
     };
     final cutoff = receipts['cursor'] == null ? null : receipts['retryFrom'] ?? receipts['cursor'];
+    // A cursor only proves that visible assets were queried, not that this
+    // asset was accessible. Do not preselect newly granted or unscanned photos.
+    final enabledAt = receipts['enabledAt'] as num?;
+    final reviewed = Set<String>.from(receipts['reviewedAssets'] ?? []);
     final rows = items.where((e) => !protected.contains(e['id']) &&
-        (cutoff == null || e['date'] is num && e['date'] > 0 && e['date'] <= cutoff)).toList();
+        (cutoff == null || e['date'] is num && e['date'] > 0 && e['date'] <= cutoff) &&
+        (b.androidPhotos || enabledAt == null || e['date'] is num && e['date'] <= enabledAt ||
+            reviewed.contains(e['id']))).toList();
     final selected = rows.map((e) => e['id'] as String).toSet();
     await sheet('Dọn ảnh', [
       txt(

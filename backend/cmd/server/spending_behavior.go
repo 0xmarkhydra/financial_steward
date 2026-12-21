@@ -1686,7 +1686,7 @@ func spendingPatterns(d finance.Data, now time.Time) []spendingPattern {
 	day := func(n int) string { return now.AddDate(0, 0, -n).Format("2006-01-02") }
 	today, start, recent, prior := day(0), day(89), day(29), day(59)
 	byCategory := map[string]spendingPattern{}
-	items := d.CashTransactions()
+	items := d.SpendingTransactions()
 	refunds := refundsThrough(items, today)
 	labels := coachLabels(items, start, today)
 	for _, row := range items {
@@ -1889,12 +1889,13 @@ const planDeficit = "Thiếu theo kế hoạch"
 
 func compareMonthlyPlans(old, next *financeCard) string {
 	short := func(c *financeCard) float64 {
+		var total float64
 		for _, row := range c.Rows {
-			if row.Label == planDeficit {
-				return row.Amount
+			if row.Label == planDeficit || row.Label == "Vượt trần linh hoạt" {
+				total += row.Amount
 			}
 		}
-		return 0
+		return total
 	}
 	before, after := short(old), short(next)
 	switch {
@@ -2042,22 +2043,28 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	} else if remaining < limit {
 		c.Rows = append(c.Rows, cardRow{"Còn theo kế hoạch", remaining, "Từ hôm nay đến cuối tháng"})
 	}
-	if net < 0 {
-		c.Rows = append(c.Rows, cardRow{planDeficit, -net, ""})
+	// Reducing a future contribution cannot undo purchases already made.
+	if shortfall := used + excess - net; shortfall > 0 {
+		if net < 0 {
+			c.Rows = append(c.Rows, cardRow{planDeficit, -net, ""})
+			if remaining < 0 {
+				c.Detail += " Tính cả phần vượt trần linh hoạt, tháng này thiếu " + vnd(shortfall) + "."
+			}
+		}
 		c.Status = planDeficit
 		// A percentage reserve rises with income; only the unreserved part covers costs.
 		if pct, ok := answers["reservePercent"]; ok && pct == 100 {
 			c.Detail += " Để riêng 100% thu nhập thì không còn tiền cho các khoản bắt buộc. Hãy thử tỷ lệ thấp hơn."
 		} else {
-			required := p.MonthlyIncome - net
+			required := p.MonthlyIncome + shortfall
 			if pct > 0 {
 				required = math.Ceil((required - reserve) * 100 / (100 - pct))
 			}
 			c.Detail += " Để cân bằng mà vẫn giữ mức dự phòng đã chọn, cần thực nhận ít nhất " + vnd(required) + "/tháng."
 		}
 		if room.GoalPlan > 0 {
-			c.Detail += " Nếu giảm phần góp mục tiêu tháng này " + vnd(min(-net, room.GoalPlan)) + ", "
-			if gap := -net - room.GoalPlan; gap > 0 {
+			c.Detail += " Nếu giảm phần góp mục tiêu tháng này " + vnd(min(shortfall, room.GoalPlan)) + ", "
+			if gap := shortfall - room.GoalPlan; gap > 0 {
 				c.Detail += "vẫn thiếu " + vnd(gap) + " sau khi giữ dự phòng. Ưu tiên sinh hoạt và hạn trả."
 			} else {
 				c.Detail += "kế hoạch tháng sẽ cân bằng. Cần xem lại hạn mục tiêu."

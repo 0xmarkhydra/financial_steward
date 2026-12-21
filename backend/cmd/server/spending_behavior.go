@@ -253,7 +253,7 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		return aiProposal{Message: "Hạn mức đã thay đổi. Bạn muốn xem nhóm nào?"}
 	}
 	b := rows[0]
-	card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Cân đối " + b.Category, Status: "Từ hôm nay đến cuối tháng", Rows: []cardRow{
+	card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Category: b.Category, Title: "Cân đối " + b.Category, Status: "Từ hôm nay đến cuối tháng", Rows: []cardRow{
 		{"Còn theo hạn mức chung", b.Shared, "Đã xét cả nhóm cha"},
 		{"Trần mỗi ngày", b.Daily, fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay", r["daysLeft"])},
 	}}
@@ -271,15 +271,20 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 	case room.Cash == nil:
 		card.Detail = "Hạn mức không phải số dư. " + askCash
 	case b.Purchase == nil:
-		card.Detail = "Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú tính mức chi linh hoạt?"
+		card.Detail = dailyIncomePrompt
 	default:
 		daily := min(b.Daily, *r["dailyLimitAfterDatedGoals"].(*float64))
 		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 			daily = min(daily, *full)
 			card.Detail = "Đã tính phương án trả hết sao kê tháng này. "
 		}
-		card.Rows = append(card.Rows, cardRow{"Chi linh hoạt tối đa mỗi ngày", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
-		card.Detail += "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
+		if daily > 0 && d.Preferences.Essentials <= 0 {
+			card.Rows = append(card.Rows, cardRow{"Tạm tính mỗi ngày", daily, "Chưa trừ sinh hoạt còn lại"})
+			card.Detail += "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
+		} else {
+			card.Rows = append(card.Rows, cardRow{"Chi linh hoạt tối đa mỗi ngày", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
+			card.Detail += "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
+		}
 	}
 	return reportReply(card)
 }

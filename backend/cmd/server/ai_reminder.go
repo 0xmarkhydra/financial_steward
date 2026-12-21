@@ -1387,7 +1387,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if dailyLiving > 0 {
 				scenario.Preferences.Essentials = dailyLiving
 			}
-			proposal = dailyReply(scenario, sentAt)
+			if prior := latest.Report; (dailyIncome > 0 || dailyLiving > 0) && prior != nil && prior.Type == "spendable" && prior.Category != "" {
+				proposal = budgetPaceReply(scenario, budgetKey(prior.Category), sentAt)
+			} else {
+				proposal = dailyReply(scenario, sentAt)
+			}
 			if dailyIncome > 0 || dailyLiving > 0 {
 				proposal.Message = "Chỉ tính thử, chưa đổi thiết lập.\n\n" + proposal.Message
 			}

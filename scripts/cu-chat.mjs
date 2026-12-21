@@ -402,6 +402,7 @@ async function run(id, owner, provider, login) {
     if (t.dailyRoom != null) {
       const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
       const cap = Math.floor(Math.max(0,t.dailyRoom)/days);
+      if (t.dailyRow) assert.equal(r.report?.rows?.find(row=>row.label===t.dailyRow)?.amount,cap,t.dailyRow);
       const amount = cap.toLocaleString('vi-VN').replaceAll('.', '[., ]?');
       assert.match(message,new RegExp('(?<!\\d)'+amount+'\\s*(?:₫|đ|VND)','iu'));
     }

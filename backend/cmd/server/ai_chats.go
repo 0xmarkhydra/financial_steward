@@ -31,6 +31,7 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 type chatReceipt struct {
+	Report      *financeCard `json:"report,omitempty"`
 	Card        *financeCard `json:"card"`
 	DeletionKey string       `json:"deletionKey"`
 }

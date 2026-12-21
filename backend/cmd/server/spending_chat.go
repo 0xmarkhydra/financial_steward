@@ -19,12 +19,35 @@ type spendCommand struct {
 }
 
 const morningPrompt = "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?"
+const morningSafeTitle = "Có thể chi linh hoạt thêm hôm nay"
 const morningTitle = "Còn lại theo mức dự tính hôm nay"
+
+func compareMorningTarget(d finance.Data, now time.Time, card *financeCard) string {
+	if *card.Amount > 0 {
+		analysis := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
+		if daily := analysis["recommendedDailyLimit"].(*float64); daily != nil {
+			// The ledger already includes today's purchases; only the user's target needs net spend deducted.
+			allowed := min(*daily, *card.Amount)
+			card.Rows = append(card.Rows, cardRow{"Còn theo mức tự chọn", *card.Amount, "Chưa xét kế hoạch tháng"})
+			card.Title, card.Amount = morningSafeTitle, &allowed
+			card.Detail = "Chỉ tính thử, không thay đổi nhắc chi tiêu. "
+			if allowed == 0 {
+				card.Detail += "Dù chưa chạm mức bạn chọn, nên hoãn khoản chưa cần thiết."
+			} else {
+				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Vẫn cần xét hạn mức từng danh mục."
+			}
+			if card.Rows[1].Amount < 0 {
+				card.Detail += " Tiền hoàn vượt chi không làm tăng mức bạn chọn."
+			}
+		}
+	}
+	return reportReply(*card).Message
+}
 
 func morningTarget(checkIn, text string, prior *financeCard, now time.Time) (float64, bool) {
 	q := normalizedQuestion(text)
 	if checkIn != morningPrompt {
-		if checkIn != "" || prior == nil || prior.Type != "spendable" || prior.Title != morningTitle || prior.Date != now.In(spendZone).Format(time.DateOnly) {
+		if checkIn != "" || prior == nil || prior.Type != "spendable" || (prior.Title != morningTitle && prior.Title != morningSafeTitle) || prior.Date != now.In(spendZone).Format(time.DateOnly) {
 			return 0, false
 		}
 		switch q {
@@ -399,6 +422,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		card := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: end, Amount: &remaining, Title: morningTitle, Status: status,
 			Rows:   []cardRow{{"Mức bạn chọn", float64(c.amount), ""}, {"Chi ròng hôm nay", float64(sum), ""}},
 			Detail: "Chỉ tính thử theo mức bạn chọn, chưa kiểm tra số dư hoặc thay đổi nhắc chi tiêu."}
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1", owner).Scan(&card.Revision); err != nil {
+			return "", nil, err
+		}
 		if sum < 0 {
 			card.Detail += " Tiền hoàn vượt chi không làm tăng mức bạn chọn."
 		}

@@ -210,7 +210,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!remind && now.hour >= 12 && aiGeneration == generation) {
         for (final card in reportCards.values.toList().reversed) {
           if (card['date'] != iso(now) || card['type'] != 'spendable' ||
-              card['title'] != 'Còn lại theo mức dự tính hôm nay') continue;
+              !const {'Còn lại theo mức dự tính hôm nay', 'Có thể chi linh hoạt thêm hôm nay'}.contains(card['title'])) continue;
           if (card['rows'] case [{'label': 'Mức bạn chọn', 'amount': final int amount}, ...]) {
             trial = amount;
             break;

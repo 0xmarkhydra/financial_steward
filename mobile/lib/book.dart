@@ -1862,7 +1862,7 @@ class Book {
     if (trial == null) return '$summary Còn khoản nào chưa vào sổ không?';
     final left = trial - (spent > 0 ? spent : 0);
     final status = left < 0 ? 'đã vượt ${money(-left)}'
-        : left == 0 ? 'đã chạm mức này' : 'còn ${money(left)}';
+        : left == 0 ? 'đã chạm mức này' : 'còn ${money(left)} theo mức tự chọn, chưa xét ngân sách tháng';
     return '$summary So với mức tính thử ${money(trial)} hôm nay, bạn $status. Còn khoản nào chưa vào sổ không?';
   }
 

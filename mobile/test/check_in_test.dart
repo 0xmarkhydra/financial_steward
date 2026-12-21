@@ -79,7 +79,7 @@ void main() {
       for (final target in [200000, 150000]) {
         h.linkReport({'report': {
           'version':1,'date':iso(now),'currency':'VND','type':'spendable',
-          'title':'Còn lại theo mức dự tính hôm nay',
+          'title':target == 200000 ? 'Còn lại theo mức dự tính hôm nay' : 'Có thể chi linh hoạt thêm hôm nay',
           'rows':[{'label':'Mức bạn chọn','amount':target}],
         }});
         h.chat.add('Kết quả');

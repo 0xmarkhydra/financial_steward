@@ -1639,6 +1639,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						break
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
+					if err == nil && report != nil && cmd.op == "trial" && report.Revision == revision {
+						proposal.Message = compareMorningTarget(d, sentAt, report)
+					}
 					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query") && cmd.period == "day" && cmd.key == "" {
 						report.Revision = revision
 						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message, dueOffset)

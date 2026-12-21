@@ -398,3 +398,19 @@ func TestTodaySeparatesPendingDebt(t *testing.T) {
 		t.Fatal("paid debt still pending")
 	}
 }
+
+func TestMorningTargetUsesSmallerLimit(t *testing.T) {
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Essentials = 1e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 16e5}
+	d.Transactions = []finance.Transaction{{Type: "expense", Date: "2026-12-30", Amount: 2e5, Category: "Cafe"}}
+	for remaining, want := range map[float64]float64{3e5: 2e5, 1e5: 1e5} {
+		card := financeCard{Title: morningTitle, Amount: &remaining, Rows: []cardRow{{"Mức bạn chọn", remaining + 2e5, ""}, {"Chi ròng hôm nay", 2e5, ""}}}
+		compareMorningTarget(d, now, &card)
+		if card.Title != morningSafeTitle || *card.Amount != want {
+			t.Fatal(card)
+		}
+	}
+}

@@ -1,4 +1,8 @@
 {
+  "morningPlanReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":2000000,"essentials":1800000},"transactions":[{"id":"tea","date":"{today}","type":"expense","amount":200000,"category":"Trà sữa"}]},"checkIn":"Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?","q":"500k","noWrite":true,"tools":["query_spending"],"report":{"type":"spendable","amount":0,"rows":{"Mức bạn chọn":500000,"Chi ròng hôm nay":200000,"Còn theo mức tự chọn":300000}},"match":["nên hoãn"],"reopen":true},
+    {"q":"Đổi thành 600k","noWrite":true,"tools":["query_spending"],"report":{"type":"spendable","amount":0,"rows":{"Còn theo mức tự chọn":400000}},"match":["nên hoãn"],"reopen":true}
+  ],
   "purchaseLivingReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":2000000},"budgets":[{"category":"Ăn uống","limit":500000}]},"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":200000,"trialIncome":0,"needsEssentials":true,"roomAfterPurchase":300000},"analysis":{"configuredIncome":true,"configuredEssentials":false,"recommendedDailyLimit":null}},
     {"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":200000,"trialIncome":0,"trialEssentials":0,"needsEssentials":false,"roomAfterPurchase":300000},"analysis":{"configuredIncome":true,"configuredEssentials":true}},

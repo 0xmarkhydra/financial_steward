@@ -122,6 +122,30 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 	return answers
 }
 
+// Replay three incomes in order, not as an average. Bills and the current
+// goal contribution are known only for the first month of this illustration.
+type incomeReplay struct {
+	Opening float64 `json:"minimumOpening"`
+	EndNet  float64 `json:"netWithoutOpening"`
+	Peak    int     `json:"peakShortfallMonth,omitempty"`
+}
+
+func replayIncome(months map[string]float64, first time.Time, monthly, once, percent float64) incomeReplay {
+	var result incomeReplay
+	for i := 1; i <= 3; i++ {
+		income := months[first.AddDate(0, i-4, 0).Format("2006-01")]
+		result.EndNet += income - monthly - math.Ceil(income*percent/100)
+		if i == 1 {
+			result.EndNet -= once
+		}
+		if -result.EndNet > result.Opening {
+			result.Opening = -result.EndNet
+			result.Peak = i
+		}
+	}
+	return result
+}
+
 func irregularReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
 	now = now.In(spendZone)
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
@@ -143,6 +167,7 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 				continue
 			}
 			total, detail = n, "Theo câu trả lời, chỉ dùng để tính thử"
+			months[m.Format("2006-01")] = n
 		}
 		low = min(low, total)
 		c.Rows = append(c.Rows, cardRow{label, total, detail})
@@ -190,6 +215,18 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 				}
 			}
 			net -= extra
+		}
+		if net < 0 {
+			replay := replayIncome(months, first, essentials+r["monthlyBaseExcludingEssentials"].(float64)+answers["extraAmount"], bills+room.GoalPlan, pct)
+			if replay.Opening > 0 {
+				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, không cộng với mức thiếu bên dưới", replay.Peak)})
+			} else {
+				advice += " Nếu các tháng thu cao đến trước, giữ lại phần dư để bù tháng thấp."
+			}
+			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Chỉ tính hóa đơn và góp mục tiêu hiện tại một lần ở tháng đầu."
+			if replay.EndNet < 0 {
+				advice += " Sau 3 tháng, tổng chi theo kế hoạch vượt thu " + vnd(-replay.EndNet) + ". Cần giảm chi hoặc tăng thu để không phải rút quỹ liên tục."
+			}
 		}
 		if net < 0 {
 			c.Rows = append(c.Rows, cardRow{"Thiếu theo kế hoạch", -net, ""})
@@ -922,12 +959,15 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			bills += p.Amount
 		}
 	}
+	var replay *incomeReplay
 	var lowNet, lowAfter *float64
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
 		net := *lowIncome - essentials - base
 		lowNet = &net
 		after := net - bills - room.GoalPlan
 		lowAfter = &after
+		scenario := replayIncome(incomeByMonth, first, essentials+base, bills+room.GoalPlan, 0)
+		replay = &scenario
 	}
 	var noIncome map[string]any
 	if room.Forecast != nil && essentials > 0 {
@@ -1110,6 +1150,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":                compareMonthSpend(d, now),
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
+		"incomeReplay":          replay,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,

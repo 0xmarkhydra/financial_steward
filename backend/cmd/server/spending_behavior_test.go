@@ -980,6 +980,18 @@ func TestEarlyCardUnknown(t *testing.T) {
 	}
 }
 
+func TestReplayIncomeTiming(t *testing.T) {
+	first := time.Date(2027, 1, 1, 0, 0, 0, 0, spendZone)
+	months := map[string]float64{"2026-10": 0, "2026-11": 2e6, "2026-12": 18e6}
+	if r := replayIncome(months, first, 4e6, 1e6, 10); r != (incomeReplay{Opening: 7.2e6, EndNet: 5e6, Peak: 2}) {
+		t.Fatal(r)
+	}
+	months["2026-10"], months["2026-12"] = 18e6, 0
+	if r := replayIncome(months, first, 4e6, 1e6, 10); r != (incomeReplay{EndNet: 5e6}) {
+		t.Fatal(r)
+	}
+}
+
 func TestTrialSavingShortfall(t *testing.T) {
 	d := finance.Empty()
 	d.Preferences.Essentials = 3e6

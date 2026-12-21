@@ -44,6 +44,37 @@ func TestDailyPriorRecurringInstallment(t *testing.T) {
 	}
 }
 
+func TestDailyMultipleArrears(t *testing.T) {
+	now := time.Date(2027, 3, 2, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2027-03-02", Amount: 15e6}
+	d.Preferences.MonthlyIncome, d.Preferences.Essentials = 20e6, 3e6
+	d.Debts = []finance.Debt{
+		{ID: "a", Name: "An", CreatedAt: "2027-01-01", DueDay: 31, Balance: 5e6, Minimum: 2e6, FixedPlan: &finance.FixedPlan{Months: 3, FirstDueDate: "2027-01-31", LastPayment: 1e6}},
+		{ID: "b", Name: "Bình", CreatedAt: "2027-02-01", DueDay: 15, Balance: 2e6, Installments: []finance.Installment{
+			{Date: "2027-02-15", Principal: 1e6, Interest: 2e5}, {Date: "2027-03-15", Principal: 1e6},
+		}},
+	}
+	d.Payments = []finance.Payment{{Date: "2027-02-15", DebtID: "b", Interest: 2e5}}
+	turns := []aiMessage{{"user", "Mỗi ngày nên chi bao nhiêu?"}}
+	p := dailyReply(d, now)
+	for _, q := range []string{installmentQuestion("An", "01/2027", 2e6), installmentQuestion("An", "02/2027", 2e6), installmentQuestion("Bình", "15/02/2027", 1e6)} {
+		if p.Message != q {
+			t.Fatal(p.Message)
+		}
+		turns = append(turns, aiMessage{"assistant", q}, aiMessage{"user", "Chưa trả"})
+		p = dailyWithArrears(d, now, dailyArrearsThread(turns)...)
+	}
+	// 15m - 3m essentials - 5m arrears - 2m current dues, divided by 30 days.
+	if p.report == nil || *p.report.Amount != 166666 || len(p.report.Rows) != 3 || d.Debts[0].FixedPlan.Months != 3 || len(d.Debts[1].Installments) != 2 {
+		t.Fatal(p)
+	}
+	d.Payments[0].Principal = 1e6
+	if dailyWithArrears(d, now, dailyArrearsThread(turns)...).report != nil {
+		t.Fatal("stale payment history")
+	}
+}
+
 func TestDueCheckIn(t *testing.T) {
 	t.Run("prior year paid late", func(t *testing.T) {
 		now := time.Date(2027, 1, 7, 8, 0, 0, 0, spendZone)

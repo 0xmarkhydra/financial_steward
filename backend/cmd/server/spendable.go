@@ -2,6 +2,7 @@ package main
 
 import (
 	"financialsteward/backend/internal/finance"
+	"iter"
 	"math"
 	"regexp"
 	"slices"
@@ -83,51 +84,59 @@ func checkPaymentMarkers(rows []mcpDeadline) string {
 // Don't roll an unmatched prior installment into this month's payment:
 // the lender may have already rescheduled it or applied an early payment.
 func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (string, float64) {
-	month := now.Format("2006-01")
-	for _, row := range v.Installments {
-		if row.Date >= month+"-01" {
-			break
-		}
-		if left := finance.InstallmentRemaining(v, row, payments); left > 0 {
-			return row.Date[8:] + "/" + row.Date[5:7] + "/" + row.Date[:4], left
-		}
-	}
-	if v.FixedPlan == nil && (len(v.Installments) > 0 || v.Kind == "card" || v.RepaymentType != "installment" || v.Minimum <= 0 || v.DueDay <= 0) {
-		return "", 0
-	}
-	prior := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location())
-	period := prior.Format("2006-01")
-	var principal float64
-	paid := map[string]float64{}
-	for _, p := range payments {
-		if p.DebtID != v.ID {
-			continue
-		}
-		key := p.Period
-		if key == "" && len(p.Date) >= 7 {
-			key = p.Date[:7]
-		}
-		paid[key] += p.Principal + p.Interest + p.Fee
-		if key == period {
-			principal += p.Principal
-		}
-	}
-	if v.FixedPlan == nil {
-		// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
-		date := finance.DueInMonth(prior, v.DueDay)
-		if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
-			return date[8:] + "/" + date[5:7] + "/" + date[:4], left
-		}
-		return "", 0
-	}
-	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	for i := v.FixedMonth(now); i > 0; i-- {
-		t := first.AddDate(0, -i, 0)
-		if left := v.MonthlyDue(t, 0) - paid[t.Format("2006-01")]; left > 0 {
-			return t.Format("01/2006"), left
-		}
+	for period, left := range priorShortfalls(v, payments, now) {
+		return period, left
 	}
 	return "", 0
+}
+
+func priorShortfalls(v finance.Debt, payments []finance.Payment, now time.Time) iter.Seq2[string, float64] {
+	return func(yield func(string, float64) bool) {
+		month := now.Format("2006-01")
+		for _, row := range v.Installments {
+			if row.Date >= month+"-01" {
+				break
+			}
+			if left := finance.InstallmentRemaining(v, row, payments); left > 0 && !yield(row.Date[8:]+"/"+row.Date[5:7]+"/"+row.Date[:4], left) {
+				return
+			}
+		}
+		if v.FixedPlan == nil && (len(v.Installments) > 0 || v.Kind == "card" || v.RepaymentType != "installment" || v.Minimum <= 0 || v.DueDay <= 0) {
+			return
+		}
+		prior := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location())
+		period := prior.Format("2006-01")
+		var principal float64
+		paid := map[string]float64{}
+		for _, p := range payments {
+			if p.DebtID != v.ID {
+				continue
+			}
+			key := p.Period
+			if key == "" && len(p.Date) >= 7 {
+				key = p.Date[:7]
+			}
+			paid[key] += p.Principal + p.Interest + p.Fee
+			if key == period {
+				principal += p.Principal
+			}
+		}
+		if v.FixedPlan == nil {
+			// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
+			date := finance.DueInMonth(prior, v.DueDay)
+			if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
+				yield(date[8:]+"/"+date[5:7]+"/"+date[:4], left)
+			}
+			return
+		}
+		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		for i := v.FixedMonth(now); i > 0; i-- {
+			t := first.AddDate(0, -i, 0)
+			if left := v.MonthlyDue(t, 0) - paid[t.Format("2006-01")]; left > 0 && !yield(t.Format("01/2006"), left) {
+				return
+			}
+		}
+	}
 }
 
 const installmentReminder = "Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?"
@@ -212,30 +221,82 @@ func installmentQuestion(name, period string, left float64) string {
 	return "Kỳ " + period + " của " + name + " còn " + vnd(left) + " chưa ghi nhận theo lịch. " + installmentPrompt
 }
 
-// Trial only: protect the prior installment in both the cash and income ceilings.
-func dailyWithArrears(d finance.Data, now time.Time, previous string) aiProposal {
-	snapshot := currentDebts(d, now.Format(time.DateOnly))
-	for i, v := range snapshot.Debts {
-		if v.Balance <= 0 || v.FixedPlan != nil || len(v.Installments) != 0 {
-			continue
+// Replay only contiguous unpaid answers to a daily-limit question.
+func dailyArrearsThread(messages []aiMessage) []string {
+	var prompts []string
+	for i := len(messages) - 2; i > 0 && messages[i].Role == "assistant" && strings.HasSuffix(messages[i].Content, installmentPrompt); i -= 2 {
+		prompts = append(prompts, messages[i].Content)
+		switch q := normalizedQuestion(messages[i-1].Content); {
+		case dailyQuestion.MatchString(q):
+			slices.Reverse(prompts)
+			return prompts
+		case q != "chưa trả" && q != "chưa":
+			return nil
 		}
-		period, left := priorShortfall(v, snapshot.Payments, now)
-		if left <= 0 || previous != installmentQuestion(v.Name, period, left) || len(namedDebts(snapshot, spendKey(v.Name), true)) != 1 {
-			continue
-		}
-		// Keep the current month's minimum; the previous cycle is covered by the trial reserve.
-		snapshot.Debts = slices.Clone(snapshot.Debts)
-		snapshot.Debts[i].RepaymentType = ""
-		snapshot.Preferences.Reserve += left
-		reply := dailyReply(snapshot, now)
-		if c := reply.report; c != nil && !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
-			c.Rows = append([]cardRow{{"Dành trả " + v.Name, left, "Kỳ " + period + " · đã trừ khi tính mức chi"}}, c.Rows...)
-			c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + installmentReminder
-			return reportReply(*c)
-		}
-		break
 	}
-	return aiProposal{Message: installmentFollowUp(d, now, previous, "unpaid", "")}
+	return nil
+}
+
+// Trial only. Recheck every answer against today's ledger, then project only
+// the current and future schedule, reserving the confirmed arrears once.
+func dailyWithArrears(d finance.Data, now time.Time, prompts ...string) aiProposal {
+	snapshot := currentDebts(d, now.Format(time.DateOnly))
+	snapshot.Debts = slices.Clone(snapshot.Debts)
+	var rows []cardRow
+	changed := aiProposal{Message: "Lịch trả đã thay đổi. Bạn hỏi lại mức chi hôm nay để Cú tính theo sổ mới nhé."}
+	for i, v := range snapshot.Debts {
+		if v.Balance <= 0 || expiredPlan(v, now) {
+			continue
+		}
+		confirmed := false
+		for period, left := range priorShortfalls(v, snapshot.Payments, now) {
+			prompt := installmentQuestion(v.Name, period, left)
+			if len(prompts) == 0 {
+				return aiProposal{Message: prompt}
+			}
+			if prompts[0] != prompt {
+				return changed
+			}
+			if len(namedDebts(snapshot, spendKey(v.Name), true)) != 1 {
+				return aiProposal{Message: "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."}
+			}
+			prompts = prompts[1:]
+			snapshot.Preferences.Reserve += left
+			rows = append(rows, cardRow{"Dành trả " + v.Name, left, "Kỳ " + period + " · đã trừ khi tính mức chi"})
+			confirmed = true
+		}
+		if !confirmed {
+			continue
+		}
+		switch {
+		case v.FixedPlan != nil:
+			plan := *v.FixedPlan
+			plan.Months -= v.FixedMonth(now)
+			plan.FirstDueDate = finance.DueInMonth(now, v.DueDay)
+			snapshot.Debts[i].FixedPlan = &plan
+		case len(v.Installments) > 0:
+			for len(v.Installments) > 0 && v.Installments[0].Date < now.Format("2006-01")+"-01" {
+				v.Installments = v.Installments[1:]
+			}
+			snapshot.Debts[i].Installments = v.Installments
+		default:
+			snapshot.Debts[i].RepaymentType = ""
+		}
+	}
+	if len(prompts) > 0 || len(rows) == 0 {
+		return changed
+	}
+	reply := dailyReply(snapshot, now)
+	reminder := installmentReminder
+	if len(rows) > 1 {
+		reminder = "Bạn muốn Cú nhắc khoản nào, vào ngày nào và lúc mấy giờ?"
+	}
+	if c := reply.report; c != nil && !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
+		c.Rows = append(rows, c.Rows...)
+		c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + reminder
+		return reportReply(*c)
+	}
+	return aiProposal{Message: "Các kỳ chưa trả còn " + vnd(snapshot.Preferences.Reserve-d.Preferences.Reserve) + " theo lịch. Cú chưa ghi thanh toán. " + reminder}
 }
 
 var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:(?:vẫn )?chưa(?: trả| thanh toán)?|không|ko|rồi|có|(?:đã |vừa |mới )?(?:trả|thanh toán)(?: được)?(?: hết| đủ| một phần| 1 phần)?(?: rồi)?|một phần|1 phần|không nhớ|ko nhớ|không rõ)$`)
@@ -248,8 +309,15 @@ func installmentFollowUp(d finance.Data, now time.Time, previous, answer, follow
 		if v.Balance <= 0 || expiredPlan(v, now) {
 			continue
 		}
-		period, left := priorShortfall(v, snapshot.Payments, now)
-		if left <= 0 || !strings.HasSuffix(previous, installmentQuestion(v.Name, period, left)) {
+		var period string
+		var left float64
+		for key, amount := range priorShortfalls(v, snapshot.Payments, now) {
+			if strings.HasSuffix(previous, installmentQuestion(v.Name, key, amount)) {
+				period, left = key, amount
+				break
+			}
+		}
+		if left <= 0 {
 			continue
 		}
 		if len(namedDebts(snapshot, spendKey(v.Name), true)) > 1 {

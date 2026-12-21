@@ -976,9 +976,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	feeContext := extended && cardFeeContext(input.Messages)
 	paymentCheck := extended && (duePrompt || strings.HasSuffix(previous, installmentPrompt))
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
-	resumeDaily := paymentCheck && !duePrompt && standalone && input.Photo == nil &&
-		dailyQuestion.MatchString(normalizedQuestion(input.Messages[len(input.Messages)-3].Content))
-	if resumeDaily && shortReply && (question == "chưa trả" || question == "chưa") {
+	var arrears []string
+	if paymentCheck && !duePrompt && standalone && input.Photo == nil {
+		arrears = dailyArrearsThread(input.Messages)
+	}
+	if len(arrears) > 0 && shortReply && (question == "chưa trả" || question == "chưa") {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: `{"paymentStatus":"unpaid"}`}
 	} else if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
@@ -1304,8 +1306,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				}
 				if duePrompt {
 					proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), dueQuestion, status, amount, follow)}
-				} else if resumeDaily && status == "unpaid" {
-					proposal = dailyWithArrears(d, sentAt.In(spendZone), previous)
+				} else if len(arrears) > 0 && status == "unpaid" {
+					proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears...)
 					report = proposal.report
 				} else {
 					proposal = aiProposal{Message: installmentFollowUp(d, sentAt.In(spendZone), previous, status, follow)}

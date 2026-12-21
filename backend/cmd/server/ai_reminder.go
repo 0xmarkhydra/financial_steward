@@ -1406,6 +1406,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						break
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
+					if err == nil && cmd.op == "items" && report != nil {
+						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message)
+					}
 				case "query_balance":
 					date := sentAt.In(spendZone).Format(time.DateOnly)
 					current := finance.CurrentCash(d, date)
@@ -2151,7 +2154,7 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		req.Header.Set("Content-Type", "application/json")
 		res, err = client.Do(req)
 		// Fail over only before any output or tool call was consumed.
-		if endpoint == astraEndpoint && (err != nil || res.StatusCode == 429 || res.StatusCode >= 500) {
+		if endpoint == astraEndpoint && (err != nil || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == 429 || res.StatusCode >= 500) {
 			if err == nil {
 				res.Body.Close()
 			}

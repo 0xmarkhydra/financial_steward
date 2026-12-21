@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"financialsteward/backend/internal/finance"
 	"fmt"
 	"regexp"
 	"slices"
@@ -496,4 +497,24 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		}
 	}
 	return message, card, nil
+}
+
+func includeDueToday(d finance.Data, now time.Time, card *financeCard, msg string) string {
+	local := now.In(spendZone)
+	today := local.Format(time.DateOnly)
+	var due []string
+	for _, row := range paymentSchedule(d, local, true) {
+		if row.Date == today && outflowLabels[row.Kind] != "" && row.Amount > 0 {
+			due = append(due, row.Name+" · "+vnd(row.Amount))
+		}
+	}
+	if len(due) == 0 {
+		return msg
+	}
+	note := "Cần trả hôm nay (chưa tính vào chi):\n" + strings.Join(due[:min(5, len(due))], "\n")
+	if len(due) > 5 {
+		note += fmt.Sprintf("\nCòn %d khoản khác.", len(due)-5)
+	}
+	card.Detail = strings.TrimSpace(card.Detail + "\n\n" + note)
+	return msg + "\n\n" + note
 }

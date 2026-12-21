@@ -356,3 +356,19 @@ func TestMorningTargetContext(t *testing.T) {
 		t.Fatal("other check-in")
 	}
 }
+
+func TestTodaySeparatesPendingDebt(t *testing.T) {
+	now := time.Date(2026, 12, 21, 16, 37, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "fe", Name: "FE Credit", Kind: "bank", Original: 10e6, Balance: 10e6, Minimum: 1900000, DueDay: 21, CreatedAt: "2026-01-01"}}
+	paid := float64(670000)
+	card := financeCard{Amount: &paid, Detail: "Phí đáo thẻ"}
+	msg := includeDueToday(d, now, &card, "Đã chi 670.000")
+	if !strings.Contains(msg, "FE Credit · 1.900.000") || !strings.Contains(card.Detail, "chưa tính vào chi") || paid != 670000 {
+		t.Fatal(msg)
+	}
+	d.Payments = []finance.Payment{{DebtID: "fe", Date: "2026-12-21", Principal: 1900000}}
+	if includeDueToday(d, now, &financeCard{}, "ok") != "ok" {
+		t.Fatal("paid debt still pending")
+	}
+}

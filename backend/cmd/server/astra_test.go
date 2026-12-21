@@ -15,7 +15,7 @@ import (
 )
 
 func TestAstraFallback(t *testing.T) {
-	for _, status := range []int{429, 502, 200, 400} {
+	for _, status := range []int{402, 429, 502, 200, 400} {
 		count := 0
 		a := server{aiEndpoint: "https://9router.codelocal.cloud/v1/chat/completions", aiModel: "cx/gpt-test", aiKey: "old", astraKey: "new"}
 		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -37,7 +37,7 @@ func TestAstraFallback(t *testing.T) {
 		})}
 		ctx := context.WithValue(context.Background(), astraConsentKey{}, true)
 		reply, err := a.converse(ctx, []aiMessage{{"user", "hello"}}, func(string) error { return nil }, "", nil, "", "agent")
-		if status == 429 || status == 502 {
+		if status == 402 || status == 429 || status == 502 {
 			if err != nil || reply.Message != "OK" || count != 2 {
 				t.Fatal(status, count, err)
 			}

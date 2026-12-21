@@ -1393,6 +1393,27 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	return output, nil
 }
 
+// Changes before the opening snapshot do not affect today's recorded cash.
+func cashChangePreview(opening *finance.CashOpening, today string, old, next finance.Transaction) string {
+	if opening == nil || opening.Date > today {
+		return "Chưa có số dư đầu kỳ để đối chiếu."
+	}
+	movement := func(row finance.Transaction) float64 {
+		return finance.CashMovement(finance.Data{Transactions: []finance.Transaction{row}}, opening.Date, today).Net
+	}
+	delta := movement(next) - movement(old)
+	switch {
+	case delta > 0:
+		return "Số dư theo sổ tăng " + vnd(delta)
+	case delta < 0:
+		return "Số dư theo sổ giảm " + vnd(-delta)
+	case old.Date < opening.Date && next.Date < opening.Date:
+		return "Trước ngày chốt số dư " + opening.Date + ", số dư hiện tại không đổi."
+	default:
+		return "Số dư theo sổ không đổi."
+	}
+}
+
 func correctionPreview(before, after finance.Data, v finance.Transaction, today string) string {
 	var old finance.Transaction
 	var refunded, shares float64
@@ -1434,6 +1455,8 @@ func correctionPreview(before, after finance.Data, v finance.Transaction, today 
 				break
 			}
 		}
+	} else {
+		lines = append(lines, cashChangePreview(after.CashOpening, today, old, v))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1484,8 +1507,11 @@ func deletionSummary(d finance.Data, record any, label, today string) (string, e
 					break
 				}
 			}
-		} else if v.Wallet != "" {
-			text += " · Ví " + v.Wallet
+		} else {
+			if v.Wallet != "" {
+				text += " · Ví " + v.Wallet
+			}
+			text += "\n" + cashChangePreview(d.CashOpening, today, v, finance.Transaction{})
 		}
 		return text, nil
 	case finance.Transfer:

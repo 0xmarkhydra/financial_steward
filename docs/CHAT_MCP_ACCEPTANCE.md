@@ -196,3 +196,9 @@ Chạy `node scripts/cu-chat.mjs https://api-quan-gia.codelocal.cloud photo` v�
 Đối chiếu ảnh đang chờ: `duplicatePhotoReads` kiểm tra thu và chi trùng ngày, số tiền. Cú nêu số giao dịch thu chi khớp và tối đa ba ví dụ theo loại, danh mục, không đưa ghi chú. Chi chung tính cả phần ứng hộ. Các biến động khác như chuyển ví vẫn cảnh báo, không tính hai dòng chuyển ví thành hai giao dịch thu chi. Chỉ đối chiếu, không tự kết luận trùng.
 
 `TestPhotoGrossAndParts`: đối chiếu tiền VND trong câu trả lời với ảnh đang chờ. Chuyển ví: phí thêm phải xuất hiện trong lời nhắn và khớp đề xuất; nếu đã gồm phí thì hỏi lại. Chi chung: kiểm tra tổng và số tiền từng phần, không coi số người là tiền. Không dùng số tiền ảnh VND để ghi lời nhắn có ngoại tệ.
+
+### Xem trước số dư khi sửa và xóa
+
+Chat và MCP dùng cùng phép tính với sổ. Sửa chi tiền mặt 85.000đ thành 65.000đ làm số dư tăng 20.000đ. Dời khoản đó về trước ngày chốt số dư làm số dư tăng 85.000đ. Xóa tiền hoàn trong kỳ làm số dư giảm. Không suy ra số dư khi thiếu mốc đầu kỳ; giao dịch thẻ đối chiếu dư nợ thẻ riêng. Kiểm tra `TestTransactionCashPreview`. Chỉ xem trước, vẫn cần xác nhận.
+
+Ngày 21/12/2026, PostgreSQL cục bộ và API thử nghiệm: 87/87 hội thoại tra sổ, 254 lượt, 113 lần mở lại, đã xóa 87 tài khoản tạm. Không gọi mô hình hay kiểm tra giao diện host MCP trong phép đo này.

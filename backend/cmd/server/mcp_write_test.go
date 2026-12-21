@@ -753,3 +753,33 @@ func TestRequiredDefaultCategories(t *testing.T) {
 		t.Fatal(counts, children)
 	}
 }
+
+func TestTransactionCashPreview(t *testing.T) {
+	const today = "2026-12-21"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-10", Amount: 1000000}
+	row := finance.Transaction{ID: "meal", Type: "expense", Category: "Ăn sáng", Date: today, Amount: 85000}
+	d.Transactions = []finance.Transaction{row}
+	corrected := row
+	corrected.Amount = 65000
+	if text := correctionPreview(d, d, corrected, today); !strings.Contains(text, "tăng "+vnd(20000)) {
+		t.Fatal(text)
+	}
+	corrected.Date = "2026-12-09"
+	if text := correctionPreview(d, d, corrected, today); !strings.Contains(text, "tăng "+vnd(85000)) {
+		t.Fatal(text)
+	}
+	for _, tc := range []struct {
+		row  finance.Transaction
+		want string
+	}{
+		{row, "tăng " + vnd(85000)},
+		{corrected, "số dư hiện tại không đổi"},
+		{finance.Transaction{Type: "income", Date: today, Amount: 50000, RefundOf: "meal"}, "giảm " + vnd(50000)},
+	} {
+		text, err := deletionSummary(d, tc.row, "", today)
+		if err != nil || !strings.Contains(text, tc.want) {
+			t.Fatal(text, err)
+		}
+	}
+}

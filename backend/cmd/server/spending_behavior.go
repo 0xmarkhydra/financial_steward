@@ -147,9 +147,11 @@ func irregularAnswers(messages []aiMessage) map[string]float64 {
 
 // Replay three incomes in order, not as an average.
 type incomeReplay struct {
-	Opening float64 `json:"minimumOpening"`
-	EndNet  float64 `json:"netWithoutOpening"`
-	Peak    int     `json:"peakShortfallMonth,omitempty"`
+	Opening float64    `json:"minimumOpening"`
+	EndNet  float64    `json:"netWithoutOpening"`
+	Peak    int        `json:"peakShortfallMonth,omitempty"`
+	Closing [3]float64 `json:"cumulativeNetByMonth"`
+	TopUp   float64    `json:"minimumMonthlyTopUp"`
 }
 
 func replayIncome(months map[string]float64, first time.Time, monthly float64, scheduled [3]float64, percent float64) incomeReplay {
@@ -157,6 +159,8 @@ func replayIncome(months map[string]float64, first time.Time, monthly float64, s
 	for i := 1; i <= 3; i++ {
 		income := months[first.AddDate(0, i-4, 0).Format("2006-01")]
 		result.EndNet += income - monthly - scheduled[i-1] - math.Ceil(income*percent/100)
+		result.Closing[i-1] = result.EndNet
+		result.TopUp = max(result.TopUp, math.Ceil(-result.EndNet/float64(i)))
 		if -result.EndNet > result.Opening {
 			result.Opening = -result.EndNet
 			result.Peak = i
@@ -246,7 +250,19 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		replay := replayIncome(months, first, essentials+answers["extraAmount"], costs, pct)
 		if question == "" && (net < 0 || replay.Opening > 0) {
 			if replay.Opening > 0 {
-				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, tính riêng với kịch bản tháng thu thấp", replay.Peak)})
+				peak := first.AddDate(0, replay.Peak-1, 0).Format("01/2006")
+				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d (%s), tính riêng với kịch bản tháng thu thấp", replay.Peak, peak)})
+				for i, net := range replay.Closing {
+					if net < 0 {
+						if i+1 < replay.Peak {
+							advice += " Nếu chưa có quỹ đệm, cuối tháng " + first.AddDate(0, i, 0).Format("01/2006") + " đã thiếu " + vnd(-net) + "."
+						}
+						break
+					}
+				}
+				if replay.TopUp < replay.Opening {
+					advice += " Thay cho quỹ đầu kỳ, có thể bù đều " + vnd(replay.TopUp) + " vào đầu mỗi tháng trong 3 tháng."
+				}
 			} else {
 				advice += " Nếu các tháng thu cao đến trước, giữ lại phần dư để bù tháng thấp."
 			}

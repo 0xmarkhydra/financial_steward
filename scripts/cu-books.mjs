@@ -24,7 +24,8 @@ for (let index=offset;index<Math.min(total,offset+count);index++) {
   // Closed-form prefix balances; do not reuse the server's running sum.
   const balances=[a-essentials-bills[0],a+b-2*essentials-bills[0]-bills[1],a+b+c-3*essentials-amount];
   const minimumOpening=Math.max(0,-Math.min(...balances));
-  const incomeReplay={minimumOpening,netWithoutOpening:balances[2]};
+  const incomeReplay={minimumOpening,netWithoutOpening:balances[2],cumulativeNetByMonth:balances,
+    minimumMonthlyTopUp:Math.ceil(Math.max(0,-balances[0],-balances[1]/2,-balances[2]/3))};
   if (minimumOpening) incomeReplay.peakShortfallMonth=balances.indexOf(-minimumOpening)+1;
   const low=Math.min(a,b,c);
   const net=low-essentials-bills[0];

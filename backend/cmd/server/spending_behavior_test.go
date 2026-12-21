@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -1010,7 +1011,7 @@ func TestIncomeReplayGrid(t *testing.T) {
 		if due <= 1 {
 			need2 += bill
 		}
-		want := incomeReplay{Opening: max(0, need1, need2, need3), EndNet: -need3}
+		want := incomeReplay{Opening: max(0, need1, need2, need3), EndNet: -need3, Closing: [3]float64{-need1, -need2, -need3}, TopUp: math.Ceil(max(0, need1, need2/2, need3/3))}
 		if want.Opening > 0 {
 			for i, need := range []float64{need1, need2, need3} {
 				if need == want.Opening {
@@ -1056,11 +1057,11 @@ func TestReplayScheduledAmounts(t *testing.T) {
 func TestReplayIncomeTiming(t *testing.T) {
 	first := time.Date(2027, 1, 1, 0, 0, 0, 0, spendZone)
 	months := map[string]float64{"2026-10": 0, "2026-11": 2e6, "2026-12": 18e6}
-	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{Opening: 7.2e6, EndNet: 5e6, Peak: 2}) {
+	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{Opening: 7.2e6, EndNet: 5e6, Peak: 2, Closing: [3]float64{-5e6, -7.2e6, 5e6}, TopUp: 5e6}) {
 		t.Fatal(r)
 	}
 	months["2026-10"], months["2026-12"] = 18e6, 0
-	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{EndNet: 5e6}) {
+	if r := replayIncome(months, first, 4e6, [3]float64{1e6}, 10); r != (incomeReplay{EndNet: 5e6, Closing: [3]float64{11.2e6, 9e6, 5e6}}) {
 		t.Fatal(r)
 	}
 }
@@ -1191,7 +1192,7 @@ func TestReplayPhuongAcrossYear(t *testing.T) {
 		d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Amount: 5e6, Date: date})
 	}
 	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
-	if r["phuongByMonth"] != ([3]float64{3e6, 0, 0}) || *r["incomeReplay"].(*incomeReplay) != (incomeReplay{Opening: 2e6, Peak: 1}) {
+	if r["phuongByMonth"] != ([3]float64{3e6, 0, 0}) || *r["incomeReplay"].(*incomeReplay) != (incomeReplay{Opening: 2e6, Peak: 1, Closing: [3]float64{-2e6, -1e6, 0}, TopUp: 2e6}) {
 		t.Fatal(r)
 	}
 }

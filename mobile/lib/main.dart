@@ -2917,7 +2917,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         aiMessages.add({
           'role': item['role'],
           'content': String.fromCharCodes(
-            (item['content'] as String).runes.take(2000),
+            (item['content'] as String).runes.take(5000),
           ),
         });
       }
@@ -4262,9 +4262,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => chat.addAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
       return;
     }
-    if (input.trim().runes.length > 2000) {
+    if (input.trim().runes.length > 5000) {
       update(
-        () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 2.000 ký tự nhé.'),
+        () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.'),
       );
       return;
     }
@@ -4433,7 +4433,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         (total, item) =>
                             total + (item['content'] as String).runes.length,
                       ) >
-                      6000)) {
+                      10000)) {
             turns.removeRange(0, 2);
           }
           final result = await b.api(
@@ -4585,7 +4585,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (file != null && chatFiles.isEmpty) return;
               turns.addAll([
                 {'role': 'user', 'content': input.trim()},
-                {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(2000))},
+                {'role': 'assistant', 'content': String.fromCharCodes(chat.last.runes.take(5000))},
               ]);
             }
             return;
@@ -4621,7 +4621,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               {'role': 'user', 'content': input.trim()},
               {
                 'role': 'assistant',
-                'content': String.fromCharCodes(reply.runes.take(2000)),
+                'content': String.fromCharCodes(reply.runes.take(5000)),
               },
             ]);
           } else {

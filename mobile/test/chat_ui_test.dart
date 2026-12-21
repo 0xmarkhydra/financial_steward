@@ -522,7 +522,7 @@ void main() {
     expect(b.items('transactions').single['id'],'b');
   });
 
-  testWidgets('Gửi giọng nói bị giới hạn không điền lại, xóa cần xác nhận riêng', (t) async {
+  testWidgets('Gửi giọng nói bị giới hạn giữ lại nội dung, xóa cần xác nhận riêng', (t) async {
     var calls = 0;
     final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
       client:MockClient((r) async {
@@ -541,7 +541,7 @@ void main() {
     h.message.text='Xin chào';
     h.ask(h.message.text,voice:true);
     await t.pumpAndSettle();
-    expect(h.message.text,isEmpty);
+    expect(h.message.text,'Xin chào');
     expect(h.chat,isEmpty);
     expect(find.textContaining('giờ Việt Nam'), findsOneWidget);
     h.message.text='Bản nháp';
@@ -560,6 +560,43 @@ void main() {
     await t.pumpAndSettle();
     expect(book.items('transactions'),hasLength(1));
     expect(calls,1);
+  });
+
+  testWidgets('Gửi giọng nói lỗi không ghi đè bản nháp mới', (t) async {
+    final response = Completer<http.Response>();
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((_) => response.future));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; book.token='test'; book.userId='user'; });
+    h.message.text='Lời nói';
+    h.ask(h.message.text, voice:true);
+    await t.pump();
+    expect(h.message.text, isEmpty);
+    h.message.text='Bản nháp mới';
+    response.complete(http.Response('{}',503));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Bản nháp mới');
+  });
+
+  testWidgets('Gửi giọng nói bị giới hạn khi có nháp mới vẫn giữ lời nói trong chat', (t) async {
+    final response = Completer<http.Response>();
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((_) => response.future));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; book.token='test'; book.userId='user'; });
+    h.message.text='Lời nói';
+    h.ask(h.message.text, voice:true);
+    await t.pump();
+    h.message.text='Bản nháp mới';
+    response.complete(http.Response('{}',429));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Bản nháp mới');
+    expect(h.chat, contains('Bạn · Lời nói'));
+    expect(h.chat.last, contains('chưa được gửi'));
   });
 
   testWidgets('Android: quét đúng thư mục đã cấp và dừng khi mất quyền', (t) async {

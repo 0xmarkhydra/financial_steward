@@ -38,6 +38,34 @@ func TestChatSensitiveInput(t *testing.T) {
 	}
 }
 
+func TestContinuedChatKeepsEarlierRelevantDetails(t *testing.T) {
+	_, url := reminderTestServer(t)
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	if _, err = db.Exec("INSERT INTO users(id,email,password_hash) VALUES($1,$2,'x')", owner, "memory@example.invalid"); err != nil {
+		t.Fatal(err)
+	}
+	a := server{db: db}
+	ctx := context.Background()
+	old, err := a.saveChat(ctx, owner, "", "", strings.Repeat("x", 230)+" chi tiết quan trọng", aiProposal{Message: "Đã hiểu"}, time.Now().Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err = a.saveChat(ctx, owner, old, "", "Thông tin khác", aiProposal{Message: "Đã hiểu"}, time.Now().Add(-48*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, err := a.chatMemory(ctx, owner, "", old, []aiMessage{{Role: "user", Content: "Tiếp tục"}})
+	if err != nil || !strings.Contains(got, "chi tiết quan trọng") {
+		t.Fatalf("missing continued chat detail: %v %s", err, got)
+	}
+}
+
 func TestChatOwnerAndDeletion(t *testing.T) {
 	_, url := reminderTestServer(t)
 	db, err := sql.Open("pgx", url)

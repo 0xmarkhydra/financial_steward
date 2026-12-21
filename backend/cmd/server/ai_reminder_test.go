@@ -1425,6 +1425,26 @@ func TestQuickExpenseRechecksWrongAmount(t *testing.T) {
 	}
 }
 
+func TestQuickExpenseFallbackDoesNotStreamDiscardedReply(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: testRoundTrip(func(req *http.Request) (*http.Response, error) {
+		calls++
+		content := "Câu trả lời bị bỏ"
+		if calls == 2 {
+			content = "Câu trả lời chính xác"
+		}
+		data, _ := json.Marshal(content)
+		body := fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n", data)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	var visible strings.Builder
+	ctx := context.WithValue(context.Background(), suggestKey{}, true)
+	got, err := aiConversation(ctx, client, "https://example.invalid/chat/completions", "test", "cx/gpt-test", []aiMessage{{"user", "Chi 45k trà sữa"}}, func(s string) error { visible.WriteString(s); return nil }, "", nil, "", "agent")
+	if err != nil || calls != 2 || got.Message != "Câu trả lời chính xác" || visible.String() != got.Message {
+		t.Fatal(got, err, calls, visible.String())
+	}
+}
+
 func TestAIStreamConnectionReuse(t *testing.T) {
 	peers := make(chan string, 3)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

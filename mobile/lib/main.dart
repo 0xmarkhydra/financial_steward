@@ -5214,7 +5214,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 chatFiles.addAll(files);
                 sentPhotos.remove(chat.length - 1);
               }
-              if (typed && !voice && message.text.isEmpty) {
+              if (typed && message.text.isEmpty) {
                 entryScope = scope;
                 entryDay = selectedPhoto == null ? date : DateTime.parse(selectedPhoto['date']);
                 entryPhoto = selectedPhoto;
@@ -5225,8 +5225,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
               if (e is SessionApiError && e.status == 429) {
-                if (chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
+                if ((!typed || message.text.isEmpty || message.text == raw) && chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
                   update(() => chat.removeLast());
+                } else if (typed && message.text.isNotEmpty && message.text != raw) {
+                  update(() => chat.add('Tin nhắn trên chưa được gửi. Bạn có thể sao chép và gửi lại sau.'));
                 }
                 ScaffoldMessenger.of(page)
                   ..hideCurrentSnackBar()

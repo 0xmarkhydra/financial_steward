@@ -401,7 +401,7 @@ async function run(id, owner, provider, login) {
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
     if (!ask) {
-      if (r.modelUsed) modelTurns++;
+      if (r.modelUsed === true) modelTurns++;
       if (t.tools) grade('toolSequence',isDeepStrictEqual(r.tools,t.tools));
       if (t.askFor) grade('requiredQuestion',asks(message ?? '',t.askFor));
       if (t.dontAsk) grade('avoidedRedundantQuestion',message?.trim() && !asks(message,t.dontAsk));

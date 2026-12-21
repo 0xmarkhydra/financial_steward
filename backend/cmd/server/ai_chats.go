@@ -88,6 +88,8 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 }
 
 // Search only this account's saved turns. Deleting a chat also removes its memory.
+// ponytail: Continued chats keep at most 20 recent pairs, 1000 characters each;
+// replace this bounded extract with durable summaries when longer recall is needed.
 func (a *server) chatMemory(ctx context.Context, owner, thread, reference string, messages []aiMessage) (string, []aiMessage, error) {
 	question := messages[len(messages)-1]
 	rows, err := a.db.QueryContext(ctx, `
@@ -110,9 +112,9 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, reference string
       FROM turns WHERE q !~* $4
     ), briefs AS (
       SELECT updated_at,id,jsonb_build_object('continued',selected,'date',to_char(updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
-        'highlights',jsonb_agg(jsonb_build_object('user',left(q,220),'assistant',
-          CASE WHEN a !~* $4 THEN left(a,160) ELSE '' END) ORDER BY n)) AS entry
-      FROM ranked WHERE priority<=4 GROUP BY updated_at,id,selected
+        'highlights',jsonb_agg(jsonb_build_object('user',left(q,CASE WHEN selected THEN 1000 ELSE 220 END),'assistant',
+          CASE WHEN a !~* $4 THEN left(a,CASE WHEN selected THEN 1000 ELSE 160 END) ELSE '' END) ORDER BY n)) AS entry
+      FROM ranked WHERE (selected AND n > size-40) OR (NOT selected AND priority<=4) GROUP BY updated_at,id,selected
     )
     SELECT entry FROM briefs ORDER BY updated_at,id`, owner, thread, question.Content, secretChatPattern, unconfirmedChat, reference)
 	if err != nil {

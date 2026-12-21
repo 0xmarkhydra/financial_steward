@@ -314,6 +314,14 @@ async function run(id, owner, provider, login) {
       assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
+    if (t.stressArgs) {
+      const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'analyze_spending_behavior',arguments:t.stressArgs}});
+      assert(result && !result.isError,'MCP stress simulation unavailable');
+      const {card} = JSON.parse(result.content[0].text);
+      assert(card && r.report,'missing simulation card');
+      assert.deepEqual(card,r.report,'MCP and chat disagree on income loss');
+    }
     if (t.report) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');

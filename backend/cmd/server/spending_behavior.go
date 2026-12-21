@@ -431,12 +431,25 @@ var futureLiving = regexp.MustCompile(`^(?:nếu )?(?:từ tháng sau )?(?:mình
 
 var supportQuestion = regexp.MustCompile(`^(?:nếu |giả sử )(?:từ tháng sau )?(?:mình |tôi )?(?:kiếm thêm|làm thêm được|có thêm thu nhập|được hỗ trợ) (.+?)(?: mỗi tháng|/tháng)(?: từ tháng sau)?(?: thì sao| thì trụ được bao lâu)?$`)
 
-func supportArg(args map[string]any) *float64 {
-	n, ok := args["monthlySupport"].(float64)
-	if !ok || len(args) != 1 || n < 0 || n > 9e15 || math.Trunc(n) != n {
-		return nil
+func stressArgs(args map[string]any) (stressTrial, bool) {
+	var t stressTrial
+	for key, raw := range args {
+		n, ok := raw.(float64)
+		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+			return stressTrial{}, false
+		}
+		switch key {
+		case "monthlySupport":
+			t.support = &n
+		case "jobLossEssentials":
+			t.current = &n
+		case "futureEssentials":
+			t.future = &n
+		default:
+			return stressTrial{}, false
+		}
 	}
-	return &n
+	return t, len(args) > 0
 }
 
 // The answer is a current balance, so do not add today's movements again.
@@ -451,7 +464,7 @@ func withTrialCash(d finance.Data, now time.Time, cash *float64) finance.Data {
 type stressTrial struct {
 	cash            *float64
 	support         *float64
-	current, future float64
+	current, future *float64
 	minimums        map[string]float64
 }
 
@@ -471,8 +484,8 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 			return trial, true
 		}
 		if strings.HasSuffix(prompt.Content, stressEssentials) {
-			if ok && amount > 0 {
-				trial.current = amount
+			if ok {
+				trial.current = &amount
 				active = true
 				continue
 			}
@@ -498,11 +511,11 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 		}
 		if m := futureLiving.FindStringSubmatch(answer); m != nil {
 			value, valid := chatVND(m[1], true)
-			if !valid || value <= 0 {
+			if !valid {
 				break
 			}
-			if trial.future == 0 {
-				trial.future = value
+			if trial.future == nil {
+				trial.future = &value
 			}
 			active = true
 			continue
@@ -525,31 +538,27 @@ func stressAnswers(messages []aiMessage) (stressTrial, bool) {
 func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustment bool) aiProposal {
 	now = now.In(spendZone)
 	d = withTrialCash(d, now, trial.cash)
-	if trial.current > 0 {
-		d.Preferences.Essentials = trial.current
+	if trial.current != nil {
+		d.Preferences.Essentials = *trial.current
 	}
-	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
-	room := r["cashRoom"].(cashRoom)
+	room := spendingRoom(d, now)
 	if room.Cash == nil {
 		return aiProposal{Message: stressCashPrompt}
 	}
 	if room.Incomplete {
 		return aiProposal{Message: room.question}
 	}
-	if d.Preferences.Essentials <= 0 {
+	if d.Preferences.Essentials <= 0 && trial.current == nil {
 		return aiProposal{Message: stressEssentials}
 	}
-	plan := r["noIncomeScenario"].(map[string]any)
-	net := plan["monthEndNetIncludingReserve"].(float64)
-	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: stressTitle, Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
-	first := now.AddDate(0, 0, 1-now.Day())
 	// Freeze this month's net before applying a future-only living allowance.
-	if trial.future > 0 {
-		d.Preferences.Essentials = trial.future
+	net := *room.Cash - room.Saved - room.Due - room.Essentials
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: now.Format(time.DateOnly), Title: stressTitle, Status: "Kịch bản 3 tháng tiếp theo", Amount: &net}
+	first := now.AddDate(0, 0, 1-now.Day())
+	if trial.future != nil {
+		d.Preferences.Essentials = *trial.future
 	}
-	if len(trial.minimums) > 0 || trial.future > 0 || trial.support != nil {
-		plan = incomeStress(d, first, now.Format(time.DateOnly), net, d.Preferences.Essentials, trial)
-	}
+	plan := incomeStress(d, first, c.Date, net, d.Preferences.Essentials, trial)
 	costs := plan["costsByMonth"].(map[string]float64)
 	for i := 1; i <= 3; i++ {
 		month := first.AddDate(0, i, 0)
@@ -592,7 +601,7 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 			}
 			extra := plan["minimumMonthlyTopUp"].(float64)
 			c.Rows = append(c.Rows, cardRow{"Cần bù đều mỗi tháng", extra, "Từ đầu tháng sau, thay cho bù một lần"})
-			if extra >= d.Preferences.Essentials {
+			if extra > 0 && extra >= d.Preferences.Essentials {
 				c.Detail += " Chỉ giảm sinh hoạt là không khả thi. Ưu tiên tìm nguồn thu hoặc thương lượng dời hạn trước kỳ trả."
 			} else {
 				c.Detail += " Có thể kết hợp thu thêm và giảm chi nếu vẫn đủ nhu cầu thiết yếu."
@@ -604,7 +613,7 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 		if run, ok := plan["runway"].(map[string]any); ok {
 			if m, ok := run["firstShortMonth"].(string); ok {
 				extra = run["topUpThroughShortMonth"].(float64)
-				if extra >= d.Preferences.Essentials {
+				if extra > 0 && extra >= d.Preferences.Essentials {
 					c.Detail += " Chỉ giảm sinh hoạt là không khả thi. Cần thêm nguồn thu hoặc thương lượng dời hạn."
 				}
 				c.Detail += " Mức bù này chỉ tính đến hết " + m[5:] + "/" + m[:4] + "."
@@ -623,15 +632,19 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 	}
 	if room.StatementCheck {
 		c.Detail += " Cần đối chiếu dư nợ với sao kê trước khi tính phương án trả hết thẻ."
-	} else if full, ok := r["noIncomeScenario"].(map[string]any)["monthEndNetIfStatementsPaid"].(float64); ok {
+	} else if room.StatementExtra > 0 {
+		full := net - room.StatementExtra
 		c.Rows = append(c.Rows, cardRow{"Trả thêm để hết sao kê", room.StatementExtra, "Ngoài mức tối thiểu"}, cardRow{"Cuối tháng nếu trả hết sao kê", full, "Đã trừ phần trả thêm"})
 		c.Detail += " Kịch bản gốc chỉ tính mức tối thiểu của thẻ. Dư nợ còn lại có thể phát sinh lãi."
 	}
 	if trial.cash != nil {
 		c.Detail += " Số dư chỉ dùng để tính thử, chưa ghi vào sổ."
 	}
-	if trial.future > 0 {
-		c.Detail += " Tính thử từ tháng sau với " + vnd(trial.future) + "/tháng cho sinh hoạt. Giữ nguyên tháng này và ngân sách đã lưu."
+	if trial.current != nil && *trial.current == 0 {
+		c.Detail += " Tạm tính sinh hoạt ngoài lịch là 0 ₫, vẫn tính các khoản đến hạn."
+	}
+	if trial.future != nil {
+		c.Detail += " Tính thử từ tháng sau với " + vnd(*trial.future) + "/tháng cho sinh hoạt. Giữ nguyên tháng này và ngân sách đã lưu."
 	}
 	if len(trial.minimums) > 0 {
 		c.Detail += " Các mức tối thiểu bạn vừa nêu chỉ dùng để tính thử, chưa ghi vào sổ."

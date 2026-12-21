@@ -663,6 +663,24 @@ func TestTrialBudgetCorrections(t *testing.T) {
 	}
 }
 
+func TestStressWithLivingCovered(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, spendZone)
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-22", Amount: 6e6}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", Amount: 9e6, DueDate: "2027-01-01"}}
+	trial, ok := stressArgs(map[string]any{"jobLossEssentials": 2e6, "futureEssentials": 0.0, "monthlySupport": 1e6})
+	if !ok {
+		t.Fatal(trial)
+	}
+	r := stressProjection(d, now, trial, false)
+	if r.report == nil || *r.report.Amount != 4e6 || !strings.Contains(r.Message, "Thiếu lần đầu 01/2027: 4.000.000") {
+		t.Fatal(r.Message)
+	}
+	if _, ok := stressArgs(map[string]any{"jobLossEssentials": 0.0, "purchasePrice": 1000.0}); ok {
+		t.Fatal("mixed scenarios")
+	}
+}
+
 func TestStressTrial(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2028, 1, 31, 23, 59, 0, 0, spendZone)
@@ -670,7 +688,8 @@ func TestStressTrial(t *testing.T) {
 	if stressProjection(d, now, stressTrial{}, false).Message != stressEssentials {
 		t.Fatal("missing essentials")
 	}
-	reply := stressProjection(d, now, stressTrial{current: 8e6}, false)
+	living := 8e6
+	reply := stressProjection(d, now, stressTrial{current: &living}, false)
 	if !strings.Contains(reply.Message, "đủ thêm 3 tháng") || !strings.Contains(reply.Message, "Thiếu lần đầu 05/2028: 8.000.000") || !strings.Contains(reply.Message, "02/2028") || *reply.report.Amount != 24e6 || d.Preferences.Essentials != 0 {
 		t.Fatal(reply.Message)
 	}
@@ -786,7 +805,7 @@ func TestStressTrialCardHistory(t *testing.T) {
 	for i, answer := range []string{"4 triệu", "500k", "400k", "300k", "Mỗi tháng cần bù bao nhiêu?"} {
 		history = append(history, aiMessage{Role: "assistant", Content: reply.Message}, aiMessage{Role: "user", Content: answer})
 		trial, ok := stressAnswers(history)
-		if !ok || trial.current != 4e6 || len(trial.minimums) != min(i, 3) {
+		if !ok || trial.current == nil || *trial.current != 4e6 || len(trial.minimums) != min(i, 3) {
 			t.Fatal(answer, trial, reply.Message)
 		}
 		reply = stressProjection(d, now, trial, i == 4)
@@ -1063,13 +1082,13 @@ func TestTrialSupportTiming(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, amount := range []any{-1.0, 1.5, "5 triệu", nil} {
-		if supportArg(map[string]any{"monthlySupport": amount}) != nil {
+		if _, ok := stressArgs(map[string]any{"monthlySupport": amount}); ok {
 			t.Fatal(amount)
 		}
 	}
 	history := []aiMessage{{"user", "mất việc"}, {"assistant", stressTitle + ": 1 triệu"}, {"user", "Nếu kiếm thêm 3 triệu mỗi tháng thì sao?"}, {"assistant", stressTitle + ": 1 triệu"}, {"user", "Nếu giảm còn 4 triệu thì sao?"}}
 	trial, ok := stressAnswers(history)
-	if !ok || trial.future != 4e6 || trial.support == nil || *trial.support != 3e6 {
+	if !ok || trial.future == nil || *trial.future != 4e6 || trial.support == nil || *trial.support != 3e6 {
 		t.Fatal(trial)
 	}
 	history[4].Content = "Ghi thu 3 triệu mỗi tháng"

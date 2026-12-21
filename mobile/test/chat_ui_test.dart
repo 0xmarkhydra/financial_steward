@@ -1394,6 +1394,34 @@ void main() {
     expect(home.message.text, 'Nếu giảm chi linh hoạt?');
     expect(sent, hasLength(beforeEdit));
   });
+  testWidgets('Mở lại tư vấn mua: giữ lời Cú và ẩn cả lời lẫn thẻ khi ẩn tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({
+        'conversationId': 'thread',
+        'messages': [
+          {'role': 'user', 'content': 'Mua được không?'},
+          {'role': 'assistant', 'content': 'Nên hoãn.', 'report': {
+            'version': 1, 'type': 'purchase', 'amount': 650000,
+            'currency': 'VND', 'title': 'Giá dự kiến', 'date': '2026-12-18',
+            'status': 'Tính thử · Chưa ghi sổ',
+            'rows': [{'label': 'Vượt trần', 'amount': 150000}],
+          }},
+        ],
+      })), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('latest');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Nên hoãn.', findRichText: true), findsOneWidget);
+    expect(find.text('150.000 ₫'), findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Nên hoãn.', findRichText: true), findsNothing);
+    expect(find.textContaining('.000 ₫'), findsNothing);
+  });
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),

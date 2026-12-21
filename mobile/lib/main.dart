@@ -3303,6 +3303,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return AbsorbPointer(absorbing: aiBusy, child: photoQuestion(i - chat.length));
                   }
                   if (reportCards[i] case final report?) {
+                    if (report['type'] == 'purchase') {
+                      if (hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);
+                      return financeReplies(i, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        assistantBubble(chat[i], markdown: true, index: i),
+                        reportView(report),
+                      ]));
+                    }
                     return financeReplies(i, reportView(report, latest: i == chat.length - 1));
                   }
                   if (receiptCards[i] case final card?) {
@@ -3758,7 +3765,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
-          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
+          const {'deadlines', 'spending_limit', 'spending', 'spendable', 'purchase', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
     }

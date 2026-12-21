@@ -300,7 +300,8 @@ extension ReceiptConversation on Home {
                         ? '${numOf(row["amount"]) < 0 ? "Vượt" : "Còn"} ${cash(numOf(row["amount"]).abs())}'
                         : cash(numOf(row['amount'])),
                     style: TextStyle(
-                      color: (worth || budgets) && !hide && numOf(row['amount']) < 0 ? red : ink,
+                      color: !hide && ((worth || budgets) && numOf(row['amount']) < 0 ||
+                          report['type'] == 'purchase' && row['label'] == 'Vượt trần') ? red : ink,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),

@@ -515,6 +515,27 @@ func TestIncomingLoanChoice(t *testing.T) {
 	}
 }
 
+func TestPurchaseAdviceRetainsChat(t *testing.T) {
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: time.Now().In(spendZone).Format(time.DateOnly), Amount: 2e6}
+	d.Preferences.MonthlyIncome = 12e6
+	d.Preferences.Essentials = 1e6
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 500000}}
+	a := &server{aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/chat/completions"}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(body, []byte("roomAfterPurchase")) {
+			t.Fatal("missing purchase check")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Nên hoãn.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`))}, nil
+	})}
+	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":650000,"category":"Ăn uống"}`}
+	p, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Ăn ngoài 650k có được không?"}}, []string{"", "agent"}, call, nil, "")
+	if err != nil || p.Message != "Nên hoãn." || p.Action != nil || p.report == nil || p.report.Type != "purchase" || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 150000 {
+		t.Fatal(err, p, p.report)
+	}
+}
+
 func TestChatMCPConfirm(t *testing.T) {
 	base, url := reminderTestServer(t)
 	status, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"mcp-chat@example.invalid","password":"test-only-password-123!"}`)

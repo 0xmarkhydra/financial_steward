@@ -118,7 +118,9 @@ void main() {
       book.token = 'test';
       book.userId = 'user';
       book.data = {
-        'cashOpening': {'date':'2026-12-30','amount': 2000000},
+        'cashOpening': {'date':'2026-12-30','amount': 5000000},
+        'preferences': {'reserve': 1000000},
+        'savingsGoals': [{'name':'Xe','saved':1500000,'target':3000000}],
         'debts': [
           for (final day in [2,30,3,29])
             {'id':'d$day','name':'Bank $day','apr':day == 2 ? 24 : 0,'balance':9000000,'minimum':1500000,
@@ -133,6 +135,9 @@ void main() {
     expect(h.checkInPrompt, contains('Bank 30 đến hạn hôm nay'));
     expect(find.text('Bank 2'), findsOneWidget);
     expect(find.text('Bank 3'), findsNothing);
+    expect(find.textContaining('cần bù 2.000.000'), findsOneWidget);
+    h.update(() => h.reportCards[0]!['cash'] = 2000000);
+    await t.pumpAndSettle();
     expect(find.textContaining('Thiếu 2.500.000'), findsOneWidget);
     expect(find.textContaining('Đã qua hạn · 29/12'), findsOneWidget);
     expect(find.textContaining('Bạn đã trả Bank 30'), findsOneWidget);

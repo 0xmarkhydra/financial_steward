@@ -103,14 +103,17 @@ extension ReceiptConversation on Home {
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
     final available = report['cash'] as int?;
+    final protected = numOf(report['protected']);
     final accent = dues.any((e) => !e.estimated && e.day.compareTo(today) <= 0) ? red : design.accent;
     bool provisional(String day) => dues.where((e) => e.day == day).every((e) => e.estimated);
     final days = dues.map((e) => e.day).toSet();
     var remaining = available ?? 0;
-    String? shortDay;
+    String? shortDay, reserveDay;
     for (final debt in dues) {
       remaining += debt.value;
-      if (remaining < 0) shortDay ??= debt.day.compareTo(today) <= 0 ? "hôm nay" : dm(DateTime.parse(debt.day));
+      final day = debt.day.compareTo(today) <= 0 ? 'hôm nay' : dm(DateTime.parse(debt.day));
+      if (remaining < 0) shortDay ??= day;
+      if (remaining < protected) reserveDay ??= day;
     }
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -130,8 +133,10 @@ extension ReceiptConversation on Home {
           txt('Chưa có số dư để kiểm tra khả năng trả.', 13, muted)
         else if (shortDay != null)
           txt('Thiếu ${cash(sum - available)} nếu chưa có tiền về. Cần bù từ $shortDay.', 13, red, FontWeight.w600)
+        else if (reserveDay != null)
+          txt('Nếu chưa có tiền về, từ $reserveDay sẽ chạm tiền dự phòng hoặc tiết kiệm. Tổng cần bù ${cash(protected - remaining)} để giữ nguyên hai khoản này.', 13, red, FontWeight.w600)
         else
-          txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
+          txt('Còn ${cash(remaining - protected)} sau khi trừ các khoản trên, dự phòng và tiết kiệm. Chưa trừ sinh hoạt.', 13, muted),
         for (final day in days) ...[
           Divider(height: 20, color: line),
           txt(provisional(day) ? 'Mốc dự kiến · ${dm(DateTime.parse(day))}' : dues.any((e) => e.day == day && e.estimated) ? dm(DateTime.parse(day)) : day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),

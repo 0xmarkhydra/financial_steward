@@ -325,30 +325,25 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 		c.Title = fmt.Sprintf("%d mục tiêu · Gần nhất: %s", len(upcoming), first.Name)
 		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Cả %d mục tiêu trong 7 ngày tới", len(upcoming)), total, "Đã gồm khoản trên"})
 	}
-	r := calculateRoom(d, now)
+	r := spendingRoom(d, now)
 	switch {
 	case r.Cash == nil:
 		c.Detail = "Chưa có số dư tổng để tính phần có thể dành thêm. Bạn muốn cập nhật số dư không?"
 	case r.StatementCheck:
 		c.Detail = "Cần đối chiếu số dư thẻ trước khi góp thêm. Sao kê tháng này còn phải trả bao nhiêu?"
+	case r.EarlyQuestion != "" && !r.Incomplete:
+		c.Detail = r.EarlyQuestion
 	case r.Spendable == nil:
 		c.Detail = "Cần kiểm tra lịch trả trước khi dành thêm tiền. " + r.question
 	default:
 		net := *r.Left
-		through := upcoming[len(upcoming)-1].DueDate
 		note := "Sau các khoản phải trả, thiết yếu và dự phòng"
-		if through[:7] != today[:7] {
-			// The monthly cash room stops before these deadlines. Never count expected income.
-			_, dueNext, question := earlyNextMonth(d, now, through)
-			if question != "" {
-				c.Detail = question
-				return &c
+		if week[:7] != today[:7] {
+			// Left already protects all seven days, even bills after the last goal.
+			if r.EarlyDue > 0 {
+				c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", r.EarlyDue, "Đã trừ trước khi tính tiền có thể dành"})
 			}
-			if dueNext > 0 {
-				c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", dueNext, "Đã trừ trước khi tính tiền có thể dành"})
-				net -= dueNext
-			}
-			note = "Đã xét lịch trả đến " + through[8:] + "/" + through[5:7] + ". Chưa trừ sinh hoạt ngoài lịch tháng tới."
+			note = "Đã xét lịch trả đến " + week[8:] + "/" + week[5:7] + ". Chưa trừ sinh hoạt ngoài lịch tháng tới."
 		}
 		if r.StatementExtra > 0 {
 			note += " · Chỉ trả tối thiểu thẻ"

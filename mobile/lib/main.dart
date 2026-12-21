@@ -221,6 +221,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           reportCards[chat.length] = {
             'type': 'debtWindow', 'date': iso(now),
             'cash': b.cash(now, b.events(now, asOf: now)),
+            'protected': numOf(b.data['preferences']?['reserve']) +
+                total(b.items('savingsGoals').map((g) => numOf(g['saved']))),
             'dues': debts,
           };
         }

@@ -673,7 +673,13 @@ func TestSavingsAcrossMonth(t *testing.T) {
 		{Direction: "out", Status: "planned", Amount: 2e6, DueDate: "2027-01-04"},
 	}
 	c := savingsNotice(d, now)
-	if len(c.Rows) != 3 || c.Rows[1].Amount != 6e6 || c.Rows[2].Amount != 3e6 || !strings.Contains(c.Detail, "2.000.000") {
+	if len(c.Rows) != 3 || c.Rows[1].Amount != 8e6 || c.Rows[2].Amount != 1e6 || !strings.Contains(c.Detail, "4.000.000") {
+		t.Fatal(c)
+	}
+	// A goal due today must not consume rent due next week. Day eight is excluded.
+	d.SavingsGoals[0].DueDate = "2026-12-30"
+	d.CashPlans = append(d.CashPlans, finance.CashPlan{Direction: "out", Status: "planned", Amount: 9e6, DueDate: "2027-01-07"})
+	if c = savingsNotice(d, now); c.Rows[2].Amount != 1e6 || !strings.Contains(c.Rows[2].Detail, "06/01") {
 		t.Fatal(c)
 	}
 }

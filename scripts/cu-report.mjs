@@ -23,9 +23,11 @@ for (const row of events) {
     results.set(row.id,row);
   }
 }
+let isolated = 0;
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
   const reply = replies.get(id);
+  if (reply?.isolated===true) isolated++;
   const group = id.split('-')[0];
   const stats = groups[group] ??= {passed:0,failed:0,times:[],first:[]};
   if (reply?.ms != null) stats.times.push(reply.ms);
@@ -44,7 +46,7 @@ if (mode==='--failed') {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
     ({group,passed,failed,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,total:header.total,completed:results.size,
+  console.log(JSON.stringify({origin:header.origin,total:header.total,completed:results.size,isolated,
     remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failures},null,2));
 }

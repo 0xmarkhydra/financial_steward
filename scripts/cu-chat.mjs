@@ -138,6 +138,9 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
 async function run(id, owner, provider, login) {
   let conversationId = '', receipt, deleted;
   const messages = [], expectedHistory = [];
+  // Omitting conversationId disables both history retrieval and persistence.
+  const isolated = ids[0]==='--stdin' && cases[id].length===1 &&
+    Object.keys(cases[id][0]).every(k=>['q','match'].includes(k));
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
@@ -205,7 +208,7 @@ async function run(id, owner, provider, login) {
       messages.splice(0,2);
     const r = await request('ai/chat',{owner,provider,...(reads ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
-      conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
+      conversationId:isolated ? undefined : conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
@@ -222,8 +225,12 @@ async function run(id, owner, provider, login) {
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
+    log({id,...(isolated ? {isolated:true} : {}),expected:t,message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,
       ...(ask ? {report:r.report,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
+    if (isolated) {
+      assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
+      assert(!r.proposal.action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected proposal in advice test');
+    }
     assert(message?.trim() || action, 'empty answer');
     function remember(reply) {
       if (turns.length===1) return;

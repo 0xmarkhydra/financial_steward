@@ -758,7 +758,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 	}
-	room := roomQuestion.MatchString(question)
+	extraDebt := extended && input.Photo == nil && input.CheckIn == "" && extraDebtQuestion.MatchString(question) &&
+		(strings.Contains(question, "khoản") || strings.Contains(question, "nợ") || latest.Report != nil && (latest.Report.Title == "Tiền dư trước khi trả thêm" || latest.Report.Title == "Dư nợ theo sổ"))
+	room := extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
 	var fundLiving *float64
@@ -1555,7 +1557,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal.Message = "Chưa kiểm tra được sổ. Bạn thử lại sau nhé."
 			}
 		} else if (direct || extended) && tool == "suggest_spending_budget" {
-			proposal = roomReply(d, sentAt.In(spendZone), question)
+			if extraDebt {
+				proposal = extraDebtPlan(d, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(d, sentAt))
+			} else {
+				proposal = roomReply(d, sentAt.In(spendZone), question)
+			}
 			report = proposal.report
 		} else if tool == "list_upcoming_payments" && monthly {
 			proposal = aiProposal{Message: monthlyReply(d, time.Now().In(time.FixedZone("ICT", 7*3600)), nil)}

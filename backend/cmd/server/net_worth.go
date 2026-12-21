@@ -247,3 +247,74 @@ func debtOverview(d finance.Data, today string) aiProposal {
 	}
 	return reportReply(c)
 }
+
+var extraDebtQuestion = regexp.MustCompile(`^(cú ơi,? )?((mình|tôi|em) )?(nên |có thể )?trả thêm (cho )?(nợ |vào )?(khoản (nợ |vay )?nào( trước)?|bao nhiêu( tiền)?)( tháng này)?$`)
+
+func extraDebtRoom(room cashRoom, essentials float64) *float64 {
+	if room.FullPlanGap == nil || essentials == 0 || room.Overdue > 0 {
+		return nil
+	}
+	free := max(0, *room.Left-room.StatementExtra-room.GoalPlan)
+	return &free
+}
+
+func extraDebtPlan(d finance.Data, today string, room cashRoom) aiProposal {
+	var target finance.Debt
+	snowball := d.Preferences.Strategy == "snowball"
+	unknown := ""
+	for _, v := range currentDebts(d, today).Debts {
+		if v.Balance <= 0 {
+			continue
+		}
+		if v.APR == 0 && !v.InterestFree && unknown == "" {
+			unknown = v.Name
+		}
+		if target.Balance == 0 || snowball && v.Balance < target.Balance || !snowball && v.APR > target.APR {
+			target = v
+		}
+	}
+	if target.Balance == 0 {
+		return aiProposal{Message: "Sổ chưa có khoản nào còn dư nợ."}
+	}
+	switch {
+	case room.Incomplete:
+		return aiProposal{Message: room.question}
+	case room.EarlyQuestion != "":
+		return aiProposal{Message: room.EarlyQuestion}
+	case room.Cash == nil:
+		return aiProposal{Message: askCash}
+	case room.StatementCheck:
+		return aiProposal{Message: "Sao kê chưa khớp. Bạn còn phải trả bao nhiêu trên sao kê thẻ kỳ này?"}
+	case d.Preferences.Essentials == 0:
+		return aiProposal{Message: "Mỗi tháng bạn cần giữ bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch?"}
+	case room.Overdue > 0:
+		return aiProposal{Message: "Có " + vnd(room.Overdue) + " quá hạn theo sổ. Bạn đã thanh toán khoản quá hạn nào chưa?"}
+	}
+	free := extraDebtRoom(room, d.Preferences.Essentials)
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today, Title: "Tiền dư trước khi trả thêm", Amount: free, Status: "Theo số dư hôm nay"}
+	c.Rows = []cardRow{{"Số dư hiện tại", *room.Cash, ""}, {"Hóa đơn và nợ đến hạn", room.Due + room.EarlyDue + room.StatementExtra, "Gồm phần còn lại để trả đủ sao kê"}, {"Sinh hoạt và dự phòng", room.Essentials + room.Reserve, ""}, {"Tiết kiệm", room.Saved + room.GoalPlan, "Đã dành và cần góp tháng này"}}
+	switch {
+	case *free == 0:
+		c.Detail = "Chưa nên trả thêm. Ưu tiên sinh hoạt và các khoản đến hạn."
+		if gap := *room.FullPlanGap; gap > 0 {
+			c.Detail += " Để giữ đủ kế hoạch hiện còn thiếu " + vnd(gap) + "."
+		}
+	case !snowball && unknown != "":
+		c.Detail = "Chưa thể so lãi suất. Khoản " + unknown + " có lãi bao nhiêu mỗi năm hay không tính lãi?"
+	case !snowball && target.InterestFree:
+		c.Detail = "Các khoản đều không tính lãi. Không cần trả sớm để tiết kiệm lãi."
+	default:
+		reason := "lãi suất cao nhất · " + debtRate(target)
+		if snowball {
+			reason = "dư nợ nhỏ nhất"
+		}
+		c.Detail = "Xem xét " + target.Name + " trước (" + reason + "). "
+		if target.Kind == "card" {
+			c.Detail += "Phép tính đã trừ tiền sao kê. Kiểm tra dư nợ thực sự chịu lãi sau khi trả sao kê trước khi trả thêm."
+		} else {
+			c.Detail += "Kiểm tra phí trả trước và phần gốc còn lại sau kỳ bắt buộc. Chỉ trả thêm khi có lợi."
+		}
+	}
+	c.Detail += " Đây là phần dư theo sổ, không phải số tiền tất toán."
+	return reportReply(c)
+}

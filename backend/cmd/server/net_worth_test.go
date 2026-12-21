@@ -4,6 +4,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDebtOverviewCutoff(t *testing.T) {
@@ -18,5 +19,33 @@ func TestDebtOverviewCutoff(t *testing.T) {
 	r := debtOverview(d, "2026-12-01")
 	if *r.report.Amount != 2100 || len(r.report.Rows) != 4 || !strings.Contains(r.Message, "Lan, Thẻ A (12%/năm)") || !strings.Contains(r.Message, "1 khoản chỉ có lãi ước tính") || !strings.Contains(r.Message, "1 khoản chưa rõ") {
 		t.Fatal(r.Message)
+	}
+}
+
+func TestExtraDebtPlan(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, spendZone)
+	today := "2026-12-28"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: today, Amount: 10e6}
+	d.Preferences.Essentials = 3e6
+	d.Preferences.Reserve = 1e6
+	d.Debts = []finance.Debt{{ID: "a", Name: "Lan", Balance: 1e6, InterestFree: true}, {ID: "b", Name: "Nam", Balance: 6e6, APR: 15}}
+	d.CashPlans = []finance.CashPlan{{Title: "Nhà", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 2e6}, {Title: "Lương", Direction: "in", Status: "planned", DueDate: "2026-12-30", Amount: 20e6}}
+	plan := func() aiProposal { return extraDebtPlan(d, today, spendingRoom(d, now)) }
+	r := plan()
+	if *r.report.Amount != 4e6 || !strings.Contains(r.Message, "Nam trước") || *mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)["extraDebtRoom"].(*float64) != *r.report.Amount {
+		t.Fatal(r.Message)
+	}
+	d.Debts[0].InterestFree = false
+	if !strings.Contains(plan().Message, "Khoản Lan có lãi") {
+		t.Fatal(plan().Message)
+	}
+	d.Preferences.Strategy = "snowball"
+	if !strings.Contains(plan().Message, "Lan trước") {
+		t.Fatal(plan().Message)
+	}
+	d.CashOpening.Amount = 5e6
+	if !strings.Contains(plan().Message, "thiếu 1.000.000 ₫") || *plan().report.Amount != 0 {
+		t.Fatal(plan().Message)
 	}
 }

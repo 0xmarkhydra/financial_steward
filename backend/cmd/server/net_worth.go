@@ -4,6 +4,8 @@ import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
 	"regexp"
+	"sort"
+	"strings"
 )
 
 var worthQuestion = regexp.MustCompile(`^(cú ơi,? )?(tính |xem |cho (tôi|mình) xem )?(tổng )?(tài sản (ròng|thuần)|giá trị tài sản ròng|net worth)( (hiện tại|hôm nay|bây giờ))?( của (tôi|mình|em|anh|chị))?( (hiện tại|hôm nay|bây giờ))?( (đang |là |còn )?(bao nhiêu|bao nhiêu tiền))?$`)
@@ -175,6 +177,73 @@ func loanReply(d finance.Data, name, today string) aiProposal {
 		if c.More > 0 {
 			c.Detail += fmt.Sprintf(" Tổng đã gồm %d khoản khác.", c.More)
 		}
+	}
+	return reportReply(c)
+}
+
+var debtListQuestion = regexp.MustCompile(`^(cú ơi,? )?((tôi|mình|em|anh|chị) (đang |còn |đang còn )?nợ (ai|những ai|bao nhiêu( tiền)?)|(tổng )?dư nợ( hiện tại)?( của (mình|tôi))?( là)? bao nhiêu|khoản (vay |nợ )?nào (có )?lãi( suất)? cao nhất)( hiện tại| lúc này)?$`)
+
+func debtOverview(d finance.Data, today string) aiProposal {
+	var total, cards float64
+	c := financeCard{Version: 1, Type: "net_worth", Title: "Dư nợ theo sổ", Currency: "VND", Date: today, Status: "Chưa tính lãi và phí tương lai", Amount: &total}
+	var open []finance.Debt
+	for _, v := range currentDebts(d, today).Debts {
+		if v.Balance <= 0 {
+			continue
+		}
+		open = append(open, v)
+		total += v.Balance
+		if v.Kind == "card" {
+			cards += v.Balance
+		}
+	}
+	if len(open) == 0 {
+		c.Detail = "Sổ chưa có khoản nào còn dư nợ."
+		return reportReply(c)
+	}
+	sort.SliceStable(open, func(i, j int) bool { return open[i].APR > open[j].APR })
+	var highest []string
+	unknown, estimated := 0, 0
+	for _, v := range open {
+		kind := "Vay"
+		if v.Kind == "card" {
+			kind = "Thẻ"
+		}
+		rate := debtRate(v)
+		switch {
+		case v.APR > 0 && v.APR == open[0].APR:
+			highest = append(highest, v.Name)
+		case rate == "":
+			unknown++
+			rate = "Chưa rõ lãi suất"
+		case v.APR == 0 && !v.InterestFree:
+			estimated++
+		}
+		if len(c.Rows) >= 12 {
+			c.More++
+			continue
+		}
+		c.Rows = append(c.Rows, cardRow{v.Name, v.Balance, kind + " · " + rate})
+	}
+	c.Detail = fmt.Sprintf("Gốc vay %s · Dư nợ thẻ %s.", vnd(total-cards), vnd(cards))
+	if len(highest) > 0 {
+		c.Detail += " Trong các khoản có lãi suất đã ghi, cao nhất là " + strings.Join(highest, ", ") + " (" + strings.TrimPrefix(debtRate(open[0]), "Lãi suất: ") + ")."
+	} else if unknown+estimated == 0 {
+		c.Detail += " Tất cả đều được ghi là không tính lãi."
+	} else {
+		c.Detail += " Chưa đủ dữ liệu để xếp hạng lãi suất."
+	}
+	if estimated > 0 {
+		c.Detail += fmt.Sprintf(" %d khoản chỉ có lãi ước tính, không dùng để xếp hạng.", estimated)
+	}
+	if cards > 0 {
+		c.Detail += " Lãi suất thẻ không có nghĩa là bạn đã bị tính lãi."
+	}
+	if c.More > 0 {
+		c.Detail += fmt.Sprintf(" Tổng đã gồm %d khoản khác.", c.More)
+	}
+	if unknown > 0 {
+		c.Detail += fmt.Sprintf(" Còn %d khoản chưa rõ lãi suất. Bạn có thông tin lãi theo tháng hoặc năm của các khoản này không?", unknown)
 	}
 	return reportReply(c)
 }

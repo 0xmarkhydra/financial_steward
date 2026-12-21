@@ -748,6 +748,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthlyGoals := initialGoal != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
+	debtList := extended && input.Photo == nil && input.CheckIn == "" && debtListQuestion.MatchString(question)
 	var receivable []string
 	if extended && input.Photo == nil && input.CheckIn == "" {
 		receivable = loanQuestion.FindStringSubmatch(question)
@@ -827,7 +828,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || debtList || receivable != nil || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if input.Photo == nil {
@@ -880,6 +881,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					proposal.call.Arguments = fmt.Sprintf(`{"view":"monthly","firstContribution":%.0f}`, *initialGoal)
 				}
 			}
+		} else if debtList {
+			proposal.call.Name = "list_financial_records"
+			proposal.call.Arguments = `{"kind":"debt"}`
 		} else if receivable != nil {
 			proposal.call.Name = "list_financial_records"
 			proposal.call.Arguments = `{"kind":"receivable"}`
@@ -1401,11 +1405,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = aiProposal{Message: estimateFromTool(d, params, input.Messages, sentAt.In(spendZone))}
 				break
 			}
-			if direct && receivable != nil && tool == "list_financial_records" {
+			if direct && (debtList || receivable != nil) && tool == "list_financial_records" {
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
 					return
 				}
-				proposal = loanReply(d, receivable[1], sentAt.In(spendZone).Format(time.DateOnly))
+				today := sentAt.In(spendZone).Format(time.DateOnly)
+				if debtList {
+					proposal = debtOverview(d, today)
+				} else {
+					proposal = loanReply(d, receivable[1], today)
+				}
 				report = proposal.report
 				break
 			}

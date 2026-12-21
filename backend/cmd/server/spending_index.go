@@ -388,6 +388,9 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 	caps := budgetDailyLimits(budgets, monthly, 1)
 	local := now.In(spendZone)
 	days := time.Date(local.Year(), local.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - local.Day() + 1
+	// A child can show exactly its parent's remaining room. Emit the binding
+	// cap once, regardless of budget order. Independent overages stay distinct.
+	near := map[string]int{}
 	for _, b := range budgets {
 		key := budgetKey(b.Category)
 		delta := next[key] - old[key]
@@ -408,9 +411,26 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 					notice.Amount = caps[key]
 				}
 				notice.Detail += fmt.Sprintf(" · %s/ngày trong %d ngày, kể cả hôm nay", vnd(math.Floor(notice.Amount/float64(days))), days)
+				near[key] = len(warnings)
 			}
 			warnings = append(warnings, notice)
 		}
 	}
-	return warnings, nil
+	for _, b := range budgets {
+		key := budgetKey(b.Category)
+		i, ok := near[key]
+		if !ok || caps[key] == 0 {
+			continue
+		}
+		path := spendPath(b.Category)
+		for n := 1; n < len(path); n++ {
+			parent := strings.Join(path[:n], " > ")
+			if j, exists := near[parent]; exists && parent != key && caps[parent] == caps[key] {
+				warnings[j].Detail += " · Chung với " + b.Category
+				warnings[i].Label = ""
+				break
+			}
+		}
+	}
+	return slices.DeleteFunc(warnings, func(row cardRow) bool { return row.Label == "" }), nil
 }

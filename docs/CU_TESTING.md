@@ -291,3 +291,9 @@ REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="monthGapReads monthPlanReads billC
 ```
 
 Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL` qua môi trường, tùy chọn `CU_TEST_BASE_URL` và `CU_TEST_API_MODE` (mặc định OpenAI Responses). Đặt `STEWARD_LIVE_AI=1` và chọn tên ca như `expense missing`. Chỉ dùng ngân sách thử nghiệm. Lượt gọi thực tế có phí.
+
+### Gợi ý theo lượt
+
+Ứng dụng gửi `recommendations: true` cùng `provider` và quyền chia sẻ trong `POST /api/v1/ai/chat`. Đọc `proposal.suggestions` (tối đa 3 chuỗi, mỗi chuỗi tối đa 48 ký tự) ở gói cuối, hoặc `suggestions` của tin trợ lý khi mở lại. Không nối vào Markdown, không dùng làm lệnh. Chạm để soạn; chỉ hiển thị gợi ý đi kèm giao dịch khi đã lưu. Các thao tác có xác nhận và nút Khác do ứng dụng quản lý.
+
+Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu chưa có, kể cả báo cáo tính tại máy chủ, có thể gọi bổ sung tối đa 3 giây bằng câu hỏi và trả lời rút gọn, không kèm công cụ, ảnh hoặc bản gốc tài liệu. Bỏ qua nếu thiếu đồng ý, chế độ noModel, X-Cu-Evaluation hoặc không nhận được gợi ý hợp lệ. Kiểm thử nhà cung cấp mô phỏng: `TestSuggestedRepliesStream`, `TestReportSuggestionsReopen`; Flutter: `flutter test test/chat_ui_test.dart --plain-name 'Gợi ý AI'`.

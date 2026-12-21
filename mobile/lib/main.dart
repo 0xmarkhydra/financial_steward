@@ -143,6 +143,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
   Completer<bool>? decision;
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
+  final suggestions = <int, List<String>>{};
   final reportCards = <int, J>{};
   final receiptCards = <int, J>{};
   final spendWarnings = <int, List<J>>{};
@@ -274,6 +275,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     receiptCards.clear();
     spendWarnings.clear();
     reportCards.clear();
+    suggestions.clear();
   }
 
   void resetAiConversation() {
@@ -3012,6 +3014,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       aiGeneration = generation;
       for (final item in messages) {
         if (item['role'] == 'assistant' && item['pendingKey'] is String) {
+          item.remove('suggestions');
           item['content'] = 'Đề xuất chưa có xác nhận lưu. Kiểm tra sổ trước khi ghi lại.';
         }
         final content = item['content'] as String;
@@ -3166,7 +3169,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget financeReplies(int index, Widget child) {
     if (index != chat.length - 1 || hide || viewingHistory || aiBusy ||
         streaming != null || decision != null || showPendingPhotos ||
-        dictating || loadingFile || chatFiles.isNotEmpty || entryScope != null ||
+        dictating || loadingFile || chatFiles.isNotEmpty || (entryScope != null && !suggestions.containsKey(index)) ||
         chat[index].startsWith('Bạn · ')) return child;
     final question = (reportCards[index]?['detail'] ?? chat[index]).toString().trimRight();
     final report = reportCards[index];
@@ -3189,10 +3192,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
         ? numOf(report?['amount']) : 0;
     final remindDebt = question.endsWith('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
+    final recommended = suggestions[index] ?? const <String>[];
     final choices = {
       if (reference > 0)
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
-      if (remindDebt) ...{
+      if (remindDebt && recommended.isEmpty) ...{
         'Ngày mai lúc 9h': tr('Mai 9:00', 'Tomorrow 9:00', '明天 9:00', 'Завтра 9:00'),
         'Ngày mai lúc 14h': tr('Mai 14:00', 'Tomorrow 14:00', '明天 14:00', 'Завтра 14:00'),
       },
@@ -3200,45 +3204,49 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if (month)
         'Tính lại ngân sách với số liệu mới': tr('Thử số khác', 'Try new figures', '重新试算', 'Пересчитать'),
-      if (income || month)
-        'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
-      if (income || missingIncome)
-        'Không có thu nhập': tr('Không có thu nhập', 'No income', '没有收入', 'Нет дохода'),
-      if (reserve) ...{
-        '10% thu nhập': tr('10% thu nhập', '10% of income', '收入的10%', '10% дохода'),
-        '20% thu nhập': tr('20% thu nhập', '20% of income', '收入的20%', '20% дохода'),
-        '0 đồng': tr('Không để riêng', 'None', '不预留', 'Не откладывать'),
+      if (recommended.isEmpty) ...{
+        if (income || month)
+          'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
+        if (income || missingIncome)
+          'Không có thu nhập': tr('Không có thu nhập', 'No income', '没有收入', 'Нет дохода'),
+        if (reserve) ...{
+          '10% thu nhập': tr('10% thu nhập', '10% of income', '收入的10%', '10% дохода'),
+          '20% thu nhập': tr('20% thu nhập', '20% of income', '收入的20%', '20% дохода'),
+          '0 đồng': tr('Không để riêng', 'None', '不预留', 'Не откладывать'),
+        },
+        if (large)
+          'Cho mình xem': tr('Xem khoản lớn nhất', 'Top expenses', '大额支出', 'Крупные расходы'),
+        if (pace || ranked || large)
+          'Cân đối giúp mình': tr('Cân đối nhóm này', 'Review limit', '调整预算', 'Проверить лимит'),
+        if (month || ranked || pace || large)
+          'Xem ngân sách tháng này': tr('Hạn mức từng nhóm', 'Category limits', '分类限额', 'Лимиты категорий'),
       },
-      if (large)
-        'Cho mình xem': tr('Xem khoản lớn nhất', 'Top expenses', '大额支出', 'Крупные расходы'),
-      if (pace || ranked || large)
-        'Cân đối giúp mình': tr('Cân đối nhóm này', 'Review limit', '调整预算', 'Проверить лимит'),
-      if (month || ranked || pace || large)
-        'Xem ngân sách tháng này': tr('Hạn mức từng nhóm', 'Category limits', '分类限额', 'Лимиты категорий'),
       if (payment) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
         'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
         'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
         'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
       },
-      if (payment || priority)
+      if (recommended.isEmpty && (payment || priority))
         'Ưu tiên trả khoản nào trong 7 ngày tới?': tr('Ưu tiên 7 ngày', 'This week', '未来七天', 'На неделю'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
-      if (schedule || priority)
+      if (recommended.isEmpty && (schedule || priority))
         'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),
-      if (plan)
+      if (recommended.isEmpty && plan)
         'Lập ngân sách tháng này': tr('Lập ngân sách', 'Plan budget', '制定预算', 'Составить бюджет'),
-      if (schedule || cuts || budget || month)
+      if (recommended.isEmpty && (schedule || cuts || budget || month))
         'Nên giảm khoản chi nào?': tr('Tìm khoản có thể giảm', 'Find savings', '可节省开支', 'На чём сэкономить'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
-    if (choices.length == 1) return child;
+    final drafts = recommended.where((text) => !choices.containsKey(text) && !choices.containsValue(text));
+    if (choices.length == 1 && drafts.isEmpty) return child;
     final success = dark ? const Color(0xff74e4bd) : const Color(0xff006447);
     final pending = dark ? const Color(0xffffc474) : const Color(0xff954000);
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
-    Widget reply(String key, String label) {
+    Widget reply(String key, String label, {bool generated = false}) {
       final (tone, icon) = switch (key) {
+        _ when generated => (planning, LucideIcons.sparkles),
         _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
         'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, LucideIcons.bellRing),
         'Đã trả' => (success, LucideIcons.circleCheck),
@@ -3270,7 +3278,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (key.isEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty) {
             composerFocus.requestFocus();
           } else if (!aiBusy && index == chat.length - 1) {
-            submitText(key);
+            if (generated) {
+              message.value = TextEditingValue(text: label, selection: TextSelection.collapsed(offset: label.length));
+              composerFocus.requestFocus();
+            } else {
+              submitText(key);
+            }
           }
         },
         icon: Icon(icon, size: 17),
@@ -3280,6 +3293,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       child,
       Wrap(spacing: 6, children: [
+        for (final text in drafts) reply(text, text, generated: true),
         for (final choice in choices.entries) reply(choice.key, choice.value),
       ]),
     ]);
@@ -3329,12 +3343,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     return financeReplies(i, reportView(report, latest: i == chat.length - 1));
                   }
                   if (receiptCards[i] case final card?) {
-                    return withSpendWarnings(i, receiptView(card));
+                    return financeReplies(i, withSpendWarnings(i, receiptView(card)));
                   }
                   if (transactionCards[i] case final ids?) {
-                    return withSpendWarnings(i, savedBatch(ids));
+                    return financeReplies(i, withSpendWarnings(i, savedBatch(ids)));
                   }
-                  if (financeCards.containsKey(i)) return financeCard(i);
+                  if (financeCards.containsKey(i)) return financeReplies(i, financeCard(i));
                   if (i == chat.length) {
                     if (decision != null) return financeCard(null);
                     return ValueListenableBuilder<String>(
@@ -3771,6 +3785,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     },
   );
   void linkReport(J result) {
+    final options = result['suggestions'] ?? result['proposal']?['suggestions'];
+    if (options is List) {
+      final items = options.whereType<String>().map((s) => s.trim())
+          .where((s) => s.isNotEmpty && s.runes.length <= 48 && !s.contains('\n'))
+          .toSet().take(3).toList();
+      if (items.isNotEmpty) suggestions[chat.length] = items;
+    }
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
           const {'deadlines', 'spending_limit', 'spending', 'spendable', 'net_worth', 'savings', 'budgets'}.contains(report['type'])) {
@@ -4058,6 +4079,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String? targetName,
     String raw, {
     required bool fromFile,
+    Object? nextSuggestions,
     List<J>? previousExpenses,
   }) async {
     bool current() =>
@@ -4435,6 +4457,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (current())
         update(() {
           linkTransactions(result);
+          if (nextSuggestions != null) linkReport({'suggestions': nextSuggestions});
           if (result["debtReceipt"] == null && !transactionCards.containsKey(chat.length)) {
             financeCards[chat.length] = item;
           }
@@ -4852,6 +4875,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   receipt?['type'] == 'transaction' && receipt?['revision'] == b.revision)
                 'lastReceiptId': receipt!['id'],
               'toolEvents': true,
+              'recommendations': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null) 'agent': true,
               if (photo != null) 'pendingPhoto': {
@@ -4960,6 +4984,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               scope?.name,
               purpose,
               fromFile: file != null,
+              nextSuggestions: proposal['suggestions'],
               previousExpenses: previousExpenses,
             );
             if (mounted &&

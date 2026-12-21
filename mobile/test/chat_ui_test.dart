@@ -77,6 +77,36 @@ void main() {
     expect(roots['lương'], isNull);
   });
 
+  testWidgets('Gợi ý AI theo lượt: chọn để soạn, không tự gửi hay ghi đè nháp', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var requests = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        requests++;
+        expect(jsonDecode(r.body)['recommendations'], true);
+        return http.Response.bytes(utf8.encode(jsonEncode({'proposal': {
+          'message': 'Thử chia nhỏ theo tuần.', 'title': '', 'dueAt': '', 'timeZone': '',
+          'suggestions': ['Nếu nghỉ việc?', 'Đổi sang kỳ lương hai tuần', 'Nếu nghỉ việc?'],
+        }})), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    home.message.text = 'Nên chia thế nào?';
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.text('Nếu nghỉ việc?'), findsOneWidget);
+    expect(find.text('Khác'), findsOneWidget);
+    await t.tap(find.text('Nếu nghỉ việc?'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu nghỉ việc?');
+    await t.tap(find.text('Đổi sang kỳ lương hai tuần'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu nghỉ việc?');
+    expect(requests, 1);
+  });
   testWidgets('Ngân sách tháng: tách nhóm, giữ cảnh báo và ẩn tiền ở màn hình hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;

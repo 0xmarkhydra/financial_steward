@@ -1645,3 +1645,64 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSuggestedRepliesStream(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(body, []byte("␞")) {
+			t.Error("missing suggestion prompt")
+		}
+		for _, part := range []string{"Giữ lại ", "dự phòng.␞Thử mức thấp hơn? |", "Thử mức thấp hơn?|https://example.com|Nếu nghỉ việc?"} {
+			raw, _ := json.Marshal(part)
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", raw)
+		}
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+	}))
+	defer upstream.Close()
+	var visible strings.Builder
+	ctx := context.WithValue(context.Background(), suggestKey{}, true)
+	reply, err := aiConversation(ctx, upstream.Client(), upstream.URL+"/chat/completions", "test", "test", []aiMessage{{"user", "Mình nên tiết kiệm thế nào?"}}, func(s string) error { visible.WriteString(s); return nil }, "", nil, "", "agent")
+	if err != nil || visible.String() != "Giữ lại dự phòng." || reply.Message != visible.String() || !reflect.DeepEqual(reply.Suggestions, []string{"Thử mức thấp hơn?", "Nếu nghỉ việc?"}) {
+		t.Fatal(err, visible.String(), reply)
+	}
+}
+
+func TestReportSuggestionsReopen(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"suggestions@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiEndpoint: "https://api.openai.com/v1/chat/completions", aiModel: "test", aiKey: "test"}
+	calls := 0
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("góc nhìn người dùng")) {
+			t.Fatal("unexpected recommendation request")
+		}
+		content, _ := json.Marshal(aiProposal{Message: "Xem lại từng khoản?|So sánh tháng trước?|OTP: 123456"})
+		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(out))}, nil
+	})}
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"provider":"OpenAI","recommendations":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Mình còn nợ ai?"}]}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	out := httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	var result struct{ Proposal aiProposal }
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || len(result.Proposal.Suggestions) != 2 {
+		t.Fatal(out.Code, out.Body, calls)
+	}
+	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
+	var turns []aiProposal
+	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Suggestions, result.Proposal.Suggestions) {
+		t.Fatal(status, string(saved["messages"]))
+	}
+}

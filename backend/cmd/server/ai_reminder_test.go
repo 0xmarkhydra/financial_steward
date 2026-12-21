@@ -1052,6 +1052,37 @@ func TestChatMCPConfirm(t *testing.T) {
 		t.Fatal(string(retry))
 	}
 
+	groupBody := strings.ReplaceAll(photoBody, "ăn tối và mua bò húc 15k", "đúng rồi ghi vào")
+	groupBody = strings.ReplaceAll(groupBody, "thì lưu lại ngày 20 đi", "tổng tất cả là ăn uống")
+	groupBody = strings.ReplaceAll(groupBody, "Tổng 179.000đ", "19/12/2026: 175.000 VND gồm 85.000, 50.000, 10.000 và 30.000 VND.")
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(body, []byte("Máy chủ cộng thành một khoản")) {
+			t.Fatal("group request missing")
+		}
+		items := []map[string]any{}
+		for _, n := range []int{85000, 50000, 10000, 30000} {
+			items = append(items, map[string]any{"type": "expense", "category": "Ăn uống", "date": "2026-12-19", "amount": n})
+		}
+		args, _ := json.Marshal(map[string]any{"items": items})
+		reply := fmt.Sprintf(`{"status":"completed","output":[{"type":"function_call","name":"record_transactions","arguments":%q}]}`, args)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	got.Proposal = aiProposal{}
+	resp = post("chat", groupBody, 200)
+	if json.Unmarshal(resp, &got) != nil || got.Proposal.Action == nil || got.Proposal.Action.Name != "record_transaction" || got.Proposal.Action.Args["amount"] != float64(175000) || got.Proposal.Action.Args["category"] != "Ăn uống" {
+		t.Fatalf("%s", resp)
+	}
+	payload, _ = json.Marshal(map[string]any{"confirmed": true, "action": got.Proposal.Action})
+	post("confirm", string(payload), 200)
+	post("confirm", string(payload), 200)
+	if err := db.QueryRow(`SELECT count(*) FROM financial_states, jsonb_array_elements(data->'transactions') tx WHERE user_id=$1 AND tx->>'date'='2026-12-19' AND tx->>'amount'='175000'`, owner.ID).Scan(&entries); err != nil || entries != 1 {
+		t.Fatal(entries, err)
+	}
+	if retry := post("chat", groupBody, 200); bytes.Contains(retry, []byte(`"action":`)) || !bytes.Contains(retry, []byte("hóa đơn")) {
+		t.Fatalf("%s", retry)
+	}
+
 }
 
 func TestEntryScopes(t *testing.T) {

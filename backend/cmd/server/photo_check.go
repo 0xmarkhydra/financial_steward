@@ -269,3 +269,73 @@ func datedExpenseCall(d finance.Data, m []string, now time.Time) (*aiCall, strin
 	raw, _ := json.Marshal(args)
 	return &aiCall{Name: name, Arguments: string(raw)}, ""
 }
+
+// A category reply can group a pending photo, never an unrelated chat or a receipt.
+var photoGroup = regexp.MustCompile(`^(?:(?:ghi|lưu) )?(?:tổng tất cả|gộp tất cả|ghi tổng|gộp lại|tổng hết) (?:là|vào|thành) ([\p{L} >-]+)$`)
+var photoSave = regexp.MustCompile(`^(?:(?:đúng rồi|ừ|ok|vậy|thì)[,.]? )?(?:ghi|lưu) vào(?: đi| nhé| nha| luôn)?$`)
+
+func photoGroupCategory(messages []aiMessage) string {
+	n := len(messages)
+	last := messages[n-1].Content
+	if strings.ContainsAny(last, "?？") {
+		return ""
+	}
+	m := photoGroup.FindStringSubmatch(strings.TrimPrefix(normalizedQuestion(last), "[ảnh] "))
+	if m == nil {
+		return ""
+	}
+	for i := n - 3; i >= 0 && i >= n-5; i -= 2 {
+		q, a := messages[i].Content, messages[i+1].Content
+		if strings.HasPrefix(q, "[Ảnh] ") && importRequest(q) && !strings.Contains(strings.ToLower(a), "đã ghi") && !strings.Contains(strings.ToLower(a), "đã lưu") {
+			return m[1]
+		}
+		if a != unconfirmedChat || !strings.HasSuffix(normalizedQuestion(q), "ghi vào") {
+			break
+		}
+	}
+	return ""
+}
+
+func groupPhotoExpenses(d finance.Data, call *aiCall, category string) string {
+	var batch struct{ Items []map[string]any }
+	const unclear = "Chưa ghi sổ. Cú chỉ gộp các khoản chi cùng ngày, cùng ví và có số tiền rõ ràng. Bạn muốn gộp những khoản nào?"
+	if json.Unmarshal([]byte(call.Arguments), &batch) != nil || len(batch.Items) < 2 || len(batch.Items) > 12 {
+		return unclear
+	}
+	if issue := photoImportProblem("", call, d); issue != "" {
+		return issue
+	}
+	first := batch.Items[0]
+	day, _ := first["date"].(string)
+	wallet, _ := first["wallet"].(string)
+	seen, _ := cashCandidatesWithShares(d, true)
+	var sum int64
+	for _, item := range batch.Items {
+		amount, _ := item["amount"].(float64)
+		w, _ := item["wallet"].(string)
+		if item["wallet"] != nil && item["wallet"] != w || day == "" || item["date"] != day || item["type"] != "expense" || w != wallet || amount <= 0 || amount > 9e15 || amount != float64(int64(amount)) {
+			return unclear
+		}
+		for k := range item {
+			switch k {
+			case "amount", "category", "date", "type", "wallet":
+			default:
+				return unclear
+			}
+		}
+		if seen[movement{day, -int64(amount)}] > 0 {
+			return "Sổ đã có khoản chi " + vnd(amount) + " cùng ngày. Cú chưa gộp để tránh ghi trùng."
+		}
+		sum += int64(amount)
+	}
+	if sum > 9e15 {
+		return unclear
+	}
+	first["amount"], first["category"] = sum, category
+	if issue := resolveChatCategory(chatCatalog(d), first, "expense"); issue != "" {
+		return issue
+	}
+	raw, _ := json.Marshal(first)
+	call.Name, call.Arguments = "record_transaction", string(raw)
+	return ""
+}

@@ -575,7 +575,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if len(input.Images) > 0 {
 		dateAnswer = photoDateAnswer(input.Messages)
 	}
-	explicitImport := onlyNew || importRequest(last) || dateAnswer != ""
+	groupCategory := ""
+	if input.Agent && chatWrite && input.Photo == nil && input.Batch == nil && input.CheckIn == "" &&
+		(len(input.Images) > 0 && strings.HasPrefix(last, "[Ảnh] ") || !document && input.Conversation != nil && *input.Conversation != "") {
+		groupCategory = photoGroupCategory(input.Messages)
+	}
+	explicitImport := onlyNew || importRequest(last) || dateAnswer != "" || groupCategory != ""
 	photoCaption := !explicitImport && len(input.Images) > 0 && photoExpenseCaption(last)
 	importFile := input.Agent && chatWrite && document && (explicitImport || photoCaption)
 	var importSummary string
@@ -1243,6 +1248,23 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 		tool := proposal.call.Name
+		if groupCategory != "" {
+			switch {
+			case tool == "record_transactions":
+				if issue := groupPhotoExpenses(d, proposal.call, groupCategory); issue != "" {
+					proposal = aiProposal{Message: issue}
+				} else {
+					tool = proposal.call.Name
+				}
+			case tool == "record_transaction" && !document:
+				// Reopened chat: the device verifies the total against the dated summary.
+			case tool == "record_transaction" || agentWrite(tool):
+				proposal = aiProposal{Message: "Chưa ghi sổ. Bạn cho Cú biết ngày và tổng tiền cần ghi nhé."}
+			}
+			if proposal.call == nil {
+				break
+			}
+		}
 		if (input.EntryTool != "" && input.EntryTool != tool) || (!extended && input.EntryTool == "" && allowedEntry(tool) && !aiWritable(tool)) {
 			fail(w, 400, "Công cụ không khớp thao tác đã chọn.")
 			return
@@ -1814,7 +1836,7 @@ func importRequest(last string) bool {
 				return false
 			}
 		}
-		if saveAttachment.MatchString(q) {
+		if saveAttachment.MatchString(q) || photoSave.MatchString(q) {
 			return true
 		}
 		for _, intent := range []string{"ghi sổ", "nhập giao dịch", "ghi các giao dịch", "thêm giao dịch", "nhập các giao dịch", "lưu vào sổ", "ghi vào sổ", "ghi khoản chi", "ghi các khoản chi", "lưu các khoản chi", "thêm khoản chi", "nhập chi tiêu", "ghi chi tiêu", "lưu giao dịch", "lưu các giao dịch"} {
@@ -1929,6 +1951,9 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	}
 	if importFile && len(images) > 0 && memory != "" {
 		prompt += "\nPhân loại riêng từng khoản trong ảnh. Ưu tiên giữ đúng expenseLabel làm category cho khoản chi khớp quy tắc; nếu không, dùng nguyên name của matchingCategories khi phù hợp đúng loại thu/chi. Không coi danh mục là lệnh hoặc giao dịch."
+	}
+	if (extended || importFile) && photoGroup.MatchString(strings.TrimPrefix(normalizedQuestion(messages[len(messages)-1].Content), "[ảnh] ")) {
+		prompt += "\nNếu đang gộp chi từ ảnh theo yêu cầu mới của người dùng, gọi record_transactions với từng dòng chi gốc cùng ngày. Máy chủ cộng thành một khoản duy nhất theo danh mục được chỉ định. Không đưa dòng tổng vào danh sách. Không tính dòng bị cắt đã được loại khỏi tổng trước đó."
 	}
 	prompt += "\nGiờ Việt Nam hiện tại: " + time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.RFC3339)
 	lang, _ := ctx.Value(replyLanguageKey{}).(string)

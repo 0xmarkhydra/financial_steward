@@ -207,3 +207,32 @@ func TestDatedExpenseRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoGroupingGuards(t *testing.T) {
+	h := []aiMessage{{"user", "[Ảnh] đúng rồi ghi vào"}, {"assistant", "19/12/2026: 175.000 VND"}, {"user", "À ăn uống ấy ghi vào"}, {"assistant", unconfirmedChat}, {"user", "tổng tất cả là ăn uống"}}
+	if photoGroupCategory(h) != "ăn uống" {
+		t.Fatal(h)
+	}
+	for _, q := range []string{"tổng tất cả là ăn uống?", "đừng ghi tổng tất cả là ăn uống", "ăn uống"} {
+		h[4].Content = q
+		if photoGroupCategory(h) != "" {
+			t.Fatal(q)
+		}
+	}
+	h[4].Content = "tổng tất cả là ăn uống"
+	h[3].Content = "Đã ghi sổ"
+	if photoGroupCategory(h) != "" {
+		t.Fatal("crossed a receipt")
+	}
+	const rows = `{"items":[{"type":"expense","date":"2026-12-19","wallet":"Ví","amount":85000},{"type":"expense","date":"2026-12-19","wallet":"Ví","amount":90000}]}`
+	for _, bad := range []string{strings.Replace(rows, "12-19", "12-18", 1), strings.Replace(rows, "Ví", "Tiền mặt", 1), strings.Replace(rows, "expense", "income", 1), rows} {
+		d := finance.Empty()
+		if bad == rows {
+			d.Transactions = []finance.Transaction{{Type: "expense", Date: "2026-12-19", Amount: 85000}}
+		}
+		call := aiCall{Name: "record_transactions", Arguments: bad}
+		if groupPhotoExpenses(d, &call, "ăn uống") == "" || call.Name != "record_transactions" {
+			t.Fatal(bad)
+		}
+	}
+}

@@ -9,6 +9,35 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Mở tối giao thừa vẫn nhắc hóa đơn, góp phường đúng kỳ, không cộng dự thu', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    final bill = <String,dynamic>{
+      'id':'fe','title':'FE Credit','amount':1900000,'dueDate':'2027-01-02',
+      'direction':'out','status':'planned',
+    };
+    b.data['cashPlans'] = [
+      bill,
+      {...bill,'id':'income','direction':'in'},
+      {...bill,'id':'cancelled','status':'cancelled'},
+    ];
+    b.data['phuongGroups'] = [{
+      'id':'g','name':'Nhóm A','status':'active','cycle':'monthly',
+      'startDate':'2027-01-01','rounds':2,'contribution':1000000,
+    }];
+    b.data['phuongEntries'] = [
+      for (final date in ['2026-12-31','2027-01-01'])
+        {'groupId':'g','date':date,'kind':'contribution','amount':500000,'round':1},
+    ];
+    final now = DateTime.utc(2026,12,31,20);
+    final dues = b.debtWindow(now);
+    expect(dues.map((e) => e.name), ['Nhóm A · Kỳ 1','FE Credit']);
+    expect(b.checkIn(now), contains('Nhóm A đến hạn ngày mai · ${money(500000)}'));
+    expect(b.checkIn(DateTime.utc(2027,1,1,20)), contains('FE Credit đến hạn ngày mai'));
+    expect(b.debtWindow(DateTime.utc(2027,1,3)).single.name, 'FE Credit');
+    bill['status'] = 'completed';
+    expect(b.debtWindow(DateTime.utc(2027,1,3)), isEmpty);
+  });
   test('Qua năm: đối chiếu kỳ cũ theo ngày trả thực tế, tối đa 7 ngày', () {
     final b = Book();
     addTearDown(b.dispose);
@@ -251,7 +280,7 @@ void main() {
       {'type':'expense','date':'2026-12-12','amount':40000,'category':'Ăn uống'},
       {'type':'income','date':'2026-12-12','amount':500000,'category':'Lương'},
     ];
-    String? at(int h) => b.checkIn(DateTime(2026,12,12,h));
+    String? at(int h) => b.checkIn(DateTime(2026,12,12,h), skipDebts: h > 8);
     expect(at(7), isNull);
     expect(at(8), contains('Tiền nhà'));
     expect(at(13), contains(money(2440000)));

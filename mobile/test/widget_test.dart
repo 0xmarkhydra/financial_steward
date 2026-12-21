@@ -4,6 +4,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Dự phòng khoản vay không phải tiền đã chi hoặc hạn đã xác minh', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 780);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    const name = 'FE CREDIT – FlexiMoney';
+    final debt = <String,dynamic>{
+      'id':'test', 'kind':'bank', 'name':'$name (ngày và mức trả tạm tính)',
+      'apr':53, 'original':30000000, 'balance':30000000, 'note':'Chi tiết hợp đồng mẫu',
+    };
+    h.b.token = 'test';
+    h.b.data = {'debts':[debt]};
+    h.showEvent(Event('2026-12-21', debt['name'], -1900000, false, 'debts', debt));
+    await t.pumpAndSettle();
+    expect(find.text(name), findsOneWidget);
+    expect(find.text('Dự phòng tạm tính'), findsOneWidget);
+    expect(find.text('1.900.000 ₫'), findsOneWidget);
+    expect(find.textContaining('53%/năm'), findsOneWidget);
+    expect(find.text('Chi tiết hợp đồng mẫu'), findsNothing);
+    expect(find.text('Đối chiếu với Cú'), findsOneWidget);
+    await t.tap(find.text('Ghi chú'));
+    await t.pumpAndSettle();
+    expect(find.text('Chi tiết hợp đồng mẫu'), findsOneWidget);
+    expect(h.b.items('payments'), isEmpty);
+    h.b.token = '';
+  });
   testWidgets('Tuần giao năm có hạn kỳ sau; ảnh mới và tải lại sổ không để lại số cũ', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();

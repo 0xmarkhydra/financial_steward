@@ -1,4 +1,8 @@
 {
+  "monthlyArrearsReads": [
+    {"fresh":true,"seed":{"preferences":{"monthlyIncome":15000000,"essentials":5000000,"reserve":1000000},"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},
+    {"q":"Chưa trả","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":5000000,"rows":{"Dự phòng":1000000,"Dành trả Khoản An":2000000}}}
+  ],
   "incomeReferenceReads": [
     {"fresh":true,"seed":{"transactions":[{"id":"m1","type":"income","category":"Lương","date":"{month-3}-10","amount":15000000},{"id":"m2","type":"income","category":"Lương","date":"{month-2}-10","amount":12000000},{"id":"m3","type":"income","category":"Lương","date":"{month-1}-10","amount":16000000},{"id":"a","type":"expense","category":"Ăn uống","need":"essential","amount":3000000,"date":"{month-2}-10"},{"id":"b","type":"expense","category":"Ăn uống","need":"essential","amount":5000000,"date":"{month-1}-10"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":12000000},"reopen":true},
     {"q":"Cứ lấy mức đó","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":4000000},"reopen":true},

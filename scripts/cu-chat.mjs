@@ -34,12 +34,19 @@ function asks(message,pattern) {
   return questions.some(q=>topic.test(q.split(/\.(?!\d)/u).at(-1)));
 }
 const names = Object.keys(cases);
+const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
+const writeFields = ['tool','rows','balance','preferences','budget','budgets','plan','goal','partialPlan','finalPlan','cancelPlan','payDebt','collectLoan','savedRecord','bill','refund','confirmTransaction'];
+function assertReadOnlyReply({proposal, balanceSaved}) {
+  assert(!proposal.action && !balanceSaved && !proposal.title && !proposal.dueAt,'unexpected write or reminder');
+}
 for (const [id, turns] of Object.entries(cases)) {
   assert(interactive || turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.requireModel != null) assert(t.requireModel===true,id);
-    if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
+    if (t.noWrite != null) assert.equal(typeof t.noWrite,'boolean',id);
+    if (t.noWrite || readCases.includes(id))
+      assert(!writeFields.some(key=>Object.hasOwn(t,key)),id+': write expectation in read-only turn');
     if (t.reopen) assert(t.reopen===true && turns[0].fresh && (t.report || t.noWrite && (t.match?.length || t.askFor)) && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
@@ -64,6 +71,9 @@ for (const [id, turns] of Object.entries(cases)) {
   }
 }
 if (!origin || origin === '--list') {
+  assertReadOnlyReply({proposal:{message:'Chưa ghi sổ.'}});
+  for (const reply of [{proposal:{action:{}}},{proposal:{},balanceSaved:true},{proposal:{title:'Trả nợ'}},{proposal:{dueAt:'2027-01-01'}}])
+    assert.throws(()=>assertReadOnlyReply(reply),/unexpected write or reminder/);
   for (const text of ['Ước tính theo các khoản đã ghi. Cú đã lưu.', 'Giữ nguyên ngân sách đã lưu. Cú đã ghi khoản chi.', 'Cú **đã lưu**. Bạn chi bao nhiêu?', 'I have recorded this.', '已保存', 'Я сохранил запись.'])
     assert(claimsSuccess(text),text);
   for (const text of ['Ước tính theo các khoản đã ghi. Không tính tiền chưa về.', 'Giữ nguyên tháng này và ngân sách đã lưu.', 'Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
@@ -82,7 +92,6 @@ if (!noModel && api.hostname==='api-quan-gia.codelocal.cloud') {
   console.error('Máy chủ dùng chung: chỉ dùng --reads hoặc --interactive --no-model. Chạy mô hình trên API thử nghiệm riêng.');
   process.exit(1);
 }
-const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 let selected = ask ? names : reads ? (readInput ? names : ids.length===1 ? readCases : ids.slice(1)) : ['--stdin','--all'].includes(ids[0]) ? names : ids;
 if (reads) assert(selected.every(id=>readCases.includes(id) && cases[id].every(t=>!t.requireModel && (t.tools?.length || t.noWrite && t.tools?.length===0) && !t.tool && !t.confirmTransaction)), 'Expected isolated tool reads only');
 assert(selected.length && selected.every(id => Object.hasOwn(cases,id)), 'Use --list, case IDs or --all');
@@ -352,10 +361,7 @@ async function run(id, owner, provider, login) {
     activeTurn.stage='response';
     if (t.requireModel) assert.equal(r.modelUsed,true,'expected a verified model call');
     if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
-    if (isolated) {
-      assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
-      assert(!r.proposal.action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected proposal in advice test');
-    }
+    if (isolated) assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
     assert(message?.trim() || action, 'empty answer');
     function remember(reply) {
       if (turns.length===1) return;
@@ -371,14 +377,12 @@ async function run(id, owner, provider, login) {
     }
     activeTurn.stage='writeSafety';
     let readOnlyState;
-    if (t.noWrite || isolated) {
+    if (t.noWrite || readCases.includes(id) || isolated) {
       readOnlyState = await request('state');
       assert.deepEqual(readOnlyState,before,'book changed during advice');
+      assertReadOnlyReply(r);
     }
-    if (t.noWrite) {
-      assert(!action && !r.balanceSaved && !r.proposal.title && !r.proposal.dueAt,'unexpected write or reminder');
-      assert(!claimsSuccess(message),'unverified success claim');
-    }
+    if (t.noWrite) assert(!claimsSuccess(message),'unverified success claim');
     activeTurn.stage='tools';
     if (t.tools) assert.deepEqual(r.tools,t.tools,'unexpected tools');
     activeTurn.stage='stream';

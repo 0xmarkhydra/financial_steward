@@ -24,7 +24,7 @@ extension ReceiptConversation on Home {
   }
 
   String paymentName(String name) =>
-      name.replaceFirst(RegExp(r' \(ngày và mức trả tạm tính\)$', caseSensitive: false), '');
+      name.replaceFirst(estimatedSuffix, '');
 
   Widget spendingLine(J item, {bool pending = false, bool? selected}) {
     final label = item['label'].toString();
@@ -133,7 +133,7 @@ extension ReceiptConversation on Home {
           txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
         for (final day in days) ...[
           Divider(height: 20, color: line),
-          txt(day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
+          txt(dues.where((e) => e.day == day).any((e) => e.estimated) ? 'Mốc dự kiến · ${dm(DateTime.parse(day))}' : day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
               13, day.compareTo(today) <= 0 ? red : muted, FontWeight.w600),
           for (final debt in dues.where((e) => e.day == day)) ...[
             row(debt),
@@ -154,6 +154,9 @@ extension ReceiptConversation on Home {
         numOf(report['revision']) == b.revision;
     if (report['type'] == 'debtWindow') return debtWindowView(report, latest: latest);
     final amount = report['amount'] as num?;
+    final incomeReference = report['title'] == 'Thu nhập tham khảo';
+    final reference = incomeReference || report['title'] == 'Sinh hoạt thiết yếu tham khảo';
+    if (reference && hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
@@ -166,8 +169,10 @@ extension ReceiptConversation on Home {
     final chosen = report['dueChoice'] ?? due.firstOrNull;
     final canSelect = latest && due.length > 1 && !aiBusy && !dictating && conversationId.isNotEmpty;
     final note = splitDue ? detail.first.trim() : report['detail'];
-    final showBars =
-        report['type'] == 'spending' && amount != null && amount > 0 && !hide;
+    final barMax = reference
+        ? rows.fold<num>(0, (peak, row) => math.max(peak, numOf(row['amount'])))
+        : report['type'] == 'spending' ? amount ?? 0 : 0;
+    final tone = incomeReference ? incomeColor : design.accent;
     final more = numOf(report['more']);
     final drill = !hide && report['from'] is String &&
         (report['type']=='spending' || report['type']=='spending_limit');
@@ -215,7 +220,9 @@ extension ReceiptConversation on Home {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (amount != null)
+              if (reference && amount != null)
+                fit(cash(amount.toInt()), 26, tone)
+              else if (amount != null)
                 Text(
                   cash(deficit == null ? amount.toInt() : numOf(deficit['amount'])),
                   style: TextStyle(
@@ -257,7 +264,9 @@ extension ReceiptConversation on Home {
                       },
                     )
                   else
-                    Text(row['label'], style: TextStyle(color: ink, fontSize: 14)),
+                    Text(reference && RegExp(r'^\d{2}/\d{4}$').hasMatch(row['label'])
+                        ? '${tr("Tháng", "Month", "月份", "Месяц")} ${row["label"]}' : row['label'],
+                        style: TextStyle(color: ink, fontSize: 14)),
                   Text(
                     budgets && !hide
                         ? '${numOf(row["amount"]) < 0 ? "Vượt" : "Còn"} ${cash(numOf(row["amount"]).abs())}'
@@ -275,16 +284,19 @@ extension ReceiptConversation on Home {
                   row['detail'],
                   style: TextStyle(color: muted, fontSize: 13),
                 ),
-              if (showBars)
+              if (!hide && barMax > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: LinearProgressIndicator(
+                    semanticsLabel: reference
+                        ? tr('So với tháng cao nhất', 'Relative to the highest month', '与最高月份相比', 'Относительно максимума за месяц')
+                        : null,
                     value:
-                        (numOf(row['amount']) / amount)
+                        (numOf(row['amount']) / barMax)
                             .clamp(0.0, 1.0)
                             .toDouble(),
                     backgroundColor: line,
-                    color: design.accent,
+                    color: tone,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),

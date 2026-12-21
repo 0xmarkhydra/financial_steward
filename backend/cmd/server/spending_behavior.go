@@ -1233,7 +1233,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	historySum := make(map[string]float64)
 	keptThisMonth := make(map[string]float64)
 	currentSum := make(map[string]float64)
-	byDay := map[string]map[string]int64{}
 	recent := now.AddDate(0, 0, -29).Format(time.DateOnly)
 	repeats := map[string]flexibleRepeat{}
 	historyCount := make(map[string]bool)
@@ -1268,12 +1267,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				if t.Need != "" && t.Trigger != "" {
 					tagged++
 				}
-			}
-			if len(d.Budgets) > 0 {
-				if byDay[t.Date] == nil {
-					byDay[t.Date] = map[string]int64{}
-				}
-				addBudgetSpend(byDay[t.Date], spendPath(t.Category), int64(t.Spending()))
 			}
 			if t.Need == "essential" {
 				essentialSpent += t.Spending()
@@ -1343,8 +1336,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	// Cash and monthly income are independent ceilings. Reserve the same unpaid
 	// bills in each before taking the lower ceiling, never after the minimum.
-	// Untagged and flexible bill payments are already in flexibleUsed.
-	flexibleCap := max(0, income-base-essentials-bills-room.paidEssentialBills)
+	// Paid bills belong to the monthly plan even if their transactions lack a need tag.
+	flexibleUsed -= room.PaidBills - room.paidEssentialBills
+	committed := base + essentials + bills + room.PaidBills
+	flexibleCap := max(0, income-committed)
 	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
 	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
 	lastDay := first.AddDate(0, 1, -1).Day()
@@ -1365,7 +1360,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	var replay *incomeReplay
 	var lowNet, lowAfter *float64
-	if lowIncome != nil && essentials > 0 && !room.Incomplete {
+	knownLiving := essentials > 0 || d.Preferences.PlanConfigured
+	if lowIncome != nil && knownLiving && !room.Incomplete {
 		net := *lowIncome - essentials - base
 		lowNet = &net
 		after := net - scheduled[0]
@@ -1376,7 +1372,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		}
 	}
 	var noIncome map[string]any
-	if room.Forecast != nil && essentials > 0 {
+	if room.Forecast != nil && knownLiving {
 		net := *room.Cash - room.Saved - room.Due - room.Essentials
 		noIncome = incomeStress(d, first, today, net, essentials, stressTrial{})
 		if room.StatementExtra > 0 {
@@ -1408,6 +1404,20 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		sampleMonths = 0
 		historySum = keptThisMonth
 		source = "currentMonthToDate"
+	}
+	// Category limits include financing costs like the spending ledger. The
+	// overall cash plan already accounts for debt payments separately.
+	byDay := map[string]map[string]int64{}
+	if len(d.Budgets) > 0 {
+		for _, t := range d.SpendingTransactions() {
+			if !strings.HasPrefix(t.Date, month) || t.Date > today || t.Spending() == 0 {
+				continue
+			}
+			if byDay[t.Date] == nil {
+				byDay[t.Date] = map[string]int64{}
+			}
+			addBudgetSpend(byDay[t.Date], spendPath(t.Category), int64(t.Spending()))
+		}
 	}
 	spent, activeDays := map[string]int64{}, map[string]int{}
 	for _, totals := range byDay {
@@ -1570,7 +1580,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
 		"savingsNeededThroughMonthEnd": goalPlan, "dailyLimitAfterDatedGoals": afterGoals,
 		"savingsPlanGap": gap, "overdueGoals": room.overdueGoals, "undatedGoals": room.undated,
-		"monthlyPlanShortfall": max(0, base+essentials+bills+room.paidEssentialBills-income),
+		"monthlyPlanShortfall": max(0, committed-income),
 		"flexibleOverspend":    max(0, flexibleUsed+excessEssentials-flexibleCap),
 		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}
@@ -1636,7 +1646,7 @@ func compareMonthSpend(d finance.Data, now time.Time) string {
 	var totals [2]float64
 	var recorded [2]bool
 	deltas := map[string]float64{}
-	rows := d.CashTransactions()
+	rows := d.SpendingTransactions()
 	for i, start := range []time.Time{prev, first} {
 		from, to := start.Format(time.DateOnly), start.AddDate(0, 0, days-1).Format(time.DateOnly)
 		for _, t := range rows {
@@ -1697,26 +1707,38 @@ var planAdjustment = regexp.MustCompile(`^(?:tính thử|thử|tính lại với
 var reservePercent = regexp.MustCompile(`^(?:dự phòng |để riêng )?(100|[1-9]?[0-9]) ?%(?: thu nhập)?$`)
 
 func planAnswers(messages []aiMessage) map[string]float64 {
+	answers, _ := monthlyPlanThread(messages)
+	return answers
+}
+
+func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 	answers := map[string]float64{}
+	var prompts []string
 	for i := len(messages) - 1; i >= 0; i -= 2 {
 		q := normalizedQuestion(messages[i].Content)
 		if q == "tính lại ngân sách với số liệu mới" && messages[i].Role == "user" {
 			answers["recalculate"] = 1
-			return answers
+			slices.Reverse(prompts)
+			return answers, prompts
 		}
 		if planQuestion.MatchString(q) {
-			return answers
+			slices.Reverse(prompts)
+			return answers, prompts
 		}
 		if i < 2 || messages[i].Role != "user" || messages[i-1].Role != "assistant" || strings.ContainsAny(messages[i].Content, "?？") {
 			break
 		}
 		key := messages[i-1].Content
+		if strings.HasSuffix(key, installmentPrompt) && (q == "chưa trả" || q == "chưa" || q == "chưa thanh toán") {
+			prompts = append(prompts, key)
+			continue
+		}
 		if strings.HasSuffix(key, planLiving) || strings.HasSuffix(key, planIncome) {
 			if acceptReference.MatchString(q) {
 				title, rest, found := strings.Cut(key, ": **")
 				value, _, closed := strings.Cut(rest, "**")
 				if !found || !closed || title != incomeReferenceTitle && title != livingReferenceTitle {
-					return nil
+					return nil, nil
 				}
 				q = value
 			}
@@ -1769,7 +1791,7 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 			answers[key] = n
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (r cashRoom) monthBeforeGoals(p finance.Preferences, debt, phuong float64) float64 {
@@ -1865,7 +1887,7 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 		Title: livingReferenceTitle, Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
 }
 
-func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
+func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64, prompts ...string) aiProposal {
 	p := &d.Preferences
 	for _, item := range []struct {
 		prompt string
@@ -1888,6 +1910,16 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 	if cash, ok := answers[planCash]; ok {
 		d = withTrialCash(d, now, &cash)
 	}
+	// Only the user's recurring reserve belongs in the editable settings row.
+	reserve := p.Reserve
+	var arrears []cardRow
+	if len(prompts) > 0 {
+		var question string
+		d, arrears, question = reconcileArrears(d, now.In(spendZone), prompts)
+		if question != "" {
+			return aiProposal{Message: question}
+		}
+	}
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
 	room := r["cashRoom"].(cashRoom)
 	if room.Incomplete {
@@ -1897,7 +1929,8 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 	net := room.monthBeforeGoals(*p, debt, phuong) - room.GoalPlan
 	limit := max(0, net)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Ngân sách linh hoạt cả tháng", Amount: &limit, Status: "Tính thử"}
-	c.Rows = []cardRow{{"Thu nhập dự kiến", p.MonthlyIncome, "Không gồm tiền vay"}, {"Sinh hoạt thiết yếu", p.Essentials, "Ngoài hóa đơn"}, {"Dự phòng", p.Reserve, ""}}
+	c.Rows = []cardRow{{"Thu nhập dự kiến", p.MonthlyIncome, "Không gồm tiền vay"}, {"Sinh hoạt thiết yếu", p.Essentials, "Ngoài hóa đơn"}, {"Dự phòng", reserve, ""}}
+	c.Rows = append(c.Rows, arrears...)
 	if pct, ok := answers["reservePercent"]; ok {
 		c.Rows[2].Detail = fmt.Sprintf("%.0f%% thu nhập dự kiến", pct)
 	}
@@ -1916,7 +1949,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 		} else {
 			required := p.MonthlyIncome - net
 			if pct > 0 {
-				required = math.Ceil((required - p.Reserve) * 100 / (100 - pct))
+				required = math.Ceil((required - reserve) * 100 / (100 - pct))
 			}
 			c.Detail += " Để cân bằng mà vẫn giữ mức dự phòng đã chọn, cần thực nhận ít nhất " + vnd(required) + "/tháng."
 		}

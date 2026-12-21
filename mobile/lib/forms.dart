@@ -2489,7 +2489,10 @@ extension Panels on Home {
         p['seriesId'] == series && p['status'] == 'planned' &&
         (p['dueDate'] as String).compareTo(e.day) >= 0).toList();
     final revision = b.revision, generation = b.sessionGeneration;
-    sheet(e.name, [
+    final pendingDebt = e.kind == 'debts' && !e.done && e.value < 0;
+    final estimate = e.estimated;
+    final note = (e.raw['note'] ?? '').toString().trim();
+    sheet(paymentName(e.name), [
       if (shares.isNotEmpty) ...[
         txt('Tổng hóa đơn ${cash(total(shares.map((r) => numOf(r["amount"]))) - e.value)}', 17, ink, FontWeight.w700),
         for (final r in shares)
@@ -2498,7 +2501,44 @@ extension Panels on Home {
         txt('Phần của bạn', 13, muted),
       ],
       if (series != null) txt('Lịch định kỳ · Còn ${following.length} kỳ từ ${localDate(e.day)}', 13, muted),
-      box(
+      if (pendingDebt || estimate) ...[
+        box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.event_note_rounded, color: design.accent, size: 19),
+            const SizedBox(width: 7),
+            Expanded(child: txt(estimate ? 'Dự phòng tạm tính' : 'Dự kiến trả', 14, design.accent, FontWeight.w600)),
+          ]),
+          gap(8),
+          fit(cash(e.value.abs()), 28, ink),
+          gap(5),
+          txt('${estimate ? "Mốc dự kiến" : "Ngày trả theo lịch"} · ${localDate(e.day)}', 14, muted),
+          if (estimate) ...[
+            gap(8),
+            txt('Chưa xác minh ngày và số tiền phải trả. Chưa tính vào chi tiêu.', 13, muted),
+          ],
+        ]), color: design.accent.withAlpha(14)),
+        if (estimate && !b.demo)
+          action('Đối chiếu với Cú', Icons.fact_check_outlined,
+              () => chatBalance('Đối chiếu lịch trả ${paymentName(e.name)} kỳ ${localDate(e.day)}. Ngày và số tiền thực tế là '),
+              'Nhập thông tin hoặc gửi ảnh lịch trả'),
+        if (pendingDebt) ...[
+          gap(14),
+          Row(children: [
+            Expanded(child: txt('Dư nợ hiện tại', 14, muted)),
+            Flexible(child: fit(cash(currentDebt(e.raw)), 16, ink)),
+          ]),
+          gap(8),
+          rateBadge(e.raw),
+          ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: false),
+          if (!b.demo)
+            action('Ghi trả nợ với Cú', Icons.chat_bubble_outline_rounded,
+                () => startTool('record_debt_payment', e.raw), 'Nhập số tiền và ngày thực trả'),
+          action('Xem lịch sử trả nợ', Icons.history_rounded, () => sheet(paymentName(e.name), [
+            ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: true),
+            ...paymentHistory(e.raw),
+          ])),
+        ],
+      ] else box(
         Center(
           child: Column(
             children: [
@@ -2541,12 +2581,16 @@ extension Panels on Home {
       ),
       if (!hide && e.raw['originalAmount'] != null)
         txt('Số tiền gốc: ' + originalLabel(e.raw), 14, muted),
-      if ((e.raw['note'] ?? '').toString().trim().isNotEmpty) ...[
-        gap(),
-        txt(e.raw['note']),
-      ],
+      if (!hide && note.isNotEmpty)
+        if (pendingDebt || estimate || note.length > 120)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: txt('Ghi chú', 15, ink, FontWeight.w600),
+            children: [SelectableText(note, style: TextStyle(fontSize: 14, height: 1.5, color: muted))],
+          )
+        else ...[gap(), txt(note)],
       gap(),
-      if (e.kind == 'cashPlans')
+      if (e.kind == 'cashPlans' && !estimate)
         button(e.value > 0 ? 'Xác nhận đã thu' : 'Xác nhận đã trả', () {
           close();
           run(
@@ -2622,7 +2666,9 @@ extension Panels on Home {
           Icons.delete_outline,
           () => confirmDeletion(e),
         ),
-      if (modulesMap.containsKey(e.kind))
+      if (pendingDebt)
+        action('Nhập thanh toán thủ công', Icons.edit_outlined, () => manage(e.kind, e.raw))
+      else if (modulesMap.containsKey(e.kind))
         action('Quản lý', Icons.folder_outlined, () => module(e.kind)),
       action(
         'Xem trên lịch',

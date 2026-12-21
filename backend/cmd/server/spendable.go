@@ -253,29 +253,41 @@ const trialNotice = "Chỉ tính thử, chưa đổi thiết lập.\n\n"
 
 // Trial only. Recheck every answer against today's ledger, then project only
 // the current and future schedule, reserving the confirmed arrears once.
-func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []aiMessage) aiProposal {
-	snapshot := currentDebts(d, now.Format(time.DateOnly))
+func reconcileArrears(d finance.Data, now time.Time, prompts []string) (finance.Data, []cardRow, string) {
+	today := now.Format(time.DateOnly)
+	// Future debts affect projected dues, but cannot identify a past installment.
+	snapshot := paymentsThrough(d, today)
 	snapshot.Debts = slices.Clone(snapshot.Debts)
+	active := map[string]int{}
+	for _, v := range snapshot.Debts {
+		if v.CreatedAt <= today && v.Balance > 0 {
+			active[spendKey(v.Name)]++
+		}
+	}
 	var rows []cardRow
-	changed := aiProposal{Message: "Lịch trả đã thay đổi. Bạn hỏi lại mức chi hôm nay để Cú tính theo sổ mới nhé."}
+	const changed = "Lịch trả đã thay đổi. Bạn hỏi lại ngân sách để Cú tính theo sổ mới nhé."
 	for i, v := range snapshot.Debts {
-		if v.Balance <= 0 || expiredPlan(v, now) {
+		if v.CreatedAt > today || v.Balance <= 0 || expiredPlan(v, now) {
 			continue
 		}
 		confirmed := false
 		for period, left := range priorShortfalls(v, snapshot.Payments, now) {
 			prompt := installmentQuestion(v.Name, period, left)
 			if len(prompts) == 0 {
-				return aiProposal{Message: prompt}
+				return d, nil, prompt
 			}
 			if prompts[0] != prompt {
-				return changed
+				return d, nil, changed
 			}
-			if len(namedDebts(snapshot, spendKey(v.Name), true)) != 1 {
-				return aiProposal{Message: "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."}
+			if active[spendKey(v.Name)] != 1 {
+				return d, nil, "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."
 			}
 			prompts = prompts[1:]
 			snapshot.Preferences.Reserve += left
+			if projectsPrincipal(v) {
+				// The arrears reserve already covers this part of the outstanding principal.
+				snapshot.Debts[i].Balance -= left
+			}
 			rows = append(rows, cardRow{"Dành trả " + v.Name, left, "Kỳ " + period + " · đã trừ khi tính mức chi"})
 			confirmed = true
 		}
@@ -298,7 +310,15 @@ func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []a
 		}
 	}
 	if len(prompts) > 0 || len(rows) == 0 {
-		return changed
+		return d, nil, changed
+	}
+	return snapshot, rows, ""
+}
+
+func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []aiMessage) aiProposal {
+	snapshot, rows, question := reconcileArrears(d, now, prompts)
+	if question != "" {
+		return aiProposal{Message: question}
 	}
 	income, living, cash := dailyAnswers(trial)
 	snapshot = withTrialCash(snapshot, now, cash)

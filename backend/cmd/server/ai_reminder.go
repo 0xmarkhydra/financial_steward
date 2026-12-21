@@ -809,6 +809,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	delayDays, fundMonths := 0, 0
 	var fundLiving, fundIncome *float64
 	var fundMinimums, monthAnswers map[string]float64
+	var monthArrears []string
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
@@ -833,7 +834,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			finish(reply, false)
 			return
 		}
-		monthAnswers = planAnswers(input.Messages)
+		monthAnswers, monthArrears = monthlyPlanThread(input.Messages)
 		fundMonths, fundLiving, fundMinimums = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
 		if contribution.report == nil {
@@ -974,7 +975,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		previous = input.Messages[len(input.Messages)-2].Content
 	}
 	feeContext := extended && cardFeeContext(input.Messages)
-	paymentCheck := extended && (duePrompt || strings.HasSuffix(previous, installmentPrompt))
+	paymentCheck := extended && len(monthArrears) == 0 && (duePrompt || strings.HasSuffix(previous, installmentPrompt))
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	var arrears []string
 	var dailyInputs []aiMessage
@@ -1630,7 +1631,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && monthAnswers != nil {
-			proposal = monthlyPlanReply(d, sentAt, monthAnswers)
+			proposal = monthlyPlanReply(d, sentAt, monthAnswers, monthArrears...)
 			report = proposal.report
 			if report != nil {
 				report.Revision = revision

@@ -1538,7 +1538,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (due > 0 || expected > 0) ...[
                 gap(8),
                 Wrap(spacing: 12, children: [
-                  if (due > 0) txt('${tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 13, muted),
+                  if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 13, muted),
                   if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
                 ]),
               ],
@@ -1725,13 +1725,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     ),
   );
   Widget transactionIcon(Event e) {
-    final color = e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
+    final color = e.estimated || e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
     if (!e.marker && e.kind == 'transactions' && e.spendingCategory != null) {
       return categoryBadge(e.spendingCategory!, size: 40, tint: color);
     }
     final name = e.name.toLowerCase();
     final icon = switch (name) {
-      _ when e.marker => Icons.event_note_outlined,
+      _ when e.estimated || e.marker => Icons.event_note_outlined,
       _ when e.transfer => Icons.compare_arrows_rounded,
       _ when name.contains('ăn') || name.contains('chợ') =>
         Icons.restaurant_rounded,
@@ -1755,8 +1755,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget transaction(Event e, {VoidCallback? onTap}) {
+    final estimate = e.estimated;
     final positive = e.value > 0;
-    final color = e.marker || e.transfer ? ink : positive ? incomeColor : red;
+    final color = estimate ? design.accent : e.marker || e.transfer ? ink : positive ? incomeColor : red;
     return tap(
       Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1770,7 +1771,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    e.name,
+                    paymentName(e.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
@@ -1784,6 +1785,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         ? e.cardPayment
                             ? e.raw['cardMethod'] == 'rollover' ? 'Không giảm dư nợ' : 'Không tính lại gốc vào chi'
                             : paymentSource(e.raw) ?? tr('Đã xong', 'Done', '已完成', 'Готово')
+                        : estimate ? tr('Tạm tính', 'Estimate', '估算', 'Оценка')
                         : positive
                         ? tr('Chờ thu', 'Expected', '待收', 'К получению')
                         : tr('Cần trả', 'Due', '待付', 'К оплате'),
@@ -1801,7 +1803,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 alignment: Alignment.centerRight,
                 child: fit(e.marker
                     ? e.reference == 0 ? 'Chờ cập nhật' : cash(e.reference)
-                    : e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
+                    : estimate ? cash(e.value.abs()) : e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
               ),
             ),
             Icon(Icons.chevron_right, size: 16, color: muted),
@@ -2405,7 +2407,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     ],
                     txt(
                       due.isNotEmpty
-                          ? 'Hôm nay có ${due.length} khoản cần trả'
+                          ? due.any((e) => e.estimated) ? 'Hôm nay có ${due.length} khoản dự kiến trả' : 'Hôm nay có ${due.length} khoản cần trả'
                           : tr('Hôm nay bạn đã chi', 'Spent today', '今日支出', 'Расходы сегодня'),
                       16,
                       chatMuted,

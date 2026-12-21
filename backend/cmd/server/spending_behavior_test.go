@@ -387,6 +387,28 @@ func TestIrregularIncome(t *testing.T) {
 
 }
 
+func TestFinancingCostsCountAgainstCategoryNotPrincipal(t *testing.T) {
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2027-01-01", Amount: 20e6}
+	d.Preferences.MonthlyIncome = 12e6
+	d.Budgets = []finance.Budget{{Category: "Ngân hàng", Limit: 1e6}}
+	d.Payments = []finance.Payment{
+		{Date: "2026-12-01", Fee: 1e5},
+		{Date: "2027-01-02", Principal: 5e6, Interest: 2e5},
+		{Date: "2027-01-03", CardMethod: "rollover", Fee: 4e5},
+		{Date: "2027-01-11", Interest: 1e6},
+	}
+	r := spendingBehaviorMCP(d, time.Date(2027, 1, 10, 9, 0, 0, 0, spendZone), 56e5, budgetKey("Ngân hàng")).(map[string]any)
+	row := r["recurringCategoryBudgets"].([]budgetStatus)[0]
+	cap := r["purchaseAdvice"].(map[string]any)["oneTimeFlexibleCap"].(*float64)
+	if row.Remaining != 4e5 || row.ActiveDays != 2 || cap == nil || *cap != 4e5 || r["estimatedFlexibleRemaining"] != 64e5 {
+		t.Fatal(row, cap, r["estimatedFlexibleRemaining"])
+	}
+	if msg := r["monthComparison"].(string); !strings.Contains(msg, "Tăng 500.000 ₫") {
+		t.Fatal(msg)
+	}
+}
+
 func TestMonthComparison(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2028, 3, 31, 10, 0, 0, 0, spendZone)
@@ -1333,10 +1355,35 @@ func TestPartialBillReplay(t *testing.T) {
 			if budget["discretionaryMonthlyBudget"] != want {
 				t.Fatal(need, day, budget)
 			}
-			if *r["lowIncomeAfterBillsAndGoals"].(*float64) != want || r["estimatedFlexibleRemaining"] != want || r["incomeReplay"].(*incomeReplay).Closing[0] != want {
+			if *r["lowIncomeAfterBillsAndGoals"].(*float64) != want || r["estimatedFlexibleMonthlyLimit"] != want || r["estimatedFlexibleRemaining"] != want || r["incomeReplay"].(*incomeReplay).Closing[0] != want {
 				t.Fatal(r)
 			}
+			d.Preferences.MonthlyIncome = 6e6
+			short := spendingBehaviorMCP(d, now, 0).(map[string]any)
+			if short["monthlyPlanShortfall"] != 4e6-want || short["flexibleOverspend"] != 0.0 {
+				t.Fatal(need, day, short)
+			}
+			d.Preferences.MonthlyIncome = 10e6
 		}
+	}
+}
+
+func TestExplicitZeroLivingScenarios(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2027, 1, 10, 9, 0, 0, 0, spendZone)
+	d.CashOpening = &finance.CashOpening{Date: "2027-01-01", Amount: 2e6}
+	d.CashPlans = []finance.CashPlan{{Direction: "out", Status: "planned", DueDate: "2027-01-20", Amount: 1e6}}
+	for _, date := range []string{"2026-10-01", "2026-11-01", "2026-12-01"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Amount: 3e6, Date: date})
+	}
+	get := func() map[string]any { return spendingBehaviorMCP(d, now, 0).(map[string]any) }
+	if r := get(); r["lowIncomeAfterBillsAndGoals"].(*float64) != nil || r["noIncomeScenario"].(map[string]any) != nil {
+		t.Fatal("unconfigured living expenses were treated as zero")
+	}
+	d.Preferences.PlanConfigured = true
+	r := get()
+	if low := r["lowIncomeAfterBillsAndGoals"].(*float64); low == nil || *low != 2e6 || r["noIncomeScenario"].(map[string]any)["monthEndNetIncludingReserve"] != 1e6 {
+		t.Fatal(r)
 	}
 }
 

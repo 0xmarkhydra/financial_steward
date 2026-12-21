@@ -670,6 +670,7 @@ void main() {
     await tester.pumpAndSettle();
     final home = tester.state<ReminderTestHome>(find.byType(ReminderTestApp));
     home.update(() {
+      book.data = {};
       book.token = 'token-a';
       book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       home.active = true;

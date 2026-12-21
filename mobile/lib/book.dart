@@ -189,12 +189,15 @@ Event debtPaymentEvent(J? debt, J payment) {
       true, 'payments', payment, debt: debt);
 }
 
+final estimatedSuffix = RegExp(r' \(ngày và mức trả tạm tính\)$', caseSensitive: false);
+
 class Event {
   final J? loan, debt;
   final String day, name, kind;
   final int value;
   final bool done;
   final J raw;
+  bool get estimated => !done && value < 0 && estimatedSuffix.hasMatch(name);
   bool get transfer => kind == 'transfers';
   final int? reference;
   bool get marker => reference != null;
@@ -1729,7 +1732,7 @@ class Book {
     return [
       for (final month in [if (begin.month != now.month) begin, now, if (end.month != now.month) end])
         for (final e in events(month, asOf: now))
-          if (e.kind == 'debts' && !e.done && e.value < 0 &&
+          if (!e.done && e.value < 0 &&
               e.day.startsWith(iso(month).substring(0, 7)) &&
               e.day.compareTo(start) >= 0 && e.day.compareTo(last) <= 0) e,
     ]..sort((a, b) {
@@ -1742,38 +1745,28 @@ class Book {
       debts.where((e) => e.day == today).firstOrNull ?? debts.firstOrNull;
 
   String debtPrompt(Event e, DateTime now) {
+    // Chat matches the scheduled group name; the round suffix is display-only.
+    final name = e.kind == 'phuongGroups' ? e.raw['name'] : e.name;
     final days = DateTime.parse('${e.day}T00:00:00Z')
         .difference(DateTime.utc(now.year, now.month, now.day)).inDays;
     if (days < 0) {
-      return 'Theo lịch, ${e.name} đến hạn ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+      return 'Theo lịch, $name đến hạn ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
     }
     final when = days == 0 ? 'hôm nay' : days == 1 ? 'ngày mai' : 'sau $days ngày';
-    return 'Theo lịch, ${e.name} đến hạn $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+    return 'Theo lịch, $name đến hạn $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
   }
 
   String? checkIn(DateTime now, {bool skipDebts = false}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
-    final rows = events(now, asOf: now);
     if (!skipDebts) {
       final debt = debtFocus(debtWindow(now), date);
       if (debt != null) return debtPrompt(debt, now);
     }
-    if (now.hour < 12) {
-      final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
-      Event? dueOn(List<Event> entries, String day) => entries.where(
-          (e) => e.kind != 'debts' && !e.done && e.value < 0 && e.day == day).firstOrNull;
-      final due = dueOn(rows, date) ??
-          dueOn(tomorrow.month == now.month ? rows : events(tomorrow, asOf: now), iso(tomorrow));
-      if (due != null) {
-        final when = due.day == date ? 'hôm nay' : 'ngày mai';
-        return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';
-      }
-    }
     if (now.hour < 12 && data['cashOpening'] == null) {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';
     }
-    final expenses = rows.where((e) => e.spent != 0 &&
+    final expenses = events(now, asOf: now).where((e) => e.spent != 0 &&
         e.day.startsWith(date.substring(0, 7)) && e.day.compareTo(date) <= 0);
     final spent = total(expenses.where((e) => e.day == date).map((e) => e.spent));
     if (now.hour < 18) {

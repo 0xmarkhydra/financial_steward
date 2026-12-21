@@ -74,6 +74,32 @@ func TestDailyTrialAroundArrears(t *testing.T) {
 	}
 }
 
+func TestDailyArrearsProjection(t *testing.T) {
+	now := time.Date(2027, 3, 2, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2027-03-02", Amount: 12e6}
+	d.Preferences.MonthlyIncome, d.Preferences.Essentials = 20e6, 3e6
+	d.Debts = []finance.Debt{{ID: "a", Name: "An", Kind: "bank", CreatedAt: "2027-02-01", DueDay: 28, Balance: 2e6, Original: 26e5, Minimum: 2e6, InterestFree: true, RepaymentType: "installment"}}
+	d.Payments = []finance.Payment{{DebtID: "a", Date: "2027-03-01", Period: "2027-02", Principal: 6e5}}
+	prompts := []string{installmentQuestion("An", "28/02/2027", 14e5)}
+	check := func(room float64) {
+		t.Helper()
+		p := dailyWithArrears(d, now, prompts, nil)
+		if p.report == nil || *p.report.Amount != float64(int(room/30)) || d.Debts[0].Balance != 2e6 {
+			t.Errorf("want %.0f left this month; got %s", room, p.Message)
+		}
+	}
+	// The outstanding 2m principal includes the 1.4m overdue, leaving just 600k this cycle.
+	check(7e6)
+	// A later obligation still belongs in the projection, but is not an active namesake.
+	d.Debts = append(d.Debts, finance.Debt{ID: "b", Name: "An", Kind: "bank", CreatedAt: "2027-03-15", DueDay: 28, Balance: 4e6, Original: 4e6, Minimum: 1e6, RepaymentType: "installment"})
+	check(6e6)
+	d.Debts[1].CreatedAt = "2027-03-01"
+	if p := dailyWithArrears(d, now, prompts, nil); p.report != nil || !strings.Contains(p.Message, "cùng tên") {
+		t.Fatal(p.Message)
+	}
+}
+
 func TestDailyMultipleArrears(t *testing.T) {
 	now := time.Date(2027, 3, 2, 9, 0, 0, 0, spendZone)
 	d := finance.Empty()
@@ -104,6 +130,62 @@ func TestDailyMultipleArrears(t *testing.T) {
 	prompts, trial := dailyArrearsThread(turns)
 	if dailyWithArrears(d, now, prompts, trial).report != nil {
 		t.Fatal("stale payment history")
+	}
+}
+
+func TestMonthlyPlanArrears(t *testing.T) {
+	now := time.Date(2027, 3, 2, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{
+		{ID: "a", Name: "An", CreatedAt: "2027-01-01", DueDay: 31, Balance: 5e6, Minimum: 2e6, FixedPlan: &finance.FixedPlan{Months: 3, FirstDueDate: "2027-01-31", LastPayment: 1e6}},
+	}
+	var h []aiMessage
+	step := func(text string) aiProposal {
+		t.Helper()
+		h = append(h, aiMessage{"user", text})
+		answers, prompts := monthlyPlanThread(h)
+		if answers == nil {
+			t.Fatal("lost plan", text)
+		}
+		p := monthlyPlanReply(d, now, answers, prompts...)
+		h = append(h, aiMessage{"assistant", p.Message})
+		return p
+	}
+	for _, turn := range [][2]string{
+		{"Tính lại ngân sách với số liệu mới", planIncome},
+		{"15 triệu", planLiving},
+		{"3 triệu", planReserve},
+		{"20% thu nhập", installmentQuestion("An", "01/2027", 2e6)},
+		{"Chưa trả", installmentQuestion("An", "02/2027", 2e6)},
+	} {
+		if p := step(turn[0]); p.Message != turn[1] {
+			t.Fatal(p.Message)
+		}
+	}
+	for _, answer := range []string{"Trả một phần", "Đã trả", "Chưa trả?", "Ghi chi 50k"} {
+		if a, _ := monthlyPlanThread(append(h, aiMessage{"user", answer})); a != nil {
+			t.Fatal("misread as unpaid", answer)
+		}
+	}
+	// 15m income - 3m essentials - 3m reserve - 4m arrears - 1m current.
+	p := step("Chưa trả")
+	if p.report == nil || *p.report.Amount != 4e6 || p.report.Rows[2].Amount != 3e6 || !strings.HasSuffix(p.Message, planCash) {
+		t.Fatal(p.Message)
+	}
+	p = step("14 triệu")
+	if p.report == nil || p.report.Rows[len(p.report.Rows)-1].Amount != 100000 {
+		t.Fatal(p.Message)
+	}
+	p = step("Tính thử thu nhập dự kiến 20 triệu")
+	if p.report == nil || *p.report.Amount != 8e6 || p.report.Rows[2].Amount != 4e6 || p.report.Rows[3].Amount != 2e6 || p.report.Rows[4].Amount != 2e6 {
+		t.Fatal(p.Message)
+	}
+	if d.Preferences.Reserve != 0 || d.Debts[0].FixedPlan.Months != 3 || d.CashOpening != nil {
+		t.Fatal("monthly plan changed the ledger")
+	}
+	d.Payments = []finance.Payment{{DebtID: "a", Date: "2027-03-01", Period: "2027-02", Principal: 1e6}}
+	if p := step("Tính thử dự phòng 1 triệu"); p.report != nil || !strings.Contains(p.Message, "đã thay đổi") {
+		t.Fatal("stale trial", p.Message)
 	}
 }
 

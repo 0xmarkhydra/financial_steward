@@ -367,6 +367,15 @@ func TestTodaySeparatesPendingDebt(t *testing.T) {
 	if !strings.Contains(msg, "FE Credit · 1.900.000") || !strings.Contains(card.Detail, "chưa tính vào chi") || paid != 670000 {
 		t.Fatal(msg)
 	}
+	question := card.Detail[strings.LastIndex(card.Detail, "\n")+1:]
+	if !strings.HasSuffix(msg, dueCheckIn) || !strings.HasSuffix(question, dueCheckIn) {
+		t.Fatal(msg, card.Detail)
+	}
+	for status, want := range map[string]string{"unpaid": "chưa ghi thanh toán", "paid": "bao nhiêu", "partial": "một phần"} {
+		if got := dueReply(d, now, question, status, 0, ""); !strings.Contains(got, want) || !strings.Contains(got, "FE Credit") {
+			t.Fatal(status, got)
+		}
+	}
 	d.Payments = []finance.Payment{{DebtID: "fe", Date: "2026-12-21", Principal: 1900000}}
 	if includeDueToday(d, now, &financeCard{}, "ok") != "ok" {
 		t.Fatal("paid debt still pending")

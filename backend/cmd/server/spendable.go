@@ -134,11 +134,11 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 		switch row.Kind {
 		case "card_minimum":
 			name = "Nạp tối thiểu: " + name
-		case "scheduled_payable", "recurring_estimate", "contractual_installment", "card_rollover_fee":
+		case "scheduled_payable", "recurring_estimate", "contractual_installment", "card_rollover_fee", "phuong_contribution":
 		default:
 			continue
 		}
-		if prompt != "Theo lịch, "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
+		if (row.Date != today || prompt != row.Name+" · "+vnd(row.Amount)+dueCheckIn) && prompt != "Theo lịch, "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
 			continue
 		}
 		if match.Kind != "" {

@@ -1418,3 +1418,65 @@ func TestFeeAndPhotoFeedback(t *testing.T) {
 		t.Fatal("dated expense")
 	}
 }
+
+func TestDueChatFollowup(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"due@example.invalid","password":"test-only-password-123!"}`)
+	var token string
+	var owner user
+	if json.Unmarshal(reg["token"], &token) != nil || json.Unmarshal(reg["user"], &owner) != nil {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses"}
+
+	now := time.Now().In(spendZone)
+	d := finance.Empty()
+	d.CashPlans = []finance.CashPlan{{ID: "fe", Title: "FE Credit", Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: 1900000}}
+	raw, _ := json.Marshal(d)
+	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ ask, answer, status, want string }{
+		{"Hôm nay tôi đã chi những gì", "Chưa", "unpaid", "chưa ghi thanh toán"},
+		{"Hôm nay chi bao nhiêu?", "Trả rồi", "paid", "bao nhiêu"},
+		{"Hôm nay tôi đã chi những gì", "Trả một phần", "partial", "một phần"},
+	} {
+		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(r.Body)
+			if !bytes.Contains(body, []byte("paymentStatus")) {
+				t.Fatal("missing payment context", tc)
+			}
+			reply := fmt.Sprintf(`{"status":"completed","output":[{"type":"function_call","name":"list_upcoming_payments","arguments":"{\"paymentStatus\":\"%s\"}"}]}`, tc.status)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+		})}
+		thread := ""
+		for _, text := range []string{tc.ask, tc.answer} {
+			body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}})
+			req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			out := httptest.NewRecorder()
+			a.withAuth(a.aiReminderProposal)(out, req)
+			var result struct {
+				Proposal       aiProposal
+				Report         *financeCard
+				ConversationID string
+			}
+			if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || result.ConversationID == "" || result.Proposal.Action != nil {
+				t.Fatal(text, out.Body)
+			}
+			if thread == "" {
+				if result.Report == nil || !strings.HasSuffix(result.Report.Detail, dueCheckIn) {
+					t.Fatal(text, out.Body)
+				}
+				thread = result.ConversationID
+			} else if !strings.Contains(result.Proposal.Message, tc.want) || !strings.Contains(result.Proposal.Message, "FE Credit") {
+				t.Fatal(text, out.Body)
+			}
+		}
+	}
+}

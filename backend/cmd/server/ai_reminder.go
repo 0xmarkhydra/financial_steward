@@ -522,7 +522,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		financeContext[0] = "Mua ngày " + original.Date + " với giá " + vnd(original.Amount) + ". Còn có thể hoàn " + vnd(left) + ". Chỉ khi người dùng nói đã nhận hoàn hết mới dùng số còn lại, nếu chưa rõ số tiền thực nhận thì hỏi."
 	}
 	cash, save, clarify := contextualCash(input.Messages)
-	duePrompt := strings.HasPrefix(input.CheckIn, "Theo lịch, ") && strings.HasSuffix(input.CheckIn, dueCheckIn)
+	dueQuestion := input.CheckIn
+	if prior := latest.Report; dueQuestion == "" && prior != nil && prior.Type == "spending_limit" && prior.From == sentAt.In(spendZone).Format(time.DateOnly) && strings.HasSuffix(prior.Detail, dueCheckIn) {
+		dueQuestion = prior.Detail[strings.LastIndex(prior.Detail, "\n")+1:]
+	}
+	duePrompt := strings.HasSuffix(dueQuestion, dueCheckIn) && (input.CheckIn == "" || strings.HasPrefix(input.CheckIn, "Theo lịch, "))
 	if duePrompt && save && implicitCash.MatchString(normalizedQuestion(last)) {
 		finish(aiProposal{Message: vnd(cash) + askDebtOrCash}, false)
 		return
@@ -1240,7 +1244,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					follow = ""
 				}
 				if duePrompt {
-					proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), input.CheckIn, status, amount, follow)}
+					proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), dueQuestion, status, amount, follow)}
 				} else {
 					proposal = aiProposal{Message: installmentFollowUp(d, sentAt.In(spendZone), previous, status, follow)}
 				}
@@ -1407,7 +1411,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						break
 					}
 					proposal.Message, report, err = a.spendReply(r.Context(), s.user.ID, cmd, sentAt)
-					if err == nil && cmd.op == "items" && report != nil {
+					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query" && cmd.period == "day" && cmd.key == "") {
 						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message)
 					}
 				case "query_balance":

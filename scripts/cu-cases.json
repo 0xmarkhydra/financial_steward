@@ -1,4 +1,10 @@
 {
+  "incomeReferenceReads": [
+    {"fresh":true,"seed":{"transactions":[{"id":"m1","type":"income","category":"Lương","date":"{month-3}-10","amount":15000000},{"id":"m2","type":"income","category":"Lương","date":"{month-2}-10","amount":12000000},{"id":"m3","type":"income","category":"Lương","date":"{month-1}-10","amount":16000000},{"id":"a","type":"expense","category":"Ăn uống","need":"essential","amount":3000000,"date":"{month-2}-10"},{"id":"b","type":"expense","category":"Ăn uống","need":"essential","amount":5000000,"date":"{month-1}-10"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":12000000},"reopen":true},
+    {"q":"Cứ lấy mức đó","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":4000000},"reopen":true},
+    {"q":"Dùng mức gợi ý","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"dự phòng"},
+    {"q":"20% thu nhập","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":5600000,"rows":{"Thu nhập dự kiến":12000000,"Sinh hoạt thiết yếu":4000000,"Dự phòng":2400000}}}
+  ],
   "livingReferenceReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":12000000},"transactions":[{"id":"a","type":"expense","category":"Ăn uống","need":"essential","amount":3000000,"date":"{month-2}-10"},{"id":"b","type":"expense","category":"Ăn uống","need":"essential","amount":5000000,"date":"{month-1}-10"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":4000000,"detail":["Trung bình 2 tháng"]},"reopen":true},
     {"q":"4000000 đồng","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"dự phòng"},

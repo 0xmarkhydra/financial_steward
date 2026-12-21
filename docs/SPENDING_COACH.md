@@ -14,6 +14,12 @@
 
 ## Luồng tư vấn trong chat
 
+Khi thiếu số liệu để lập ngân sách tháng, Cú đưa mức tham khảo riêng cho từng câu hỏi:
+
+- Thu nhập: lấy tháng thấp nhất nếu cả 3 tháng đã kết thúc đều có thu. Không tính tiền vay, tiền hoàn hoặc gốc cho vay thu về.
+- Sinh hoạt: trung bình các tháng có chi thiết yếu ròng trong 3 tháng đã kết thúc, cần ít nhất 2 tháng. Loại hóa đơn đã liên kết; nếu tháng này đã chi nhiều hơn, dùng mức đã chi.
+- “Cứ lấy mức đó” dùng con số trên thẻ vừa hiển thị cho bản tính thử. Không lưu thiết lập. Kiểm thử qua API: `--reads incomeReferenceReads livingReferenceReads`.
+
 Với khoản trả góp chỉ có ngày và mức trả hằng tháng, Cú đối chiếu kỳ tháng vừa qua trước khi gợi ý mức chi. Nếu chưa ghi đủ, Cú hỏi phần còn lại thay vì tự trừ tiền. Khoản chuyển muộn có ghi kỳ trả được tính vào đúng kỳ, chỉ từ ngày chuyển. Không suy ngược lịch trước ngày tạo khoản vay. Kiểm thử API: `--reads priorInstallmentReads`.
 
 1. Khi người dùng hỏi “Lương của mình đủ mua máy 8 triệu không?” hoặc “Lập ngân sách sinh hoạt cho tháng này”, gọi `analyze_spending_behavior`. Phân biệt câu hỏi với lệnh đặt ngân sách hoặc ghi giao dịch.

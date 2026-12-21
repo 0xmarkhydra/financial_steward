@@ -3180,14 +3180,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final month = report?['title'] == 'Ngân sách linh hoạt cả tháng';
     final plan = schedule || budget || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
         report?['title'] == 'Khoản có thể cân nhắc giảm';
-    final income = question.startsWith('Để lập ngân sách tháng này, bạn dự kiến thực nhận');
+    final income = report?['title'] == 'Thu nhập tham khảo' || question.startsWith('Để lập ngân sách tháng này, bạn dự kiến thực nhận');
     final reserve = question.startsWith('Tháng này bạn muốn để riêng bao nhiêu dự phòng');
     final missingIncome = question.endsWith('Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?');
-    final living = report?['title'] == 'Sinh hoạt thiết yếu tham khảo' ? numOf(report?['amount']) : 0;
+    final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
+        ? numOf(report?['amount']) : 0;
     final remindDebt = question.endsWith('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
     final choices = {
-      if (living > 0)
-        '$living đồng': tr('Thử ${cash(living)}', 'Try ${cash(living)}', '试算 ${cash(living)}', 'Рассчитать ${cash(living)}'),
+      if (reference > 0)
+        '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (remindDebt) ...{
         'Ngày mai lúc 9h': tr('Mai 9:00', 'Tomorrow 9:00', '明天 9:00', 'Завтра 9:00'),
         'Ngày mai lúc 14h': tr('Mai 14:00', 'Tomorrow 14:00', '明天 14:00', 'Завтра 14:00'),
@@ -3235,7 +3236,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
     Widget reply(String key, String label) {
       final (tone, icon) = switch (key) {
-        _ when living > 0 && key.isNotEmpty => (planning, Icons.calculate_outlined),
+        _ when reference > 0 && key == '$reference đồng' => (planning, Icons.calculate_outlined),
         'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, Icons.notifications_active_outlined),
         'Đã trả' => (success, Icons.check_circle_outline_rounded),
         'Chưa trả' => (pending, Icons.schedule_rounded),

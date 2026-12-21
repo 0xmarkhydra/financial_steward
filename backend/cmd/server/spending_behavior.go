@@ -1687,6 +1687,11 @@ const planLiving = "Trong ngân sách tháng này, bạn cần bao nhiêu cho si
 const planReserve = "Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé."
 const planCash = "Để tính thêm mức chi mỗi ngày, bạn đang có bao nhiêu tiền mặt và tiền trong tài khoản?"
 
+const incomeReferenceTitle = "Thu nhập tham khảo"
+const livingReferenceTitle = "Sinh hoạt thiết yếu tham khảo"
+
+var acceptReference = regexp.MustCompile(`^(?:(?:cứ |thử )?(?:lấy|dùng|chọn|tính theo) (?:mức|số) (?:đó|này|đấy|gợi ý|tham khảo)(?: đi| nhé)?|đồng ý|ok|được|ừ)$`)
+
 var planAdjustment = regexp.MustCompile(`^(?:tính thử|thử|tính lại với|sửa trong bản tính) (thu nhập(?: dự kiến)?|sinh hoạt(?: thiết yếu)?|dự phòng) (?:là |thành |còn )?(.+)$`)
 
 var reservePercent = regexp.MustCompile(`^(?:dự phòng |để riêng )?(100|[1-9]?[0-9]) ?%(?: thu nhập)?$`)
@@ -1706,8 +1711,20 @@ func planAnswers(messages []aiMessage) map[string]float64 {
 			break
 		}
 		key := messages[i-1].Content
-		if strings.HasSuffix(key, planLiving) {
-			key = planLiving
+		if strings.HasSuffix(key, planLiving) || strings.HasSuffix(key, planIncome) {
+			if acceptReference.MatchString(q) {
+				title, rest, found := strings.Cut(key, ": **")
+				value, _, closed := strings.Cut(rest, "**")
+				if !found || !closed || title != incomeReferenceTitle && title != livingReferenceTitle {
+					return nil
+				}
+				q = value
+			}
+			if strings.HasSuffix(key, planIncome) {
+				key = planIncome
+			} else {
+				key = planLiving
+			}
 		}
 		if edit := planAdjustment.FindStringSubmatch(q); edit != nil && (strings.HasPrefix(key, "Ngân sách linh hoạt cả tháng:") || key == planIncome || key == planLiving || key == planReserve) {
 			switch edit[1] {
@@ -1788,6 +1805,25 @@ func compareMonthlyPlans(old, next *financeCard) string {
 	return ""
 }
 
+func incomeReference(d finance.Data, now time.Time) aiProposal {
+	now = now.In(spendZone)
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	low := r["lowestRecordedMonthlyIncome"].(*float64)
+	if low == nil {
+		return aiProposal{Message: planIncome}
+	}
+	months := r["recordedIncomeByMonth"].(map[string]float64)
+	first := now.AddDate(0, 0, 1-now.Day())
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: now.Format(time.DateOnly),
+		Title: incomeReferenceTitle, Status: "Chỉ tính thử", Amount: low,
+		Detail: "Cú gợi ý mức thu thấp nhất của 3 tháng đã kết thúc, không tính tiền vay và tiền hoàn. Đây không phải khoản thu chắc chắn. " + planIncome}
+	for i := 3; i > 0; i-- {
+		m := first.AddDate(0, -i, 0)
+		c.Rows = append(c.Rows, cardRow{Label: m.Format("01/2006"), Amount: months[m.Format("2006-01")]})
+	}
+	return reportReply(c)
+}
+
 func livingReference(d finance.Data, now time.Time) aiProposal {
 	now = now.In(spendZone)
 	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, spendZone)
@@ -1826,7 +1862,7 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 		rows = append(rows, cardRow{Label: "Đã chi tháng này", Amount: current})
 	}
 	return reportReply(financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today,
-		Title: "Sinh hoạt thiết yếu tham khảo", Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
+		Title: livingReferenceTitle, Status: "Chỉ tính thử", Amount: &amount, Rows: rows, Detail: detail + " " + planLiving})
 }
 
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64) aiProposal {
@@ -1840,6 +1876,9 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64)
 		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
 		} else if answers["recalculate"] == 1 || *item.value == 0 && !p.PlanConfigured {
+			if item.prompt == planIncome {
+				return incomeReference(d, now)
+			}
 			if item.prompt == planLiving {
 				return livingReference(d, now)
 			}

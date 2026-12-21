@@ -356,7 +356,20 @@ func TestIrregularIncome(t *testing.T) {
 	if r["lowestRecordedMonthlyIncome"].(*float64) != nil || r["lowIncomePlanNet"].(*float64) != nil {
 		t.Fatal(r)
 	}
+	now := time.Date(2027, 1, 31, 0, 0, 0, 0, spendZone)
+	if p := incomeReference(d, now); p.report != nil || p.Message != planIncome {
+		t.Fatal(p)
+	}
 	d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Date: "2026-12-31", Amount: 16e6})
+	prompt := incomeReference(d, now)
+	history := []aiMessage{{"user", "Lập ngân sách tháng này"}, {"assistant", prompt.Message}, {"user", "Cứ lấy mức đó"}}
+	if a := planAnswers(history); a[planIncome] != 8e6 {
+		t.Fatal(prompt.Message, a)
+	}
+	history[1].Content = planIncome
+	if a := planAnswers(history); a != nil {
+		t.Fatal("accepted a number that was not offered", a)
+	}
 	r = get()
 	months := r["recordedIncomeByMonth"].(map[string]float64)
 	if len(months) != 3 || months["2026-10"] != 12e6 || months["2026-11"] != 8e6 || months["2026-12"] != 16e6 || *r["lowestRecordedMonthlyIncome"].(*float64) != 8e6 || r["configuredIncome"] != false {

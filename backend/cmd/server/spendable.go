@@ -449,20 +449,28 @@ func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
 		return ""
 	}
 	old := calculateRoom(before, now)
-	if next.Gap == nil {
-		if old.Gap != nil {
-			return "Theo lịch mới, không còn ngày dự kiến thiếu tiền trong tháng. Chưa tính chi ngoài lịch."
-		}
+	date := func(day string) string { return day[8:] + "/" + day[5:7] }
+	same := func(a, b *scheduleGap) bool { return a == b || a != nil && b != nil && *a == *b }
+	if same(old.Gap, next.Gap) && same(old.ProtectedGap, next.ProtectedGap) {
 		return ""
+	}
+	if next.Gap == nil {
+		if g := next.ProtectedGap; g != nil {
+			text := "Theo lịch mới, đủ trả hóa đơn nhưng có thể phải dùng tiền đã để riêng từ " + date(g.FirstDate) + "."
+			return text + " Để giữ dự phòng và tiết kiệm, cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + ". Cú tính chi trước thu cùng ngày."
+		}
+		if old.ProtectedGap != nil {
+			return "Theo lịch mới, không còn ngày dự kiến hụt quỹ dự phòng và tiết kiệm trong tháng. Chưa tính chi ngoài lịch."
+		}
+		return "Theo lịch mới, không còn ngày dự kiến thiếu tiền trong tháng. Chưa tính chi ngoài lịch."
 	}
 	g := next.Gap
-	if old.Gap != nil && *old.Gap == *g {
-		return ""
-	}
-	date := func(day string) string { return day[8:] + "/" + day[5:7] }
 	text := "Theo lịch tháng này, có thể thiếu " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
 	if g.FirstDate != g.PeakDate {
 		text = "Có thể thiếu từ " + date(g.FirstDate) + ", nhiều nhất " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
+	}
+	if protected := next.ProtectedGap; protected != nil {
+		text += " Để giữ cả dự phòng và tiết kiệm, tổng cần bù là " + vnd(protected.Peak) + " (đã gồm phần thiếu trên)."
 	}
 	return text + " Cú tính chi trước thu cùng ngày. Bạn muốn xem những khoản cần ưu tiên không?"
 }

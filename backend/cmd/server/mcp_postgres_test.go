@@ -713,6 +713,30 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		send("void_financial_record", previewChange(t, call, token, "void_financial_record", del))
 		check(0)
 	})
+	t.Run("reserve warning survives retry and clears on cancellation", func(t *testing.T) {
+		_, token := seed("reserve-plan@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			got, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return got
+		}
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		send("set_cash_opening", map[string]any{"requestKey": "opening-reserve", "date": today, "amount": 5e6})
+		send("update_financial_preferences", map[string]any{"requestKey": "set-reserve", "reserve": 3e6})
+		args := map[string]any{"requestKey": "rent-plan", "title": "Tiền thuê", "direction": "out", "amount": 4e6, "dueDate": today}
+		created := send("create_cash_plan", args)
+		if !strings.Contains(created["debtReceipt"].(string), "cần bù tối đa 2.000.000") || send("create_cash_plan", args)["debtReceipt"] != created["debtReceipt"] {
+			t.Fatal(created)
+		}
+		id := created["record"].(map[string]any)["id"]
+		cancelled := send("cancel_cash_plan", map[string]any{"requestKey": "cancel-rent", "planId": id, "confirmed": true})
+		if !strings.Contains(cancelled["debtReceipt"].(string), "không còn ngày dự kiến hụt quỹ") {
+			t.Fatal(cancelled)
+		}
+	})
 	t.Run("recurring plan replay and cancellation scope", func(t *testing.T) {
 		owner, token := seed("recurring@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		args := map[string]any{"requestKey": "schedule-jan", "title": "Nhà", "amount": 3e6, "direction": "out", "frequency": "monthly", "occurrences": 3, "dueDate": "2096-01-31"}

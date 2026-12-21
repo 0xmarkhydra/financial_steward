@@ -79,6 +79,18 @@ try {
   assert.equal(result.waitingUntil,null);
   assert.equal(result.remaining,0);
   assert.equal(result.cleaned,1);
+  const session = [
+    {id:'plan',expected:{q:'Budget?'},message:'Income?',ms:800,tools:['analyze_spending_behavior']},
+    {id:'plan',expected:{q:'12 million'},message:'Missing',ms:100},
+    {id:'plan',pass:false,error:'wrong amount'}, {cleanup:true},
+    {origin,noModel:true,passed:0,failed:1,skipped:0}
+  ];
+  writeFileSync(path,session.map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const graded = report();
+  assert.equal(graded.responses,2);
+  assert.equal(graded.byGroup[0].p95ms,800);
+  assert.equal(graded.failures[0].history[0].answer,'Income?');
+  assert.equal(graded.failures[0].question,'12 million');
 } finally {
   rmSync(dir,{recursive:true});
 }

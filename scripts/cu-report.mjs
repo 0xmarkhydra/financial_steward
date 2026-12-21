@@ -6,16 +6,27 @@ const [path, mode] = process.argv.slice(2);
 assert(path && (!mode || mode==='--failed'), 'cu-report.mjs FILE [--failed]');
 const lines = readFileSync(path,'utf8').split('\n');
 assert.equal(lines.pop(),'','Incomplete log line; retry after the write finishes');
-const [header,...events] = lines.map(line=>JSON.parse(line));
-assert(header.suite && Number.isSafeInteger(header.total),'Expected a --resume journal');
+const events = lines.map(line=>JSON.parse(line));
+const journal = Boolean(events[0]?.suite);
+const summary = events.at(-1);
+const header = journal ? events.shift() : {origin:summary?.origin,noModel:summary?.noModel,
+  total:summary?.passed+summary?.failed+summary?.skipped};
+assert(Number.isSafeInteger(header.total),'Expected a --resume journal or a completed graded run');
+assert(journal || !mode,'Use the original scenario IDs to replay multi-turn runs');
 const replies = new Map(), results = new Map();
+const interrupted = [];
 let interruptions = 0, retryAt = 0, cleaned = 0, cleanupFailures = 0;
 for (const row of events) {
-  if (row.expected) replies.set(row.id,row);
+  if (row.expected) {
+    if (!replies.has(row.id)) replies.set(row.id,[]);
+    replies.get(row.id).push(row);
+  }
   if (row.cleanup===true) cleaned++;
   if (row.cleanup===false) cleanupFailures++;
   if (row.interrupted) {
     interruptions++;
+    interrupted.push({id:row.id,turn:row.turn,question:row.question,error:row.error});
+    replies.delete(row.id);
     if (Date.parse(row.retryAt)>retryAt) retryAt = Date.parse(row.retryAt);
   }
   else if (typeof row.pass==='boolean') {
@@ -26,16 +37,19 @@ for (const row of events) {
 let isolated = 0;
 const groups = Object.create(null), failures = [], retry = Object.create(null);
 for (const [id,result] of results) {
-  const reply = replies.get(id);
+  const turns = replies.get(id) ?? [];
+  const reply = result.turn ? turns[result.turn-1] : turns.at(-1);
   if (reply?.isolated===true) isolated++;
   const group = id.split('-')[0];
   const stats = groups[group] ??= {passed:0,failed:0,times:[],first:[]};
-  if (reply?.ms != null) stats.times.push(reply.ms);
-  if (reply?.firstTextMs != null) stats.first.push(reply.firstTextMs);
+  for (const turn of turns) {
+    if (turn.ms != null) stats.times.push(turn.ms);
+    if (turn.firstTextMs != null) stats.first.push(turn.firstTextMs);
+  }
   if (result.pass) stats.passed++;
   else {
     stats.failed++;
-    failures.push({id,question:reply?.expected.q,answer:reply?.message,error:result.error});
+    failures.push({id,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
     if (reply) retry[id] = [reply.expected];
   }
 }
@@ -45,8 +59,8 @@ if (mode==='--failed') {
 } else {
   const p95 = values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1] ?? null;
   const byGroup = Object.entries(groups).map(([group,{passed,failed,times,first}])=>
-    ({group,passed,failed,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
-  console.log(JSON.stringify({origin:header.origin,total:header.total,completed:results.size,isolated,
-    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,cleaned,cleanupFailures,
+    ({group,passed,failed,responses:times.length,p95ms:p95(times),streamed:first.length,firstTextP95ms:p95(first)}));
+  console.log(JSON.stringify({origin:header.origin,noModel:header.noModel,responses:byGroup.reduce((sum,g)=>sum+g.responses,0),total:header.total,completed:results.size,isolated,
+    remaining:header.total-results.size,passed:results.size-failures.length,failed:failures.length,interruptions,interrupted,cleaned,cleanupFailures,
     waitingUntil:retryAt>Date.now()?new Date(retryAt).toISOString():null,byGroup,failures},null,2));
 }

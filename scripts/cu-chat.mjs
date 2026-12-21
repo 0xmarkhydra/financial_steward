@@ -135,6 +135,7 @@ async function request(path, body, method = body ? 'POST' : 'GET', auth = token)
   return {...result,tools,toolMs,firstTextMs,deltas,ms:elapsed()};
 }
 
+let activeTurn;
 async function run(id, owner, provider, login) {
   let conversationId = '', receipt, deleted;
   const messages = [], expectedHistory = [];
@@ -145,7 +146,8 @@ async function run(id, owner, provider, login) {
   const [y,month] = day.split('-').map(Number);
   const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
-  for (const t of turns) {
+  for (const [index,t] of turns.entries()) {
+    activeTurn={turn:index+1,question:t.q};
     let before = await request('state');
     if (t.seed) {
       assert.equal(before.revision,0,'seed requires an empty test account');
@@ -540,6 +542,7 @@ async function evaluate() {
       const {provider} = await request('ai/provider');
       for (const id of group) {
         try {
+          activeTurn=undefined;
           await run(id,owner,provider,login);
           if (ask) return;
           passed++;
@@ -547,13 +550,13 @@ async function evaluate() {
           log({id,pass:true});
         } catch (e) {
           if (e.code!=='ERR_ASSERTION') {
-            log({id,pass:false,interrupted:true,error:e.message,retryAt:e.retryAt});
+            log({id,...activeTurn,pass:false,interrupted:true,error:e.message,retryAt:e.retryAt});
             process.exitCode = 1;
             return;
           }
           failures.push(id);
           done.set(id,false);
-          log({id,pass:false,error:e.message});
+          log({id,...activeTurn,pass:false,error:e.message});
           process.exitCode = 1;
         }
       }
@@ -584,7 +587,7 @@ try {
   textTimes.sort((a,b)=>a-b);
   const percentile = (p,values=latencies) => values[Math.ceil(values.length*p)-1] ?? null;
   if (ask) log({responses:latencies.length,requested:ids.length-1,graded:false});
-  else log({passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
+  else log({origin,noModel:reads,passed,failed:failures.length,failures,skipped:selected.length-passed-failures.length,
     streamed:textTimes.length,firstTextP50ms:percentile(.5,textTimes),firstTextP95ms:percentile(.95,textTimes),
     responses:latencies.length,p50ms:percentile(.5),p95ms:percentile(.95)});
 }

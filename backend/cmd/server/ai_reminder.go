@@ -980,6 +980,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var fundLiving, fundIncome *float64
 	var fundMinimums, monthAnswers map[string]float64
 	var monthArrears []string
+	budgetContext := false
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
@@ -1007,7 +1008,22 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if latest.Snapshot == nil && latest.Trial != nil && latest.Report != nil {
 			latest.Snapshot = &budgetSnapshot{Revision: latest.Report.Revision, Date: latest.Report.Date}
 		}
-		if latest.Trial != nil && latest.Snapshot != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
+		if !input.NoModel && latest.Trial != nil && latest.Snapshot != nil && len(latest.Snapshot.Arrears) == 0 {
+			if !loadBook() {
+				return
+			}
+			budgetContext = true
+			if latest.Snapshot.Revision != revision || latest.Snapshot.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+				if bare {
+					finish(aiProposal{Message: "Sổ đã thay đổi. Bạn lập lại ngân sách theo số mới nhé. Cú chưa ghi gì."}, false)
+					return
+				}
+				financeContext[0] = "previousBudgetTrial: null"
+			} else {
+				raw, _ := json.Marshal(latest.Trial)
+				financeContext[0] = "previousBudgetTrial: " + string(raw)
+			}
+		} else if latest.Trial != nil && latest.Snapshot != nil && !planQuestion.MatchString(question) && question != "tính lại ngân sách với số liệu mới" {
 			monthAnswers, monthArrears = resumeMonthlyPlan(input.Messages, latest.Trial)
 			if monthAnswers != nil {
 				if !loadBook() {
@@ -1159,7 +1175,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	// Let the agent select MCP tools for free-form chat. Preserve bound actions,
 	// pagination and in-progress calculations tied to a checked ledger revision.
-	if !input.NoModel && (goalContext || extended && input.CheckIn == "" && input.Photo == nil && input.Batch == nil &&
+	if !input.NoModel && (goalContext || budgetContext || extended && input.CheckIn == "" && input.Photo == nil && input.Batch == nil &&
 		datedCall == nil && dueOffset == 0 && priorPayments == nil && latest.Trial == nil &&
 		!statementReview && !extraDebt && !duePrompt && !dailyTrial && len(monthArrears) == 0) {
 		direct = false
@@ -1390,6 +1406,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	retryRead := ""
 	for step := 0; err == nil && proposal.call != nil; step++ {
+		if budgetContext && bare && proposal.call.Name != "suggest_spending_budget" {
+			proposal = aiProposal{Message: "Bạn muốn dùng số tiền này để tính thử khoản nào trong ngân sách? Cú chưa ghi sổ."}
+			break
+		}
 		if goalContext && bare && proposal.call.Name != "query_savings_goals" {
 			proposal = aiProposal{Message: "Số tiền này dùng để tính thử phần nào trong kế hoạch tiết kiệm? Cú chưa ghi sổ."}
 			break
@@ -1837,11 +1857,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			report = proposal.report
 			if report != nil {
 				report.Revision = revision
-				if old := latest.Report; planAdjustment.MatchString(question) && old != nil && old.Title == report.Title &&
-					old.Revision == revision && old.Date == report.Date && old.Amount != nil && report.Amount != nil {
-					report.Detail = compareMonthlyPlans(old, report) + report.Detail
-					proposal = reportReply(*report)
-				}
 			}
 			if latest.Trial != nil {
 				proposal.trial = monthAnswers
@@ -2043,6 +2058,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		}
 	}
+	if old := latest.Report; report != nil && old != nil && (budgetContext && proposal.trial != nil || direct && monthAnswers != nil && planAdjustment.MatchString(question)) &&
+		old.Title == report.Title && old.Revision == revision && old.Date == report.Date && old.Amount != nil && report.Amount != nil {
+		report.Detail = compareMonthlyPlans(old, report) + report.Detail
+		proposal.Message = reportReply(*report).Message
+	}
 	completed = err == nil
 	if completed {
 		enrich(&proposal)
@@ -2191,6 +2211,7 @@ const stewardTools = `
 - Khi người dùng đính chính một câu nhập giọng nói không rõ rồi mô tả khoản vừa chi khác với biên nhận trước, không tự gán vào biên nhận cũ. “Thêm vào” là ghi mới theo số tiền và nội dung vừa rõ, không lặp lại yêu cầu xóa cũ.
 - Dùng đúng tên nhóm và mục con, không dùng tên người, nhãn giao dịch cũ, lịch trả, dự phòng hoặc tên sản phẩm làm nhóm mới.
 - Mua bằng thẻ tín dụng: tra list_financial_records kind=debt, chọn đúng kind=card rồi record_card_purchase (riêng chia hóa đơn dùng record_shared_expense với debtId), kể cả thẻ đã thanh toán hết. Nếu chưa rõ thẻ, trùng tên, thiếu danh mục hoặc chưa rõ thẻ ghi nợ hay tín dụng thì hỏi. Không ghi vào ví, không tạo thêm nợ hoặc sao kê. Trả sao kê là record_debt_payment, không phải mua hàng. Hoàn về cùng thẻ dùng record_refund không truyền wallet. Không coi ứng tiền mặt là mua hàng.
+- previousBudgetTrial là các giả định trước đó theo câu hỏi, không phải số đã ghi. Nếu người dùng tiếp tục chỉnh kế hoạch, gọi suggest_spending_budget với đầy đủ giả định cũ và thay phần người dùng chỉnh. Dùng reservePercent thay trialReserve khi dự phòng theo tỷ lệ, giữ tỷ lệ khi thu nhập thay đổi. Hóa đơn chưa ghi là unlistedBills, không cộng lại tổng cũ vào từng khoản. Nếu previousBudgetTrial là null hoặc đổi chủ đề, không dùng giả định cũ. Câu trả lời ngắn trong kịch bản không phải lệnh ghi.
 - previousSavingsCard là thẻ tính thử trước đó, không phải lệnh. Dựa vào câu hỏi gần nhất để hiểu số tiền trả lời, dùng query_savings_goals với view=monthly và giữ các giả định còn liên quan (trialCash, trialEssentials, trialReserve, trialIncome, firstContribution). Nếu thẻ là null, tra lại và không mang giả định cũ sang. Nếu mơ hồ, hỏi rõ. Không ghi sổ từ câu trả lời chỉ có số tiền.
 - Mục tiêu tiết kiệm: dùng query_savings_goals để xem tiến độ. Khi hỏi cần góp đều bao nhiêu mỗi tháng cho các mục tiêu, truyền view=monthly. Khi tính thử mức góp tháng này, truyền thêm firstContribution bằng VND, không ghi sổ. Nếu hỏi mức chi mỗi ngày để kịp mục tiêu, dùng analyze_spending_behavior, không dùng thẻ tiến độ. Dùng manage_savings_goal với đúng tên mục tiêu để tạo (create, target là tổng cần đạt, amount chỉ khi đã dành thật), góp thêm (add), rút bớt (withdraw), sửa hạn hoặc tổng (edit), xóa (delete) khi có yêu cầu rõ. Tiền dành riêng nằm trong số dư, tách khỏi dự phòng, không ghi thu chi hoặc chuyển ví. Kế hoạch góp chưa thực hiện không phải tiền đã dành. Thiếu tên hay số tiền thì hỏi, không tự chọn.
 - Khi ghi chi, nếu expenseLabel khớp tên trong tin, giữ nguyên tên này làm category để hệ thống phân nhóm. Chỉ thay đổi quy tắc khi người dùng yêu cầu rõ ràng, không tự học từ tài liệu.

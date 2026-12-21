@@ -1960,7 +1960,22 @@ func TestAgentSuggestionCLI(t *testing.T) {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
-			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", `{"trialReserve":1000000,"unlistedBills":[3000000,500000]}`)
+			args := map[string]any{"trialReserve": 1000000, "unlistedBills": []int{3000000, 500000}}
+			if bytes.Contains(history, []byte("12 triệu")) {
+				if !bytes.Contains(history, []byte("previousBudgetTrial:")) {
+					t.Error("missing reopened trial")
+				}
+				args["trialCash"] = 12000000
+			}
+			if bytes.Contains(history, []byte("dự phòng 10%")) {
+				delete(args, "trialReserve")
+				args["reservePercent"] = 10
+			}
+			if bytes.Contains(history, []byte("thu nhập 20 triệu")) {
+				args["trialIncome"] = 20000000
+			}
+			raw, _ := json.Marshal(args)
+			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", string(raw))
 		} else if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {
 			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
 			answer := "Vượt 150.000 ₫."

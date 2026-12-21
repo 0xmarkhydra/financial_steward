@@ -2021,7 +2021,7 @@ func livingReference(d finance.Data, now time.Time) aiProposal {
 }
 
 func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
-	fields := map[string]string{"trialIncome": planIncome, "trialEssentials": planLiving, "trialReserve": planReserve, "trialCash": planCash, "unlistedBills": planUnlisted}
+	fields := map[string]string{"reservePercent": "reservePercent", "trialIncome": planIncome, "trialEssentials": planLiving, "trialReserve": planReserve, "trialCash": planCash, "unlistedBills": planUnlisted}
 	answers := map[string]float64{}
 	for key, raw := range args {
 		prompt, ok := fields[key]
@@ -2044,6 +2044,11 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 			total += n
 		}
 		answers[prompt] = total
+	}
+	if pct, ok := answers["reservePercent"]; ok {
+		if _, fixed := answers[planReserve]; fixed || pct > 100 {
+			return aiProposal{}, false
+		}
 	}
 	// Apply the explicit scenario balance in this copy, even if the ledger has one.
 	if _, ok := answers[planCash]; ok {

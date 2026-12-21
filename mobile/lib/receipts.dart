@@ -766,7 +766,7 @@ extension Receipts on Home {
 
   List<J> get savedPhotos => (receipts['savedAssets'] as List? ?? []).whereType<J>().toList();
 
-  Future<void> dismissPhoto(J item, {J? result}) async {
+  Future<void> dismissPhoto(J item, {J? result, bool clean = true}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final pending = pendingPhotos.where((e) => e['id'] != item['id']).toList();
     final record = result?['record'];
@@ -779,7 +779,7 @@ extension Receipts on Home {
       });
     }
     await saveQueue({...receipts, 'pending':pending, 'savedAssets':saved});
-    if (mounted && b.isReminderSession(generation, owner) &&
+    if (clean && mounted && b.isReminderSession(generation, owner) &&
         pending.isEmpty && saved.any((e) => e['kept'] != true)) {
       await cleanSavedPhotos(refresh: result == null, automatic: true);
     }
@@ -875,7 +875,7 @@ extension Receipts on Home {
     final time = item['time'];
     final when = [if (time != null) 'lúc $time', 'ngày ${dm(DateTime.parse(item['date']))}'].join(' ');
     if (possibleDuplicate(item)) {
-      return 'Sổ đã có giao dịch ${money(item['amount'])} cùng ngày. Nếu đây là khoản khác, nhắn “Khoản mới, ăn trưa” hoặc bỏ qua ảnh trùng.';
+      return 'Sổ đã có giao dịch ${money(item['amount'])} cùng ngày. Nếu đây là khoản khác, nhắn “Khoản mới, ăn trưa” hoặc nhắn “Trùng rồi” để bỏ qua.';
     }
     return 'Khoản ${money(item['amount'])} $when ' +
         (item['outgoing'] == true ? 'bạn chi cho việc gì?' : 'là tiền thu hay chi, dùng cho việc gì?');

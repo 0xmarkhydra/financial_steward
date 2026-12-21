@@ -1470,6 +1470,16 @@ void main() {
     expect(find.textContaining('Ảnh 1/2 · Khoản'), findsOneWidget);
     expect(find.textContaining('lúc 12:10'), findsOneWidget);
     final before = sent.length;
+    home.update(() => home.pendingPhotos.add({
+      'id':'duplicate','asset':'keep','amount':85000,'date':'2026-12-16',
+    }));
+    await t.pumpAndSettle();
+    await say('Ảnh 3: trùng rồi!');
+    expect(home.pendingPhotos.map((e)=>e['id']), ['private','other']);
+    expect(home.savedPhotos,isEmpty);
+    expect(home.message.text,isEmpty);
+    expect(sent.length,before);
+    expect(writes,1);
     await say('ảnh 3 ăn trưa');
     expect(sent.length, before);
     await say('ảnh 2 và ảnh 1 ăn trưa');

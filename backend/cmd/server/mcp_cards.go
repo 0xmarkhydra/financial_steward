@@ -193,7 +193,7 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 		if room.StatementExtra > 0 {
 			c.Detail = "Đã giữ tiền trả đủ sao kê. "
 		}
-		if advice["trialIncome"] == float64(0) {
+		if d.Preferences.MonthlyIncome == 0 && (d.Preferences.PlanConfigured || advice["trialIncome"] == float64(0)) {
 			c.Detail += "Không có thu nhập tháng này, chỉ tính trên tiền hiện có. "
 		}
 		if advice["sharedOnly"] == true {

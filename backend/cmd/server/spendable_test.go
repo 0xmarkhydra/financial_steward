@@ -716,6 +716,13 @@ func TestFullStatementRoom(t *testing.T) {
 	if !r.StatementCheck || r.StatementRoom != nil {
 		t.Fatal(r)
 	}
+	d.Preferences.MonthlyIncome = 20e6
+	result := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	priceComparison(result, map[string]any{"purchasePrice": 5e5})
+	advice := result["purchaseAdvice"].(map[string]any)
+	if advice["roomAfterPurchase"] != nil || advice["oneTimeFlexibleCap"].(*float64) != nil || result["dailyLimitAfterDatedGoals"].(*float64) != nil {
+		t.Fatal(advice)
+	}
 }
 
 func TestPaydayReserveMatrix(t *testing.T) {

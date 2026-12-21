@@ -532,7 +532,7 @@ func priceComparison(result, args map[string]any) {
 		}
 	}
 	// A category cap is not the budget for all the remaining days.
-	if args["trialIncome"] == float64(0) && advice["ambiguous"] != true {
+	if args["trialIncome"] == float64(0) && result["configuredIncome"] != true && advice["ambiguous"] != true {
 		room := result["cashRoom"].(cashRoom)
 		if room.Spendable != nil && !room.StatementCheck {
 			overall := max(0, *room.Spendable-room.GoalPlan)
@@ -1435,7 +1435,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	}
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible, fullDaily, fullFlexible *float64
-	if room.Spendable != nil && income > 0 {
+	if room.Spendable != nil && !room.StatementCheck && income > 0 {
 		available := min(remaining, *room.Spendable)
 		n := math.Floor(available / float64(daysLeft))
 		left := max(0, available-goalPlan)
@@ -1450,6 +1450,13 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		short := max(0, goalPlan-available)
 		afterGoals, gap = &after, &short
 		daily = &n
+	} else if room.Spendable != nil && !room.StatementCheck && d.Preferences.PlanConfigured && income == 0 {
+		left := max(0, *room.Spendable-goalPlan)
+		flexible = &left
+		if room.StatementRoom != nil {
+			full := max(0, *room.StatementRoom-goalPlan)
+			fullFlexible = &full
+		}
 	}
 	source := "completedMonths"
 	sampleMonths := len(historyCount)
@@ -1622,7 +1629,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
 		"incomeReplay": replay, "replayQuestion": replayQuestion, "debtByMonth": debt, "replayCostsByMonth": replayCosts, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
-		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
+		"configuredIncome": income > 0 || d.Preferences.PlanConfigured, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,
 		"estimatedFlexibleDailyLimit": dayLimit, "daysLeft": daysLeft,

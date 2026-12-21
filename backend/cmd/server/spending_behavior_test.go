@@ -1388,6 +1388,11 @@ func TestExplicitZeroLivingScenarios(t *testing.T) {
 	}
 	d.Preferences.PlanConfigured = true
 	r := get()
+	priceComparison(r, map[string]any{"purchasePrice": 12e5})
+	card := reportCard("analyze_spending_behavior", r, d)
+	if len(card.Rows) < 2 || card.Rows[1].Amount != 2e5 || !strings.Contains(card.Detail, "Không có thu nhập") {
+		t.Fatal(card)
+	}
 	if low := r["lowIncomeAfterBillsAndGoals"].(*float64); low == nil || *low != 2e6 || r["noIncomeScenario"].(map[string]any)["monthEndNetIncludingReserve"] != 1e6 {
 		t.Fatal(r)
 	}

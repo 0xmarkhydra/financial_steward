@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -222,6 +223,62 @@ func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
 		paid[p.DebtID] = v
 	}
 	return paid
+}
+
+type productCost struct {
+	Name   string `json:"name"`
+	Lender string `json:"lender,omitempty"`
+	paymentTotals
+}
+
+func financingCosts(d finance.Data, cards bool, needle, from, to string) []productCost {
+	var payments []finance.Payment
+	for _, p := range d.Payments {
+		if p.Date >= from && p.Date <= to {
+			payments = append(payments, p)
+		}
+	}
+	paid := paymentsByDebt(payments)
+	rows := []productCost{}
+	for _, v := range d.Debts {
+		if (v.Kind == "card") != cards || v.CreatedAt > to || needle != "" && !strings.Contains(searchText(v.Name), needle) && !strings.Contains(searchText(v.Lender), needle) {
+			continue
+		}
+		rows = append(rows, productCost{v.Name, v.Lender, paid[v.ID]})
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Total > rows[j].Total })
+	return rows
+}
+
+const cardCostTitle = "Lãi và phí thẻ đã trả · "
+
+var cardCostPeriod = regexp.MustCompile(`^(?:(thang nay|thang truoc) )?(?:(?:toi |minh )?(?:da )?(?:mat|ton) bao nhieu(?: tien)? (?:vi |cho )?(?:dung |su dung )?the|(?:tong )?(?:chi phi (?:dung |su dung )?|lai (?:va )?phi )the)(?: tin dung)?(?: (thang nay|thang truoc))?(?: la bao nhieu)?$`)
+
+func cardCostReport(d finance.Data, now time.Time, period string) aiProposal {
+	from, to := spendRange(now, period)
+	var total float64
+	c := financeCard{Version: 1, Type: "spendable", Title: cardCostTitle + spendPeriod[period], Status: "Theo ngày thanh toán", Date: to, From: from, Currency: "VND", Amount: &total}
+	for _, row := range financingCosts(d, true, "", from, to) {
+		if row.Total == 0 {
+			continue
+		}
+		total += row.Total
+		detail := "Lãi " + vnd(row.Interest) + " · Phí " + vnd(row.Fees)
+		if row.Rollover > 0 {
+			detail += " (gồm phí đáo " + vnd(row.Rollover) + ")"
+		}
+		label := row.Name
+		if row.Lender != "" && row.Lender != row.Name {
+			label += " · " + row.Lender
+		}
+		c.Rows = append(c.Rows, cardRow{label, row.Total, ""})
+		c.Detail += label + ": " + detail + "\n"
+	}
+	c.Detail += "Không tính tiền mua hàng, gốc và phí dự kiến."
+	if total == 0 {
+		c.Detail = "Chưa thấy khoản lãi hoặc phí thẻ đã trả trong sổ kỳ này. Có thể còn khoản chưa ghi."
+	}
+	return reportReply(c)
 }
 
 // Remaining contractual payments, never an early payoff quote.

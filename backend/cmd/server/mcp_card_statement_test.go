@@ -126,3 +126,37 @@ func TestCardBudgetSeparatesCostsFromPayments(t *testing.T) {
 		}
 	}
 }
+
+func TestFinancingCostLookup(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "a", Kind: "card", Name: "Thẻ Đỏ"}, {ID: "b", Kind: "card", Name: "Xanh"}, {ID: "c", Kind: "bank", Name: "Đỏ"}}
+	d.Payments = []finance.Payment{
+		{DebtID: "a", Date: "2024-02-29", Period: "2024-01", Fee: 10000, CardMethod: "rollover"},
+		{DebtID: "a", Date: "2024-02-01", Interest: 5000, Principal: 1e6},
+		{DebtID: "a", Date: "2024-03-01", Fee: 20000},
+		{DebtID: "b", Date: "2024-02-20", Fee: 30000},
+		{DebtID: "c", Date: "2024-02-20", Interest: 40000},
+	}
+	for kind, want := range map[string]float64{"card_costs": 15000, "loan_costs": 40000} {
+		args := map[string]any{"kind": kind, "fromDate": "2024-02-01", "toDate": "2024-02-29", "query": "do"}
+		if err := validateExtra("list_financial_records", args); err != nil {
+			t.Fatal(err)
+		}
+		result, err := readMCPRecords(d, "list_financial_records", args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := result.(map[string]any)["records"].([]productCost)
+		if len(rows) != 1 || rows[0].Total != want {
+			t.Fatal(rows)
+		}
+		args["amount"] = float64(123)
+		if validateExtra("list_financial_records", args) == nil {
+			t.Fatal("ignored amount filter")
+		}
+	}
+	r := cardCostReport(d, time.Date(2024, 3, 31, 12, 0, 0, 0, spendZone), "last_month").report
+	if *r.Amount != 45000 || r.Rows[0].Label != "Xanh" || r.Rows[1].Amount != 15000 {
+		t.Fatal(r)
+	}
+}

@@ -1405,7 +1405,7 @@ void main() {
             'version': 1, 'type': 'spendable', 'amount': 450000,
             'currency': 'VND', 'title': 'Sau khoản đã biết', 'date': '2026-12-18',
             'status': 'Thiếu thông tin', 'detail': 'Dư gốc 900.000 ₫, trả bao nhiêu?',
-            'rows': [{'label': 'Dự phòng', 'amount': 200000}],
+            'rows': [{'label': 'Dự phòng', 'amount': 200000, 'detail':'Đã giữ 200.000 ₫'}],
           }},
         ],
       })), 200)));

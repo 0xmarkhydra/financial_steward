@@ -280,7 +280,7 @@ extension ReceiptConversation on Home {
                   ),
                 ],
               ),
-              if (row['detail'] is String && !(hide && (budgets || report['type'] == 'savings')))
+              if (!hide && row['detail'] is String)
                 Text(
                   row['detail'],
                   style: TextStyle(color: muted, fontSize: 13),

@@ -241,3 +241,9 @@ Nếu thiếu số dư hoặc chi phí thiết yếu, chat hỏi lần lượt �
 **Lập ngân sách tháng này giúp mình:** chat hỏi lần lượt thu nhập thực nhận dự kiến, sinh hoạt thiết yếu ngoài lịch, dự phòng nếu sổ chưa có mức dương. Có thể trả lời 0 đồng. Trả thẻ kế hoạch tháng trước khi hỏi số dư để tính trần chi từng ngày. Trần tháng là kế hoạch ban đầu. “Còn theo kế hoạch” đã trừ chi linh hoạt sau hoàn tiền và phần sinh hoạt vượt dự tính. Nếu tiền thực có sau khi giữ nghĩa vụ, dự phòng và tiết kiệm thấp hơn, dùng số thấp hơn để chia đều cho các ngày còn lại, kể cả hôm nay. Không cộng hai mức. Ca `remainingPlanReads` kiểm tra cùng giới hạn khi hỏi mua hàng và khi đăng nhập lại. Chỉ tính thử, không ghi thiết lập hay giao dịch. `--reads monthPlanReads` kiểm tra năm lượt, đăng nhập lại giữa các lượt.
 
 Khi hụt ngân sách tháng, Cú tính thử giảm phần góp mục tiêu tối đa bằng mức thiếu, không tự thay đổi mục tiêu. Nếu biết số dư, thẻ tách riêng ngày có thể thiếu tiền thanh toán và phần cần bù để giữ dự phòng, tiết kiệm. Không cộng các mức thiếu. Kiểm tra chat và MCP bằng `--reads monthGapReads`.
+
+## Chi phí thẻ và khoản vay theo ngày trả
+
+- Chat: “Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?” và “Còn tháng trước thì sao?” hiển thị tổng theo kỳ, xếp thẻ có chi phí cao trước. Kỳ không có khoản đã trả không chứng minh thẻ miễn phí.
+- MCP: `list_financial_records` với `{"kind":"card_costs","fromDate":"2026-01-01","toDate":"2026-01-31"}` hoặc `kind=loan_costs`. Có thể thêm `query` theo tên hoặc bên cho vay. Tính cả sản phẩm tất toán, theo ngày thanh toán thực tế, gồm hai đầu mốc, đến tối đa hôm nay theo giờ Việt Nam.
+- `financingCostPaid = interestPaid + feesPaid`; `rolloverFeesPaid` là phần đã nằm trong phí. Không cộng lại gốc, phí dự kiến hoặc số tiền mua hàng. Nếu một tên khớp nhiều khoản, hỏi rõ trước khi trả lời cho một sản phẩm cụ thể.

@@ -31,10 +31,11 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 type budgetSnapshot struct {
-	Bills    []float64 `json:"bills,omitempty"`
-	Revision int64     `json:"revision"`
-	Date     string    `json:"date"`
-	Arrears  []string  `json:"arrears,omitempty"`
+	Scenario map[string]any `json:"scenario,omitempty"`
+	Bills    []float64      `json:"bills,omitempty"`
+	Revision int64          `json:"revision"`
+	Date     string         `json:"date"`
+	Arrears  []string       `json:"arrears,omitempty"`
 }
 
 type chatReceipt struct {
@@ -192,8 +193,10 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 			reply["suggestionTones"] = proposal.SuggestionTones
 		}
 	}
-	if proposal.trial != nil {
+	if proposal.trial != nil || proposal.snapshot.Scenario != nil {
 		reply["budgetSnapshot"] = proposal.snapshot
+	}
+	if proposal.trial != nil {
 		reply["budgetTrial"] = proposal.trial
 	}
 	if proposal.report != nil {
@@ -291,7 +294,7 @@ func (a *server) chats(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 503, "Không thể truy cập lịch sử.")
 		return
 	}
-	if bytes.Contains(raw, []byte("Ảnh giao dịch ngày ")) || bytes.Contains(raw, []byte(`"budgetTrial"`)) {
+	if bytes.Contains(raw, []byte("Ảnh giao dịch ngày ")) || bytes.Contains(raw, []byte(`"budgetTrial"`)) || bytes.Contains(raw, []byte(`"budgetSnapshot"`)) {
 		var messages []map[string]json.RawMessage
 		if json.Unmarshal(raw, &messages) != nil {
 			fail(w, 503, "Không thể tải lịch sử.")

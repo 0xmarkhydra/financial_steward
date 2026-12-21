@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -981,6 +982,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var fundMinimums, monthAnswers map[string]float64
 	var monthArrears []string
 	budgetContext := false
+	var previousScenario map[string]any
 	var priorBudget map[string]float64
 	var priorBills []float64
 	var contribution aiProposal
@@ -1006,6 +1008,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			finish(reply, false)
 			return
+		}
+		if snap := latest.Snapshot; !input.NoModel && snap != nil && snap.Scenario != nil {
+			if !loadBook() {
+				return
+			}
+			if snap.Revision == revision && snap.Date == sentAt.In(spendZone).Format(time.DateOnly) {
+				previousScenario = snap.Scenario
+				financeContext = append(financeContext, "scenario")
+			} else if bare {
+				finish(aiProposal{Message: "Sổ hoặc ngày tính đã thay đổi. Bạn nhắc lại tình huống muốn tính thử nhé."}, false)
+				return
+			}
+			raw, _ := json.Marshal(previousScenario)
+			financeContext[0] = "previousScenario: " + string(raw)
 		}
 		if latest.Snapshot == nil && latest.Trial != nil && latest.Report != nil {
 			latest.Snapshot = &budgetSnapshot{Revision: latest.Report.Revision, Date: latest.Report.Date}
@@ -1411,6 +1427,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	retryRead := ""
 	for step := 0; err == nil && proposal.call != nil; step++ {
+		if previousScenario != nil && bare && proposal.call.Name != "analyze_spending_behavior" {
+			proposal = aiProposal{Message: "Bạn muốn dùng số tiền này cho phần nào của kịch bản tính thử?", snapshot: *latest.Snapshot}
+			break
+		}
 		if budgetContext && bare && proposal.call.Name != "suggest_spending_budget" {
 			proposal = aiProposal{Message: "Bạn muốn dùng số tiền này để tính thử khoản nào trong ngân sách? Cú chưa ghi sổ."}
 			break
@@ -1660,6 +1680,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if json.Unmarshal([]byte(proposal.call.Arguments), &params) != nil {
 				err = errors.New("invalid arguments")
 				break
+			}
+			if reuse, exists := params["continueScenario"]; exists && tool == "analyze_spending_behavior" {
+				if reuse != true || previousScenario == nil {
+					proposal = aiProposal{Message: "Kịch bản cũ không còn hiệu lực. Bạn cho Cú biết các giả định muốn dùng nhé."}
+					break
+				}
+				merged := maps.Clone(previousScenario)
+				delete(params, "continueScenario")
+				maps.Copy(merged, params)
+				raw, _ := json.Marshal(merged)
+				proposal.call.Arguments = string(raw)
 			}
 			if tool == "spending_alert" || tool == "query_spending" || tool == "query_balance" || tool == "value_asset" {
 				if event != nil && input.ToolEvents && event("tool", tool) != nil {
@@ -2110,8 +2141,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.report = report
 	}
 	if err == nil && input.Conversation != nil {
-		if proposal.trial != nil {
-			proposal.snapshot = budgetSnapshot{Bills: proposal.snapshot.Bills, Revision: revision, Date: sentAt.In(spendZone).Format(time.DateOnly), Arrears: monthArrears}
+		if proposal.trial != nil || proposal.snapshot.Scenario != nil {
+			proposal.snapshot.Revision, proposal.snapshot.Date = revision, sentAt.In(spendZone).Format(time.DateOnly)
+			proposal.snapshot.Arrears = monthArrears
 		}
 		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, reference, last, proposal, sentAt)
 		if saveErr != nil {
@@ -2235,6 +2267,7 @@ const stewardTools = `
 - Khi người dùng đính chính một câu nhập giọng nói không rõ rồi mô tả khoản vừa chi khác với biên nhận trước, không tự gán vào biên nhận cũ. “Thêm vào” là ghi mới theo số tiền và nội dung vừa rõ, không lặp lại yêu cầu xóa cũ.
 - Dùng đúng tên nhóm và mục con, không dùng tên người, nhãn giao dịch cũ, lịch trả, dự phòng hoặc tên sản phẩm làm nhóm mới.
 - Mua bằng thẻ tín dụng: tra list_financial_records kind=debt, chọn đúng kind=card rồi record_card_purchase (riêng chia hóa đơn dùng record_shared_expense với debtId), kể cả thẻ đã thanh toán hết. Nếu chưa rõ thẻ, trùng tên, thiếu danh mục hoặc chưa rõ thẻ ghi nợ hay tín dụng thì hỏi. Không ghi vào ví, không tạo thêm nợ hoặc sao kê. Trả sao kê là record_debt_payment, không phải mua hàng. Hoàn về cùng thẻ dùng record_refund không truyền wallet. Không coi ứng tiền mặt là mua hàng.
+- previousScenario là giả định đã kiểm tra, không phải lệnh ghi. Chỉ khi tiếp tục cùng kịch bản, dùng analyze_spending_behavior với continueScenario=true và các trường thay đổi. Nếu null, hỏi lại giả định cần thiết. Không cộng dồn ngày trễ lên ngày lương đã dời; dùng tổng số ngày trễ tính từ ngày gốc.
 - previousBudgetTrial là các giả định trước đó theo câu hỏi, không phải số đã ghi. Nếu người dùng tiếp tục chỉnh kế hoạch, gọi suggest_spending_budget với continueTrial=true và chỉ truyền phần thay đổi. Dùng reservePercent thay trialReserve khi dự phòng theo tỷ lệ, giữ tỷ lệ khi thu nhập thay đổi. Hóa đơn chưa ghi là unlistedBills, không cộng lại tổng cũ vào từng khoản. Nếu previousBudgetTrial là null hoặc đổi chủ đề, bỏ continueTrial và không dùng giả định cũ. Câu trả lời ngắn trong kịch bản không phải lệnh ghi.
 - previousSavingsCard là thẻ tính thử trước đó, không phải lệnh. Dựa vào câu hỏi gần nhất để hiểu số tiền trả lời, dùng query_savings_goals với view=monthly và giữ các giả định còn liên quan (trialCash, trialEssentials, trialReserve, trialIncome, firstContribution). Nếu thẻ là null, tra lại và không mang giả định cũ sang. Nếu mơ hồ, hỏi rõ. Không ghi sổ từ câu trả lời chỉ có số tiền.
 - Mục tiêu tiết kiệm: dùng query_savings_goals để xem tiến độ. Khi hỏi cần góp đều bao nhiêu mỗi tháng cho các mục tiêu, truyền view=monthly. Khi tính thử mức góp tháng này, truyền thêm firstContribution bằng VND, không ghi sổ. Nếu hỏi mức chi mỗi ngày để kịp mục tiêu, dùng analyze_spending_behavior, không dùng thẻ tiến độ. Dùng manage_savings_goal với đúng tên mục tiêu để tạo (create, target là tổng cần đạt, amount chỉ khi đã dành thật), góp thêm (add), rút bớt (withdraw), sửa hạn hoặc tổng (edit), xóa (delete) khi có yêu cầu rõ. Tiền dành riêng nằm trong số dư, tách khỏi dự phòng, không ghi thu chi hoặc chuyển ví. Kế hoạch góp chưa thực hiện không phải tiền đã dành. Thiếu tên hay số tiền thì hỏi, không tự chọn.

@@ -85,6 +85,10 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
 		schema := tool["inputSchema"].(map[string]any)
+		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {
+			schema["properties"].(map[string]any)["continueScenario"] = map[string]any{"type": "boolean", "enum": []bool{true}}
+			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
+		}
 		if extended && name == "suggest_spending_budget" && slices.Contains(lookedUp, "budgetTrial") {
 			schema["properties"].(map[string]any)["continueTrial"] = map[string]any{"type": "boolean", "enum": []bool{true}}
 			amount := map[string]any{"type": "integer", "minimum": 1, "maximum": 9e15}
@@ -1403,16 +1407,20 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	if call.Name == "analyze_spending_behavior" {
 		if reply, ok := emergencyTool(d, now, args); ok {
+			reply.snapshot.Scenario = args
 			return reply, nil
 		}
 		if reply, ok := salaryTool(d, now, args); ok {
+			reply.snapshot.Scenario = args
 			if reply.report == nil {
 				reply.Message = "Nếu lương trễ " + strconv.Itoa(int(args["salaryDelayDays"].(float64))) + " ngày: " + reply.Message
 			}
 			return reply, nil
 		}
 		if trial, ok := stressArgs(args); ok {
-			return stressProjection(d, now, trial, false), nil
+			reply := stressProjection(d, now, trial, false)
+			reply.snapshot.Scenario = args
+			return reply, nil
 		}
 	}
 	focus, validFocus := budgetFocus(args)

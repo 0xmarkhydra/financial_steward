@@ -1975,7 +1975,17 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Công ty báo sẽ chuyển lương")) {
-			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+			args := `{"salaryDelayDays":3}`
+			if bytes.Contains(history, []byte("chỉ còn 1 triệu")) {
+				if !bytes.Contains(req.Tools, []byte("continueScenario")) || !bytes.Contains(history, []byte("previousScenario:")) {
+					t.Error("missing prior scenario after reopening")
+				}
+				args = `{"continueScenario":true,"trialCash":1000000}`
+			}
+			if bytes.Contains(history, []byte("trễ thêm hai ngày")) {
+				args = `{"continueScenario":true,"salaryDelayDays":5}`
+			}
+			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("điện nước 500 nghìn chưa ghi")) {
 			if bytes.Contains(req.Tools, []byte(`"continueTrial"`)) != bytes.Contains(history, []byte("previousBudgetTrial:")) {
 				t.Error("continuation option must match the active trial")

@@ -2330,6 +2330,7 @@ void main() {
       await t.pumpAndSettle();
     }
     await send();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.textContaining('Example AI'), findsOneWidget);
     expect(sent,isEmpty);
     await t.tap(find.text('Để sau'));

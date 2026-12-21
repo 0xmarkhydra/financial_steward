@@ -268,6 +268,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     stopVoice();
     aiEpoch++;
     queuedMessages.clear();
+    resolveSharing(false);
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     clearChatCards();
@@ -380,6 +381,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     fileReturn = null;
     photoRetry?.cancel();
     checkInTimer?.cancel();
+    resolveSharing(false);
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
     soundEpoch++;
@@ -712,6 +714,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       chime("tap");
       HapticFeedback.selectionClick();
     }
+    if (i != 2) resolveSharing(false);
     if (i != 2) stopVoice();
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == 2 && tab != 2) {
@@ -3477,7 +3480,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ),
               onDeleted: () => update(clearEntry),
             ),
-          Padding(
+          if (sharingRequest != null)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight * .48),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
+                child: Column(children: [
+                  Text('Để trả lời, $_aiProvider sẽ nhận tin nhắn, lịch sử liên quan, dữ liệu tài chính cần thiết và ảnh, nội dung tệp bạn gửi. Có thể tắt trong Cài đặt.',
+                    style: TextStyle(color: chatInk, fontSize: 13, height: 1.35)),
+                  Wrap(spacing: 10, children: [
+                    TextButton(onPressed: () => resolveSharing(false), child: const Text('Để sau')),
+                    FilledButton(onPressed: () => resolveSharing(true), child: const Text('Đồng ý và gửi')),
+                  ]),
+                ]),
+              ),
+            )
+          else Padding(
             key: const ValueKey('chat-composer'),
             padding: EdgeInsets.fromLTRB(14, 6, 14, compact ? 8 : 14),
             child: ListenableBuilder(
@@ -4334,6 +4352,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   String? _aiProvider;
+  Completer<bool>? sharingRequest;
+
+  void resolveSharing(bool accepted) {
+    sharingRequest?.complete(accepted);
+    sharingRequest = null;
+  }
+
   Future<String?> aiSharing({bool settings = false}) async {
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
     final key = 'cu.aiSharing.v1.${b.apiUrl}.$owner';
@@ -4353,21 +4378,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       _aiProvider = provider;
       if (saved == provider) return provider;
     }
-    final ok = await showDialog<bool>(
-      context: page,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
-        content: Text(revoke
-            ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
-            : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên máy.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
-          FilledButton(onPressed: () => Navigator.pop(context, true),
-              child: Text(revoke ? 'Ngừng chia sẻ' : settings ? 'Cho phép' : 'Đồng ý và gửi')),
-        ],
-      ),
-    );
+    final bool? ok;
+    if (!settings) {
+      if (tab != 2 || sharingRequest != null) return null;
+      composerFocus.unfocus();
+      final request = Completer<bool>();
+      update(() => sharingRequest = request);
+      ok = await request.future;
+    } else {
+      ok = await showDialog<bool>(
+        context: page,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
+          content: Text(revoke
+              ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
+              : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên máy.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
+            FilledButton(onPressed: () => Navigator.pop(context, true),
+                child: Text(revoke ? 'Ngừng chia sẻ' : 'Cho phép')),
+          ],
+        ),
+      );
+    }
     if (!current() || ok != true) return null;
     if (revoke) {
       if (!await prefs.remove(key)) throw 'Chưa tắt được quyền chia sẻ.';

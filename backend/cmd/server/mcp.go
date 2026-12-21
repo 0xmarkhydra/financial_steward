@@ -34,7 +34,7 @@ type mcpResponse struct {
 func mcpReadTools() []any {
 	return []any{
 		map[string]any{"name": "reconcile_ledger", "description": "Read-only internal consistency check of recorded financial events, wallet movements, outstanding debts and receivables. Does not access bank records or detect duplicate real-world payments.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-		map[string]any{"name": "query_savings_goals", "description": "Read progress and remaining amounts of all recorded savings goals. Use view=monthly for the monthly contribution card. monthlyPlan gives a level monthly contribution starting today, prioritizing early deadlines. Savings are earmarked within cash, not spending or additional assets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"view": map[string]any{"type": "string", "enum": []string{"monthly"}}}, "additionalProperties": false}},
+		map[string]any{"name": "query_savings_goals", "description": "Read progress and remaining amounts of all recorded savings goals. Use view=monthly for the monthly contribution card; optional firstContribution tests a different first payment in VND, without saving. monthlyPlan gives a level monthly contribution starting today, prioritizing early deadlines. Savings are earmarked within cash, not spending or additional assets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"view": map[string]any{"type": "string", "enum": []string{"monthly"}}, "firstContribution": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}}, "additionalProperties": false}},
 		map[string]any{"name": "query_net_worth", "description": "Current recorded net worth in VND. Use netWorthRecorded, not spendable money. Null means ask for total cash, never sum wallets. No historical or projected valuations.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "get_financial_summary", "description": "Read-only financial summary in VND. monthBorrowedCash is net loan proceeds, not income. monthDisbursementDifference is not necessarily fees. calendarRemainingPayable includes priorUnpaidCashPlans. If incompleteObligations is true, ask for reconciliation; do not infer a surplus.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "list_upcoming_payments", "description": "Read-only upcoming debt deadlines, rollover markers and scheduled payables/receivables within 30 days by default. Use period=next_month for the entire next calendar month in Vietnam. Expected cash is not bank-verified.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"period": map[string]any{"type": "string", "enum": []string{"next_month"}}}, "additionalProperties": false}},
@@ -253,7 +253,8 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			}
 			break
 		}
-		monthlyGoals := p.Name == "query_savings_goals" && len(p.Arguments) == 1 && p.Arguments["view"] == "monthly"
+		initial, validGoal := monthlyGoalArgs(p.Arguments)
+		monthlyGoals := p.Name == "query_savings_goals" && validGoal
 		if (p.Name == "query_net_worth" || p.Name == "query_savings_goals") && len(p.Arguments) > 0 && !monthlyGoals {
 			result = mcpToolResult(map[string]any{"error": "no arguments allowed"}, true)
 			break
@@ -292,6 +293,9 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		output := mcpFinanceOutput(data, p.Name)
 		if monthlyGoals {
 			out := output.(map[string]any)
+			if initial != nil {
+				out["monthlyPlan"] = monthlyGoalPlan(data, time.Now(), initial)
+			}
 			out["card"] = out["monthlyPlan"]
 		}
 		result = cardResult(p.Name, output, &data)
@@ -328,7 +332,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	if tool == "query_savings_goals" {
 		today := now.In(spendZone).Format(time.DateOnly)
 		c := savingsReport(d, now)
-		return map[string]any{"asOf": today, "currency": "VND", "goals": d.SavingsGoals, "monthlyPlan": monthlyGoalPlan(d, now), "allocatedSavings": c.Amount, "card": c}
+		return map[string]any{"asOf": today, "currency": "VND", "goals": d.SavingsGoals, "monthlyPlan": monthlyGoalPlan(d, now, nil), "allocatedSavings": c.Amount, "card": c}
 	}
 	if tool == "query_net_worth" {
 		return netWorth(d, now.In(spendZone).Format(time.DateOnly))

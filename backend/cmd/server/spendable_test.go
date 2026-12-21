@@ -581,21 +581,48 @@ func TestGoalContributionSchedule(t *testing.T) {
 		{Target: 8e6},
 		{Target: 7e6, Saved: 7e6},
 	}
-	c := monthlyGoalPlan(d, now)
+	c := monthlyGoalPlan(d, now, nil)
 	if c.Amount == nil || *c.Amount != 5e6 || c.Rows[0].Amount != 10e6 || c.Rows[1].Amount != 2e6 || c.Rows[2].Amount != 3e6 || !strings.Contains(c.Detail, "1 mục tiêu quá hạn và 1 mục tiêu chưa có hạn") {
 		t.Fatal(c)
 	}
 	d.SavingsGoals[1].Target = 8e6
-	if got := monthlyGoalPlan(d, now); *got.Amount != 9e6 {
+	if got := monthlyGoalPlan(d, now, nil); *got.Amount != 9e6 {
 		t.Fatal(got)
 	}
 	d.SavingsGoals = d.SavingsGoals[:1]
 	d.SavingsGoals[0].DueDate = "2027-02-28"
-	if got := monthlyGoalPlan(d, now); *got.Amount != 2666667 {
+	if got := monthlyGoalPlan(d, now, nil); *got.Amount != 2666667 {
 		t.Fatal(got)
 	}
 	d.SavingsGoals[0].DueDate = ""
-	if got := monthlyGoalPlan(d, now); got.Amount != nil {
+	if got := monthlyGoalPlan(d, now, nil); got.Amount != nil {
 		t.Fatal(got)
+	}
+}
+
+func TestGoalFirstPayment(t *testing.T) {
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 1e6, DueDate: "2026-12-27"}, {Target: 2e6, DueDate: "2026-12-30"}, {Target: 7e6, DueDate: "2027-01-12"}, {Target: 2e6, DueDate: "2027-03-12"}}
+	for _, tc := range []struct {
+		first, want float64
+		label       string
+	}{
+		{0, 3e6, "Cần bù trong tháng này"}, {2e6, 1e6, "Cần bù trong tháng này"}, {3e6, 7e6, "Mỗi tháng từ tháng sau"}, {10e6, 666667, "Mỗi tháng từ tháng sau"}, {13e6, 0, "Mỗi tháng từ tháng sau"},
+	} {
+		c := monthlyGoalPlan(d, now, &tc.first)
+		row := c.Rows[len(c.Rows)-1]
+		if row.Label != tc.label || row.Amount != tc.want {
+			t.Fatal(tc, c)
+		}
+	}
+	prior := monthlyGoalPlan(d, now, nil)
+	if goalTrial("ghi góp 1 triệu", &prior, now) != nil || goalTrial("nếu tháng này góp 1 triệu thì sao", &prior, now.AddDate(0, 0, 1)) != nil {
+		t.Fatal("unexpected trial")
+	}
+	for _, n := range []any{-1.0, 0.5, "1 triệu", nil} {
+		if _, ok := monthlyGoalArgs(map[string]any{"view": "monthly", "firstContribution": n}); ok {
+			t.Fatal(n)
+		}
 	}
 }

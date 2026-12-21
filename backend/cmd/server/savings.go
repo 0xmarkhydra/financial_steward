@@ -15,12 +15,42 @@ var savingsQuestion = regexp.MustCompile(`^(xem |cho (tôi|mình) xem )?(tiến 
 
 var monthlyGoalQuestion = regexp.MustCompile(`^(mỗi tháng (mình |tôi |em )?|(mình |tôi |em )?mỗi tháng )(cần |nên )?(góp|để dành|tiết kiệm)( thêm)? bao nhiêu( tiền)? (để kịp|để đạt|cho) (tất cả |các |những )?mục tiêu( tiết kiệm)?( của mình)?$`)
 
+const monthlyGoalTitle = "Mức góp đều mỗi tháng"
+
+var firstContributionTrial = regexp.MustCompile(`^(?:nếu |giả sử )?tháng này (?:mình |tôi )?(?:chỉ )?(?:góp|để dành)(?: được)? (.+?) thì sao$`)
+
+func goalTrial(question string, prior *financeCard, now time.Time) *float64 {
+	if prior == nil || prior.Type != "savings" || prior.Title != monthlyGoalTitle || prior.Date != now.In(spendZone).Format(time.DateOnly) {
+		return nil
+	}
+	if m := firstContributionTrial.FindStringSubmatch(question); m != nil {
+		if n, ok := chatVND(m[1], true); ok {
+			return &n
+		}
+	}
+	return nil
+}
+
+func monthlyGoalArgs(args map[string]any) (*float64, bool) {
+	if args["view"] != "monthly" {
+		return nil, false
+	}
+	if len(args) == 1 {
+		return nil, true
+	}
+	n, ok := args["firstContribution"].(float64)
+	if !ok || len(args) != 2 || n < 0 || n > 9e15 || math.Trunc(n) != n {
+		return nil, false
+	}
+	return &n, true
+}
+
 // Contributions arrive at the start of each month, including one today.
 // Each deadline must be covered by then, not just by the final month.
-func monthlyGoalPlan(d finance.Data, now time.Time) financeCard {
+func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
-	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: "Mức góp đều mỗi tháng", Status: "Ưu tiên hạn gần"}
+	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: monthlyGoalTitle, Status: "Ưu tiên hạn gần"}
 	due := map[string]float64{}
 	var dates []string
 	missing, late := 0, 0
@@ -66,7 +96,7 @@ func monthlyGoalPlan(d finance.Data, now time.Time) financeCard {
 			}
 			n := min(left, due[date])
 			if len(c.Rows) <= 5 {
-				c.Rows = append(c.Rows, cardRow{"Hạn " + date[8:] + "/" + date[5:7] + "/" + date[:4], n, "Phân bổ trong lần góp đầu"})
+				c.Rows = append(c.Rows, cardRow{"Hạn " + date[8:] + "/" + date[5:7] + "/" + date[:4], n, "Theo phương án góp đều"})
 			} else {
 				c.More++
 			}
@@ -74,6 +104,7 @@ func monthlyGoalPlan(d finance.Data, now time.Time) financeCard {
 		}
 		c.Detail = "Góp lần đầu hôm nay, sau đó vào đầu tháng, ưu tiên hạn gần và dừng khi đủ. Mốc quyết định mức góp: " + peak + ". Chưa ghi sổ."
 		room := spendingRoom(d, now)
+		var cash *float64
 		switch {
 		case room.Cash == nil:
 			c.Detail += " Chưa có số dư để kiểm tra lần góp đầu."
@@ -86,8 +117,42 @@ func monthlyGoalPlan(d finance.Data, now time.Time) financeCard {
 		default:
 			available := *room.Left - room.StatementExtra
 			c.Rows = append(c.Rows, cardRow{"Có thể dành ngay", max(0, available), "Giữ dự phòng, thiết yếu và tiền trả các khoản đã biết"})
-			if available < monthly {
+			cash = &available
+			if first == nil && available < monthly {
+				n := max(0, available)
+				first = &n
 				c.Detail += " Để góp ngay và giữ đủ các khoản dự trù, còn thiếu " + vnd(monthly-available) + "."
+			}
+		}
+		if first != nil {
+			initial := min(*first, total)
+			c.Rows = append(c.Rows, cardRow{"Thử góp tháng này", initial, "Không thay đổi mục tiêu"})
+			if cash != nil && initial > max(0, *cash) {
+				c.Detail += " Mức thử vượt tiền có thể dành ngay " + vnd(initial-max(0, *cash)) + "."
+			}
+			var required, next, miss float64
+			var firstMiss string
+			for _, date := range dates {
+				end, _ := time.Parse(time.DateOnly, date)
+				months := 12*(end.Year()-now.Year()) + int(end.Month()-now.Month())
+				required += due[date]
+				if months == 0 {
+					if required > initial {
+						if firstMiss == "" {
+							firstMiss = end.Format("02/01/2006")
+						}
+						miss = required - initial
+					}
+				} else {
+					next = max(next, math.Ceil((required-initial)/float64(months)))
+				}
+			}
+			if miss > 0 {
+				c.Rows = append(c.Rows, cardRow{"Cần bù trong tháng này", miss, "Để kịp các hạn tháng này"})
+				c.Detail += " Nếu góp " + vnd(initial) + ", không kịp hạn " + firstMiss + ". Tăng mức góp từ tháng sau sẽ quá muộn. Bạn muốn điều chỉnh hạn nào?"
+			} else {
+				c.Rows = append(c.Rows, cardRow{"Mỗi tháng từ tháng sau", next, "Góp đầu tháng, dừng khi đủ"})
+				c.Detail += " Nếu góp " + vnd(initial) + " tháng này, từ tháng sau cần " + vnd(next) + "/tháng."
 			}
 		}
 	}

@@ -1287,7 +1287,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	focus, validFocus := budgetFocus(args)
 	for _, raw := range mcpReadTools() {
-		monthlyGoals := call.Name == "query_savings_goals" && len(args) == 1 && args["view"] == "monthly"
+		initial, validGoal := monthlyGoalArgs(args)
+		monthlyGoals := call.Name == "query_savings_goals" && validGoal
 		next := call.Name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
 		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next && !monthlyGoals && !(call.Name == "analyze_spending_behavior" && validFocus)) {
 			continue
@@ -1298,6 +1299,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			result = nextMonthPayments(d, now)
 		} else {
 			result = mcpFinanceOutputAt(d, call.Name, now, focus).(map[string]any)
+			if monthlyGoals && initial != nil {
+				result["monthlyPlan"] = monthlyGoalPlan(d, now, initial)
+			}
 		}
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
 			if room, ok := result["cashRoom"].(cashRoom); ok {

@@ -121,6 +121,11 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 			}
 		}
 	case "analyze_spending_behavior":
+		if advice, ok := out["purchaseAdvice"].(map[string]any); ok {
+			if price, ok := advice["purchasePrice"].(float64); ok {
+				return purchaseCard(card, out, advice, price, d)
+			}
+		}
 		card.Type, card.Title, card.Status = "spending", "Chi theo danh mục", "Tháng này"
 		totals := map[string]float64{}
 		var total float64
@@ -150,6 +155,57 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		card.Rows = card.Rows[:4]
 	}
 	return card
+}
+
+func purchaseCard(c financeCard, out, advice map[string]any, price float64, d finance.Data) financeCard {
+	c.Type, c.Title, c.Status = "spendable", "Giá dự kiến", "Tính thử · Chưa ghi sổ"
+	c.Amount = &price
+	room := out["cashRoom"].(cashRoom)
+	cap, _ := advice["capIfStatementsPaid"].(*float64)
+	daily := advice["overallDailyAfterPurchaseIfStatementsPaid"]
+	if cap == nil {
+		cap, _ = advice["oneTimeFlexibleCap"].(*float64)
+		daily = advice["overallDailyAfterPurchase"]
+	}
+	switch {
+	case advice["ambiguous"] == true:
+		c.Detail = "Có nhiều danh mục trùng tên. Bạn muốn tính theo nhánh nào?"
+	case room.Incomplete:
+		c.Detail = room.question
+	case room.EarlyQuestion != "":
+		c.Detail = room.EarlyQuestion
+	case room.StatementCheck:
+		c.Detail = "Cần đối chiếu số dư thẻ và sao kê trước khi tính."
+	case room.Cash == nil:
+		c.Detail = "Bạn đang có bao nhiêu trong ví và tài khoản?"
+	case cap == nil:
+		c.Detail = dailyIncomePrompt
+	default:
+		c.Rows = []cardRow{{"Trần chi một lần", *cap, ""}}
+		if price > *cap {
+			c.Rows = append(c.Rows, cardRow{"Vượt trần", price - *cap, "Không phải số tiền thiếu trong ví"})
+		} else {
+			c.Rows = append(c.Rows, cardRow{"Hạn mức còn sau khi mua", *cap - price, ""})
+		}
+		if n, ok := daily.(float64); ok {
+			c.Rows = append(c.Rows, cardRow{"Chi chung mỗi ngày sau khi mua", n, "Kể cả hôm nay"})
+		}
+		if room.StatementExtra > 0 {
+			c.Detail = "Đã giữ tiền trả đủ sao kê. "
+		}
+		if advice["sharedOnly"] == true {
+			c.Detail += "Dùng chung hạn mức nhóm cha. "
+		} else if advice["categoryUnchecked"] == true && len(d.Budgets) > 0 {
+			c.Detail += "Chưa xét hạn mức danh mục. "
+		} else if advice["matchedBudgets"] == 0 {
+			c.Detail += "Không có hạn mức riêng, chỉ xét ngân sách chung. "
+		}
+		if !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
+			c.Rows[0].Label = "Trần tạm tính"
+			c.Detail += "Chưa trừ sinh hoạt thiết yếu. " + dailyLivingPrompt
+		}
+	}
+	return c
 }
 
 func cardTool(name string) bool {

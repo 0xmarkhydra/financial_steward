@@ -300,6 +300,16 @@ async function run(id, owner, provider, login) {
       if (t.analysis) assert.partialDeepStrictEqual(analysis,t.analysis);
       log({id,category,purchaseAdvice});
       assert.partialDeepStrictEqual(purchaseAdvice,expected);
+      if (expected.purchasePrice) {
+        const card = result.structuredContent?.card;
+        assert.equal(card?.type,'spendable');
+        assert.equal(card.amount,expected.purchasePrice);
+        const room = purchaseAdvice.roomAfterPurchaseIfStatementsPaid ?? purchaseAdvice.roomAfterPurchase;
+        if (room != null && !analysis.cashRoom.verifyStatementBalance) {
+          assert.equal(card.rows[1].label,room < 0 ? 'Vượt trần' : 'Hạn mức còn sau khi mua');
+          assert.equal(card.rows[1].amount,Math.abs(room));
+        }
+      }
     }
     if (t.weekNotice) {
       const {prompt,revision,date} = await request('state?view=week-check-in&owner='+owner);

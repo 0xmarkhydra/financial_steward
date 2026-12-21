@@ -152,6 +152,8 @@ Ca `irregular` kiểm tra tháng thiếu dữ liệu, bổ sung giao dịch quá
 
 `ledgerReads` kiểm tra các câu tra cứu sổ độc lập khi đã hết lượt mô hình: số dư, mức còn chi, nghĩa vụ tháng và mục tiêu tiết kiệm. Công cụ đọc vẫn kiểm tra chủ tài khoản và lấy dữ liệu từ sổ hiện tại. Không áp dụng cho câu hỏi ghép, tệp hoặc yêu cầu ghi. Sau lời nhắc, câu hỏi đọc sổ độc lập vẫn đi trực tiếp.
 
+`purchaseReads` đối chiếu thẻ MCP với kết quả tính thử mua hàng: giá dự kiến, chênh lệch hạn mức, ưu tiên trả hết sao kê. Thẻ không thay thế nội dung JSON của công cụ.
+
 `monthlyCashReads` kiểm tra khi chưa có số dư: hỏi sau khi báo lịch trả, giữ số dư thử qua câu hỏi chi phí sinh hoạt, không tự lưu, không mang số thử sang lượt hỏi mới. Số dư 0 vẫn phải báo thiếu tiền.
 
 `monthlyLivingReads` kiểm tra lịch trả tháng với số dư đã lưu. Sau khi mở lại chat, trả lời mức sinh hoạt bằng “2 triệu” hoặc “0 đồng” chỉ tính thử, không thay đổi sổ hay thiết lập.

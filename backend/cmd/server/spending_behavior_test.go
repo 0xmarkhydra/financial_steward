@@ -543,6 +543,12 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 		if a["roomAfterPurchase"] != tc.limit-1e6 || a["roomAfterPurchaseIfStatementsPaid"] != tc.full-1e6 {
 			t.Fatal(tc, a)
 		}
+		card := reportCard("analyze_spending_behavior", r, d)
+		if card.Type != "spendable" || *card.Amount != 1e6 || len(card.Rows) != 3 ||
+			card.Rows[0].Amount != tc.full || card.Rows[1].Amount != 1e6-tc.full ||
+			card.Rows[2].Amount != 0 || !strings.Contains(card.Detail, "trả đủ sao kê") {
+			t.Fatal(tc, card)
+		}
 		if *a["oneTimeFlexibleCap"].(*float64) != tc.limit || *a["capIfStatementsPaid"].(*float64) != tc.full || *r["dailyLimitAfterStatementsAndGoals"].(*float64) != tc.daily {
 			t.Fatal(tc, a)
 		}

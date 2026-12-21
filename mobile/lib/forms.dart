@@ -3078,7 +3078,12 @@ extension Panels on Home {
             gap(6),
             const Divider(color: Colors.white24),
             gap(4),
-            row(txt(left, 13, Colors.white), fit(right, 16, Colors.white)),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
+              children: [txt(left, 13, Colors.white), txt(right, 15, Colors.white, FontWeight.w600)],
+            ),
           ],
         ),
       );
@@ -3150,6 +3155,7 @@ extension Panels on Home {
             return;
           }
           sheet('Chi tiết khoản nợ', [
+            ...debtCosts(x, payments.paid, detail: true),
             debtTile(x, next[x['id']], payments.paid, detail: true),
             if (!b.demo && needsRate(x))
               action('Tính lãi và %/năm', Icons.chat_bubble_outline,
@@ -3170,6 +3176,41 @@ extension Panels on Home {
         }),
         gap(10),
       ],
+    ];
+  }
+
+  List<Widget> debtCosts(J debt, List<J> paid, {required bool detail}) {
+    var interest = 0, fees = 0, rollover = 0;
+    for (final p in paid) {
+      if (p['debtId'] != debt['id']) continue;
+      interest += numOf(p['interest']);
+      fees += numOf(p['fee']);
+      if (p['cardMethod'] == 'rollover') rollover += numOf(p['fee']);
+    }
+    final cost = interest + fees;
+    if (cost == 0) {
+      return detail ? [txt('Sổ chưa ghi nhận lãi hoặc phí đã trả.', 13, muted), gap(10)] : [];
+    }
+    if (!detail) {
+      return [
+        gap(8),
+        txt('Đã tốn ${cash(cost)} tiền lãi và phí', 14, ink, FontWeight.w700),
+      ];
+    }
+    return [
+      debtHero(
+        'Bạn đã tốn · Theo sổ đến hôm nay',
+        cash(cost),
+        'Lãi ${cash(interest)}',
+        'Phí ${cash(fees)}',
+      ),
+      gap(6),
+      if (rollover > 0)
+        txt('Phí đã bao gồm ${cash(rollover)} tiền đáo thẻ.', 13, muted),
+      txt(debt['kind'] == 'card'
+          ? 'Không tính tiền mua hàng và tiền trả gốc.'
+          : 'Không tính tiền trả gốc.', 13, muted),
+      gap(12),
     ];
   }
 
@@ -3249,6 +3290,7 @@ extension Panels on Home {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [fit(cash(balance), 21, ink), rateBadge(x)],
           ),
+          if (!detail) ...debtCosts(x, throughToday, detail: false),
           if (detail && needsRate(x)) ...[
             gap(6),
             txt('Cho Cú biết mức trả cố định, số kỳ còn lại và phí để tính lãi suất (%/năm).', 13, muted),
@@ -3869,6 +3911,7 @@ extension Panels on Home {
     }
 
     sheet(x['name'], [
+      ...debtCosts(x, payments, detail: true),
       debtHero(
         'Dư nợ thẻ hiện tại',
         cash(current.balances[x['id']]),

@@ -107,6 +107,35 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false;
+  final queuedMessages = <String>[];
+  bool queuePaused = false;
+
+  bool get canQueueText => chatFiles.isEmpty && entryPhoto == null &&
+      entryDay == null && entryScope == null && !showPendingPhotos &&
+      !loadingFile && !deviceLocked && !obscured && !viewingHistory;
+
+  void submitText(String text) {
+    if (!aiBusy) return ask(text);
+    if (!canQueueText || text.trim().isEmpty) return;
+    if (text.trim().runes.length > 5000) {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.')));
+      return;
+    }
+    update(() {
+      if (queuedMessages.isEmpty) queuePaused = false;
+      queuedMessages.add(text.trim());
+      message.clear();
+    });
+    composerFocus.requestFocus();
+  }
+
+  void sendNextText() {
+    if (mounted && active && !aiBusy && !busy && canQueueText &&
+        queuedMessages.isNotEmpty && aiGeneration == b.sessionGeneration) {
+      queuePaused = false;
+      ask(queuedMessages.first, queued: true);
+    }
+  }
   Completer<bool>? decision;
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
   final reportCards = <int, J>{};
@@ -115,7 +144,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final transactionCards = <int, List<String>>{};
   final importSummaries = <int, String>{};
   final financeCards =
-      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets})>{};
+      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets, J? payment})>{};
   final chatScroll = ScrollController(keepScrollOffset: false);
   final followChat = ValueNotifier(true);
   ValueNotifier<String>? streaming;
@@ -234,6 +263,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     followChat.value = true;
     stopVoice();
     aiEpoch++;
+    queuedMessages.clear();
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
     clearChatCards();
@@ -3299,6 +3329,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 style: TextStyle(color: chatMuted, fontSize: 12, height: 1.4),
               ),
             ),
+          if (queuedMessages.isNotEmpty)
+            SizedBox(
+              height: 46,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: queuedMessages.length,
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: InputChip(
+                    avatar: Icon(aiBusy ? Icons.schedule_rounded : Icons.send_rounded, size: 16),
+                    label: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
+                      child: Text(queuedMessages[i], maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    onPressed: !aiBusy && i == 0 ? sendNextText : null,
+                    onDeleted: () => update(() => queuedMessages.removeAt(i)),
+                  ),
+                ),
+              ),
+            ),
           fileStrip(compact),
           if (entryScope case final scope?)
             InputChip(
@@ -3445,7 +3495,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       keyboardType: TextInputType.multiline,
                       textInputAction: TextInputAction.send,
                       onEditingComplete: () {},
-                      onSubmitted: ask,
+                      onSubmitted: submitText,
                       onTapOutside: (_) => composerFocus.unfocus(),
                       decoration: InputDecoration(
                         hintText:
@@ -3494,7 +3544,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           tooltip: photosOnly && value.text.trim().isEmpty
                               ? tr('Ghi sổ từ ảnh', 'Record from photo', '从图片记账', 'Записать по фото')
                               : tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
-                          onPressed: aiBusy || loadingFile ? null : () => ask(value.text),
+                          onPressed: loadingFile || (aiBusy && (!canQueueText || value.text.trim().isEmpty)) ? null : () => submitText(value.text),
                           style: IconButton.styleFrom(
                             minimumSize: const Size.square(48),
                             backgroundColor: const Color(0xff673ee3),
@@ -3622,9 +3672,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ]),
       );
     }
+    final payment = item.payment;
+    final rollover = payment?['cardMethod'] == 'rollover';
     final income = item.label == 'Ghi hoàn tiền' || item.label == 'Khoản thu' || item.label == 'Dự kiến thu';
     final deleting = item.label.startsWith('Xóa');
-    final accent = deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
+    final accent = payment != null ? const Color(0xff6246d9) : deleting ? const Color(0xffbd243b) : income ? const Color(0xff09865f) : const Color(0xff2359ca);
     void choose(bool save) {
       if (!pending.isCompleted) pending.complete(save);
     }
@@ -3638,31 +3690,71 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         decoration: BoxDecoration(
           color: dark ? const Color(0xff192a4b) : Colors.white,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: chatLine),
+          border: payment == null ? Border.all(color: chatLine) : null,
+          boxShadow: payment == null ? null : const [
+            BoxShadow(color: Color(0x12604da0), blurRadius: 20, offset: Offset(0, 5)),
+            BoxShadow(color: Color(0x0d372975), blurRadius: 4),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              [item.debt ?? item.label, if (item.date.isNotEmpty) item.date].join(' · '),
-              style: TextStyle(color: chatInk, fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            if (item.amount >= 0) ...[
-              const SizedBox(height: 2),
-              fit(cash(item.amount), 23, chatInk),
-            ],
-            for (final row in item.budgets)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(children: [
-                  Expanded(child: Text(row['category'] as String, style: TextStyle(color: chatMuted))),
-                  const SizedBox(width: 10),
-                  Flexible(child: fit(cash(numOf(row['amount'])), 15, chatInk)),
-                ]),
+            if (payment != null) ...[
+              Row(children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: dark ? Colors.white12 : const Color(0xffefeaff),
+                  child: Icon(rollover ? Icons.credit_card_rounded : Icons.account_balance_rounded,
+                      size: 20, color: dark ? Colors.white : accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: txt(item.label, 15, chatInk, FontWeight.w600)),
+                txt(item.date, 12, chatMuted),
+              ]),
+              gap(8),
+              fit(cash(item.amount), 26, chatInk),
+              gap(2),
+              txt(item.title, 14, chatInk, FontWeight.w500),
+              gap(6),
+              Wrap(spacing: 12, runSpacing: 4, children: [
+                if (payment['period'] case final String period when period.isNotEmpty)
+                  txt('Kỳ ${period.split('-').reversed.join('/')}', 13, chatMuted),
+                if (payment['wallet'] case final String wallet when wallet.isNotEmpty)
+                  txt('Ví: $wallet', 13, chatMuted),
+                if (!rollover)
+                  for (final part in const {'principal':'Gốc','interest':'Lãi','fee':'Phí'}.entries)
+                    if (numOf(payment[part.key]) > 0)
+                      txt('${part.value} ${cash(numOf(payment[part.key]))}', 13, chatMuted),
+              ]),
+              if (!rollover && !hide)
+                for (final line in (payment['preview'] as List? ?? []).cast<String>())
+                  txt(line, 13, chatMuted),
+              if (rollover) ...[
+                gap(4),
+                txt('Không giảm dư nợ hay mức trả tối thiểu.', 13, chatMuted),
+              ],
+            ] else ...[
+              Text(
+                [item.debt ?? item.label, if (item.date.isNotEmpty) item.date].join(' · '),
+                style: TextStyle(color: chatInk, fontSize: 15, fontWeight: FontWeight.w600),
               ),
-            if (item.title.isNotEmpty && !(hide && item.budgets.isNotEmpty)) ...[
-              const SizedBox(height: 6),
-              loanTerms(item.title, chatMuted),
+              if (item.amount >= 0) ...[
+                const SizedBox(height: 2),
+                fit(cash(item.amount), 23, chatInk),
+              ],
+              for (final row in item.budgets)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(children: [
+                    Expanded(child: Text(row['category'] as String, style: TextStyle(color: chatMuted))),
+                    const SizedBox(width: 10),
+                    Flexible(child: fit(cash(numOf(row['amount'])), 15, chatInk)),
+                  ]),
+                ),
+              if (item.title.isNotEmpty && !(hide && item.budgets.isNotEmpty)) ...[
+                const SizedBox(height: 6),
+                loanTerms(item.title, chatMuted),
+              ],
             ],
             ...[
               const SizedBox(height: 10),
@@ -3697,7 +3789,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         foregroundColor: Colors.white,
                         minimumSize: const Size(0, 48),
                       ),
-                      child: Text(deleting ? 'Xác nhận xóa' : 'Xác nhận lưu'),
+                      child: Text(rollover ? 'Lưu phí đáo' : deleting ? 'Xác nhận xóa' : 'Xác nhận lưu'),
                     ),
                   ),
                 ],
@@ -3766,7 +3858,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
     final args = action['arguments'] as J;
+    final payment = action['name'] == 'record_debt_payment' ? args : null;
     final label = switch (action['name']) {
+      'record_debt_payment' when payment?['cardMethod'] == 'rollover' => 'Phí đáo thẻ',
       'record_transaction' =>
         args['type'] == 'income' ? 'Khoản thu' : 'Khoản chi',
       'update_financial_preferences' when args['expenseAlias'] != null =>
@@ -3874,7 +3968,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final budgets = action['name'] == 'set_budget'
         ? (args['budgets'] as List?)?.cast<J>() ?? <J>[args]
         : <J>[];
-    final title = [
+    final title = payment != null
+        ? targetName ??
+            (b.items('debts').where((d) => d['id'] == args['debtId']).firstOrNull?['name'] as String?) ??
+            (action['preview'] as List?)?.cast<String>().where((line) => !line.startsWith('Phí đáo thẻ ·')).firstOrNull ?? ''
+        : [
       ...? (action['preview'] as List?)?.cast<String>().skip(budgets.length > 1 ? budgets.length : 0),
       if (action['name'] == 'record_transfer')
         '${args["from"]} → ${args["to"]} · ${numOf(args["fee"]) > 0 ? "Chỉ tính phí vào chi tiêu" : "Tổng số dư không đổi"}',
@@ -3949,7 +4047,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (args['minimumDue'] != null) 'Tối thiểu ${cash(numOf(args['minimumDue']))}',
       if (args['date'] != null && args['dueDate'] != null) 'Hạn ${args['dueDate']}',
     ].where((line) => line.isNotEmpty).join('\n');
-    final item = (label: label, title: summary, date: date, amount: budgets.isEmpty ? amount : -1, budgets: budgets,
+    final item = (label: label, title: summary, payment: payment == null ? null : {
+        ...payment,
+        'preview': (action['preview'] as List? ?? []).where((line) => line != title).toList(),
+      }, date: date, amount: budgets.isEmpty ? amount : -1, budgets: budgets,
         debt: debt == null ? null : 'Thêm khoản nợ · $debt');
     final detail = [
       label,
@@ -4187,7 +4288,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return current() ? provider : null;
   }
 
-  void ask(String raw, {bool voice = false, String? bankEmail}) async {
+  void ask(String raw, {bool queued = false, bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
@@ -4202,7 +4303,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final scope = entryScope;
-    final typed = voice || raw == message.text;
+    final typed = !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
     final numbered = typed && file == null && pendingPhotos.isNotEmpty
         ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
@@ -4450,10 +4551,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
             : <Uint8List>[];
         var awaitingPhotos = false;
+        var answered = false;
+        var dequeued = false;
         try {
           final provider = await aiSharing();
           if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
+          if (queued) {
+            if (queuedMessages.firstOrNull != raw || !canQueueText) return;
+            queuedMessages.removeAt(0);
+            dequeued = true;
+          }
           consume();
           update(() {
             activeTools.clear();
@@ -4567,6 +4675,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             awaitingPhotos = false;
             fileMessages.clear();
           }
+          answered = true;
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
           } else if (result['conversationId'] is String) {
@@ -4756,9 +4865,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
           }
         } catch (e) {
+          answered = false;
           if (mounted &&
               b.isReminderSession(generation, owner) &&
               epoch == aiEpoch) {
+            if (dequeued) queuedMessages.insert(0, raw);
             if (e is SessionApiError && e.status == 401) {
               Object cause = e;
               try {
@@ -4837,7 +4948,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           partial.dispose();
           if (mounted && epoch == aiEpoch) {
             checkChatDay();
-            if (scanAfterChat) unawaited(scanPhotos());
+            if (!answered && queuedMessages.isNotEmpty) queuePaused = true;
+            if (answered && !queuePaused) sendNextText();
+            if (!aiBusy && scanAfterChat) unawaited(scanPhotos());
           }
         }
         return;

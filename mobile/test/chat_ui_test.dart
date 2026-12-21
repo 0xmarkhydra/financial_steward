@@ -1608,6 +1608,14 @@ void main() {
     await say(group);
     expect(writes, 6);
     expect(home.chat.last, contains('Đã ghi sổ'));
+    home.newChat();
+    home.chat.addAll([
+      'Bạn · Đáo thẻ ngân hàng Shinhan hết 670.000',
+      'Phí đáo thẻ Shinhan **670.000 ₫**. Bạn đã thanh toán phí này chưa?',
+    ]);
+    action['arguments'] = {...grouped, 'category':'Ngân hàng', 'amount':670000};
+    await say('Rồi');
+    expect(writes, 6, reason: 'Phí đáo phải gắn với thẻ, không ghi chi rời');
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {
@@ -1713,7 +1721,63 @@ void main() {
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
   });
-  testWidgets('không gửi yêu cầu AI thứ hai khi yêu cầu trước đang chờ', (t) async {
+  testWidgets('Phí đáo thẻ: một số tiền, một kỳ, không lặp nội dung trả nợ', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 720);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    const name = 'Shinhan – thẻ tín dụng (dư nợ CIC tạm tính)';
+    final done = home.confirmFinance({
+      'name':'record_debt_payment',
+      'arguments': <String,dynamic>{'debtId':'card','cardMethod':'rollover','period':'2026-12',
+        'date':'2026-12-21','principal':0,'interest':0,'fee':670000},
+      'preview':['Phí đáo thẻ · Không giảm gốc hoặc số tối thiểu phải trả',name,
+        'Kỳ 12/2026','Dư gốc sau khi trả: 37.000.000 ₫'],
+    }, book.sessionGeneration, 'owner', home.aiEpoch, null, null, 'Đáo thẻ', fromFile:false);
+    await t.pumpAndSettle();
+    expect(find.text('Phí đáo thẻ'), findsOneWidget);
+    expect(find.text(name), findsOneWidget);
+    expect(find.textContaining('670.000'), findsOneWidget);
+    expect(find.textContaining('Kỳ 12/2026'), findsOneWidget);
+    expect(find.textContaining('Dư gốc sau'), findsNothing);
+    expect(find.text('Lưu phí đáo'), findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('670.000'), findsNothing);
+    await t.tap(find.text('Hủy'));
+    await t.pumpAndSettle();
+    await done;
+    expect(home.decision, isNull);
+  });
+
+  testWidgets('Chi phí thẻ chỉ cộng lãi và phí đã trả đúng thẻ', (t) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.hide = false; });
+    await t.pumpAndSettle();
+    home.sheet('Pay4', home.debtCosts({'id':'a','kind':'card'}, [
+      {'debtId':'a','principal':1000000,'interest':200000,'fee':10000},
+      {'debtId':'a','cardMethod':'rollover','fee':670000},
+      {'debtId':'b','fee':120000},
+    ], detail:true));
+    await t.pumpAndSettle();
+    expect(find.text('880.000 ₫'), findsOneWidget);
+    expect(find.text('Phí 680.000 ₫'), findsOneWidget);
+    expect(find.textContaining('670.000 ₫'), findsOneWidget);
+    expect(find.textContaining('1.000.000'), findsNothing);
+  });
+
+  testWidgets('xếp tin khi Cú đang nghĩ, gửi nối tiếp và giữ nháp', (t) async {
     final response = Completer<http.Response>();
     var requests = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) {
@@ -1737,8 +1801,15 @@ void main() {
     await t.pump(const Duration(milliseconds: 250));
     expect(find.text('Gửi một lần'), findsNothing);
     expect(requests, 1);
-    response.complete(http.Response('{}', 503));
+    expect(home.queuedMessages, ['Nhắc tôi việc khác']);
+    expect(home.message.text, isEmpty);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'đang viết');
+    response.complete(http.Response('{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}', 200));
     await t.pumpAndSettle();
+    expect(requests, 2);
+    expect(home.queuedMessages, isEmpty);
+    expect(home.message.text, 'đang viết');
+    expect(home.chat, ['Bạn · Nhắc tôi trả tiền', 'OK', 'Bạn · Nhắc tôi việc khác', 'OK']);
   });
   testWidgets('hi, chào bạn, 5-1 gửi thẳng tới AI, giữ ngữ cảnh', (t) async {
     final requests = <List>[];

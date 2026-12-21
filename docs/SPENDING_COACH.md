@@ -47,7 +47,7 @@ Khi đặt hoặc sửa hạn mức trong chat, Cú đối chiếu kế hoạch 
 
 ## Khoảng thiếu tiền trong tháng
 
-`cashRoom.scheduledCashGap` báo ngày đầu có thể thiếu tiền và mức thiếu lớn nhất theo lịch. Khoản quá hạn chưa trả tính vào hôm nay, dự thu quá hạn không tính, cùng ngày giả định trả trước khi nhận. Không gồm chi ngoài lịch và không cộng với phần thiếu sau dự phòng. Khi chưa biết số dư hoặc còn nghĩa vụ chưa đối soát, không suy ra ngày thiếu.
+`cashRoom.scheduledCashGap` báo ngày đầu có thể thiếu tiền, số thiếu sau tất cả khoản phải trả ngày đó (`firstVND`) và mức thiếu lớn nhất theo lịch (`peakVND`). Hai mức không cộng dồn. Ca `weekGapReads` kiểm tra cả lời nhắc 7 ngày và câu trả lời tiếp theo. Khoản quá hạn chưa trả tính vào hôm nay, dự thu quá hạn không tính, cùng ngày giả định trả trước khi nhận. Không gồm chi ngoài lịch và không cộng với phần thiếu sau dự phòng. Khi chưa biết số dư hoặc còn nghĩa vụ chưa đối soát, không suy ra ngày thiếu.
 
 Khi tạo hoặc hủy lịch, đề xuất và biên nhận so ngày thiếu đầu tiên, ngày thiếu nhiều nhất và số tiền thiếu trước/sau. Cú chỉ nhắc khi các mốc này thay đổi hoặc nguy cơ đã hết. Biên nhận được lưu vào lịch sử chat. Đây là dự báo trong tháng, không phải thông báo đẩy hay giao dịch thật.
 

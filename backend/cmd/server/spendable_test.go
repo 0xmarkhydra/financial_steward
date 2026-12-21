@@ -342,7 +342,7 @@ func TestScheduledCashGap(t *testing.T) {
 	}
 	d.CashOpening = &finance.CashOpening{Amount: 1e6, Date: "2026-12-20"}
 	r := calculateRoom(d, now)
-	if r.Gap == nil || *r.Gap != (scheduleGap{"2026-12-22", "2026-12-25", 4e6}) || *r.Forecast != 4e6 || *r.Spendable != 0 {
+	if r.Gap == nil || *r.Gap != (scheduleGap{FirstDate: "2026-12-22", First: 1e6, PeakDate: "2026-12-25", Peak: 4e6}) || *r.Forecast != 4e6 || *r.Spendable != 0 {
 		t.Fatal(r)
 	}
 	if text := roomReply(d, now, "cuối tháng").Message; !strings.Contains(text, "22/12") || !strings.Contains(text, "25/12") {
@@ -624,5 +624,26 @@ func TestGoalFirstPayment(t *testing.T) {
 		if _, ok := monthlyGoalArgs(map[string]any{"view": "monthly", "firstContribution": n}); ok {
 			t.Fatal(n)
 		}
+	}
+}
+
+func TestFirstDayGapIncludesAllDebits(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Amount: 1e6, Date: "2026-12-30"}
+	d.CashPlans = []finance.CashPlan{
+		{Status: "planned", Direction: "out", DueDate: "2026-12-31", Amount: 2e6},
+		{Status: "planned", Direction: "in", DueDate: "2026-12-31", Amount: 1e6},
+		{Status: "planned", Direction: "out", DueDate: "2026-12-31", Amount: 3e6},
+		{Status: "planned", Direction: "out", DueDate: "2027-01-01", Amount: 5e6},
+	}
+	r, _ := weekSchedule(d, now)
+	if r.Gap == nil || r.Gap.First != 4e6 || r.Gap.Peak != 8e6 || r.Gap.PeakDate != "2027-01-01" {
+		t.Fatal(r.Gap)
+	}
+	d.Preferences.Reserve = 2e6
+	r, _ = weekSchedule(d, now)
+	if r.ProtectedGap == nil || r.ProtectedGap.First != 1e6 || r.ProtectedGap.Peak != 10e6 {
+		t.Fatal(r.ProtectedGap)
 	}
 }

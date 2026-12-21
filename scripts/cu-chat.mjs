@@ -201,7 +201,8 @@ async function run(id, owner, provider, login) {
   const isolated = independent(id);
   const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
   const [y,month] = day.split('-').map(Number);
-  const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day).replace(/\{month([+-][0123])\}/g,(_,n)=>
+  const turns = ask ? cases[id] : JSON.parse(JSON.stringify(cases[id]).replaceAll('{today}',day)
+    .replaceAll('{tomorrow}',new Date(Date.parse(day)+86400000).toISOString().slice(0,10)).replace(/\{month([+-][0123])\}/g,(_,n)=>
     new Date(Date.UTC(y,month-1+Number(n),1)).toISOString().slice(0,7)));
   for await (const [index,t] of interactive ? dialogue() : turns.entries()) {
     activeTurn={stage:"setup",turn:index+1,question:interactive ? undefined : t.q};

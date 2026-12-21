@@ -13,6 +13,7 @@ var roomQuestion = regexp.MustCompile(`^(cuối tháng( này)?( tôi| mình)?( c
 
 type scheduleGap struct {
 	FirstDate string  `json:"firstDate"`
+	First     float64 `json:"firstVND"`
 	PeakDate  string  `json:"peakDate"`
 	Peak      float64 `json:"peakVND"`
 }
@@ -23,6 +24,10 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 	}
 	if g == nil {
 		g = &scheduleGap{FirstDate: day}
+	}
+	// Include all debits on the first day, even when several fall due together.
+	if day == g.FirstDate {
+		g.First = max(g.First, short)
 	}
 	if short > g.Peak {
 		g.Peak, g.PeakDate = short, day
@@ -406,7 +411,7 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		label := "Thiếu theo lịch " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7]
 		if gap.FirstDate != gap.PeakDate {
 			label = "Thiếu nhiều nhất " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7]
-			c.Detail += " Nguy cơ thiếu từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + "."
+			c.Detail += " Có thể thiếu " + vnd(gap.First) + " từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + "."
 		}
 		c.Rows = append(c.Rows, cardRow{label, gap.Peak, "Tính chi trước thu cùng ngày. Không cộng thêm vào khoản thiếu khác."})
 		c.Detail += " Kiểm tra ngày tiền về hoặc trao đổi dời hạn trước khi đến kỳ."
@@ -418,7 +423,7 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		c.Rows = append(c.Rows, cardRow{"Cần bù để giữ dự phòng và tiết kiệm", gap.Peak, "Theo lịch, đã gồm phần thiếu trả hóa đơn nếu có. Không cộng các mức thiếu."})
 		c.Detail += " Có thể phải dùng tiền đã để riêng từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + "."
 		if gap.PeakDate != gap.FirstDate {
-			c.Detail += " Hụt nhiều nhất ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + "."
+			c.Detail += " Ngày đầu cần bù " + vnd(gap.First) + ". Hụt nhiều nhất ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + "."
 		}
 	}
 	if !forecast && !r.Incomplete {
@@ -535,7 +540,11 @@ func weekNotice(d finance.Data, now time.Time) string {
 		g, what = r.ProtectedGap, "có thể phải dùng tiền đã để riêng"
 	}
 	date := func(day string) string { return day[8:] + "/" + day[5:7] }
-	return weekIntro + what + " từ " + date(g.FirstDate) + ". Cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + " nếu chi trước thu cùng ngày. " + priorityPrompt
+	start := weekIntro + what + " từ " + date(g.FirstDate) + ". "
+	if g.FirstDate != g.PeakDate {
+		start += "Ngày đầu cần bù " + vnd(g.First) + ". Không cộng hai mức. "
+	}
+	return start + "Cần bù tối đa " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + " nếu chi trước thu cùng ngày. " + priorityPrompt
 }
 
 const priorityPrompt = "Bạn muốn xem những khoản cần ưu tiên không?"
@@ -594,7 +603,7 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 	}
 	if gap != nil {
 		if gap.FirstDate != gap.PeakDate {
-			card.Detail += "Nguy cơ hụt tiền từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + ". "
+			card.Detail += "Cần bù " + vnd(gap.First) + " từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + ". Không cộng hai mức. "
 		}
 		card.Detail += "Cần bù tối đa " + vnd(gap.Peak) + " ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + ". Tính chi trước thu cùng ngày."
 		if room.Gap != nil {
@@ -663,7 +672,7 @@ func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
 	g := next.Gap
 	text := "Theo lịch tháng này, có thể thiếu " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
 	if g.FirstDate != g.PeakDate {
-		text = "Có thể thiếu từ " + date(g.FirstDate) + ", nhiều nhất " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
+		text = "Có thể thiếu " + vnd(g.First) + " từ " + date(g.FirstDate) + ", nhiều nhất " + vnd(g.Peak) + " ngày " + date(g.PeakDate) + "."
 	}
 	if protected := next.ProtectedGap; protected != nil {
 		text += " Để giữ cả dự phòng và tiết kiệm, tổng cần bù là " + vnd(protected.Peak) + " ngày " + date(protected.PeakDate) + " (đã gồm phần thiếu trên)."

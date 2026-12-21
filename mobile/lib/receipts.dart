@@ -584,7 +584,7 @@ extension Receipts on Home {
       color: green.withAlpha(14),
       child: Row(children: [
         const SizedBox(width: 14),
-        Icon(Icons.document_scanner_outlined, size: 18, color: green),
+        Icon(LucideIcons.scanText, size: 18, color: green),
         Expanded(child: TextButton(
           onPressed: scanning ? null : photoSettings,
           style: TextButton.styleFrom(alignment: Alignment.centerLeft),
@@ -627,7 +627,7 @@ extension Receipts on Home {
       receipts['cursor'] == null
           ? 'Bật nhận diện chuyển khoản'
           : 'Tắt nhận diện chuyển khoản',
-      Icons.document_scanner_outlined,
+      LucideIcons.scanText,
       () => run(() async {
         final generation = b.sessionGeneration, owner = b.userId;
         final enable = receipts['cursor'] == null;
@@ -680,17 +680,17 @@ extension Receipts on Home {
     if (receipts['cursor'] != null)
       action(
         'Quét lại ảnh hôm nay',
-        Icons.refresh_rounded,
+        LucideIcons.refreshCw,
         reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
     if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
-      action('Dọn ${savedPhotos.length} ảnh đã ghi', Icons.delete_outline,
+      action('Dọn ${savedPhotos.length} ảnh đã ghi', LucideIcons.trash2,
           () => run(() => cleanSavedPhotos()), 'Đối chiếu lại với sổ trước khi hỏi xóa.'),
     if (photoStatus == null && receipts['report'] is String) txt(receipts['report'], 13, muted),
     if (!b.androidPhotos || receipts['tree'] != null) action(
       'Dọn ảnh chụp màn hình',
-      Icons.cleaning_services_outlined,
+      LucideIcons.brushCleaning,
       () => run(cleanScreens),
       'Tất cả ảnh màn hình và tên bắt đầu bằng Screen, Chụp màn hình',
     ),
@@ -882,7 +882,7 @@ extension Receipts on Home {
     builder:
         (_, snapshot) =>
             snapshot.data == null
-                ? const Icon(Icons.image_outlined)
+                ? const Icon(LucideIcons.image)
                 : Image.memory(snapshot.data!),
   );
 
@@ -1010,7 +1010,7 @@ extension Receipts on Home {
                 ),
                 IconButton(
                   tooltip: 'Bỏ qua ảnh ${index + 1}',
-                  icon: Icon(Icons.close_rounded, color: chatMuted, size: 18),
+                  icon: Icon(LucideIcons.x, color: chatMuted, size: 18),
                   onPressed: busy ? null : () => run(() => dismissPhoto(item)),
                 ),
               ],

@@ -214,7 +214,7 @@ extension Panels on Home {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.local_cafe_rounded,
+                              LucideIcons.coffee,
                               color: Color(0xffffd374),
                               size: 18,
                             ),
@@ -222,7 +222,7 @@ extension Panels on Home {
                             txt(tr('Cà phê 40k', 'Coffee 40k', '咖啡 40k', 'Кофе 40k'), 14, Colors.white),
                             const SizedBox(width: 10),
                             const Icon(
-                              Icons.arrow_forward_rounded,
+                              LucideIcons.arrowRight,
                               color: Colors.white60,
                               size: 16,
                             ),
@@ -280,7 +280,7 @@ extension Panels on Home {
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: tr('Email', 'Email', '邮箱', 'Эл. почта'),
-                prefixIcon: Icon(Icons.mail_outline),
+                prefixIcon: Icon(LucideIcons.mail),
               ),
             ),
             gap(),
@@ -296,13 +296,13 @@ extension Panels on Home {
               },
               decoration: InputDecoration(
                 labelText: tr('Mật khẩu', 'Password', '密码', 'Пароль'),
-                prefixIcon: const Icon(Icons.lock_outline),
+                prefixIcon: const Icon(LucideIcons.lock),
                 suffixIcon: IconButton(
                   tooltip: showPassword ? tr('Ẩn mật khẩu', 'Hide password', '隐藏密码', 'Скрыть пароль') : tr('Hiện mật khẩu', 'Show password', '显示密码', 'Показать пароль'),
                   icon: Icon(
                     showPassword
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
+                        ? LucideIcons.eyeOff
+                        : LucideIcons.eye,
                     size: 20,
                   ),
                   onPressed: () => update(() => showPassword = !showPassword),
@@ -342,7 +342,7 @@ extension Panels on Home {
                   day = b.today;
                 });
               },
-              icon: const Icon(Icons.auto_awesome_rounded),
+              icon: const Icon(LucideIcons.sparkles),
               label: Text(tr('Khám phá bằng dữ liệu mẫu', 'Explore demo', '体验示例数据', 'Открыть демоверсию')),
             ),
             Center(
@@ -364,7 +364,7 @@ extension Panels on Home {
               gap(),
               TextButton.icon(
                 onPressed: openLegacy,
-                icon: const Icon(Icons.open_in_browser),
+                icon: const Icon(LucideIcons.externalLink),
                 label: Text(tr('Bản web nâng cao', 'Advanced web version', '高级网页版', 'Расширенная веб-версия')),
               ),
             ],
@@ -491,7 +491,7 @@ extension Panels on Home {
                               backgroundColor: bg,
                               foregroundColor: muted,
                             ),
-                            icon: const Icon(Icons.close_rounded, size: 19),
+                            icon: const Icon(LucideIcons.x, size: 19),
                           ),
                         ],
                       ),
@@ -503,26 +503,35 @@ extension Panels on Home {
               ),
             ),
       );
-  Widget action(String name, IconData icon, VoidCallback fn, [String? sub]) =>
-      ListTile(
+  Widget action(String name, IconData icon, VoidCallback fn, [String? sub]) {
+    final tint = switch (icon) {
+      LucideIcons.trash2 || LucideIcons.logOut => red,
+      LucideIcons.wallet || LucideIcons.piggyBank || LucideIcons.clipboardCheck => incomeColor,
+      LucideIcons.messageCircle || LucideIcons.sparkles => dark ? const Color(0xffc9acff) : const Color(0xff7140c9),
+      LucideIcons.bell || LucideIcons.bellRing || LucideIcons.calendarClock => dark ? const Color(0xffffca75) : const Color(0xffa55408),
+      LucideIcons.history || LucideIcons.pencil => muted,
+      _ => design.accent,
+    };
+    return ListTile(
         contentPadding: EdgeInsets.zero,
         leading: Container(
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: green.withAlpha(18),
+            color: tint.withAlpha(dark ? 42 : 23),
             borderRadius: BorderRadius.circular(13),
           ),
-          child: Icon(icon, color: green, size: 20),
+          child: Icon(icon, color: tint, size: 20),
         ),
         title: Text(name),
         subtitle: sub == null ? null : Text(sub),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Icon(LucideIcons.chevronRight, size: 17, color: muted),
         onTap: () {
           close();
           fn();
         },
       );
+  }
   void openingBalance() => form(
     'Số dư đầu kỳ',
     {'amount': 'Số dư'},
@@ -561,9 +570,9 @@ extension Panels on Home {
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(switch (d['device']) {
-            'Web' => Icons.language_rounded,
-            'Phiên cũ' => Icons.devices_rounded,
-            _ => Icons.smartphone_rounded,
+            'Web' => LucideIcons.languages,
+            'Phiên cũ' => LucideIcons.monitorSmartphone,
+            _ => LucideIcons.smartphone,
           }, color: green),
           title: Text(d['current'] ? "${d['device']} · Phiên này" : d['device']),
           subtitle: Text([
@@ -572,10 +581,10 @@ extension Panels on Home {
           ].join('\n')),
           trailing:
               d['current']
-                  ? Icon(Icons.check_circle, color: green)
+                  ? Icon(LucideIcons.circleCheck, color: green)
                   : IconButton(
                     tooltip: 'Đăng xuất thiết bị',
-                    icon: Icon(Icons.logout, color: red),
+                    icon: Icon(LucideIcons.logOut, color: red),
                     onPressed: () async {
                       final ok = await showDialog<bool>(
                         context: page,
@@ -690,7 +699,7 @@ extension Panels on Home {
         txt('Trên ChatGPT web, mở Cài đặt › Ứng dụng. Nếu tài khoản hỗ trợ tạo ứng dụng, bật chế độ nhà phát triển rồi chọn Tạo ứng dụng.', 14, ink),
         gap(8),
         txt('Dán địa chỉ dưới đây vào ô URL máy chủ MCP, chọn OAuth và đăng nhập Cú để cấp quyền.', 14, ink),
-        action('Sao chép địa chỉ', Icons.copy_rounded, () => run(() async {
+        action('Sao chép địa chỉ', LucideIcons.copy, () => run(() async {
           if (!current()) return;
           try {
             await Clipboard.setData(ClipboardData(text: endpoint));
@@ -702,11 +711,11 @@ extension Panels on Home {
         txt('Quyền ghi cho phép thay đổi sổ thu chi, không chuyển tiền ngân hàng. Muốn đặt lịch từ ChatGPT, hãy cấp riêng quyền quản lý lời nhắc.', 13, muted),
       ] else
         txt('Địa chỉ kết nối chưa sẵn sàng. Thử lại sau nhé.', 14, muted),
-      action('Cập nhật trạng thái', Icons.refresh_rounded, chatConnections),
+      action('Cập nhật trạng thái', LucideIcons.refreshCw, chatConnections),
       if (count > 0)
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: red),
-          icon: const Icon(Icons.lock_outline),
+          icon: const Icon(LucideIcons.lock),
           label: const Text('Ngắt tất cả kết nối'),
           onPressed: () async {
             if (!current()) return;
@@ -764,8 +773,8 @@ extension Panels on Home {
                       soundOn ? 'Tắt âm thanh của Cú' : 'Bật âm thanh của Cú',
                   icon: Icon(
                     soundOn
-                        ? Icons.volume_up_rounded
-                        : Icons.volume_off_rounded,
+                        ? LucideIcons.volume2
+                        : LucideIcons.volumeX,
                   ),
                   onPressed: () {
                     toggleSounds(!soundOn);
@@ -779,27 +788,27 @@ extension Panels on Home {
     gap(),
     action(
       dark ? 'Vịnh ngọc' : 'Đêm trăng',
-      dark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined,
+      dark ? LucideIcons.sun : LucideIcons.moon,
       () => update(() => dark = !dark),
       'Chuyển giao diện',
     ),
     action(
       'Số dư đầu kỳ',
-      Icons.savings_outlined,
+      LucideIcons.piggyBank,
       openingBalance,
       'Thiết lập số tiền bắt đầu theo dõi',
     ),
     if (kIsWeb)
       action(
         'Bản tương thích',
-        Icons.open_in_browser,
+        LucideIcons.externalLink,
         openLegacy,
         'Quản lý chi tiết trên giao diện web cũ',
       ),
     if (b.nativeSession && !b.demo)
       action(
         b.lockEnabled ? 'Tắt khóa ứng dụng' : 'Bật Face ID / vân tay',
-        Icons.fingerprint,
+        LucideIcons.fingerprint,
         () => run(() async {
           if (!await b.setDeviceLock(!b.lockEnabled)) {
             throw 'Chưa thay đổi khóa ứng dụng. Xác thực bằng Face ID, vân tay hoặc mã khóa.';
@@ -813,40 +822,40 @@ extension Panels on Home {
     if (b.supportsPhotoScan && !b.demo)
       action(
         b.androidPhotos ? 'Ảnh trên Android' : 'Ảnh trên iPhone',
-        Icons.photo_library_outlined,
+        LucideIcons.images,
         photoSettings,
         'Nhận diện chuyển khoản và dọn ảnh',
       ),
-    action(tr('Nhắc hạn', 'Reminders', '提醒', 'Напоминания'), Icons.notifications_none, reminders),
+    action(tr('Nhắc hạn', 'Reminders', '提醒', 'Напоминания'), LucideIcons.bell, reminders),
     if (b.supportsNotifications && !b.demo)
       action(
         'Thông báo ${b.notificationDevice}',
-        Icons.notifications_outlined,
+        LucideIcons.bell,
         () => notificationSettings(),
       ),
     if (!b.demo && !hide) ...[
-      action(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), Icons.feedback_outlined, sendProductFeedback),
+      action(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), LucideIcons.messageSquareText, sendProductFeedback),
       if (chat.isNotEmpty)
-        action(tr('Chia sẻ hội thoại', 'Share chat', '分享对话', 'Поделиться чатом'), Icons.chat_bubble_outline,
+        action(tr('Chia sẻ hội thoại', 'Share chat', '分享对话', 'Поделиться чатом'), LucideIcons.messageCircle,
             () => shareConversation(chat.length - 1), tr('Xem lại đoạn chat và tạo liên kết', 'Preview and create a link', '预览并创建链接', 'Просмотр и создание ссылки')),
-      action(tr('Liên kết đã chia sẻ', 'Shared links', '已分享的链接', 'Общие ссылки'), Icons.history_rounded, manageShares,
+      action(tr('Liên kết đã chia sẻ', 'Shared links', '已分享的链接', 'Общие ссылки'), LucideIcons.history, manageShares,
           tr('Xem hạn dùng hoặc thu hồi', 'Check expiry or revoke', '查看有效期或撤销', 'Срок действия и отзыв')),
     ],
-    if (!b.demo) action(tr('Danh mục thu chi', 'Categories', '收支类别', 'Категории'), Icons.edit_outlined, categories,
+    if (!b.demo) action(tr('Danh mục thu chi', 'Categories', '收支类别', 'Категории'), LucideIcons.pencil, categories,
         'Tạo nhóm, đổi tên và gộp với Cú'),
-    if (!b.demo) action(tr('Quy tắc phân loại', 'Category rules', '分类规则', 'Правила категорий'), Icons.edit_outlined, () {
+    if (!b.demo) action(tr('Quy tắc phân loại', 'Category rules', '分类规则', 'Правила категорий'), LucideIcons.pencil, () {
       final rules = list(b.data['preferences'], 'expenseAliases');
       sheet(tr('Quy tắc phân loại', 'Category rules', '分类规则', 'Правила категорий'), [
         txt('Chỉ áp dụng cho khoản chi mới. Ví dụ: Nhớ Gong Cha thuộc Trà sữa.', 14, muted),
-        action('Thêm quy tắc với Cú', Icons.chat_bubble_outline, () => chatBalance('Nhớ ')),
+        action('Thêm quy tắc với Cú', LucideIcons.messageCircle, () => chatBalance('Nhớ ')),
         for (final r in rules)
-          action(r['name'], Icons.edit_outlined, () => sheet(r['name'], [
-            action('Đổi nhóm', Icons.edit_outlined, () => chatBalance('Nhớ ${r["name"]} thuộc ')),
-            action('Bỏ quy tắc', Icons.chat_bubble_outline, () => chatBalance('Quên phân loại ${r["name"]}')),
+          action(r['name'], LucideIcons.pencil, () => sheet(r['name'], [
+            action('Đổi nhóm', LucideIcons.pencil, () => chatBalance('Nhớ ${r["name"]} thuộc ')),
+            action('Bỏ quy tắc', LucideIcons.messageCircle, () => chatBalance('Quên phân loại ${r["name"]}')),
           ]), r['group']),
       ]);
     }),
-    if (!b.demo) action('Cú chủ động hỏi', Icons.chat_bubble_outline, () => run(() async {
+    if (!b.demo) action('Cú chủ động hỏi', LucideIcons.messageCircle, () => run(() async {
       final owner = b.userId;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || b.userId != owner) return;
@@ -865,16 +874,16 @@ extension Panels on Home {
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
     if (!b.demo)
-      action('Chia sẻ với AI', Icons.chat_bubble_outline, () => run(() async {
+      action('Chia sẻ với AI', LucideIcons.messageCircle, () => run(() async {
         await aiSharing(settings: true);
       }), 'Xem bên nhận dữ liệu và thay đổi quyền trên thiết bị này'),
     if (!b.demo)
-      action('Kết nối ChatGPT', Icons.chat_bubble_outline, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
-    if (!b.demo) action('Thiết bị đăng nhập', Icons.devices_rounded, mobileDevices, 'Xem và đăng xuất phiên web, điện thoại khác'),
-    action('Nhật ký', Icons.history, journal),
+      action('Kết nối ChatGPT', LucideIcons.messageCircle, chatConnections, 'Cấp quyền, xem phiên và ngắt kết nối'),
+    if (!b.demo) action('Thiết bị đăng nhập', LucideIcons.monitorSmartphone, mobileDevices, 'Xem và đăng xuất phiên web, điện thoại khác'),
+    action('Nhật ký', LucideIcons.history, journal),
     action(
       'Hỗ trợ và quyền riêng tư',
-      Icons.help_outline_rounded,
+      LucideIcons.circleHelp,
       () => run(() async {
         final url = Uri.parse('https://quan-gia.codelocal.cloud/help.html');
         if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
@@ -883,20 +892,20 @@ extension Panels on Home {
       }),
     ),
     if (!b.demo && b.provider.isEmpty)
-      action('Xác minh email', Icons.lock_outline, () => emailRecovery(reset: false)),
+      action('Xác minh email', LucideIcons.lock, () => emailRecovery(reset: false)),
     if (!b.demo && b.provider.isEmpty)
-      action('Đổi mật khẩu', Icons.lock_outline, changePassword),
-    if (!b.demo) action('Đồng bộ', Icons.sync, () => run(b.reload)),
+      action('Đổi mật khẩu', LucideIcons.lock, changePassword),
+    if (!b.demo) action('Đồng bộ', LucideIcons.refreshCw, () => run(b.reload)),
     action(
       b.demo ? tr('Quay lại đăng nhập', 'Back to sign in', '返回登录', 'Вернуться ко входу') : tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти'),
-      Icons.logout,
+      LucideIcons.logOut,
       () => run(() async {
         if (!b.demo) await b.api('auth/logout', method: 'POST');
         await clearAndExit();
       }),
     ),
     if (!b.demo)
-      action('Xóa tài khoản', Icons.delete_outline, deleteAccount),
+      action('Xóa tài khoản', LucideIcons.trash2, deleteAccount),
   ]);
 
   void emailRecovery({required bool reset}) => run(() async {
@@ -1145,7 +1154,7 @@ extension Panels on Home {
       if (!b.demo)
         action(
           'Lời nhắc cá nhân',
-          Icons.event_note_outlined,
+          LucideIcons.calendarClock,
           personalReminders,
         ),
       if (a.isEmpty) txt('Bạn đã hoàn thành các khoản trong lịch.'),
@@ -1199,7 +1208,7 @@ extension Panels on Home {
           .where((x) => x['status'] == 'planned'))
         action(
           localDate(x['dueDate']),
-          Icons.credit_card,
+          LucideIcons.creditCard,
           () => module('rollovers'),
           cash(x['amount']),
         ),
@@ -1294,11 +1303,11 @@ extension Panels on Home {
           if (notificationExpired)
             action(
               'Thử tắt thông báo ${b.notificationDevice}',
-              Icons.notifications_off_outlined,
+              LucideIcons.bellOff,
               () => changeNotifications(false),
             )
           else if (notification == null)
-            action('Thử lại thông báo', Icons.sync, personalReminders)
+            action('Thử lại thông báo', LucideIcons.refreshCw, personalReminders)
           else ...[
             if (notification['permission'] == 'denied')
               txt(
@@ -1307,7 +1316,7 @@ extension Panels on Home {
                 muted,
               ),
             if (notification['remoteOnly'] == true)
-              action('Nguồn nhắc trên iPhone', Icons.notifications_outlined,
+              action('Nguồn nhắc trên iPhone', LucideIcons.bell,
                   () => notificationSettings(), 'Kiểm tra kết nối máy chủ hoặc chuyển về lịch trên máy')
             else if (notification['enabled'] == true) ...[
               if (notification['permission'] == 'authorized')
@@ -1324,13 +1333,13 @@ extension Panels on Home {
                 ),
               action(
                 'Tắt thông báo ${b.notificationDevice}',
-                Icons.notifications_off_outlined,
+                LucideIcons.bellOff,
                 () => changeNotifications(false),
               ),
             ] else if (notification['permission'] != 'denied')
               action(
                 'Bật thông báo ${b.notificationDevice}',
-                Icons.notifications_active_outlined,
+                LucideIcons.bellRing,
                 () => changeNotifications(true),
               ),
           ],
@@ -1340,32 +1349,32 @@ extension Panels on Home {
         if (pending != null)
           action(
             'Kiểm tra lời nhắc chưa xác nhận',
-            Icons.sync,
+            LucideIcons.refreshCw,
             () => confirmPendingReminder(pending),
           ),
         if (b.canRestore && pending == null) ...[
           if (!b.demo)
             action(
               'Nhắc với Cú',
-              Icons.auto_awesome,
+              LucideIcons.sparkles,
               () => startTool('reminder'),
             ),
-          action('Thêm lời nhắc', Icons.add, reminderForm),
+          action('Thêm lời nhắc', LucideIcons.plus, reminderForm),
         ],
         if (reminders.isEmpty) txt('Chưa có lời nhắc nào.'),
         for (final item in reminders.cast<J>())
           action(
             item['title'],
-            Icons.event_outlined,
+            LucideIcons.calendar,
             () => reminderDetails(item),
             reminderWhen(item),
           ),
         if (cursor != null)
-          action('Quay về đầu', Icons.first_page, () => personalReminders()),
+          action('Quay về đầu', LucideIcons.chevronsLeft, () => personalReminders()),
         if (next != null)
           action(
             'Trang tiếp',
-            Icons.navigate_next,
+            LucideIcons.chevronRight,
             () => personalReminders(next),
           ),
         if (cursor != null || next != null)
@@ -1410,13 +1419,13 @@ extension Panels on Home {
             : 'Lịch trên iPhone đang tắt. Chưa xác nhận được thông báo từ máy chủ.',
             14, ink),
         if (notification['permission'] == 'authorized')
-          action('Chuyển về lịch trên iPhone', Icons.notifications_outlined,
+          action('Chuyển về lịch trên iPhone', LucideIcons.bell,
               () => switchSource(false), 'Cần mạng để ngắt nguồn nhắc cũ'),
-        action('Tắt thông báo iPhone', Icons.notifications_off_outlined,
+        action('Tắt thông báo iPhone', LucideIcons.bellOff,
             () => changeNotifications(false, fromSettings: true, remote: true),
             'Ngắt lời nhắc từ máy chủ và trên iPhone này. Cần kết nối mạng.'),
       ] else if (remote?['available'] == true && notification['permission'] == 'authorized') ...[
-        action('Nhận lời nhắc từ máy chủ', Icons.sync, () => switchSource(true),
+        action('Nhận lời nhắc từ máy chủ', LucideIcons.refreshCw, () => switchSource(true),
             'Cập nhật thay đổi từ thiết bị khác. Giữ Cú mở tối đa 40 giây để xác minh. Máy chủ sẽ thay iPhone nhắc các lịch cá nhân.'),
       ],
       if (defaultTargetPlatform == TargetPlatform.android)
@@ -1455,7 +1464,7 @@ extension Panels on Home {
               if (syncExpired)
                 action(
                   'Thử tắt thông báo ${b.notificationDevice}',
-                  Icons.notifications_off_outlined,
+                  LucideIcons.bellOff,
                   () => changeNotifications(false, fromSettings: true),
                 )
               else ...[
@@ -1474,13 +1483,13 @@ extension Panels on Home {
                     ),
                   action(
                     'Tắt thông báo ${b.notificationDevice}',
-                    Icons.notifications_off_outlined,
+                    LucideIcons.bellOff,
                     () => changeNotifications(false, fromSettings: true),
                   ),
                 ] else if (!remoteOnly && notification['permission'] != 'denied')
                   action(
                     'Bật thông báo ${b.notificationDevice}',
-                    Icons.notifications_active_outlined,
+                    LucideIcons.bellRing,
                     () => changeNotifications(true, fromSettings: true),
                   ),
               ],
@@ -1610,8 +1619,8 @@ extension Panels on Home {
     txt(item['title'], 16, ink, FontWeight.w700),
     txt(reminderWhen(item), 14, muted),
     if (item['timeZone'] == 'Asia/Ho_Chi_Minh')
-      action('Sửa lời nhắc', Icons.edit_outlined, () => reminderForm(item)),
-    action('Xóa lời nhắc', Icons.delete_outline, () => deleteReminder(item)),
+      action('Sửa lời nhắc', LucideIcons.pencil, () => reminderForm(item)),
+    action('Xóa lời nhắc', LucideIcons.trash2, () => deleteReminder(item)),
   ]);
 
   void deleteReminder(J item) async {
@@ -1879,7 +1888,7 @@ extension Panels on Home {
                   if (e.key == 'overdueDate' || e.key == 'goalDate')
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.event_outlined),
+                      leading: const Icon(LucideIcons.calendar),
                       title: Text(e.value),
                       subtitle: Text(
                         v[e.key] == ''
@@ -1898,7 +1907,7 @@ extension Panels on Home {
                               ? null
                               : IconButton(
                                 tooltip: 'Bỏ chọn ngày',
-                                icon: const Icon(Icons.close),
+                                icon: const Icon(LucideIcons.x),
                                 onPressed: () => refresh(() => v[e.key] = ''),
                               ),
                     )
@@ -1976,7 +1985,7 @@ extension Panels on Home {
                           : 'Ngày',
                     ),
                     trailing: Text(localDate(iso(chosen))),
-                    leading: const Icon(Icons.calendar_today_outlined),
+                    leading: const Icon(LucideIcons.calendar),
                     onTap: () async {
                       final d = await pick(chosen);
                       if (d != null && c.mounted) refresh(() => chosen = d);
@@ -2425,7 +2434,7 @@ extension Panels on Home {
                 backgroundColor: const Color(0xffbd3146),
                 foregroundColor: Colors.white,
               ),
-              icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              icon: const Icon(LucideIcons.trash2, size: 19),
               label: const Text('Xóa'),
               onPressed: () {
                 close();
@@ -2496,7 +2505,7 @@ extension Panels on Home {
       if (shares.isNotEmpty) ...[
         txt('Tổng hóa đơn ${cash(total(shares.map((r) => numOf(r["amount"]))) - e.value)}', 17, ink, FontWeight.w700),
         for (final r in shares)
-          action(r['borrower'], Icons.handshake_outlined, () => loanHistory(r),
+          action(r['borrower'], LucideIcons.handshake, () => loanHistory(r),
               left(r) == 0 ? 'Đã thu đủ' : 'Còn phải thu ${cash(left(r))}'),
         txt('Phần của bạn', 13, muted),
       ],
@@ -2504,7 +2513,7 @@ extension Panels on Home {
       if (pendingDebt || estimate) ...[
         box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(Icons.event_note_rounded, color: design.accent, size: 19),
+            Icon(LucideIcons.calendarClock, color: design.accent, size: 19),
             const SizedBox(width: 7),
             Expanded(child: txt(estimate ? 'Dự phòng tạm tính' : 'Dự kiến trả', 14, design.accent, FontWeight.w600)),
           ]),
@@ -2518,7 +2527,7 @@ extension Panels on Home {
           ],
         ]), color: design.accent.withAlpha(14)),
         if (estimate && !b.demo)
-          action('Đối chiếu với Cú', Icons.fact_check_outlined,
+          action('Đối chiếu với Cú', LucideIcons.clipboardCheck,
               () => chatBalance('Đối chiếu lịch trả ${paymentName(e.name)} kỳ ${localDate(e.day)}. Ngày và số tiền thực tế là '),
               'Nhập thông tin hoặc gửi ảnh lịch trả'),
         if (pendingDebt) ...[
@@ -2531,9 +2540,9 @@ extension Panels on Home {
           rateBadge(e.raw),
           ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: false),
           if (!b.demo)
-            action('Ghi trả nợ với Cú', Icons.chat_bubble_outline_rounded,
+            action('Ghi trả nợ với Cú', LucideIcons.messageCircle,
                 () => startTool('record_debt_payment', e.raw), 'Nhập số tiền và ngày thực trả'),
-          action('Xem lịch sử trả nợ', Icons.history_rounded, () => sheet(paymentName(e.name), [
+          action('Xem lịch sử trả nợ', LucideIcons.history, () => sheet(paymentName(e.name), [
             ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: true),
             ...paymentHistory(e.raw),
           ])),
@@ -2620,13 +2629,13 @@ extension Panels on Home {
       if (e.kind == 'transactions' && e.raw['type'] == 'expense' && !b.demo)
         refundAction(e),
       if (e.debt case final debt?)
-        action('Sửa lần trả', Icons.edit_outlined, () => debtPayment(debt, old: e.raw),
+        action('Sửa lần trả', LucideIcons.pencil, () => debtPayment(debt, old: e.raw),
             'Dư nợ hiện tại ${cash(currentDebt(debt))}'),
       if (e.loan case final loan?)
-        action('Sửa lần thu', Icons.edit_outlined, () => loanReceipt(loan, old: e.raw),
+        action('Sửa lần thu', LucideIcons.pencil, () => loanReceipt(loan, old: e.raw),
             'Khoản ngày ${localDate(loan["date"])}'),
       if (e.transfer)
-        action('Sửa chuyển nội bộ', Icons.edit_outlined, () {
+        action('Sửa chuyển nội bộ', LucideIcons.pencil, () {
           form('Sửa chuyển nội bộ', {'from':'Từ ví', 'to':'Đến ví', 'amount':'Số tiền chuyển', 'fee':'Phí'}, (v, date, data) {
             if (v['from'].toLowerCase() == v['to'].toLowerCase()) throw 'Chọn hai ví khác nhau.';
             if (iso(date).compareTo(iso(b.today)) > 0) throw 'Chỉ ghi lần chuyển đã thực hiện.';
@@ -2636,9 +2645,9 @@ extension Panels on Home {
           }, initial:e.raw, start:DateTime.parse(e.day));
         }),
       if (editable)
-        action(shares.isNotEmpty ? 'Sửa phần của bạn' : series == null ? 'Chỉnh sửa' : 'Sửa riêng kỳ này', Icons.edit_outlined, () => entry(old: e)),
+        action(shares.isNotEmpty ? 'Sửa phần của bạn' : series == null ? 'Chỉnh sửa' : 'Sửa riêng kỳ này', LucideIcons.pencil, () => entry(old: e)),
       if (following.length > 1)
-        action('Hủy từ kỳ này trở đi', Icons.delete_outline, () async {
+        action('Hủy từ kỳ này trở đi', LucideIcons.trash2, () async {
           final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
             title: Text('Hủy ${following.length} kỳ dự kiến?'),
             content: Text('${e.name} từ ${localDate(e.day)}. Các kỳ đã thu hoặc trả vẫn giữ nguyên.'),
@@ -2659,20 +2668,20 @@ extension Panels on Home {
         }),
       if (e.kind == 'phuongEntries')
         for (final g in b.items('phuongGroups').where((g) => g['id'] == e.raw['groupId']))
-          action('Sửa kỳ phường', Icons.edit_outlined, () => phuongEntry(g, e.raw['kind'], e.raw)),
+          action('Sửa kỳ phường', LucideIcons.pencil, () => phuongEntry(g, e.raw['kind'], e.raw)),
       if (editable || e.transfer || e.loan != null || e.debt != null || e.kind == 'phuongEntries')
         action(
           e.debt != null ? 'Xóa lần trả' : e.loan != null ? 'Xóa lần thu' : shares.isNotEmpty ? 'Xóa cả hóa đơn' : series == null ? 'Xóa giao dịch' : 'Xóa riêng kỳ này',
-          Icons.delete_outline,
+          LucideIcons.trash2,
           () => confirmDeletion(e),
         ),
       if (pendingDebt)
-        action('Nhập thanh toán thủ công', Icons.edit_outlined, () => manage(e.kind, e.raw))
+        action('Nhập thanh toán thủ công', LucideIcons.pencil, () => manage(e.kind, e.raw))
       else if (modulesMap.containsKey(e.kind))
-        action('Quản lý', Icons.folder_outlined, () => module(e.kind)),
+        action('Quản lý', LucideIcons.folder, () => module(e.kind)),
       action(
         'Xem trên lịch',
-        Icons.calendar_month,
+        LucideIcons.calendarDays,
         () => select(DateTime.parse(e.day)),
       ),
     ]);
@@ -2694,7 +2703,7 @@ extension Panels on Home {
           box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: txt(g['name'], 16, ink, FontWeight.w700)),
-              const Icon(Icons.chevron_right),
+              const Icon(LucideIcons.chevronRight),
             ]),
             if (!hide) ...[
               gap(8),
@@ -2722,7 +2731,7 @@ extension Panels on Home {
       gap(),
       button('Tạo mục tiêu với Cú', () {close(); chatBalance('Tạo mục tiêu tiết kiệm ');}),
       if (goals.isNotEmpty)
-        action('Xem tiến độ với Cú', Icons.savings_outlined, () => chatBalance('Tiến độ tiết kiệm của tôi')),
+        action('Xem tiến độ với Cú', LucideIcons.piggyBank, () => chatBalance('Tiến độ tiết kiệm của tôi')),
     ]);
   }
 
@@ -2761,18 +2770,18 @@ extension Panels on Home {
       }
       sheet(name, [
         if(kind=='expense' && !hide)
-          action('Xem chi tiêu theo ngày',Icons.calendar_month,
+          action('Xem chi tiêu theo ngày',LucideIcons.calendarDays,
             ()=>categoryDays(name,events.where((e)=>e.spent!=0 && inCategory(e.spendingCategory,name))),
             'Tất cả thời gian · gồm cả mục con'),
-        action('Ghi với Cú', Icons.chat_bubble_outline, () => chatBalance('Ghi ${getKind()} vào danh mục $name, số tiền ')),
-        action('Thêm nhóm con', Icons.add_rounded,
+        action('Ghi với Cú', LucideIcons.messageCircle, () => chatBalance('Ghi ${getKind()} vào danh mục $name, số tiền ')),
+        action('Thêm nhóm con', LucideIcons.plus,
             () => chatBalance('Tạo $group > ')),
         if(row['standard']!=true) ...[
         if(catalog.any((r)=>r['kind']==kind && (r['name'] as String).startsWith('$name > ')))
-          action('Đổi cả nhánh',Icons.edit_outlined,()=>chatBalance('Đổi tên cả nhánh $group gồm tất cả nhóm con thành ')),
-        action('Đổi tên', Icons.edit_outlined, () => chatBalance('Đổi tên $group thành ')),
-        action('Gộp vào nhóm khác', Icons.chat_bubble_outline, () => chatBalance('Gộp $group vào ')),
-        action('Lưu trữ', Icons.folder_outlined, () => chatBalance('Lưu trữ $group'),
+          action('Đổi cả nhánh',LucideIcons.pencil,()=>chatBalance('Đổi tên cả nhánh $group gồm tất cả nhóm con thành ')),
+        action('Đổi tên', LucideIcons.pencil, () => chatBalance('Đổi tên $group thành ')),
+        action('Gộp vào nhóm khác', LucideIcons.messageCircle, () => chatBalance('Gộp $group vào ')),
+        action('Lưu trữ', LucideIcons.folder, () => chatBalance('Lưu trữ $group'),
             'Ngừng ghi mới, giữ lịch sử'),
         ],
       ]);
@@ -2817,8 +2826,8 @@ extension Panels on Home {
                       child:txt(name,16,archived?muted:ink,FontWeight.w700))),
                     if(kind!='debt' && !archived)
                       IconButton(tooltip:'Thêm hạng mục con vào $name',onPressed:()=>createGroup(path),
-                        icon:Icon(Icons.add_rounded,color:green))
-                    else const Icon(Icons.chevron_right,size:18),
+                        icon:Icon(LucideIcons.plus,color:green))
+                    else const Icon(LucideIcons.chevronRight,size:18),
                   ]),
                   if(branch) Wrap(spacing:6,runSpacing:6,children:[
                     for(final child in node.children.values)
@@ -2845,16 +2854,16 @@ extension Panels on Home {
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 minLeadingWidth: 24,
-                leading: branch ? Icon(open ? Icons.expand_more_rounded : Icons.chevron_right, color: archived ? muted : green, size: 22) : categoryBadge(path),
+                leading: branch ? Icon(open ? LucideIcons.chevronDown : LucideIcons.chevronRight, color: archived ? muted : green, size: 22) : categoryBadge(path),
                 title: txt(name, 15, archived ? muted : ink, branch ? FontWeight.w700 : FontWeight.w500),
                 subtitle: archived ? txt('Đã lưu trữ · Khôi phục với Cú', 12, muted) : null,
                 onTap: branch && query.isEmpty ? toggle : row == null ? null : () => manage(row),
                 trailing: branch
                     ? IconButton(
                         tooltip: row == null ? 'Thêm nhóm con vào $name' : 'Quản lý $name',
-                        icon: Icon(row == null ? Icons.add_rounded : Icons.edit_outlined, size: 19),
+                        icon: Icon(row == null ? LucideIcons.plus : LucideIcons.pencil, size: 19),
                         onPressed: () => row == null ? createGroup(path) : manage(row))
-                    : const Icon(Icons.chevron_right, size: 18),
+                    : const Icon(LucideIcons.chevronRight, size: 18),
               ),
             );
             if (node.entries.length > 1) {
@@ -2883,13 +2892,13 @@ extension Panels on Home {
           gap(8),
           TextField(key:ValueKey(kind),
             decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search_rounded), hintText: 'Tìm danh mục'),
+              prefixIcon: Icon(LucideIcons.search), hintText: 'Tìm danh mục'),
             onChanged: (s) => refresh(() => query = _unaccented(s.trim())),
           ),
           gap(),
           if(kind!='debt') FilledButton.icon(
             onPressed: () => createGroup(),
-            icon: const Icon(Icons.add_rounded),
+            icon: const Icon(LucideIcons.plus),
             label: Text('Tạo danh mục ${getKind()} với Cú'),
           ),
           gap(8),
@@ -2915,13 +2924,13 @@ extension Panels on Home {
     }
     sheet(name, [
       if (!b.demo)
-        action('Xem chi tháng này', Icons.chat_bubble_outline,
+        action('Xem chi tháng này', LucideIcons.messageCircle,
             () => chatBalance('Tháng này chi danh mục $name bao nhiêu?')),
-      action('Sửa hạn mức', Icons.edit_outlined, () {
+      action('Sửa hạn mức', LucideIcons.pencil, () {
         form('Hạn mức · $name', {'limit': 'Hạn mức tháng'},
             (v, _, d) => current(d)['limit'] = v['limit'], initial: budget, date: false);
       }),
-      action('Xóa ngân sách', Icons.delete_outline_rounded, () {
+      action('Xóa ngân sách', LucideIcons.trash2, () {
         sheet('Xóa ngân sách?', [
           txt('Bỏ hạn mức “$name”. Các giao dịch vẫn được giữ lại.', 15, ink),
           gap(),
@@ -2941,9 +2950,9 @@ extension Panels on Home {
       if (revision != b.revision || generation != b.sessionGeneration) throw 'Sổ đã thay đổi, hãy mở lại mục tiêu.';
     }
     sheet(g['name'], [
-      action('Góp thêm với Cú', Icons.add_rounded, () => chatBalance('Góp thêm vào mục tiêu ' + g['name'] + ' ')),
-      action('Rút bớt với Cú', Icons.account_balance_wallet_outlined, () => chatBalance('Rút từ mục tiêu ' + g['name'] + ' ')),
-      action('Sửa mục tiêu', Icons.edit_outlined, () {
+      action('Góp thêm với Cú', LucideIcons.plus, () => chatBalance('Góp thêm vào mục tiêu ' + g['name'] + ' ')),
+      action('Rút bớt với Cú', LucideIcons.wallet, () => chatBalance('Rút từ mục tiêu ' + g['name'] + ' ')),
+      action('Sửa mục tiêu', LucideIcons.pencil, () {
         form('Sửa mục tiêu', {'name':'Tên mục tiêu', 'target':'Số cần đạt', 'saved':'Đã dành', 'goalDate':'Hạn mục tiêu'},
           (v, _, d) {
             check();
@@ -2957,7 +2966,7 @@ extension Panels on Home {
             if (date == '') {row.remove('dueDate');} else {row['dueDate'] = date;}
           }, date:false, start:b.today, initial:{...g,'goalDate':g['dueDate']});
       }),
-      action('Xóa mục tiêu', Icons.delete_outline_rounded, () {
+      action('Xóa mục tiêu', LucideIcons.trash2, () {
         sheet('Xác nhận xóa', [
           txt('Xóa mục tiêu “' + g['name'] + '”? Khoản ' + cash(numOf(g['saved'])) + ' sẽ không còn được giữ riêng. Số dư không đổi.', 15, ink),
           gap(),
@@ -2975,12 +2984,12 @@ extension Panels on Home {
   }
 
   static const modulesMap = {
-    'debts': ('Khoản nợ', Icons.account_balance_outlined),
-    'receivables': ('Cho vay', Icons.handshake_outlined),
-    'rollovers': ('Đáo hạn', Icons.credit_card),
-    'phuongGroups': ('Phường', Icons.groups_outlined),
-    'budgets': ('Ngân sách', Icons.savings_outlined),
-    'alerts': ('Nhắc hạn', Icons.notifications_none),
+    'debts': ('Khoản nợ', LucideIcons.landmark),
+    'receivables': ('Cho vay', LucideIcons.handshake),
+    'rollovers': ('Đáo hạn', LucideIcons.creditCard),
+    'phuongGroups': ('Phường', LucideIcons.users),
+    'budgets': ('Ngân sách', LucideIcons.piggyBank),
+    'alerts': ('Nhắc hạn', LucideIcons.bell),
   };
   Color moduleColor(String k) => switch (k) {
     'debts' => const Color(0xff4563d7),
@@ -3164,7 +3173,7 @@ extension Panels on Home {
               children: [
                 Expanded(child: txt(title, 14, Colors.white)),
                 const Icon(
-                  Icons.account_balance_wallet_outlined,
+                  LucideIcons.wallet,
                   color: Colors.white70,
                 ),
               ],
@@ -3254,17 +3263,17 @@ extension Panels on Home {
             ...debtCosts(x, payments.paid, detail: true),
             debtTile(x, next[x['id']], payments.paid, detail: true),
             if (!b.demo && needsRate(x))
-              action('Tính lãi và %/năm', Icons.chat_bubble_outline,
+              action('Tính lãi và %/năm', LucideIcons.messageCircle,
                   () => askRate(x),
                   'Cho Cú biết số kỳ, tiền trả cố định và phí.'),
             if (!b.demo && numOf(x['balance']) > 0) action(
               'Ghi trả nợ với Cú',
-              Icons.auto_awesome,
+              LucideIcons.sparkles,
               () => startTool('record_debt_payment', debt),
             ),
             action(
               'Nhập thủ công',
-              Icons.edit_outlined,
+              LucideIcons.pencil,
               () => manage('debts', debt),
             ),
             ...paymentHistory(debt),
@@ -3354,8 +3363,8 @@ extension Panels on Home {
             children: [
               Icon(
                 isCard
-                    ? Icons.credit_card_rounded
-                    : Icons.account_balance_outlined,
+                    ? LucideIcons.creditCard
+                    : LucideIcons.landmark,
                 color: green,
                 size: 21,
               ),
@@ -3376,7 +3385,7 @@ extension Panels on Home {
                   ],
                 ),
               ),
-              if (!detail) Icon(Icons.chevron_right, color: muted),
+              if (!detail) Icon(LucideIcons.chevronRight, color: muted),
             ],
           ),
           gap(12),
@@ -3569,13 +3578,13 @@ extension Panels on Home {
               for (final x in b.items('debts'))
                 action(
                   x['name'],
-                  Icons.credit_card,
+                  LucideIcons.creditCard,
                   () => startTool('create_rollover', x),
                 ),
               if (b.items('debts').isEmpty)
                 action(
                   'Thêm khoản nợ trước',
-                  Icons.add,
+                  LucideIcons.plus,
                   () => startTool('record_debt'),
                 ),
             ]);
@@ -3589,10 +3598,10 @@ extension Panels on Home {
           });
         }),
       if (!b.demo && k == 'receivables')
-        action('Chia hóa đơn', Icons.chat_bubble_outline,
+        action('Chia hóa đơn', LucideIcons.messageCircle,
             () => chatBalance('Tôi đã trả cả hóa đơn '), 'Chỉ tính phần của bạn vào chi tiêu'),
       if (!b.demo)
-        action('Nhập thủ công', Icons.edit_outlined, () => create(k))
+        action('Nhập thủ công', LucideIcons.pencil, () => create(k))
       else
         button('Thêm mới', () {
           close();
@@ -3644,7 +3653,7 @@ extension Panels on Home {
               gap(8),
             ],
             row(txt('Chi ròng ${cash(spent)} / ${cash(limit)}', 13, muted),
-                Icon(Icons.chevron_right, size: 18, color: muted)),
+                Icon(LucideIcons.chevronRight, size: 18, color: muted)),
           ],
         ),
       ), () {
@@ -3787,7 +3796,7 @@ extension Panels on Home {
           for (final x in b.items('debts'))
             action(
               x['name'],
-              Icons.credit_card,
+              LucideIcons.creditCard,
               () => form(
                 'Lịch đáo hạn',
                 {'amount': 'Số tiền', 'fee': 'Phí'},
@@ -3804,7 +3813,7 @@ extension Panels on Home {
               ),
             ),
           if (b.items('debts').isEmpty)
-            action('Thêm khoản nợ trước', Icons.add, () => create('debts')),
+            action('Thêm khoản nợ trước', LucideIcons.plus, () => create('debts')),
         ]);
     }
   }
@@ -4017,11 +4026,11 @@ extension Panels on Home {
       gap(10),
       rateBadge({...x, 'balance': current.balances[x['id']]}),
       if (!b.demo)
-        action('Ghi chi bằng thẻ', Icons.credit_card_rounded, () {
+        action('Ghi chi bằng thẻ', LucideIcons.creditCard, () {
           startTool('record_card_purchase', x);
         }, 'Tăng dư nợ, chưa trừ tiền mặt'),
       if (!b.demo)
-        action('Chia hóa đơn bằng thẻ', Icons.handshake_outlined,
+        action('Chia hóa đơn bằng thẻ', LucideIcons.handshake,
             () => startTool('record_shared_expense', x), 'Theo dõi riêng phần bạn trả hộ'),
       for (final e in (events.where((e) => e.onCard && e.raw['cardId'] == x['id']).toList()
           ..sort((a, c) => c.day.compareTo(a.day))).take(5))
@@ -4037,14 +4046,14 @@ extension Panels on Home {
       for (final s in statements) ...[
         gap(),
         statement(s),
-        action('Sửa sao kê / đổi phương thức', Icons.edit_outlined, () {
+        action('Sửa sao kê / đổi phương thức', LucideIcons.pencil, () {
           editCardStatement(x, s);
         }),
-        action('Ghi nạp thực tế vào ngân hàng', Icons.payment, () {
+        action('Ghi nạp thực tế vào ngân hàng', LucideIcons.creditCard, () {
           debtPayment(x, statement: s);
         }),
         if (s['method'] == 'rollover')
-          action('Ghi phí đáo đã trả', Icons.credit_card, () {
+          action('Ghi phí đáo đã trả', LucideIcons.creditCard, () {
             debtPayment(x, statement: s, rollover: true);
           }),
       ],
@@ -4052,7 +4061,7 @@ extension Panels on Home {
       if (!b.demo)
         action(
           'Thêm sao kê với Cú',
-          Icons.auto_awesome,
+          LucideIcons.sparkles,
           () => startTool('set_card_statement', x),
         ),
       button('Thêm kỳ sao kê', () {
@@ -4084,8 +4093,8 @@ extension Panels on Home {
         if (interest > 0) row(txt('Lãi đã thu', 13, muted), fit(cash(interest))),
       ]), color: bg),
       if (!shared || remaining > 0) ...[
-        if (!b.demo) action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_loan_repayment', loan)),
-        action('Nhập thủ công', Icons.edit_outlined, () => loanReceipt(loan)),
+        if (!b.demo) action('Ghi với Cú', LucideIcons.sparkles, () => startTool('record_loan_repayment', loan)),
+        action('Nhập thủ công', LucideIcons.pencil, () => loanReceipt(loan)),
       ],
       ...moneyHistory('thu', receipts.map((r) => loanReceiptEvent(loan, r)).toList()),
     ]);
@@ -4126,7 +4135,7 @@ extension Panels on Home {
                   : numOf(e.raw['interest']) > 0
                       ? txt('Gốc ${cash(numOf(e.raw["amount"]))} · Lãi ${cash(numOf(e.raw["interest"]))}', 12, muted)
                       : null,
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const Icon(LucideIcons.chevronRight),
               onTap: () => showEvent(e),
             );
           },
@@ -4236,8 +4245,8 @@ extension Panels on Home {
         row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)
             .map((e) => e.value.abs()))), 15, ink, FontWeight.w600)),
       if (open && !b.demo)
-        action('Ghi với Cú', Icons.auto_awesome, () => startTool('record_phuong_entry', g)),
-      if (open) action('Nhập thủ công', Icons.edit_outlined, () => manage('phuongGroups', g)),
+        action('Ghi với Cú', LucideIcons.sparkles, () => startTool('record_phuong_entry', g)),
+      if (open) action('Nhập thủ công', LucideIcons.pencil, () => manage('phuongGroups', g)),
       if (!open) txt(g['status'] == 'draft' ? 'Dây chưa kích hoạt' : 'Dây đã kết thúc', 14, muted),
       for (final e in entries)
         ListTile(contentPadding: EdgeInsets.zero, title: txt(e.name, 14, ink),
@@ -4260,9 +4269,9 @@ extension Panels on Home {
         loanReceipt(x);
       case 'phuongGroups':
         sheet(x['name'], [
-          action('Góp phường', Icons.edit_outlined, () => phuongEntry(x, 'contribution')),
-          action('Lĩnh phường', Icons.edit_outlined, () => phuongEntry(x, 'payout')),
-          action('Phí phường', Icons.edit_outlined, () => phuongEntry(x, 'fee')),
+          action('Góp phường', LucideIcons.pencil, () => phuongEntry(x, 'contribution')),
+          action('Lĩnh phường', LucideIcons.pencil, () => phuongEntry(x, 'payout')),
+          action('Phí phường', LucideIcons.pencil, () => phuongEntry(x, 'fee')),
         ]);
       case 'rollovers':
         sheet('Đáo hạn', [

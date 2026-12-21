@@ -123,7 +123,7 @@ extension ChatVoice on Home {
             child: SizedBox.square(
               dimension: 52,
               child: dictating
-                  ? const Icon(Icons.stop_rounded, size: 32, color: Colors.white)
+                  ? const Icon(LucideIcons.square, size: 32, color: Colors.white)
                   : Stack(
                       alignment: Alignment.center,
                       children: [
@@ -133,7 +133,7 @@ extension ChatVoice on Home {
                           bottom: 0, right: 0,
                           child: CircleAvatar(
                             radius: 10, backgroundColor: Color(0xff4e30c9),
-                            child: Icon(Icons.mic_rounded, size: 15, color: Colors.white),
+                            child: Icon(LucideIcons.mic, size: 15, color: Colors.white),
                           ),
                         ),
                       ],
@@ -247,7 +247,7 @@ extension ChatVoice on Home {
         child: Row(
           children: [
             Icon(
-              cancelHold ? Icons.delete_outline : Icons.mic_rounded,
+              cancelHold ? LucideIcons.trash2 : LucideIcons.mic,
               size: 18,
               color: Colors.white,
             ),

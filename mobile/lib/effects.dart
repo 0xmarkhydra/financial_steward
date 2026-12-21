@@ -167,7 +167,7 @@ extension OwlEffects on Home {
                             child: Transform.scale(
                               scale: math.sin(v * math.pi),
                               child: Icon(
-                                Icons.auto_awesome_rounded,
+                                LucideIcons.sparkles,
                                 size: i.isEven ? 19 : 12,
                                 color:
                                     i.isEven

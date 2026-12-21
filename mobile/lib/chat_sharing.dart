@@ -171,7 +171,7 @@ extension ChatSharing on Home {
                 box(SelectableText(url, style: TextStyle(color: ink))),
                 gap(),
                 FilledButton.icon(
-                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  icon: const Icon(LucideIcons.copy, size: 18),
                   label: Text(copied ? 'Đã sao chép' : 'Sao chép liên kết'),
                   onPressed: () async {
                     if (!live()) return;
@@ -348,7 +348,7 @@ extension ChatSharing on Home {
           ),
           trailing: IconButton(
             tooltip: 'Thu hồi',
-            icon: Icon(Icons.delete_outline, color: red),
+            icon: Icon(LucideIcons.trash2, color: red),
             onPressed: () async {
               if (!current()) return;
               final yes = await showDialog<bool>(

@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
-  Eye, EyeOff, Activity, ArrowDownLeft, ArrowDownRight, ArrowLeftRight, ArrowRight,
-  ArrowUpRight, Bell, BookOpen, CalendarDays, Check, CheckCircle2,
-  ChevronDown, ChevronRight, CircleAlert, CircleDollarSign, CreditCard,
-  Download, FileClock, HandCoins, Landmark, LayoutDashboard, Menu,
-  MoreHorizontal, Pencil, PiggyBank, Plus, ReceiptText, Search,
-  Settings2, ShieldCheck, Sparkles, Target, Trash2, TrendingDown,
-  Upload, Wallet, X, Link2, NotebookPen
+  Eye, EyeOff, Activity, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight,
+  Bell, BookOpen, CalendarDays, Check, CheckCircle2, ChevronRight, CircleAlert,
+  CreditCard, Download, FileClock, HandCoins, Landmark, LayoutDashboard, Menu,
+  Pencil, PiggyBank, Plus, ReceiptText, Search, Settings2, ShieldCheck,
+  Sparkles, Target, Trash2, TrendingDown, Upload, Wallet, X,
+  Link2, NotebookPen, Utensils, House, Car, ShoppingBag, Users,
+  GraduationCap, Gamepad2, Tag, BriefcaseBusiness, Store, Laptop, TrendingUp,
+  Gift, Heart, Bot, Coins, Coffee, ShoppingCart, Shirt,
+  Baby, Sprout, Lightbulb, Plane, Banknote,
+  Bitcoin, BookMarked, Brush, CalendarClock, CarTaxiFront,
+  ChartColumn, Clapperboard, Croissant, CupSoda, Droplet, Dumbbell, Flame,
+  Flower, Flower2, Footprints, Fuel, Gem, Glasses, Globe,
+  Hammer, HandHeart, Handshake, Hospital, KeyRound, Medal, Milk,
+  Phone, Pill, Popcorn, Puzzle, Sandwich, Smartphone, Sofa,
+  Soup, SquareParking, Stethoscope, ToyBrick, TreePalm, Tv, UtensilsCrossed,
+  Wrench, Zap
 } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Debt, DebtKind, DebtOrigin, RepaymentType, EntryType, FinanceData, Transaction } from './types';
@@ -46,7 +55,44 @@ const NAV: {id:Page; label:string; icon:typeof LayoutDashboard}[]=[
   {id:'settings',label:'Dữ liệu & cài đặt',icon:Settings2},
 ];
 const COLORS=['#18b69a','#6173da','#f4ac5b','#6b9fcd','#e48c9c','#8c7ac6','#8dbc83','#e4c06d','#8cabb6','#aab7c5'];
-const categoryIcons:Record<string,string>={'Ăn uống':'🍜','Nhà ở':'🏠','Đi lại':'🚘','Mua sắm':'🛍️','Sức khỏe':'💊','Gia đình':'👨‍👩‍👧','Học tập':'📚','Giải trí':'🎮','Hóa đơn':'🧾','Khác':'📦','Lương':'💼','Kinh doanh':'🏪','Dự án':'💻','Đầu tư':'📈','Thưởng':'🎁'};
+const categoryIcons = new Map([
+  ['ăn uống', Utensils], ['cà phê', Coffee], ['cafe', Coffee],
+  ['đi chợ/siêu thị', ShoppingCart], ['nhà ở', House], ['nhà cửa', House],
+  ['đi lại', Car], ['mua sắm', ShoppingBag], ['trang phục', Shirt],
+  ['sức khỏe', Stethoscope], ['gia đình', Users], ['con cái', Baby],
+  ['người yêu', Heart], ['học tập', BookOpen], ['học phí', GraduationCap],
+  ['phát triển bản thân', Sprout], ['giải trí', Gamepad2], ['hưởng thụ', TreePalm],
+  ['du lịch', Plane], ['hiếu hỉ', Flower2], ['hóa đơn', ReceiptText],
+  ['dịch vụ sinh hoạt', Lightbulb], ['ngân hàng', Landmark], ['lương', Banknote],
+  ['kinh doanh', Store], ['dự án', Laptop], ['đầu tư', ChartColumn],
+  ['thưởng', Medal], ['công việc', BriefcaseBusiness], ['công cụ ai', Bot],
+  ['crypto', Bitcoin], ['lãi tiết kiệm', PiggyBank], ['trả nợ', ArrowUpRight],
+  ['thu nợ', ArrowDownLeft], ['ăn tiệm', UtensilsCrossed], ['ăn sáng', Croissant],
+  ['ăn trưa', Sandwich], ['ăn tối', Soup], ['đồ uống', CupSoda],
+  ['ăn vặt', Popcorn], ['internet', Globe], ['nước', Droplet],
+  ['điện', Zap], ['điện thoại di động', Smartphone], ['gas', Flame],
+  ['thuê người giúp việc', Brush], ['truyền hình', Tv], ['điện thoại cố định', Phone],
+  ['xăng xe', Fuel], ['xăng', Fuel], ['bảo hiểm xe', ShieldCheck],
+  ['gửi xe', SquareParking], ['rửa xe', Droplet], ['sửa chữa, bảo dưỡng', Wrench],
+  ['taxi/thuê xe', CarTaxiFront], ['taxi', CarTaxiFront], ['quần áo', ShoppingBag],
+  ['giày dép', Footprints], ['phụ kiện khác', Glasses], ['vui chơi giải trí', Gamepad2],
+  ['làm đẹp', Sparkles], ['mỹ phẩm', Brush], ['phim ảnh ca nhạc', Clapperboard],
+  ['sách vở', BookMarked], ['sữa', Milk], ['tiền tiêu vặt', Coins],
+  ['đồ chơi', ToyBrick], ['biếu tặng', Gift], ['cưới xin', Gem],
+  ['ma chay', Flower], ['thăm hỏi', HandHeart], ['phí chuyển khoản', CreditCard],
+  ['phí chuyển tiền', CreditCard], ['thanh toán trả góp', CalendarClock], ['mua sắm đồ đạc', Sofa],
+  ['sửa chữa nhà cửa', Hammer], ['thuê nhà', KeyRound], ['giao lưu, quan hệ', Handshake],
+  ['học hành', BookOpen], ['khám chữa bệnh', Hospital], ['thuốc men', Pill],
+  ['thể thao', Dumbbell], ['tiền ra', ArrowUpRight], ['tiền lãi', TrendingUp],
+  ['tiền vào', ArrowDownLeft], ['được cho/tặng', Gift], ['khác', Puzzle],
+  ['cho vay', HandCoins], ['đi vay', Wallet], ['lương nhân viên', Users],
+  ['chưa phân loại', Tag],
+]);
+function CategoryIcon({name}: {name: string}) {
+  const Icon = name.normalize().toLowerCase().split('>').reverse()
+    .map(part => part.trim().startsWith('tiền ăn ') ? Sandwich : categoryIcons.get(part.trim())).find(Boolean) ?? Tag;
+  return <Icon size={19} aria-hidden="true"/>;
+}
 const n=(form:FormData,key:string)=>Number(form.get(key));
 const s=(form:FormData,key:string)=>String(form.get(key)||'').trim();
 const percent=(a:number,b:number)=>b>0?Math.max(0,Math.min(100,a/b*100)):0;
@@ -256,7 +302,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
       <main className="content">
       {window.location.hostname.includes('staging')&&<div className="staging-app-banner" role="note"><CircleAlert size={15}/> Môi trường thử nghiệm — không nhập dữ liệu tài chính thật hoặc thông tin nhạy cảm.</div>}
       {page==='overview'&&<>
-        <div className="welcome-row"><div><div className="eyebrow">BẢNG ĐIỀU KHIỂN CỦA BẠN</div><h1>Tổng quan tài chính <span className="wave">✳</span></h1><p>Theo dõi dòng tiền, kiểm soát các khoản nợ và chủ động từng quyết định.</p></div><button className="btn outline desktop-action" onClick={()=>goto('plan')}><Target size={17}/> Lập kế hoạch trả nợ <ChevronRight size={15}/></button></div>
+        <div className="welcome-row"><div><div className="eyebrow">BẢNG ĐIỀU KHIỂN CỦA BẠN</div><h1>Tổng quan tài chính <Sparkles className="wave" size={21} aria-hidden="true"/></h1><p>Theo dõi dòng tiền, kiểm soát các khoản nợ và chủ động từng quyết định.</p></div><button className="btn outline desktop-action" onClick={()=>goto('plan')}><Target size={17}/> Lập kế hoạch trả nợ <ChevronRight size={15}/></button></div>
         {allEmpty&&<div className="start-banner"><div className="start-icon"><Sparkles size={22}/></div><div><strong>Bắt đầu từ bức tranh tài chính hiện tại</strong><p>Thêm các khoản nợ và thu chi đầu tiên. Ứng dụng sẽ tự tính toán tổng hợp và gợi ý kế hoạch thanh toán.</p></div><div className="start-buttons"><button className="btn light" onClick={()=>open('debt')}><Plus size={16}/> Thêm khoản nợ</button><button className="btn ghost-light" onClick={()=>open('transaction')}>Ghi thu chi <ArrowRight size={16}/></button></div></div>}
         <section className="panel snapshot-panel"><SectionHeading eyebrow="SỐ DƯ HIỆN TẠI · KHÔNG PHỤ THUỘC THÁNG ĐANG XEM" title="Tiền thực có theo sổ" action={<button className="btn outline" onClick={()=>open('cash')}><Pencil size={16}/> {data.cashOpening?'Đối chiếu số dư':'Nhập số dư đầu ngày'}</button>}/><div className={'net-box '+(cashNow!==null&&cashNow<0?'negative':'positive')}><span>Tiền mặt + ngân hàng + ví</span><strong>{cashNow===null?'Chưa xác nhận':displayMoney(cashNow)}</strong><span className="net-sub">{cashNow===null?'Chưa có số dư đầu ngày; không được suy ra từ thu chi tháng.':cashNow<0?'Sổ đang âm: hãy đối chiếu giao dịch hoặc số dư.':'Tính từ mốc '+dateLabel(data.cashOpening!.date)+' và giao dịch đã ghi, chưa xác minh với ngân hàng.'}</span></div><div className="snapshot-row"><span>Người khác còn nợ mình</span><strong>{displayMoney(stats.receivableBalance)}</strong></div><div className="snapshot-row"><span>Nghĩa vụ trả định kỳ / tháng (tham khảo)</span><strong>{displayMoney(minTotal)}</strong></div></section>
         <button type="button" className="dashboard-calendar-link" onClick={()=>goto('calendar')}><CalendarDays size={21}/><span><strong>Hôm nay · Lịch thu chi của bạn</strong><small>Cần chi "+money(todayCash.plannedOut)+" · Dự kiến thu "+money(todayCash.plannedIn)+" · Đã chi "+money(todayCash.actualOut)+" · Đã thu "+money(todayCash.actualIn)+"</small></span><ChevronRight size={19}/></button>
@@ -301,7 +347,7 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
       {page==='budgets'&&<>
         <div className="page-heading"><div><div className="eyebrow">KIỂM SOÁT CHI TIÊU</div><h1>Ngân sách hàng tháng</h1><p>Đặt hạn mức để đảm bảo còn tiền cho những ưu tiên quan trọng.</p></div><button className="btn primary" onClick={()=>open('budget')}><Plus size={17}/> Thiết lập hạn mức</button></div>
         <div className="stats-grid triple"><StatCard icon={<PiggyBank size={19}/>} label="Tổng ngân sách đã đặt" value={displayMoney(total(data.budgets.map(b=>b.limit)))} detail={data.budgets.length+' nhóm đã có hạn mức'} tone="blue"/><StatCard icon={<ReceiptText size={19}/>} label="Đã chi trong tháng" value={displayMoney(stats.expense)} detail="Tất cả danh mục chi tiêu" tone="orange"/><StatCard icon={<Wallet size={19}/>} label="Còn trong hạn mức đã đặt" value={displayMoney(total(data.budgets.map(b=>b.limit))-total(data.transactions.filter(t=>t.type==='expense'&&t.date.startsWith(month)&&data.budgets.some(b=>b.category===t.category)).map(t=>t.amount)))} detail="Chỉ tính nhóm đã đặt ngân sách" tone="green"/></div>
-        <section className="panel budget-panel"><SectionHeading eyebrow="HẠN MỨC CHI TIÊU" title="Theo từng danh mục"/><div className="budget-grid">{EXPENSE_CATEGORIES.map((cat,i)=>{const limit=data.budgets.find(b=>b.category===cat)?.limit;const spent=byCategory.find(x=>x.name===cat)?.value||0;const ratio=limit&&limit>0?spent/limit*100:0;return <div key={cat} className="budget-item"><div className="budget-top"><div className="budget-category"><span className="emoji-box">{categoryIcons[cat]}</span><div><strong>{cat}</strong><small>{limit===undefined?'Chưa đặt hạn mức':spent>limit?'Vượt ngân sách':ratio>=80?'Sắp chạm hạn mức':'Trong ngân sách'}</small></div></div><button className="icon-btn border-btn" aria-label={'Thiết lập ngân sách '+cat} onClick={()=>open('budget',cat)}><Pencil size={15}/></button></div><div className="budget-money"><strong>{displayMoney(spent)}</strong><span>/ {limit===undefined?'Chưa đặt':displayMoney(limit)}</span></div><div className="progress-track budget-track"><div style={{width:(limit===undefined?0:limit===0?(spent>0?100:0):Math.min(100,ratio))+'%',background:limit!==undefined&&spent>limit?'#eb687b':COLORS[i%COLORS.length]}}/></div></div>})}</div></section>
+        <section className="panel budget-panel"><SectionHeading eyebrow="HẠN MỨC CHI TIÊU" title="Theo từng danh mục"/><div className="budget-grid">{EXPENSE_CATEGORIES.map((cat,i)=>{const limit=data.budgets.find(b=>b.category===cat)?.limit;const spent=byCategory.find(x=>x.name===cat)?.value||0;const ratio=limit&&limit>0?spent/limit*100:0;return <div key={cat} className="budget-item"><div className="budget-top"><div className="budget-category"><span className="category-icon"><CategoryIcon name={cat}/></span><div><strong>{cat}</strong><small>{limit===undefined?'Chưa đặt hạn mức':spent>limit?'Vượt ngân sách':ratio>=80?'Sắp chạm hạn mức':'Trong ngân sách'}</small></div></div><button className="icon-btn border-btn" aria-label={'Thiết lập ngân sách '+cat} onClick={()=>open('budget',cat)}><Pencil size={15}/></button></div><div className="budget-money"><strong>{displayMoney(spent)}</strong><span>/ {limit===undefined?'Chưa đặt':displayMoney(limit)}</span></div><div className="progress-track budget-track"><div style={{width:(limit===undefined?0:limit===0?(spent>0?100:0):Math.min(100,ratio))+'%',background:limit!==undefined&&spent>limit?'#eb687b':COLORS[i%COLORS.length]}}/></div></div>})}</div></section>
       </>}
       {page==='plan'&&<>
         <div className="page-heading"><div><div className="eyebrow">LỘ TRÌNH TÀI CHÍNH</div><h1>Kế hoạch trả nợ</h1><p>Thiết lập số tiền khả dụng và xem phương án thanh toán theo từng tháng.</p></div><button className="btn outline" onClick={()=>goto('debts')}><CreditCard size={17}/> Xem khoản nợ</button></div>
@@ -337,5 +383,5 @@ export default function App({initialData,persist,accountEmail,onLogout,onDeleteA
 }
 function TransactionList({transactions,onEdit,onRemove,displayMoney}:{transactions:Transaction[];onEdit:(t:Transaction)=>void;onRemove:(t:Transaction)=>void;displayMoney:(n:number)=>string}){
   if(!transactions.length)return <EmptyState icon={<ReceiptText size={29}/>} heading="Chưa có giao dịch nào" description="Ghi lại khoản thu hoặc chi để bắt đầu theo dõi dòng tiền."/>;
-  return <div className="rows">{transactions.map(t=><div className="data-row" key={t.id}><div className={'transaction-icon '+t.type}>{categoryIcons[t.category]||<ArrowLeftRight size={18}/>}</div><div className="row-name"><strong>{t.refundOf?'Hoàn tiền · ':''}{t.category}</strong><span>{t.date>localISO()?'Chưa đến ngày · ':''}{dateLabel(t.date)}{t.note?' · '+t.note:''}</span></div><strong className={'amount '+(t.type==='income'?'positive-amount':'negative-amount')}>{t.type==='income'?'+':'−'}{displayMoney(t.amount)}</strong><div className="row-actions"><button className="icon-btn" title="Sửa giao dịch" aria-label="Sửa giao dịch" onClick={()=>onEdit(t)}><Pencil size={16}/></button><button className="icon-btn danger-hover" title="Xóa giao dịch" aria-label="Xóa giao dịch" onClick={()=>onRemove(t)}><Trash2 size={16}/></button></div></div>)}</div>;
+  return <div className="rows">{transactions.map(t=><div className="data-row" key={t.id}><div className={'transaction-icon '+t.type}><CategoryIcon name={t.category}/></div><div className="row-name"><strong>{t.refundOf?'Hoàn tiền · ':''}{t.category}</strong><span>{t.date>localISO()?'Chưa đến ngày · ':''}{dateLabel(t.date)}{t.note?' · '+t.note:''}</span></div><strong className={'amount '+(t.type==='income'?'positive-amount':'negative-amount')}>{t.type==='income'?'+':'−'}{displayMoney(t.amount)}</strong><div className="row-actions"><button className="icon-btn" title="Sửa giao dịch" aria-label="Sửa giao dịch" onClick={()=>onEdit(t)}><Pencil size={16}/></button><button className="icon-btn danger-hover" title="Xóa giao dịch" aria-label="Xóa giao dịch" onClick={()=>onRemove(t)}><Trash2 size={16}/></button></div></div>)}</div>;
 }

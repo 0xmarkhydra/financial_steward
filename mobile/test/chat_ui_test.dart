@@ -1,4 +1,5 @@
 import 'package:app/main.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:app/book.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/device_session.dart';
@@ -56,9 +57,9 @@ class ChatDevice extends DeviceSession {
 
 void main() {
   test('Category icons prefer the leaf, then the parent', () {
-    expect(categorySymbol('Công việc > Công cụ AI'), '🤖');
-    expect(categorySymbol('Người yêu > Học Phí'), '🎓');
-    expect(categorySymbol('Đầu tư > Crypto'), '🪙');
+    expect(categorySymbol('Công việc > Công cụ AI'), LucideIcons.bot);
+    expect(categorySymbol('Người yêu > Học Phí'), LucideIcons.graduationCap);
+    expect(categorySymbol('Đầu tư > Crypto'), LucideIcons.bitcoin);
     expect(categorySymbol('Ăn uống > Mục riêng'), categorySymbol('Ăn uống'));
     expect(categorySymbol('Ăn uống > Cafe'), isNot(categorySymbol('Ăn uống')));
   });

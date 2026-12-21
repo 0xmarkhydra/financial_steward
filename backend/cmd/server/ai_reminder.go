@@ -847,10 +847,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	cuts := extended && cutQuestion.MatchString(question)
 	week := weekPriority || extended && input.Photo == nil && strings.HasPrefix(input.CheckIn, weekIntro) && strings.HasSuffix(input.CheckIn, priorityPrompt)
 	var priorPayments *financeCard
-	if prior := latest.Report; extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.Type == "deadlines" && prior.Status == "Theo hạn trả" && (prior.Title == "Cần trả trong 7 ngày tới" || prior.Title == "Cần trả đến cuối tháng") {
+	if prior := latest.Report; extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.Type == "deadlines" && prior.Status == "Theo hạn trả" && (prior.Title == "Cần trả trong 7 ngày tới" || prior.Title == "Cần trả đến cuối tháng" || prior.Title == "Dự kiến trả trong 7 ngày tới" || prior.Title == "Dự kiến trả đến cuối tháng") {
 		switch question {
 		case "xem tiếp", "tiếp", "xem thêm", "các khoản còn lại", "xem các khoản còn lại":
-			priority, week, priorPayments = true, prior.Title == "Cần trả trong 7 ngày tới", prior
+			priority, week, priorPayments = true, strings.HasSuffix(prior.Title, "trong 7 ngày tới"), prior
 		}
 	}
 	if n := len(input.Messages); week || extended && n >= 3 && input.Photo == nil && input.CheckIn == "" {

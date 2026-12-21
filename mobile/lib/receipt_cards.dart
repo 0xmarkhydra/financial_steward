@@ -34,17 +34,17 @@ extension ReceiptConversation on Home {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
         if (selected != null)
-          SizedBox(width: 30, child: Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+          SizedBox(width: 30, child: Icon(selected ? LucideIcons.circleCheck : LucideIcons.circle,
               color: selected ? design.accent : muted, size: 21))
         else if (pending || path.first.toLowerCase() == 'ngân hàng')
           Container(
             width: 30, height: 30,
             decoration: BoxDecoration(color: design.accent.withAlpha(20), borderRadius: BorderRadius.circular(10)),
-            child: Icon(pending ? Icons.schedule_rounded : Icons.account_balance_outlined,
+            child: Icon(pending ? LucideIcons.clock : LucideIcons.landmark,
                 color: design.accent, size: 18),
           )
         else
-          categoryBadge(label, size: 30, tint: design.accent),
+          categoryBadge(label, size: 30),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(path.last, style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600)),
@@ -103,7 +103,8 @@ extension ReceiptConversation on Home {
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
     final available = report['cash'] as int?;
-    final accent = dues.first.day.compareTo(today) <= 0 ? red : design.accent;
+    final accent = dues.any((e) => !e.estimated && e.day.compareTo(today) <= 0) ? red : design.accent;
+    bool provisional(String day) => dues.where((e) => e.day == day).every((e) => e.estimated);
     final days = dues.map((e) => e.day).toSet();
     var remaining = available ?? 0;
     String? shortDay;
@@ -119,7 +120,7 @@ extension ReceiptConversation on Home {
           border: Border.all(color: line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(Icons.event_available_rounded, size: 19, color: accent),
+          Icon(LucideIcons.calendarCheck, size: 19, color: accent),
           const SizedBox(width: 7),
           Expanded(child: txt(dues.first.day.compareTo(today) < 0 ? 'Lịch trả cần đối chiếu' : 'Dự kiến trả đến ${dues.last.day.substring(8)}/${dues.last.day.substring(5,7)}', 14, accent, FontWeight.w600)),
         ]),
@@ -133,8 +134,8 @@ extension ReceiptConversation on Home {
           txt('Còn ${cash(available - sum)} sau các khoản trên, chưa trừ sinh hoạt và dự phòng.', 13, muted),
         for (final day in days) ...[
           Divider(height: 20, color: line),
-          txt(dues.where((e) => e.day == day).any((e) => e.estimated) ? 'Mốc dự kiến · ${dm(DateTime.parse(day))}' : day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
-              13, day.compareTo(today) <= 0 ? red : muted, FontWeight.w600),
+          txt(provisional(day) ? 'Mốc dự kiến · ${dm(DateTime.parse(day))}' : dues.any((e) => e.day == day && e.estimated) ? dm(DateTime.parse(day)) : day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
+              13, !provisional(day) && day.compareTo(today) <= 0 ? red : muted, FontWeight.w600),
           for (final debt in dues.where((e) => e.day == day)) ...[
             row(debt),
             if (expensive(debt.raw)) rateBadge(debt.raw),
@@ -237,8 +238,8 @@ extension ReceiptConversation on Home {
             else if (drill && report['type'] == 'spending' && rows.length == 1)
               tap(spendingLine(rows.first), () => openSpending(report, rows.first['label']))
             else if(drill && report['type']=='spending')
-              for(final (i,item) in rows.indexed)
-                categoryBar(item['label'],numOf(item['amount']),numOf(amount),i,
+              for(final item in rows)
+                categoryBar(item['label'],numOf(item['amount']),numOf(amount),
                     ()=>openSpending(report,item['label']))
             else for (final row in rows) if (row != deficit) ...[
               const SizedBox(height: 12),
@@ -251,7 +252,7 @@ extension ReceiptConversation on Home {
                   if (adjust && const {'Thu nhập dự kiến', 'Sinh hoạt thiết yếu', 'Dự phòng'}.contains(row['label']))
                     TextButton.icon(
                       style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      icon: const Icon(LucideIcons.pencil, size: 16),
                       label: Text(row['label']),
                       onPressed: () {
                         if (!canQueueText || aiBusy || dictating) return;
@@ -370,7 +371,7 @@ extension ReceiptConversation on Home {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.notifications_active_outlined, size: 18, color: design.accent),
+                Icon(LucideIcons.bellRing, size: 18, color: design.accent),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -495,11 +496,11 @@ extension ReceiptConversation on Home {
                   Row(
                     children: [
                       Icon(
-                        debtTerms != null ? Icons.check_circle_rounded : deleted
-                            ? Icons.history_rounded
+                        debtTerms != null ? LucideIcons.circleCheck : deleted
+                            ? LucideIcons.history
                             : value > 0
-                            ? Icons.south_west_rounded
-                            : Icons.north_east_rounded,
+                            ? LucideIcons.arrowDownLeft
+                            : LucideIcons.arrowUpRight,
                         color: tone,
                         size: 19,
                       ),
@@ -535,7 +536,7 @@ extension ReceiptConversation on Home {
                     Text('Cần số kỳ còn lại, mức trả cố định và phí.', style: TextStyle(color: muted)),
                     TextButton.icon(
                       onPressed: onRate,
-                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      icon: const Icon(LucideIcons.messageCircle, size: 18),
                       label: const Text('Tính lãi và %/năm'),
                     ),
                   ],

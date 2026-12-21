@@ -189,6 +189,29 @@ func TestMonthlyPlanArrears(t *testing.T) {
 	}
 }
 
+func TestEstimatedPayment(t *testing.T) {
+	now := time.Date(2026, 12, 22, 8, 0, 0, 0, spendZone)
+	const name = "Flexi (ngày và mức trả tạm tính)"
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "bank", Name: name, Original: 30e6, Balance: 30e6, Minimum: 1.9e6, DueDay: 21, CreatedAt: "2026-12-01", RepaymentType: "installment"}}
+	for _, verb := range []string{"đến hạn", "dự kiến trả"} {
+		prompt := "Theo lịch, " + name + " " + verb + " ngày 21/12/2026 · 1.900.000 ₫" + dueCheckIn
+		if got := dueReply(d, now, prompt, "unpaid", 0, ""); !strings.Contains(got, "chỉ là dự kiến") {
+			t.Fatal(got)
+		}
+	}
+	room := calculateRoom(d, now)
+	if room.Due != 1.9e6 || room.Estimated != room.Due || room.Overdue != 0 {
+		t.Fatalf("%+v", room)
+	}
+	if got := priorityReply(d, now, false, nil, 1).Message; !strings.Contains(got, "Tạm tính") || strings.Contains(got, "Quá hạn") {
+		t.Fatal(got)
+	}
+	if got := monthlyReply(d, now, nil); !strings.Contains(got, "chưa xác minh") {
+		t.Fatal(got)
+	}
+}
+
 func TestDueCheckIn(t *testing.T) {
 	t.Run("prior year paid late", func(t *testing.T) {
 		now := time.Date(2027, 1, 7, 8, 0, 0, 0, spendZone)

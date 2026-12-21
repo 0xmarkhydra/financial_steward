@@ -22,33 +22,33 @@ extension Attachments on Home {
     sheet(tr('Thêm vào trò chuyện', 'Add to chat', '添加到聊天', 'Добавить в чат'), [
       action(
         tr('Chọn ảnh', 'Choose photos', '选择照片', 'Выбрать фото'),
-        Icons.image_outlined,
+        LucideIcons.image,
         () => pick(() => readFile(null, true)),
       ),
       action(
         tr('Dán ảnh', 'Paste image', '粘贴图片', 'Вставить фото'),
-        Icons.content_paste_rounded,
+        LucideIcons.clipboardPaste,
         () => pick(() => readFile(clipboardImage)),
       ),
       action(
         tr('Chọn tệp', 'Choose file', '选择文件', 'Выбрать файл'),
-        Icons.attach_file,
+        LucideIcons.paperclip,
         () => pick(() => readFile()),
         'Excel, CSV, PDF, Word, TXT · 10 MB · Email ngân hàng (.eml) · 1 MB',
       ),
       if (!b.demo)
-        action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), Icons.content_paste_rounded,
+        action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), LucideIcons.clipboardPaste,
             () => pick(bankEmailSheet), tr('Đọc trên máy · Không truy cập hộp thư', 'On device · No inbox access', '本地读取 · 不访问邮箱', 'На устройстве · Без доступа к почте')),
       if (b.supportsPhotoScan && !b.demo)
         action(
           receipts['cursor'] == null
               ? tr('Nhận diện ảnh thanh toán', 'Scan payment photos', '识别付款截图', 'Сканировать платежи')
               : tr('Quét lại ảnh hôm nay', 'Rescan today’s photos', '重新扫描今天的照片', 'Повторить сканирование за сегодня'),
-          Icons.document_scanner_outlined,
+          LucideIcons.scanText,
           receipts['cursor'] == null ? photoSettings : reviewToday,
           tr('Đọc ảnh chụp màn hình ngay trên máy', 'Read screenshots on device', '在设备上读取截图', 'Снимки обрабатываются на устройстве'),
         ),
-      action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), Icons.add, () => startEntry(b.today)),
+      action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), LucideIcons.plus, () => startEntry(b.today)),
     ]).then((_) async {
       if (pending == null) return;
       await WidgetsBinding.instance.endOfFrame;
@@ -240,7 +240,7 @@ extension Attachments on Home {
         for (final (i, part) in parts.indexed)
           action(
             'Phần ${i + 1}/${parts.length}${ext == 'xlsx' ? ' · ${part.split('\n').first}' : ''}',
-            Icons.notes_rounded,
+            LucideIcons.stickyNote,
             () {
               if (current())
                 selectFiles([
@@ -419,7 +419,7 @@ extension Attachments on Home {
                     tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
                     constraints: const BoxConstraints.tightFor(width: 48, height: 48),
                     onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
-                    icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+                    icon: Icon(LucideIcons.x, color: chatMuted, size: 19),
                   ),
                 ]),
               ),
@@ -466,7 +466,7 @@ extension Attachments on Home {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.lightbulb_outline, size: 19, color: green),
+              Icon(LucideIcons.lightbulb, size: 19, color: green),
               const SizedBox(width: 6),
               Flexible(
                 child: txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700),
@@ -486,8 +486,8 @@ extension Attachments on Home {
                 ActionChip(
                   avatar: Icon(
                     label == 'So sánh các tệp'
-                        ? Icons.compare_arrows_rounded
-                        : Icons.north_west_rounded,
+                        ? LucideIcons.arrowLeftRight
+                        : LucideIcons.arrowUpLeft,
                     size: 16,
                   ),
                   label: Text(label),
@@ -508,9 +508,9 @@ extension Attachments on Home {
     final f = chatFiles[i];
     final ext = f.name.split('.').last.toLowerCase();
     final (icon, color) = switch (ext) {
-      'xlsx' || 'csv' || 'tsv' => (Icons.table_chart_rounded, incomeColor),
-      'pdf' => (Icons.picture_as_pdf_rounded, red),
-      _ => (Icons.description_rounded, green),
+      'xlsx' || 'csv' || 'tsv' => (LucideIcons.table2, incomeColor),
+      'pdf' => (LucideIcons.fileText, red),
+      _ => (LucideIcons.fileText, green),
     };
     return Row(
       children: [
@@ -562,7 +562,7 @@ extension Attachments on Home {
         ),
         IconButton(
           tooltip: 'Ngừng phân tích tệp',
-          icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+          icon: Icon(LucideIcons.x, color: chatMuted, size: 19),
           onPressed:
               aiBusy
                   ? null
@@ -608,7 +608,7 @@ extension Attachments on Home {
                 children: [
                   Expanded(
                     child: TextButton.icon(
-                      icon: table ? null : const Icon(Icons.manage_search_rounded, size: 18),
+                      icon: table ? null : const Icon(LucideIcons.textSearch, size: 18),
                       label: const Text('Phân tích'),
                       onPressed:
                           aiBusy
@@ -627,7 +627,7 @@ extension Attachments on Home {
                     ),
                   Expanded(
                     child: FilledButton.icon(
-                      icon: table ? null : const Icon(Icons.table_chart_outlined, size: 18),
+                      icon: table ? null : const Icon(LucideIcons.table2, size: 18),
                       label: Text(table ? 'Ghi mới' : 'Ghi sổ'),
                       onPressed:
                           aiBusy
@@ -655,7 +655,7 @@ extension Attachments on Home {
                                           fileRow(i, inSheet: true),
                                       ]);
                                     },
-                            icon: const Icon(Icons.file_copy_outlined),
+                            icon: const Icon(LucideIcons.files),
                             label: Text('$count tệp đang chọn'),
                           )
                           : Column(
@@ -670,7 +670,7 @@ extension Attachments on Home {
                 ),
                 IconButton(
                   tooltip: 'Thêm tệp để so sánh',
-                  icon: Icon(Icons.note_add_outlined, color: green, size: 21),
+                  icon: Icon(LucideIcons.filePlus, color: green, size: 21),
                   onPressed: aiBusy ? null : fileMenu,
                 ),
               ],

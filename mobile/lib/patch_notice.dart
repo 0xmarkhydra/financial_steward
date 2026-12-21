@@ -110,8 +110,8 @@ extension PatchNotice on Home {
           else
             Icon(
               readyPatch == null
-                  ? Icons.check_circle_rounded
-                  : Icons.refresh_rounded,
+                  ? LucideIcons.circleCheck
+                  : LucideIcons.refreshCw,
               color: dark ? Colors.white : const Color(0xff573cc9),
               size: 20,
             ),
@@ -133,7 +133,7 @@ extension PatchNotice on Home {
             tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'),
             onPressed: () => update(() => showPatch = false),
             icon: Icon(
-              Icons.close_rounded,
+              LucideIcons.x,
               size: 18,
               color: dark ? Colors.white : const Color(0xff292154),
             ),

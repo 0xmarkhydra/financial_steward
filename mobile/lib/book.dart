@@ -1749,11 +1749,12 @@ class Book {
     final name = e.kind == 'phuongGroups' ? e.raw['name'] : e.name;
     final days = DateTime.parse('${e.day}T00:00:00Z')
         .difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final verb = e.estimated ? 'dự kiến trả' : 'đến hạn';
     if (days < 0) {
-      return 'Theo lịch, $name đến hạn ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+      return 'Theo lịch, $name $verb ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
     }
     final when = days == 0 ? 'hôm nay' : days == 1 ? 'ngày mai' : 'sau $days ngày';
-    return 'Theo lịch, $name đến hạn $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+    return 'Theo lịch, $name $verb $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
   }
 
   String? checkIn(DateTime now, {bool skipDebts = false}) {

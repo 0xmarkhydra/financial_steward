@@ -509,6 +509,16 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	if room.Carry > 0 {
 		breakdown = p.Sprintf("\n\n- Kế hoạch chi từ tháng trước chưa ghi trả: **%.0f ₫**\n- Lịch tháng này: **%.0f ₫**", room.Carry, total-room.Carry)
 	}
+	if room.Estimated > 0 {
+		text = "Theo lịch tháng " + now.Format("01/2006") + ", dự kiến cần **" + vnd(total) + "**. Trong đó **" + vnd(room.Estimated) + "** chưa xác minh ngày và số tiền."
+		if past > 0 {
+			text += " Đã qua ngày hẹn: **" + vnd(past) + "**."
+		}
+		if cash != nil && room.question == "" {
+			text += " Số dư dự kiến sau khi trừ các khoản này: **" + vnd(*cash-total) + "**."
+		}
+		return strings.TrimSpace(text + breakdown + "\n\n" + room.question)
+	}
 	if room.question != "" {
 		return text + breakdown + "\n\n" + room.question
 	}

@@ -57,6 +57,7 @@ type cashRoom struct {
 	Saved         float64      `json:"allocatedSavings"`
 	Cash          *float64     `json:"cashBalanceRecorded"`
 	Due           float64      `json:"unpaidThroughMonthEnd"`
+	Estimated     float64      `json:"estimatedIncluded,omitempty"`
 	Overdue       float64      `json:"overdueIncluded"`
 	Incoming      float64      `json:"expectedIncomeRemaining"`
 	EssentialUsed float64      `json:"essentialPurchasesKeptThisMonth"`
@@ -143,12 +144,15 @@ const installmentReminder = "Bạn muốn Cú nhắc trả vào ngày nào, lúc
 const installmentPrompt = "Bạn đã trả khoản này chưa?"
 const dueCheckIn = ". Bạn đã thanh toán khoản này chưa?"
 
+var estimatedPayment = regexp.MustCompile(`(?i) \(ngày và mức trả tạm tính\)$`)
+
 func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float64, follow string) string {
 	var match mcpDeadline
 	today, tomorrow := now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly)
 	schedule := paymentSchedule(d, now, false)
 	earliest := now.AddDate(0, 0, -7)
-	if strings.Contains(prompt, " đến hạn ngày ") && !strings.Contains(prompt, " đến hạn ngày mai ") {
+	datePrompt := strings.Replace(prompt, " dự kiến trả ngày ", " đến hạn ngày ", 1)
+	if strings.Contains(datePrompt, " đến hạn ngày ") && !strings.Contains(datePrompt, " đến hạn ngày mai ") {
 		paid := paymentsThrough(d, today)
 		schedule = scheduleAsOf(paid, now, true, today)
 		if earliest.Month() != now.Month() {
@@ -169,7 +173,11 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 			continue
 		}
 		name := row.Name
-		if row.Kind == "recurring_estimate" && prompt == "Theo lịch, Lãi "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
+		matches := func(label string) bool {
+			suffix := when + " · " + vnd(row.Amount) + dueCheckIn
+			return prompt == "Theo lịch, "+label+" đến hạn "+suffix || estimatedPayment.MatchString(label) && prompt == "Theo lịch, "+label+" dự kiến trả "+suffix
+		}
+		if row.Kind == "recurring_estimate" && matches("Lãi "+name) {
 			name = "Lãi " + name
 		}
 		switch row.Kind {
@@ -179,7 +187,7 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 		default:
 			continue
 		}
-		if (row.Date != today || prompt != row.Name+" · "+vnd(row.Amount)+dueCheckIn) && prompt != "Theo lịch, "+name+" đến hạn "+when+" · "+vnd(row.Amount)+dueCheckIn {
+		if (row.Date != today || prompt != row.Name+" · "+vnd(row.Amount)+dueCheckIn) && !matches(name) {
 			continue
 		}
 		if match.Kind != "" {
@@ -195,7 +203,7 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 	if amount > 0 {
 		return "Khoản " + label + ": " + vnd(amount) + " là số đã thanh toán hay dự kiến? Cú chưa ghi tiền."
 	}
-	if reply := pendingPaymentReply(label, match.Amount, answer); reply != "" {
+	if reply := pendingPaymentReply(label, match.Amount, answer, estimatedPayment.MatchString(match.Name)); reply != "" {
 		return reply
 	}
 	if follow != "" {
@@ -207,11 +215,14 @@ func dueReply(d finance.Data, now time.Time, prompt, answer string, amount float
 	return "Khoản " + label + ": bạn đã thanh toán bao nhiêu, vào ngày nào? Cú chưa ghi tiền."
 }
 
-func pendingPaymentReply(label string, left float64, answer string) string {
+func pendingPaymentReply(label string, left float64, answer string, estimated bool) string {
 	if answer == "unsure" {
 		return "Bạn kiểm tra lịch sử chuyển khoản hoặc sao kê " + label + " nhé. Cú chưa ghi thêm tiền."
 	}
 	if answer == "unpaid" {
+		if estimated {
+			return label + " chỉ là dự kiến. Cú vẫn để riêng " + vnd(left) + " trong kế hoạch, chưa ghi thanh toán. Bạn kiểm tra ngày và số tiền trên sao kê nhé."
+		}
 		return label + " còn " + vnd(left) + " theo lịch. Cú chưa ghi thanh toán. " + installmentReminder
 	}
 	return ""
@@ -369,7 +380,7 @@ func installmentFollowUp(d finance.Data, now time.Time, previous, answer, follow
 			return "Có nhiều khoản cùng tên " + v.Name + ". Bạn mở mục Nợ và chọn đúng khoản theo ngày bắt đầu nhé."
 		}
 		label := v.Name + " kỳ " + period
-		if reply := pendingPaymentReply(label, left, answer); reply != "" {
+		if reply := pendingPaymentReply(label, left, answer, estimatedPayment.MatchString(v.Name)); reply != "" {
 			return reply
 		}
 		if follow != "" {
@@ -523,7 +534,9 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	}
 	c.Amount = r.Spendable
 	c.Rows = []cardRow{{"Số dư hiện tại", *r.Cash, ""}}
-	if !r.Incomplete {
+	if r.Estimated > 0 {
+		c.Rows = append(c.Rows, cardRow{"Dự kiến cần trả", r.Due, ""}, cardRow{"Trong đó tạm tính", r.Estimated, "Chưa xác minh ngày và số tiền"})
+	} else if !r.Incomplete {
 		c.Rows = append(c.Rows, cardRow{"Còn phải trả", r.Due, ""})
 	} else if r.Due > 0 {
 		c.Rows = append(c.Rows, cardRow{"Phải trả theo lịch đã biết", r.Due, ""})
@@ -631,7 +644,11 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 			r.Carry += p.Amount
 			r.unpaidBills += p.Amount
 			r.Due += p.Amount
-			r.Overdue += p.Amount
+			if estimatedPayment.MatchString(p.Title) {
+				r.Estimated += p.Amount
+			} else {
+				r.Overdue += p.Amount
+			}
 		}
 	}
 	if r.question == "" {
@@ -662,7 +679,9 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 				r.unpaidBills += row.Amount
 			}
 			checkGap(day, credited)
-			if row.Date < today {
+			if estimatedPayment.MatchString(row.Name) {
+				r.Estimated += row.Amount
+			} else if row.Date < today {
 				r.Overdue += row.Amount
 			}
 		case row.Date >= today && (row.Kind == "scheduled_receivable" || row.Kind == "loan_receivable" || row.Kind == "phuong_payout_expected"):
@@ -905,6 +924,9 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 		slices.SortStableFunc(rows, func(a, b mcpDeadline) int { return strings.Compare(a.Date, b.Date) })
 	}
 	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả " + period, Amount: &room.Due, Status: "Theo hạn trả", Revision: revision}
+	if room.Estimated > 0 {
+		card.Title = "Dự kiến trả " + period
+	}
 	offset := 0
 	if prior != nil {
 		if prior.Revision != revision || prior.Date != today {
@@ -934,7 +956,10 @@ func priorityCard(d finance.Data, today string, room cashRoom, rows []mcpDeadlin
 			card.More++
 			continue
 		}
-		if r.Date < today {
+		if estimatedPayment.MatchString(r.Name) {
+			label = "Tạm tính · Chưa xác minh ngày và số tiền"
+			r.Name = estimatedPayment.ReplaceAllString(r.Name, "")
+		} else if r.Date < today {
 			label = "Quá hạn · " + label
 		}
 		card.Rows = append(card.Rows, cardRow{r.Name, r.Amount, r.Date + " · " + label})

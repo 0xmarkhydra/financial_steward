@@ -30,6 +30,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode, compute, defaultTargetPlatform, listEquals;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -556,7 +557,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lock_outline, color: green, size: 42),
+            Icon(LucideIcons.lock, color: green, size: 42),
             gap(),
             title('Quản gia được bảo vệ'),
             if (!obscured && error.isNotEmpty) txt(error, 13, red),
@@ -890,7 +891,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 txt(error, 13, red),
                                 IconButton(
                                   onPressed: () => update(() => error = ''),
-                                  icon: const Icon(Icons.close),
+                                  icon: const Icon(LucideIcons.x),
                                 ),
                               ),
                             ),
@@ -991,8 +992,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
       return Icon(
         index == 0
-            ? Icons.calendar_month_outlined
-            : Icons.account_balance_wallet_outlined,
+            ? LucideIcons.calendarDays
+            : LucideIcons.wallet,
         color: raised ? Colors.white : null,
         size: raised ? 23 : null,
       );
@@ -1131,8 +1132,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               children: [
                 Icon(
                   sign > 0
-                      ? Icons.south_west_rounded
-                      : Icons.north_east_rounded,
+                      ? LucideIcons.arrowDownLeft
+                      : LucideIcons.arrowUpRight,
                   size: 15,
                   color: sign > 0 ? incomeColor : red,
                 ),
@@ -1207,7 +1208,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   ink,
                                 ),
                               ),
-                              const Icon(Icons.expand_more_rounded, size: 18),
+                              const Icon(LucideIcons.chevronDown, size: 18),
                             ],
                           ),
                         ),
@@ -1219,14 +1220,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         onPressed: () => update(() => hide = !hide),
                         icon: Icon(
                           hide
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
+                              ? LucideIcons.eyeOff
+                              : LucideIcons.eye,
                           size: 19,
                           color: ink,
                         ),
                       ),
-                    circle(Icons.notifications_none_rounded, reminders),
-                    circle(Icons.add, () => startEntry(day), primary: true),
+                    circle(LucideIcons.bell, reminders),
+                    circle(LucideIcons.plus, () => startEntry(day), primary: true),
                   ],
                 ),
 
@@ -1252,8 +1253,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                   const SizedBox(width: 7),
                                   Icon(
                                     hide
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
+                                        ? LucideIcons.eyeOff
+                                        : LucideIcons.eye,
                                     size: 17,
                                     color: ink,
                                   ),
@@ -1399,19 +1400,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     IconButton(
                       tooltip: tr('Kỳ trước', 'Previous period', '上一期', 'Назад'),
                       onPressed: () => movePeriod(-1),
-                      icon: const Icon(Icons.chevron_left),
+                      icon: const Icon(LucideIcons.chevronLeft),
                     ),
                     IconButton(
                       tooltip: tr('Kỳ sau', 'Next period', '下一期', 'Вперёд'),
                       onPressed: () => movePeriod(1),
-                      icon: const Icon(Icons.chevron_right),
+                      icon: const Icon(LucideIcons.chevronRight),
                     ),
                     IconButton(
                       tooltip: week ? tr('Cả tháng', 'Full month', '整月', 'За месяц') : tr('Xem tuần', 'Week view', '按周查看', 'За неделю'),
                       icon: Icon(
                         week
-                            ? Icons.calendar_month_outlined
-                            : Icons.view_week_outlined,
+                            ? LucideIcons.calendarDays
+                            : LucideIcons.columns3,
                         color: green,
                         size: 21,
                       ),
@@ -1666,7 +1667,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 height: compact ? 18 : 21,
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Flexible(child: fit('${d.day}', 15, dateColor)),
-                  if (marker) Icon(Icons.notifications_active_outlined, size: 11, color: selected ? Colors.white : green),
+                  if (marker) Icon(LucideIcons.bellRing, size: 11, color: selected ? Colors.white : green),
                 ]),
               ),
               SizedBox(
@@ -1727,21 +1728,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget transactionIcon(Event e) {
     final color = e.estimated || e.marker ? green : e.transfer ? muted : e.value > 0 ? incomeColor : red;
     if (!e.marker && e.kind == 'transactions' && e.spendingCategory != null) {
-      return categoryBadge(e.spendingCategory!, size: 40, tint: color);
+      return categoryBadge(e.spendingCategory!, size: 40);
     }
     final name = e.name.toLowerCase();
     final icon = switch (name) {
-      _ when e.estimated || e.marker => Icons.event_note_outlined,
-      _ when e.transfer => Icons.compare_arrows_rounded,
+      _ when e.estimated || e.marker => LucideIcons.calendarClock,
+      _ when e.transfer => LucideIcons.arrowLeftRight,
       _ when name.contains('ăn') || name.contains('chợ') =>
-        Icons.restaurant_rounded,
-      _ when name.contains('cà phê') => Icons.local_cafe_rounded,
-      _ when name.contains('lương') => Icons.work_outline_rounded,
-      _ when name.contains('thẻ') => Icons.credit_card_rounded,
-      _ when name.contains('điện') => Icons.bolt_rounded,
-      _ when name.contains('internet') => Icons.wifi_rounded,
-      _ when name.contains('xe') => Icons.directions_car_outlined,
-      _ => e.value > 0 ? Icons.south_west_rounded : Icons.north_east_rounded,
+        LucideIcons.utensils,
+      _ when name.contains('cà phê') => LucideIcons.coffee,
+      _ when name.contains('lương') => LucideIcons.briefcaseBusiness,
+      _ when name.contains('thẻ') => LucideIcons.creditCard,
+      _ when name.contains('điện') => LucideIcons.zap,
+      _ when name.contains('internet') => LucideIcons.wifi,
+      _ when name.contains('xe') => LucideIcons.car,
+      _ => e.value > 0 ? LucideIcons.arrowDownLeft : LucideIcons.arrowUpRight,
     };
     return Container(
       width: 40,
@@ -1806,7 +1807,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     : estimate ? cash(e.value.abs()) : e.transfer ? cash(e.displayAmount) : signed(e.value), 14, color),
               ),
             ),
-            Icon(Icons.chevron_right, size: 16, color: muted),
+            Icon(LucideIcons.chevronRight, size: 16, color: muted),
           ],
         ),
       ),
@@ -1875,7 +1876,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         ),
                       ),
                       const Icon(
-                        Icons.expand_more_rounded,
+                        LucideIcons.chevronDown,
                         color: Colors.white,
                         size: 19,
                       ),
@@ -1888,8 +1889,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 onPressed: () => update(() => hide = !hide),
                 icon: Icon(
                   hide
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
+                      ? LucideIcons.eyeOff
+                      : LucideIcons.eye,
                   color: Colors.white70,
                   size: 21,
                 ),
@@ -1962,9 +1963,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           gap(13),
           Row(
             children: [
-              ledgerMetric(tr('Đã thu', 'Received', '已收', 'Получено'), income, Icons.south_west_rounded, mint),
+              ledgerMetric(tr('Đã thu', 'Received', '已收', 'Получено'), income, LucideIcons.arrowDownLeft, mint),
               const SizedBox(width: 12),
-              ledgerMetric(tr('Đã chi', 'Spent', '已支出', 'Потрачено'), expense, Icons.north_east_rounded, peach),
+              ledgerMetric(tr('Đã chi', 'Spent', '已支出', 'Потрачено'), expense, LucideIcons.arrowUpRight, peach),
             ],
           ),
         ],
@@ -2050,7 +2051,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           onTap: () => askWallet(w.key),
         ),
       gap(10),
-      FilledButton.icon(onPressed: () => askWallet(), icon: const Icon(Icons.add_rounded),
+      FilledButton.icon(onPressed: () => askWallet(), icon: const Icon(LucideIcons.plus),
           label: const Text('Cập nhật ví với Cú')),
       if (!b.demo)
         TextButton(
@@ -2099,12 +2100,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             IconButton(
               tooltip: tr('Cài đặt', 'Settings', '设置', 'Настройки'),
               onPressed: settings,
-              icon: const Icon(Icons.tune_rounded),
+              icon: const Icon(LucideIcons.slidersHorizontal),
             ),
             IconButton.filled(
               tooltip: tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'),
               onPressed: () => startEntry(b.today),
-              icon: const Icon(Icons.add_rounded),
+              icon: const Icon(LucideIcons.plus),
             ),
           ],
         ),
@@ -2117,17 +2118,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (!b.demo)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.account_balance_wallet_outlined),
+            leading: const Icon(LucideIcons.wallet),
             title: Text(tr('Ví của tôi', 'My wallets', '我的钱包', 'Мои кошельки')),
-            trailing: const Icon(Icons.chevron_right),
+            trailing: const Icon(LucideIcons.chevronRight),
             onTap: wallets,
           ),
         if (!b.demo)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.savings_outlined),
+            leading: const Icon(LucideIcons.piggyBank),
             title: Text(tr('Mục tiêu tiết kiệm', 'Savings goals', '储蓄目标', 'Цели накоплений')),
-            trailing: const Icon(Icons.chevron_right),
+            trailing: const Icon(LucideIcons.chevronRight),
             onTap: savingsGoals,
           ),
         gap(18),
@@ -2147,7 +2148,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     horizontal: 8,
                   ),
                   prefixIconConstraints: BoxConstraints(minWidth: 36),
-                  prefixIcon: Icon(Icons.search_rounded, size: 19),
+                  prefixIcon: Icon(LucideIcons.search, size: 19),
                   hintText: tr('Tìm giao dịch', 'Search transactions', '搜索交易', 'Поиск операций'),
                   hintStyle: TextStyle(fontSize: 13),
                 ),
@@ -2202,7 +2203,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(vertical: 22),
               child: Column(
                 children: [
-                  Icon(Icons.receipt_long_outlined, size: 34, color: muted),
+                  Icon(LucideIcons.receiptText, size: 34, color: muted),
                   gap(8),
                   txt(tr('Không có giao dịch phù hợp', 'No matching transactions', '没有匹配的交易', 'Операции не найдены'), 14, muted),
                 ],
@@ -2323,7 +2324,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: Transform.rotate(
                         angle: math.pi * shine,
                         child: Icon(
-                          Icons.star_rounded,
+                          LucideIcons.star,
                           color: const Color(0xffffbe32),
                           size: height * s * (1 + .2 * bob),
                         ),
@@ -2441,7 +2442,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     : const Color(0xff603be0),
                               ),
                             ),
-                            Icon(Icons.chevron_right_rounded, color: chatMuted),
+                            Icon(LucideIcons.chevronRight, color: chatMuted),
                           ],
                         ),
                       ),
@@ -2480,22 +2481,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           for (final (i, (icon, label, prompt))
                               in [
                                 (
-                                  Icons.receipt_long_outlined,
+                                  LucideIcons.receiptText,
                                   tr('Chi hôm nay', 'Spent today', '今日支出', 'Расходы'),
                                   tr('Hôm nay tôi tiêu gì rồi?', 'What did I spend today?', '今天我花了哪些钱？', 'На что я сегодня потратил деньги?'),
                                 ),
                                 (
-                                  Icons.credit_card_rounded,
+                                  LucideIcons.creditCard,
                                   tr('Thẻ đến hạn', 'Cards due', '信用卡还款', 'Платежи'),
                                   tr('Thẻ nào sắp đến hạn?', 'Which cards are due soon?', '哪些信用卡快到还款日了？', 'По каким картам скоро платить?'),
                                 ),
                                 (
-                                  Icons.savings_outlined,
+                                  LucideIcons.piggyBank,
                                   tr('Cuối tháng', 'Month end', '月末', 'Конец месяца'),
                                   tr('Cuối tháng còn bao nhiêu?', 'How much will be left at month end?', '月底还剩多少钱？', 'Сколько останется к концу месяца?'),
                                 ),
                                 (
-                                  b.demo ? Icons.south_west_rounded : Icons.account_balance_outlined,
+                                  b.demo ? LucideIcons.arrowDownLeft : LucideIcons.landmark,
                                   b.demo ? tr('Sắp thu', 'Expected', '待收', 'Поступления') : tr('Có thể chi', 'Available', '可用金额', 'Доступно'),
                                   b.demo ? tr('Mình sắp thu về bao nhiêu?', 'How much income is expected?', '预计收入多少？', 'Сколько денег поступит?') : tr('Còn bao nhiêu tiền tiêu được?', 'How much can I spend?', '还能花多少钱？', 'Сколько можно потратить?'),
                                 ),
@@ -2600,7 +2601,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(running ? Icons.sync_rounded : Icons.check_circle_outline_rounded, size: 14, color: color),
+            Icon(running ? LucideIcons.refreshCw : LucideIcons.circleCheck, size: 14, color: color),
             const SizedBox(width: 6),
             Flexible(child: txt(label, 12, color, FontWeight.w600)),
           ],
@@ -2758,7 +2759,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           text,
                         ],
                       ) : photo ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.image_outlined, size: 18, color: chatInk,
+                        Icon(LucideIcons.image, size: 18, color: chatInk,
                           semanticLabel: tr('Ảnh', 'Photo', '图片', 'Фото')),
                         const SizedBox(width: 8),
                         Flexible(child: text),
@@ -2811,7 +2812,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 );
                               },
                               icon: const Icon(
-                                Icons.receipt_long_outlined,
+                                LucideIcons.receiptText,
                                 size: 17,
                               ),
                               label: const Text('Xem khoản cần xóa'),
@@ -2823,8 +2824,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     : 'Đọc câu trả lời',
                             icon: Icon(
                               reading == index
-                                  ? Icons.stop_circle_outlined
-                                  : Icons.volume_up_outlined,
+                                  ? LucideIcons.circleStop
+                                  : LucideIcons.volume2,
                               size: 19,
                               color: chatMuted,
                             ),
@@ -2834,7 +2835,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           IconButton(
                             tooltip: 'Sao chép',
                             icon: Icon(
-                              Icons.copy_rounded,
+                              LucideIcons.copy,
                               size: 17,
                               color: chatMuted,
                             ),
@@ -2854,7 +2855,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           if (!b.demo && !hide)
                             TextButton.icon(
                               onPressed: () => sendProductFeedback(through: index),
-                              icon: const Icon(Icons.feedback_outlined, size: 16),
+                              icon: const Icon(LucideIcons.messageSquareText, size: 16),
                               label: Text(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв')),
                             ),
                         ],
@@ -3077,8 +3078,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       return ListTile(
                         leading: Icon(
                           id == conversationId
-                              ? Icons.chat_bubble
-                              : Icons.chat_bubble_outline,
+                              ? LucideIcons.messageCircle
+                              : LucideIcons.messageCircle,
                           color: chatInk,
                           size: 20,
                         ),
@@ -3095,7 +3096,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         ),
                         trailing: IconButton(
                           tooltip: 'Xóa cuộc trò chuyện',
-                          icon: const Icon(Icons.delete_outline),
+                          icon: const Icon(LucideIcons.trash2),
                           onPressed:
                               () => Navigator.pop(context, (
                                 id: id,
@@ -3238,24 +3239,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
     Widget reply(String key, String label) {
       final (tone, icon) = switch (key) {
-        _ when reference > 0 && key == '$reference đồng' => (planning, Icons.calculate_outlined),
-        'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, Icons.notifications_active_outlined),
-        'Đã trả' => (success, Icons.check_circle_outline_rounded),
-        'Chưa trả' => (pending, Icons.schedule_rounded),
-        'Trả một phần' => (design.accent, Icons.pie_chart_outline_rounded),
-        'Không nhớ' => (muted, Icons.help_outline_rounded),
-        'Ưu tiên trả khoản nào trong 7 ngày tới?' => (planning, Icons.date_range_rounded),
-        'Áp dụng kế hoạch này cho các tháng' => (success, Icons.event_repeat_rounded),
-        'Lập ngân sách tháng này' => (planning, Icons.calendar_month_rounded),
-        'Tính lại ngân sách với số liệu mới' => (planning, Icons.calculate_outlined),
-        'Lập ngân sách cho thu nhập thất thường' => (planning, Icons.show_chart_rounded),
-        'Không có thu nhập' || '0 đồng' => (muted, Icons.remove_circle_outline_rounded),
-        '10% thu nhập' || '20% thu nhập' || 'Nên giảm khoản chi nào?' => (success, Icons.savings_outlined),
-        'Cân đối giúp mình' => (planning, Icons.tune_rounded),
-        'Mỗi ngày nên chi bao nhiêu?' => (design.accent, Icons.account_balance_wallet_outlined),
-        'Xem tiếp' => (design.accent, Icons.expand_more_rounded),
-        '' => (muted, Icons.edit_outlined),
-        _ => (design.accent, Icons.bar_chart_rounded),
+        _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
+        'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, LucideIcons.bellRing),
+        'Đã trả' => (success, LucideIcons.circleCheck),
+        'Chưa trả' => (pending, LucideIcons.clock),
+        'Trả một phần' => (design.accent, LucideIcons.chartPie),
+        'Không nhớ' => (muted, LucideIcons.circleHelp),
+        'Ưu tiên trả khoản nào trong 7 ngày tới?' => (planning, LucideIcons.calendarRange),
+        'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
+        'Lập ngân sách tháng này' => (planning, LucideIcons.calendarDays),
+        'Tính lại ngân sách với số liệu mới' => (planning, LucideIcons.calculator),
+        'Lập ngân sách cho thu nhập thất thường' => (planning, LucideIcons.trendingUp),
+        'Không có thu nhập' || '0 đồng' => (muted, LucideIcons.circleMinus),
+        '10% thu nhập' || '20% thu nhập' || 'Nên giảm khoản chi nào?' => (success, LucideIcons.piggyBank),
+        'Cân đối giúp mình' => (planning, LucideIcons.slidersHorizontal),
+        'Mỗi ngày nên chi bao nhiêu?' => (design.accent, LucideIcons.wallet),
+        'Xem tiếp' => (design.accent, LucideIcons.chevronDown),
+        '' => (muted, LucideIcons.pencil),
+        _ => (design.accent, LucideIcons.chartColumn),
       };
       return OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
@@ -3391,7 +3392,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 );
                             },
                             icon: const Icon(
-                              Icons.arrow_downward_rounded,
+                              LucideIcons.arrowDown,
                               size: 20,
                             ),
                           ),
@@ -3425,7 +3426,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   tooltip: tr('Quay lại', 'Back', '返回', 'Назад'),
                   onPressed: () => go(beforeChat),
                   icon: Icon(
-                    Icons.arrow_back_ios_new_rounded,
+                    LucideIcons.chevronLeft,
                     size: 20,
                     color: chatInk,
                   ),
@@ -3461,14 +3462,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               update(stopVoice);
                               history();
                             },
-                    icon: const Icon(Icons.history_rounded, size: 22),
+                    icon: const Icon(LucideIcons.history, size: 22),
                     color: chatInk,
                   ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: tr('Cuộc trò chuyện mới', 'New chat', '新对话', 'Новый чат'),
                     onPressed: newChat,
-                    icon: const Icon(Icons.edit_note_rounded, size: 26),
+                    icon: const Icon(LucideIcons.notebookPen, size: 26),
                     color: chatInk,
                   ),
                 IconButton(
@@ -3477,7 +3478,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     update(stopVoice);
                     settings();
                   },
-                  icon: Icon(Icons.more_horiz_rounded, color: chatInk),
+                  icon: Icon(LucideIcons.ellipsis, color: chatInk),
                 ),
               ],
             ),
@@ -3527,7 +3528,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 itemBuilder: (_, i) => Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: InputChip(
-                    avatar: Icon(aiBusy ? Icons.history_rounded : Icons.arrow_upward_rounded, size: 16),
+                    avatar: Icon(aiBusy ? LucideIcons.history : LucideIcons.arrowUp, size: 16),
                     label: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
                       child: Text(queuedMessages[i], maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -3651,7 +3652,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       radius: 18,
                       backgroundColor: dark ? const Color(0xff332c58) : const Color(0xfff1ecff),
                       child: Icon(
-                        dictating ? Icons.close_rounded : Icons.add_rounded,
+                        dictating ? LucideIcons.x : LucideIcons.plus,
                         color: dark ? Colors.white : const Color(0xff6140bd),
                       ),
                     ),
@@ -3756,7 +3757,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             disabledBackgroundColor: chatLine,
                             disabledForegroundColor: chatMuted,
                           ),
-                          icon: const Icon(Icons.arrow_upward_rounded),
+                          icon: const Icon(LucideIcons.arrowUp),
                         );
                       },
                     ),
@@ -3806,7 +3807,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final left = e.value.abs() - total(b.items('transactions')
         .where((t) => t['refundOf'] == e.raw['id']).map((t) => numOf(t['amount'])));
     if (left <= 0) return txt('Đã hoàn đủ', 14, muted);
-    return action('Ghi hoàn tiền', Icons.south_west_rounded, () {
+    return action('Ghi hoàn tiền', LucideIcons.arrowDownLeft, () {
       if (aiBusy || busy || entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
         ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Hoàn tất tin nhắn hiện tại trước nhé.')));
         return;
@@ -3830,7 +3831,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       composerFocus.unfocus();
       sheet('${e.name} · ${signed(e.value)}', [
         if (row['type'] == 'expense' && !b.demo) refundAction(e),
-        action('Sửa bằng AI', Icons.auto_awesome_rounded, () {
+        action('Sửa bằng AI', LucideIcons.sparkles, () {
           if (!current()) return;
           if (entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
             ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Hoàn tất ảnh hoặc tệp đang chọn trước khi sửa.')));
@@ -3840,7 +3841,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }, 'Ví dụ: “Đổi thành 65k”'),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.delete_outline_rounded, color: red),
+          leading: Icon(LucideIcons.trash2, color: red),
           title: Text('Xóa giao dịch', style: TextStyle(color: red)),
           onTap: () {
             close();
@@ -3865,7 +3866,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(children: [
-          Icon(Icons.check_circle_rounded, size: 19, color: incomeColor),
+          Icon(LucideIcons.circleCheck, size: 19, color: incomeColor),
           const SizedBox(width: 8),
           Expanded(child: Text(
             [item.label, if (item.title.isNotEmpty) item.title, item.date]
@@ -3908,7 +3909,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: dark ? Colors.white12 : const Color(0xffefeaff),
-                  child: Icon(rollover ? Icons.credit_card_rounded : Icons.account_balance_outlined,
+                  child: Icon(rollover ? LucideIcons.creditCard : LucideIcons.landmark,
                       size: 20, color: dark ? Colors.white : accent),
                 ),
                 const SizedBox(width: 10),

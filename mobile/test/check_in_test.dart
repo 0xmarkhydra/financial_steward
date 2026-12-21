@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:app/book.dart';
@@ -35,6 +36,8 @@ void main() {
     expect(b.checkIn(now), contains('Nhóm A đến hạn ngày mai · ${money(500000)}'));
     expect(b.checkIn(DateTime.utc(2027,1,1,20)), contains('FE Credit đến hạn ngày mai'));
     expect(b.debtWindow(DateTime.utc(2027,1,3)).single.name, 'FE Credit');
+    bill['title'] = 'FE Credit (ngày và mức trả tạm tính)';
+    expect(b.checkIn(DateTime.utc(2027,1,3,9)), contains('dự kiến trả ngày 02/01/2027'));
     bill['status'] = 'completed';
     expect(b.debtWindow(DateTime.utc(2027,1,3)), isEmpty);
   });
@@ -153,7 +156,7 @@ void main() {
     await t.pumpAndSettle();
     expect(sent.single['checkIn'], selected);
     expect(sent.single['messages'].last['content'], 'Chưa trả');
-    expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
+    expect(find.byIcon(LucideIcons.circle), findsNothing);
     h.update(() => h.hide = true);
     await t.pumpAndSettle();
     expect(find.text('Bank 2'), findsNothing);

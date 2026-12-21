@@ -1582,6 +1582,11 @@ func TestMonthlyPlanTrial(t *testing.T) {
 	if r.report == nil || *r.report.Amount != 7e6 || r.report.Rows[len(r.report.Rows)-1].Amount != 2e6 || d.CashOpening != nil {
 		t.Fatal(r.Message)
 	}
+	for _, want := range []string{"Đã chi linh hoạt: 2.000.000", "Còn theo kế hoạch: 5.000.000", "Có thể chi từ tiền hiện có: 4.000.000"} {
+		if !strings.Contains(r.Message, want) {
+			t.Fatal(r.Message)
+		}
+	}
 	for _, text := range []string{"9 triệu?", "cà phê 20k", "9 USD", "đặt ngân sách ăn uống 2 triệu"} {
 		h[len(h)-1].Content = text
 		if planAnswers(h) != nil {

@@ -320,8 +320,12 @@ func dailyAnswers(messages []aiMessage) (income, living, cash *float64) {
 	return
 }
 
+func (room cashRoom) flexibleCash() float64 {
+	return max(0, *room.Left-room.StatementExtra-room.GoalPlan)
+}
+
 func (room cashRoom) cashOnlyDaily(days int) float64 {
-	return math.Floor(max(0, *room.Left-room.StatementExtra-room.GoalPlan) / float64(days))
+	return math.Floor(room.flexibleCash() / float64(days))
 }
 
 func dailyReply(d finance.Data, now time.Time) aiProposal {
@@ -1940,7 +1944,21 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 			c.Rows = append(c.Rows, row)
 		}
 	}
-	c.Detail = "Đây là kế hoạch cả tháng, chưa trừ chi linh hoạt đã phát sinh. Chỉ tính thử, chưa đổi sổ."
+	c.Detail = "Chỉ tính thử, chưa đổi sổ."
+	used := r["flexiblePurchasesKeptThisMonth"].(float64)
+	excess := max(0, room.EssentialUsed-p.Essentials)
+	remaining := limit - used - excess
+	if used > 0 {
+		c.Rows = append(c.Rows, cardRow{"Đã chi linh hoạt", used, "Sau hoàn tiền, gồm chi chưa phân loại"})
+	}
+	if excess > 0 {
+		c.Rows = append(c.Rows, cardRow{"Sinh hoạt vượt dự tính", excess, "Trừ vào phần linh hoạt"})
+	}
+	if remaining < 0 {
+		c.Rows = append(c.Rows, cardRow{"Vượt trần linh hoạt", -remaining, "Tạm dừng khoản chưa cần thiết"})
+	} else if remaining < limit {
+		c.Rows = append(c.Rows, cardRow{"Còn theo kế hoạch", remaining, "Từ hôm nay đến cuối tháng"})
+	}
 	if net < 0 {
 		c.Rows = append(c.Rows, cardRow{planDeficit, -net, ""})
 		c.Status = planDeficit
@@ -1979,6 +1997,12 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	case room.Cash == nil:
 		c.Detail += " " + planCash
 	default:
+		if room.EarlyDue > 0 {
+			c.Rows = append(c.Rows, earlyPaymentRow(room.EarlyDue, room.EarlyEstimated))
+		}
+		if available := room.flexibleCash(); available < remaining || p.MonthlyIncome == 0 {
+			c.Rows = append(c.Rows, cardRow{"Có thể chi từ tiền hiện có", available, "Đã giữ các khoản cần trả, sinh hoạt, dự phòng và tiết kiệm"})
+		}
 		daily := r["dailyLimitAfterDatedGoals"].(*float64)
 		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 			daily = full

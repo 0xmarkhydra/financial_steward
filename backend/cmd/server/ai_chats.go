@@ -177,7 +177,7 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 		answer += "\n\nĐề xuất lời nhắc: " + proposal.Title + " · " + proposal.DueAt
 	}
 	reply := map[string]any{"role": "assistant", "content": answer}
-	if len(proposal.Suggestions) > 0 {
+	if proposal.Title == "" && len(proposal.Suggestions) > 0 {
 		reply["suggestions"] = proposal.Suggestions
 	}
 	if proposal.report != nil {

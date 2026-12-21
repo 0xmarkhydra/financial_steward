@@ -195,6 +195,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         busy || aiBusy || deviceLocked || obscured || hide || viewingHistory ||
         tab != 2 || dictating || message.text.isNotEmpty || entryScope != null ||
         entryDay != null || chatFiles.isNotEmpty || pendingPhotos.isNotEmpty ||
+        pendingExpenses != null || queuedMessages.isNotEmpty || loadingFile ||
+        reportCards[chat.length - 1]?['type'] == 'photo_draft' ||
         composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
       final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
       if (blocked() || prefs.getString('$key.slot') == slot ||
@@ -5069,9 +5071,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 b.isReminderSession(generation, owner) &&
                 epoch == aiEpoch) {
               celebrate();
-              update(() => chat.add(monthly
+              update(() {
+                linkReport({'suggestions': proposal['suggestions']});
+                chat.add(monthly
                   ? 'Đã lưu lịch nhắc ngày ${wall.day} hằng tháng lúc $time: $title.'
-                  : 'Đã lưu lời nhắc.'));
+                  : 'Đã lưu lời nhắc.');
+              });
               unawaited(refreshNotifications());
             } else if (saveFailed &&
                 mounted &&

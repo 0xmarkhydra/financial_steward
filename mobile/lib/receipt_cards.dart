@@ -352,6 +352,7 @@ extension ReceiptConversation on Home {
   }
 
   Widget withSpendWarnings(int index, Widget receipt) {
+    if (hide) return receipt;
     if (importSummaries[index] case final String summary) {
       receipt = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -365,29 +366,29 @@ extension ReceiptConversation on Home {
       );
     }
     final warnings = spendWarnings[index];
-    if (warnings == null || warnings.isEmpty || hide) return receipt;
+    if (warnings == null || warnings.isEmpty) return receipt;
+    Widget notice(J item) {
+      final label = item['label'] as String;
+      final urgent = label.toLowerCase().contains('vượt') || label.contains('Đã dùng hết');
+      final tone = urgent ? red : dark ? const Color(0xffffc474) : const Color(0xff954000);
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: tone.withAlpha(dark ? 24 : 15), borderRadius: BorderRadius.circular(12)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(urgent ? LucideIcons.triangleAlert : LucideIcons.bellRing, size: 18, color: tone),
+          const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            txt("$label ${cash(numOf(item['amount']))}", 14, tone, FontWeight.w700),
+            if (item['detail'] case final String detail when detail.trim().isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 3), child: txt(detail, 13, ink)),
+          ])),
+        ]),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        receipt,
-        for (final item in warnings)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12, left: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(LucideIcons.bellRing, size: 18, color: design.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    "${item['label']} ${cash(numOf(item['amount']))}",
-                    style: TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+      children: [receipt, ...warnings.map(notice)],
     );
   }
 

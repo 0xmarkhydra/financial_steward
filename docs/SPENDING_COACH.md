@@ -247,3 +247,7 @@ Khi hụt ngân sách tháng, Cú tính thử giảm phần góp mục tiêu t�
 - Chat: “Tháng này tôi mất bao nhiêu tiền vì dùng thẻ?” và “Còn tháng trước thì sao?” hiển thị tổng theo kỳ, xếp thẻ có chi phí cao trước. Kỳ không có khoản đã trả không chứng minh thẻ miễn phí.
 - MCP: `list_financial_records` với `{"kind":"card_costs","fromDate":"2026-01-01","toDate":"2026-01-31"}` hoặc `kind=loan_costs`. Có thể thêm `query` theo tên hoặc bên cho vay. Tính cả sản phẩm tất toán, theo ngày thanh toán thực tế, gồm hai đầu mốc, đến tối đa hôm nay theo giờ Việt Nam.
 - `financingCostPaid = interestPaid + feesPaid`; `rolloverFeesPaid` là phần đã nằm trong phí. Không cộng lại gốc, phí dự kiến hoặc số tiền mua hàng. Nếu một tên khớp nhiều khoản, hỏi rõ trước khi trả lời cho một sản phẩm cụ thể.
+
+**Nhắc đúng lúc:** Khi Cú vừa nhắc mà người dùng chuyển sang hỏi dư nợ, khoản cho vay hoặc phí thẻ theo tháng, tra sổ theo câu hỏi mới. Không lấy kỳ của thẻ cũ cho câu trả lời ngắn sau lời nhắc. Không chen thông báo vào lượt phân loại ảnh, khoản chi đang thiếu số tiền hoặc hàng đợi tin nhắn. Kiểm tra bằng `--reads debtOverviewReads financingSwitchReads borrowerNameReads` và `mobile/test/check_in_test.dart`.
+
+**Biên nhận gần hết hạn mức:** Khi chạm 80%, lấy mức còn lại thấp nhất giữa nhóm con và các trần chung. Ví dụ, hạn mức ăn sáng và tổng ăn uống cùng là 100.000đ, đã ăn trưa 15.000đ rồi ăn sáng 80.000đ, còn tối đa 5.000đ cho ăn sáng. Chia đều phần còn lại đến hết tháng kể cả hôm nay, làm tròn xuống. Không dùng con số này làm số dư ví.

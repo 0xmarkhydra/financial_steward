@@ -928,6 +928,38 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			}
 		}
 	})
+	t.Run("compact child alerts respect sibling spending", func(t *testing.T) {
+		_, token := seed("shared-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		for i, category := range []string{"Ăn uống > Ăn sáng", "Ăn uống > Ăn tối", "Ăn uống"} {
+			if _, err := call(token, "set_budget", map[string]any{"requestKey": fmt.Sprintf("cap-shared-%d", i), "category": category, "amount": 100000}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		post := func(key, category string, amount int) []cardRow {
+			t.Helper()
+			out, err := call(token, "record_transaction", map[string]any{"requestKey": key, "type": "expense", "category": category, "amount": amount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(out["spendingAlerts"])
+			var alerts []cardRow
+			if json.Unmarshal(raw, &alerts) != nil {
+				t.Fatal(string(raw))
+			}
+			return alerts
+		}
+		post("spent-lunch", "Ăn uống > Ăn trưa", 15000)
+		now := time.Now().In(spendZone)
+		days := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - now.Day() + 1
+		alerts := post("spent-breakfast", "Ăn uống > Ăn sáng", 80000)
+		if len(alerts) != 2 || alerts[0].Amount != 5000 || !strings.Contains(alerts[0].Label, "hạn mức chung") || !strings.Contains(alerts[0].Detail, vnd(float64(5000/days))+"/ngày") {
+			t.Fatal(alerts)
+		}
+		alerts = post("spent-dinner", "Ăn uống > Ăn tối", 80000)
+		if len(alerts) != 2 || alerts[0].Amount != 0 || !strings.Contains(alerts[0].Label, "hạn mức chung") || alerts[1].Amount != 75000 || !strings.Contains(alerts[1].Label, "Vượt") {
+			t.Fatal(alerts)
+		}
+	})
 	t.Run("spend queries and limits", func(t *testing.T) {
 		owner, token := seed("spending@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		testSpendDatabase(t, a, owner, token, read, call)

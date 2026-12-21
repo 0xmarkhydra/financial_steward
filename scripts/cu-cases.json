@@ -23,7 +23,7 @@
     {"q":"Còn tháng trước thì sao?","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
   ],
   "financingSwitchReads": [
-    {"fresh":true,"seed":{"debts":[{"id":"loan","name":"Vay xe","kind":"bank","original":2000000,"balance":0,"dueDay":25,"createdAt":"{month-2}-01"},{"id":"card","name":"Thẻ cam","kind":"card","original":1000000,"balance":0,"dueDay":21,"createdAt":"{month-2}-01"}],"payments":[{"id":"pay","debtId":"loan","date":"{month-1}-07","principal":2000000,"interest":70000,"fee":15000},{"id":"bill","debtId":"card","date":"{month-1}-18","principal":1000000,"interest":20000,"fee":5000}]},"q":"Chi phí thẻ tháng trước","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":25000,"rows":{"Thẻ cam":25000}},"reopen":true},
+    {"fresh":true,"seed":{"debts":[{"id":"loan","name":"Vay xe","kind":"bank","original":2000000,"balance":0,"dueDay":25,"createdAt":"{month-2}-01"},{"id":"card","name":"Thẻ cam","kind":"card","original":1000000,"balance":0,"dueDay":21,"createdAt":"{month-2}-01"}],"payments":[{"id":"pay","debtId":"loan","date":"{month-1}-07","principal":2000000,"interest":70000,"fee":15000},{"id":"bill","debtId":"card","date":"{month-1}-18","principal":1000000,"interest":20000,"fee":5000}]},"checkIn":"Theo lịch, Tiền điện · 100.000 ₫. Bạn đã thanh toán khoản này chưa?","q":"Chi phí thẻ tháng trước","costKind":"card_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":25000,"rows":{"Thẻ cam":25000}},"reopen":true},
     {"q":"Còn khoản vay thì sao?","costKind":"loan_costs","costFrom":"{month-1}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":85000,"rows":{"Vay xe":85000}},"reopen":true},
     {"q":"Còn tháng này?","costKind":"loan_costs","costFrom":"{month+0}-01","tools":["list_financial_records"],"noWrite":true,"report":{"type":"spendable","amount":0,"detail":["Chưa thấy"]},"reopen":true}
   ],
@@ -195,7 +195,7 @@
       {"id":"a","name":"Lan","kind":"personal","origin":"opening_spent","createdAt":"{today}","original":5000000,"balance":5000000,"repaymentType":"flexible","interestFree":true},
       {"id":"b","name":"Minh","kind":"personal","origin":"opening_spent","createdAt":"{today}","original":2000000,"balance":2000000,"repaymentType":"flexible","apr":12.5},
       {"id":"c","name":"Hà","kind":"personal","origin":"opening_spent","createdAt":"{today}","original":1000000,"balance":1000000,"repaymentType":"flexible"}
-    ]},"q":"Mình còn nợ ai?","tools":["list_financial_records"],"report":{"type":"net_worth","amount":8000000,"rows":{"Minh":2000000,"Lan":5000000,"Hà":1000000}},"match":["Không tính lãi · 0%/năm","1 khoản chưa rõ"],"noWrite":true,"reopen":true},
+    ]}, "checkIn":"Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?","q":"Mình còn nợ ai?","tools":["list_financial_records"],"report":{"type":"net_worth","amount":8000000,"rows":{"Minh":2000000,"Lan":5000000,"Hà":1000000}},"match":["Không tính lãi · 0%/năm","1 khoản chưa rõ"],"noWrite":true,"reopen":true},
     {"q":"Khoản nào lãi cao nhất?","tools":["list_financial_records"],"match":["cao nhất là Minh","12,5%/năm","1 khoản chưa rõ"],"noWrite":true}
   ],
   "borrowerNameReads": [

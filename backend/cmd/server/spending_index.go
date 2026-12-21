@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -361,16 +362,39 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 	}
 	start, end := spendRange(now, "month")
 	old, next := budgetSpend(before, start, end), budgetSpend(after, start, end)
+	// Compact writes only contain new rows. Resolve affected caps (including
+	// parents) against the index before displaying any child's remaining room.
+	affected := map[string]int64{}
+	for _, b := range budgets {
+		if k := budgetKey(b.Category); next[k] > old[k] {
+			addBudgetSpend(affected, spendPath(b.Category), 1)
+		}
+	}
+	if len(affected) == 0 {
+		return warnings, nil
+	}
+	monthly := map[string]int64{}
 	for _, b := range budgets {
 		key := budgetKey(b.Category)
-		delta := next[key] - old[key]
-		if delta <= 0 || b.Limit <= 0 {
+		if affected[key] == 0 && next[key] <= old[key] {
 			continue
 		}
 		used, _, _, err := spendTotal(ctx, tx, owner, key, start, end)
 		if err != nil {
 			return nil, err
 		}
+		monthly[key] = used
+	}
+	caps := budgetDailyLimits(budgets, monthly, 1)
+	local := now.In(spendZone)
+	days := time.Date(local.Year(), local.Month()+1, 0, 0, 0, 0, 0, spendZone).Day() - local.Day() + 1
+	for _, b := range budgets {
+		key := budgetKey(b.Category)
+		delta := next[key] - old[key]
+		if delta <= 0 || b.Limit <= 0 {
+			continue
+		}
+		used := monthly[key]
 		// A matching rule only covers overspending, not the 80% or full-cap milestones.
 		if float64(used) > b.Limit && slices.ContainsFunc(rules, func(r spendRule) bool {
 			return r.period == "month" && budgetKey(r.key) == key && float64(r.limit) == b.Limit
@@ -378,6 +402,13 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 			continue
 		}
 		if notice, ok := budgetCrossing(b, float64(used-delta), float64(used)); ok {
+			if float64(used) < b.Limit {
+				if caps[key] < notice.Amount {
+					notice.Label = b.Category + " · Theo hạn mức chung còn tối đa"
+					notice.Amount = caps[key]
+				}
+				notice.Detail += fmt.Sprintf(" · %s/ngày trong %d ngày, kể cả hôm nay", vnd(math.Floor(notice.Amount/float64(days))), days)
+			}
 			warnings = append(warnings, notice)
 		}
 	}

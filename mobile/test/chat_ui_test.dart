@@ -1460,6 +1460,44 @@ void main() {
     expect(h.message.text,'Khôi phục danh mục chi Quà');
     expect(h.chat,isEmpty);
   });
+  testWidgets('Biên nhận phân biệt sắp hết và vượt hạn mức, ẩn cả chi tiết khi khóa số tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 780);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    const detail = 'Ngân sách tháng 100.000 ₫ · Chia đều từ hôm nay: 1.500 ₫/ngày';
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'test-user';
+      book.data['transactions'] = [
+        {'id':'a','category':'Ăn uống','date':'2026-12-16','amount':85000,'type':'expense'},
+      ];
+      home.linkTransactions({
+        'transactionIds':['a'], 'importSummary':'Đã nhập 85.000 ₫',
+        'spendingAlerts':[
+          {'label':'Ăn uống · Ngân sách tháng còn', 'amount':15000, 'detail':detail},
+          {'label':'Ăn sáng · Vượt ngân sách tháng', 'amount':5000},
+        ],
+      });
+      home.chat.add('Đã ghi sổ.');
+    });
+    await t.pumpAndSettle();
+    expect(find.text(detail), findsOneWidget);
+    expect(t.widget<Icon>(find.byIcon(LucideIcons.triangleAlert)).color, home.red);
+    expect(t.takeException(), isNull);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Ngân sách tháng'), findsNothing);
+    expect(find.textContaining('Vượt ngân sách'), findsNothing);
+    expect(find.textContaining('Đã nhập'), findsNothing);
+  });
   testWidgets('Thẻ ngân sách không lộ chi ròng và hạn mức khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
@@ -1992,7 +2030,7 @@ void main() {
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
       if (request.url.path.endsWith('/ai/chat')) {
         expect(jsonDecode(request.body)['monthlyReminders'], true);
-        return http.Response(jsonEncode({'proposal': {if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        return http.Response(jsonEncode({'proposal': {'suggestions':['So sánh tiền điện tháng trước'], if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       final payload = jsonDecode(request.body) as Map<String, dynamic>;
       writes.add(payload);
@@ -2013,6 +2051,7 @@ void main() {
     expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
     await t.tap(find.text('Xác nhận lưu'));
     await t.pumpAndSettle();
+    expect(find.text('So sánh tiền điện tháng trước'), findsOneWidget);
     expect(writes.single['monthly'], monthly ? true : null);
     expect(writes.single['title'], 'Trả tiền điện');
     expect(writes.single['dueAt'], '2099-01-02T09:30:00+07:00');

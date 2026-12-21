@@ -384,7 +384,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 
 	// Local reports and tool results have no model-authored completion.
 	enrich := func(reply *aiProposal) {
-		if !recommend || reply.Title != "" || len(reply.Suggestions) >= 2 || reply.Message == "" || secretChat.MatchString(last) || secretChat.MatchString(reply.Message) {
+		if !recommend || secretChat.MatchString(reply.Title) || len(reply.Suggestions) >= 2 || reply.Message == "" || secretChat.MatchString(last) || secretChat.MatchString(reply.Message) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -405,7 +405,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			text = string(current[:300]) + "…" + string(current[len(current)-300:])
 		}
 		answer := []rune(reply.Message)
-		if reply.Action != nil {
+		if reply.Title != "" {
+			answer = []rune("Gợi ý phân tích tài chính liên quan đến lời nhắc này, không tạo lại hay xác nhận đã lưu: " + reply.Title)
+		} else if reply.Action != nil {
 			answer = []rune("Gợi ý bước phân tích tiếp theo sau khi ghi sổ thành công. Không yêu cầu ghi lại." + reply.budgetContext)
 		}
 		if len(answer) > 1800 {
@@ -771,8 +773,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		opening := cash - finance.CashMovement(d, date, date).Net
 		if opening < 0 {
-			completed = true
-			response(w, 200, chatResult(aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}))
+			finish(aiProposal{Message: "Chưa lưu số dư. Tiền vào ròng hôm nay cao hơn số dư bạn vừa báo. Bạn kiểm tra lại các khoản thu chi hôm nay nhé."}, false)
 			return
 		}
 		key, err := id()
@@ -853,13 +854,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthlyGoals := initialGoal != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
-	debtList := extended && input.Photo == nil && input.CheckIn == "" && debtListQuestion.MatchString(question)
+	debtList := extended && input.Photo == nil && debtListQuestion.MatchString(question)
 	costKind, costPeriod := "", ""
-	if extended && input.Photo == nil && input.CheckIn == "" {
-		costKind, costPeriod = financingQuery(question, latest.Report, sentAt)
-	}
 	var receivable []string
-	if extended && input.Photo == nil && input.CheckIn == "" {
+	if extended && input.Photo == nil {
+		prior := latest.Report
+		if input.CheckIn != "" {
+			prior = nil
+		}
+		costKind, costPeriod = financingQuery(question, prior, sentAt)
 		receivable = loanQuestion.FindStringSubmatch(question)
 		if n := len(input.Messages); receivable == nil && n >= 3 && input.Messages[n-2].Content == askBorrowerName && !strings.ContainsAny(last, "?？") {
 			if prev := loanQuestion.FindStringSubmatch(normalizedQuestion(input.Messages[n-3].Content)); prev != nil && prev[1] != "" && searchText(prev[1]) == searchText(question) {

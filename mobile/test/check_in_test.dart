@@ -196,6 +196,18 @@ void main() {
     await h.offerCheckIn(at: noon);
     expect(requests, 0);
     h.message.clear();
+    h.chat.add('Khoản này chi cho việc gì?');
+    h.reportCards[h.chat.length - 1] = {'type':'photo_draft','amount':85000};
+    await h.offerCheckIn(at: noon);
+    h.reportCards.clear();
+    h.pendingExpenses = (known: [], missing: {'category':'Ăn uống'}, inferred:false);
+    await h.offerCheckIn(at: noon);
+    h.pendingExpenses = null;
+    h.queuedMessages.add('Ăn tối');
+    await h.offerCheckIn(at: noon);
+    expect(requests, 0);
+    expect(h.chat.last, 'Khoản này chi cho việc gì?');
+    h.queuedMessages.clear();
     await Future.wait([h.offerCheckIn(at: noon), h.offerCheckIn(at: noon)]);
     await t.pumpAndSettle();
     expect(find.text('Xem mục tiêu'), findsOneWidget);

@@ -143,7 +143,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
   Completer<bool>? decision;
   ({List<J> known, J missing, bool inferred})? pendingExpenses;
-  final suggestions = <int, List<String>>{};
+  final suggestions = <int, Map<String, String>>{};
   final reportCards = <int, J>{};
   final receiptCards = <int, J>{};
   final spendWarnings = <int, List<J>>{};
@@ -3241,32 +3241,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         streaming != null || decision != null || showPendingPhotos ||
         dictating || loadingFile || chatFiles.isNotEmpty || (entryScope != null && !suggestions.containsKey(index)) ||
         chat[index].startsWith('Bạn · ')) return child;
-    final question = (reportCards[index]?['detail'] ?? chat[index]).toString().trimRight();
     final report = reportCards[index];
     if (report?['syncing'] != null) return child;
-    final payment = question.endsWith('Bạn đã thanh toán khoản này chưa?') ||
-        question.endsWith('Bạn đã trả khoản này chưa?');
     final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
     final month = report?['title'] == 'Ngân sách linh hoạt cả tháng';
     final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
         ? numOf(report?['amount']) : 0;
-    final recommended = suggestions[index] ?? const <String>[];
+    final recommended = suggestions[index] ?? const <String, String>{};
     final choices = {
       if (reference > 0)
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
-      if (payment && recommended.isEmpty) ...{
-        'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
-        'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
-        'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
-        'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
-      },
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
-    final drafts = recommended.where((text) => !choices.entries.any((choice) =>
+    final drafts = recommended.keys.where((text) => !choices.entries.any((choice) =>
         choice.key.toLowerCase() == text.toLowerCase() || choice.value.toLowerCase() == text.toLowerCase()));
     if (choices.length == 1 && drafts.isEmpty) return child;
     final success = dark ? const Color(0xff74e4bd) : const Color(0xff006447);
@@ -3274,12 +3265,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final planning = dark ? const Color(0xffc9afff) : const Color(0xff6435b2);
     Widget reply(String key, String label, {bool generated = false}) {
       final (tone, icon) = switch (key) {
-        _ when generated => (planning, LucideIcons.sparkles),
+        _ when generated => switch (recommended[key]) {
+          'positive' => (success, LucideIcons.circleCheck),
+          'caution' => (pending, LucideIcons.triangleAlert),
+          'plan' => (planning, LucideIcons.calculator),
+          'detail' => (design.accent, LucideIcons.chartColumn),
+          _ => (planning, LucideIcons.sparkles),
+        },
         _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
-        'Đã trả' => (success, LucideIcons.circleCheck),
-        'Chưa trả' => (pending, LucideIcons.clock),
-        'Trả một phần' => (design.accent, LucideIcons.chartPie),
-        'Không nhớ' => (muted, LucideIcons.circleHelp),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
         'Xem tiếp' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
@@ -3811,14 +3804,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
-  void linkReport(J result) {
-    final options = result['suggestions'] ?? result['proposal']?['suggestions'];
+  void linkSuggestions(Map proposal) {
+    final options = proposal['suggestions'];
+    final tones = proposal['suggestionTones'];
     if (options is List) {
       final items = options.whereType<String>().map((s) => s.trim())
           .where((s) => s.isNotEmpty && s.runes.length <= 48 && !s.contains('\n'))
           .toSet().take(3).toList();
-      if (items.isNotEmpty) suggestions[chat.length] = items;
+      if (items.isNotEmpty) {
+        suggestions[chat.length] = {
+          for (final text in items) text: tones is Map && tones[text] is String ? tones[text] as String : '',
+        };
+      }
     }
+  }
+
+  void linkReport(J result) {
+    linkSuggestions(result['suggestions'] == null && result['proposal'] is Map ? result['proposal'] : result);
     if (result['report'] case final J report) {
       if (report['version'] == 1 && report['currency'] == 'VND' &&
           const {'deadlines', 'spending_limit', 'spending', 'spendable', 'purchase', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
@@ -4107,7 +4109,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String? targetName,
     String raw, {
     required bool fromFile,
-    Object? nextSuggestions,
+    Map? nextSuggestions,
     bool uploaded = false,
     List<J>? previousExpenses,
   }) async {
@@ -4492,7 +4494,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (current())
         update(() {
           linkTransactions(result);
-          if (nextSuggestions != null) linkReport({'suggestions': nextSuggestions});
+          if (nextSuggestions != null) linkSuggestions(nextSuggestions);
           if (result["debtReceipt"] == null && !transactionCards.containsKey(chat.length)) {
             financeCards[chat.length] = item;
           }
@@ -5032,7 +5034,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               scope?.name,
               purpose,
               fromFile: file != null,
-              nextSuggestions: proposal['suggestions'],
+              nextSuggestions: proposal,
               uploaded: resolved == 'photo' && upload != null,
               previousExpenses: previousExpenses,
             );
@@ -5155,7 +5157,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 epoch == aiEpoch) {
               celebrate();
               update(() {
-                linkReport({'suggestions': proposal['suggestions']});
+                linkSuggestions(proposal);
                 chat.add(monthly
                   ? 'Đã lưu lịch nhắc ngày ${wall.day} hằng tháng lúc $time: $title.'
                   : 'Đã lưu lời nhắc.');

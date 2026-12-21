@@ -179,6 +179,9 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 	reply := map[string]any{"role": "assistant", "content": answer}
 	if proposal.Title == "" && len(proposal.Suggestions) > 0 {
 		reply["suggestions"] = proposal.Suggestions
+		if len(proposal.SuggestionTones) > 0 {
+			reply["suggestionTones"] = proposal.SuggestionTones
+		}
 	}
 	if proposal.report != nil {
 		reply["report"] = proposal.report
@@ -330,6 +333,7 @@ func finishChatAction(ctx context.Context, tx *sql.Tx, owner string, act aiActio
 		SELECT jsonb_agg(CASE WHEN m->>'pendingKey'=$2 THEN
 			jsonb_strip_nulls(jsonb_build_object('role','assistant','content',COALESCE((SELECT result->>'debtReceipt' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),$3::text),
                 'suggestions',m->'suggestions',
+                'suggestionTones',m->'suggestionTones',
                 'deletionKey',CASE WHEN $4 THEN $2::text END,
                 'importSummary',(SELECT result->'importSummary' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),
                 'spendingAlerts',(SELECT result->'spendingAlerts' FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2),

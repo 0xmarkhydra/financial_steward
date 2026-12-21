@@ -366,7 +366,10 @@ async function run(id, owner, provider, login) {
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
-    const {message,action,suggestions} = r.proposal;
+    const {message,action,suggestions,suggestionTones} = r.proposal;
+    for (const [label,tone] of Object.entries(suggestionTones ?? {})) {
+      assert(suggestions?.includes(label) && ['positive','caution','plan','detail'].includes(tone),'Invalid suggestion tone');
+    }
     const tool = action?.name ?? null;
     const args = action?.arguments;
     const {ms,firstTextMs,toolMs,deltas} = r;
@@ -560,6 +563,7 @@ async function run(id, owner, provider, login) {
           assert(!saved.pendingKey && saved.transactionIds?.length===t.rows.length,'missing confirmed receipt');
           assert.deepEqual(saved.transactionIds,result.transactionIds,'wrong transaction linked to suggestions');
           assert.deepEqual(saved.suggestions,suggestions,'suggestions changed after saving');
+          assert.deepEqual(saved.suggestionTones,suggestionTones,'tones changed after saving');
         }
         assert.deepEqual(history.messages.at(-1)?.spendingAlerts,rows,'budget alerts missing from history');
       }
@@ -703,7 +707,7 @@ async function run(id, owner, provider, login) {
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {
-      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(r.report ? {report:r.report} : {})});
+      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(suggestionTones ? {suggestionTones} : {}),...(r.report ? {report:r.report} : {})});
     }
     activeTurn.stage='history';
     if (t.reopen) {

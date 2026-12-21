@@ -517,7 +517,8 @@ class Book {
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
-      final dueDays = debtWindow(vn, days: 9, lookback: 0).map((e) => e.day).toSet();
+      final dueDays = debtWindow(vn, days: 9, lookback: 0).map((e) => e.day).toSet()
+        ..addAll(statementRisks(vn, days: 9).map((e) => e.day));
       for (var i = 0; i < 7 && reminders.length < 50; i++) {
         final early = [0, 1, 3].any((offset) =>
             dueDays.contains(iso(DateTime.utc(vn.year, vn.month, vn.day + i + offset))));
@@ -1763,12 +1764,37 @@ class Book {
     return 'Theo lịch, $name $verb $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
   }
 
+  // Paying the minimum satisfies the deadline, but may still incur interest.
+  // Never add this optional payment to events or mandatory cash requirements.
+  Iterable<({String day, String name, int remaining})> statementRisks(DateTime now, {int days = 3}) sync* {
+    final start = iso(now), end = iso(DateTime.utc(now.year, now.month, now.day + days));
+    final paid = paymentsThrough(start).paid;
+    for (final debt in items('debts')) {
+      for (final statement in list(debt, 'cardStatements')) {
+        final day = statement['dueDate'] as String;
+        if (statement['method'] != 'minimum' || day.compareTo(start) < 0 || day.compareTo(end) > 0) continue;
+        final (:minimum, :remaining) = cardStatementDue(debt, statement, paid);
+        if (minimum == 0 && remaining > 0) {
+          yield (day: day, name: debt['name'] as String, remaining: remaining);
+        }
+      }
+    }
+  }
+
   String? checkIn(DateTime now, {bool skipDebts = false, int? trial}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     if (!skipDebts) {
       final debt = debtFocus(debtWindow(now), date);
       if (debt != null) return debtPrompt(debt, now);
+    }
+    if (now.hour < 12) {
+      final risks = statementRisks(now).toList()..sort((a, b) => a.day.compareTo(b.day));
+      if (risks.isNotEmpty) {
+        final risk = risks.first;
+        final when = risk.day == date ? 'hôm nay' : 'ngày ${risk.day.substring(8)}/${risk.day.substring(5, 7)}';
+        return 'Trong 7 ngày tới, sao kê ${risk.name} đến hạn $when. Bạn đã trả đủ tối thiểu. Phần còn lại ${money(risk.remaining)} có thể phát sinh lãi. Bạn muốn xem có thể trả thêm bao nhiêu không?';
+      }
     }
     if (now.hour < 12 && data['cashOpening'] == null) {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';

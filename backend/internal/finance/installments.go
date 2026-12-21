@@ -180,6 +180,11 @@ func ValidateInstallmentTerms(d Debt) error {
 }
 
 func InstallmentRemaining(d Debt, r Installment, payments []Payment) float64 {
+	left := InstallmentRemainingParts(d, r, payments)
+	return left.Principal + left.Interest + left.Fee
+}
+
+func InstallmentRemainingParts(d Debt, r Installment, payments []Payment) Installment {
 	p, i, f := 0.0, 0.0, 0.0
 	for _, v := range payments {
 		if v.DebtID != d.ID {
@@ -208,7 +213,10 @@ func InstallmentRemaining(d Debt, r Installment, payments []Payment) float64 {
 		i = math.Max(0, i-earlier.Interest)
 		f = math.Max(0, f-earlier.Fee)
 	}
-	return math.Max(0, r.Principal-p) + math.Max(0, r.Interest-i) + math.Max(0, r.Fee-f)
+	r.Principal = math.Max(0, r.Principal-p)
+	r.Interest = math.Max(0, r.Interest-i)
+	r.Fee = math.Max(0, r.Fee-f)
+	return r
 }
 
 func EstimatePayoff(d Debt, args map[string]any) map[string]any {

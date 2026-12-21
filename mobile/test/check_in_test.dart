@@ -28,6 +28,17 @@ void main() {
     expect(due.statementRemaining, 4800000);
     expect(b.debtWindow(DateTime.utc(2026,12,25)), isEmpty);
     expect(cardStatementDue(card, statement, b.items('payments')), (minimum:0,remaining:4500000));
+    final morning = DateTime.utc(2026,12,25,9);
+    expect(b.statementRisks(DateTime.utc(2026,12,24)), isEmpty);
+    expect(b.statementRisks(morning).single.remaining, 4500000);
+    expect(b.checkIn(morning), contains(money(4500000)));
+    expect(b.checkIn(morning), contains('có thể phát sinh lãi'));
+    expect(b.statementRisks(DateTime.utc(2026,12,26)), isEmpty);
+    statement['method'] = 'rollover';
+    expect(b.statementRisks(morning), isEmpty);
+    statement['method'] = 'minimum';
+    b.data['payments'].add({'debtId':'bank','date':'2026-12-25','cardMethod':'minimum','principal':4500000});
+    expect(b.statementRisks(morning), isEmpty);
   });
   test('Đối chiếu mức thử trong ngày, tiền hoàn không tăng mức chi', () {
     final b = Book();
@@ -269,7 +280,7 @@ void main() {
     expect(find.textContaining('Bạn đã trả Bank 30'), findsOneWidget);
     expect(find.textContaining('24%/năm'), findsOneWidget);
     expect(find.text('Ưu tiên 7 ngày'), findsNothing);
-    expect(find.text('Chưa trả'), findsOneWidget);
+    expect(find.text('Chưa trả'), findsNothing);
     await t.ensureVisible(find.text('Bank 2'));
     await t.tap(find.text('Bank 2'));
     await t.pumpAndSettle();
@@ -282,8 +293,9 @@ void main() {
     expect(h.chat, hasLength(1));
     expect(sent, isEmpty);
     final selected = h.checkInPrompt;
-    await t.ensureVisible(find.text('Chưa trả'));
-    await t.tap(find.text('Chưa trả'));
+    h.message.text = 'Chưa trả';
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(sent.single['checkIn'], selected);
     expect(sent.single['messages'].last['content'], 'Chưa trả');

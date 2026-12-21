@@ -302,7 +302,7 @@ Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL`
 
 ### Gợi ý theo lượt
 
-Ứng dụng gửi `recommendations: true` cùng `provider` và quyền chia sẻ trong `POST /api/v1/ai/chat`. Đọc `proposal.suggestions` (tối đa 3 chuỗi, mỗi chuỗi tối đa 48 ký tự) ở gói cuối, hoặc `suggestions` của tin trợ lý khi mở lại. Không nối vào Markdown, không dùng làm lệnh. Chạm để soạn; chỉ hiển thị gợi ý đi kèm giao dịch khi đã lưu. Các thao tác có xác nhận và nút Khác do ứng dụng quản lý.
+Ứng dụng gửi `recommendations: true` cùng `provider` và quyền chia sẻ trong `POST /api/v1/ai/chat`. Đọc `proposal.suggestions` (tối đa 3 chuỗi, mỗi chuỗi tối đa 48 ký tự) ở gói cuối, hoặc `suggestions` của tin trợ lý khi mở lại. `suggestionTones` ánh xạ từng gợi ý sang nhãn AI chọn: positive, caution, plan hoặc detail. Thiếu nhãn thì dùng biểu tượng chung. Không tự ghép câu trả lời khi thiếu gợi ý. Không nối vào Markdown, không dùng làm lệnh. Chạm để soạn; chỉ hiển thị gợi ý đi kèm giao dịch khi đã lưu. Các thao tác có xác nhận và nút Khác do ứng dụng quản lý.
 
 Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai gợi ý sau khi lọc trùng, kể cả báo cáo tính tại máy chủ, có thể gọi bổ sung tối đa 3 giây bằng câu trước của Cú, tin người dùng và trả lời rút gọn, không kèm công cụ, ảnh hoặc bản gốc tài liệu. Bỏ qua nếu thiếu đồng ý, chế độ noModel, X-Cu-Evaluation trên máy chủ production hoặc không nhận được gợi ý hợp lệ. Kiểm thử nhà cung cấp mô phỏng: `TestSuggestedRepliesStream`, `TestReportSuggestionsReopen`; Flutter: `flutter test test/chat_ui_test.dart --plain-name 'Gợi ý AI'`.
 

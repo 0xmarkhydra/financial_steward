@@ -25,16 +25,17 @@ import (
 )
 
 type aiProposal struct {
-	budgetContext string
-	Suggestions   []string `json:"suggestions,omitempty"`
-	Monthly       bool     `json:"monthly,omitempty"`
-	call          *aiCall
-	report        *financeCard
-	Action        *aiAction `json:"action,omitempty"`
-	Message       string    `json:"message"`
-	Title         string    `json:"title"`
-	DueAt         string    `json:"dueAt"`
-	TimeZone      string    `json:"timeZone"`
+	budgetContext   string
+	Suggestions     []string          `json:"suggestions,omitempty"`
+	SuggestionTones map[string]string `json:"suggestionTones,omitempty"`
+	Monthly         bool              `json:"monthly,omitempty"`
+	call            *aiCall
+	report          *financeCard
+	Action          *aiAction `json:"action,omitempty"`
+	Message         string    `json:"message"`
+	Title           string    `json:"title"`
+	DueAt           string    `json:"dueAt"`
+	TimeZone        string    `json:"timeZone"`
 }
 
 type aiMessage struct {
@@ -416,7 +417,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		data, _ := json.Marshal([]string{prior, text, string(answer)})
 		suggested, err := a.converse(ctx, []aiMessage{{Role: "user", Content: string(data)}}, nil, "", nil, "", "suggestions")
 		if err == nil {
-			reply.Suggestions = cleanSuggestions(strings.Join(reply.Suggestions, "|") + "|" + suggested.Message)
+			reply.addSuggestions(suggested.Message)
 		}
 	}
 	finish := func(reply aiProposal, saved bool) {
@@ -2480,7 +2481,7 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 		if inlineSuggestions {
 			if body, options, ok := strings.Cut(reply.Message, "␞"); ok {
 				reply.Message = body
-				reply.Suggestions = cleanSuggestions(options)
+				reply.addSuggestions(options)
 				if strings.TrimSpace(body) == "" {
 					return result, invalid
 				}
@@ -2588,24 +2589,36 @@ func aiConversation(ctx context.Context, client *http.Client, endpoint, key, mod
 	return decodeAIProposal(output)
 }
 
-const suggestionPrompt = "Viết 2–3 tin nhắn tiếp theo từ góc nhìn người dùng, mỗi tin tối đa 48 ký tự, đúng ngôn ngữ hội thoại. Bám sát yêu cầu mới nhất, bỏ qua chủ đề cũ khi người dùng đổi ý. Nếu Cú vừa hỏi, đề xuất cách trả lời câu đó; nếu không, đề xuất các bước phân tích tài chính khác nhau, sát hoàn cảnh. Không bịa số liệu, không lệnh ghi/xóa, không xác nhận thay người dùng, không URL, thông tin riêng, Markdown hay mục Khác."
+const suggestionPrompt = "Viết 2–3 tin nhắn tiếp theo từ góc nhìn người dùng, mỗi tin tối đa 48 ký tự, đúng ngôn ngữ hội thoại. Bám sát yêu cầu mới nhất, bỏ qua chủ đề cũ khi người dùng đổi ý. Nếu Cú vừa hỏi, đề xuất cách trả lời câu đó; nếu không, đề xuất các bước phân tích tài chính khác nhau, sát hoàn cảnh. Không bịa số liệu, không lệnh ghi/xóa, không xác nhận thay người dùng, không URL, thông tin riêng, Markdown hay mục Khác. Trước mỗi tin, thêm đúng một nhãn: [positive] cho việc đã hoàn tất, [caution] cho rủi ro hoặc việc chưa xong, [plan] cho kế hoạch hoặc giả định, [detail] cho xem hoặc hỏi chi tiết. Nhãn không tính vào độ dài."
 
 var invalidSuggestion = regexp.MustCompile(`(?i)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>\[\]{}@␞]|https?://|www\.|^(khác|other|其他|другое)$`)
 
-func cleanSuggestions(text string) []string {
-	var out []string
+func (reply *aiProposal) addSuggestions(text string) {
 	for _, s := range strings.Split(text, "|") {
+		if len(reply.Suggestions) >= 3 {
+			return
+		}
 		s = norm.NFC.String(strings.TrimSpace(s))
+		var tone string
+		if rest, ok := strings.CutPrefix(s, "["); ok {
+			tag, label, _ := strings.Cut(rest, "]")
+			switch tag {
+			case "positive", "caution", "plan", "detail":
+				tone, s = tag, strings.TrimSpace(label)
+			}
+		}
 		if s == "" || utf8.RuneCountInString(s) > 48 || invalidSuggestion.MatchString(s) || secretChat.MatchString(s) ||
-			slices.ContainsFunc(out, func(prev string) bool { return strings.EqualFold(prev, s) }) {
+			slices.ContainsFunc(reply.Suggestions, func(prev string) bool { return strings.EqualFold(prev, s) }) {
 			continue
 		}
-		out = append(out, s)
-		if len(out) == 3 {
-			break
+		reply.Suggestions = append(reply.Suggestions, s)
+		if tone != "" {
+			if reply.SuggestionTones == nil {
+				reply.SuggestionTones = make(map[string]string)
+			}
+			reply.SuggestionTones[s] = tone
 		}
 	}
-	return out
 }
 
 func decodeAIProposal(output string) (aiProposal, error) {

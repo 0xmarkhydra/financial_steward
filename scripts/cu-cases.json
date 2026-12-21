@@ -1,4 +1,10 @@
 {
+  "reservedInstallmentReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":12000000},"preferences":{"essentials":1000000},"debts":[
+      {"id":"bank","name":"Khoản trả góp","kind":"bank","createdAt":"{month-1}-01","original":5000000,"balance":5000000,"dueDay":28,"apr":36,"repaymentType":"installment","installments":[{"date":"{today}","principal":5000000,"interest":100000,"fee":50000}]},
+      {"id":"loan","name":"Minh","kind":"personal","createdAt":"{today}","original":2000000,"balance":2000000,"repaymentType":"flexible","apr":15}
+    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":5850000,"rows":{"Hóa đơn và nợ đến hạn":5150000}},"match":["Minh trước","15%/năm"],"noWrite":true,"reopen":true}
+  ],
   "reservedCardReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":12000000},"preferences":{"essentials":1000000},"debts":[
       {"id":"card","name":"Thẻ","kind":"card","createdAt":"{month-0}-01","original":5000000,"balance":5000000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]},

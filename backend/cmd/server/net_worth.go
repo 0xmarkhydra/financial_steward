@@ -289,16 +289,23 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 	snowball := d.Preferences.Strategy == "snowball"
 	unknown := ""
 	hasDebt := false
-	for _, v := range currentDebts(d, today).Debts {
+	snapshot := currentDebts(d, today)
+	for _, v := range snapshot.Debts {
 		if v.Balance <= 0 {
 			continue
 		}
 		hasDebt = true
 		if v.Kind == "card" {
 			v.Balance -= room.reservedStatements[v.ID]
-			if v.Balance <= 0 {
-				continue
+		} else {
+			for _, row := range v.Installments {
+				if row.Date[:7] == today[:7] || row.Date > today && row.Date <= room.spendThrough {
+					v.Balance -= finance.InstallmentRemainingParts(v, row, snapshot.Payments).Principal
+				}
 			}
+		}
+		if v.Balance <= 0 {
+			continue
 		}
 		if v.APR == 0 && !v.InterestFree && unknown == "" {
 			unknown = v.Name
@@ -345,7 +352,10 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 	}
 	free := extraDebtRoom(room, livingKnown)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today, Title: "Tiền dư trước khi trả thêm", Amount: free, Status: "Theo số dư hôm nay"}
-	c.Rows = []cardRow{{"Số dư hiện tại", *room.Cash, ""}, {"Hóa đơn và nợ đến hạn", room.Due + room.EarlyDue + room.StatementExtra, "Gồm phần còn lại để trả đủ sao kê"}, {"Sinh hoạt và dự phòng", room.Essentials + room.Reserve, ""}, {"Tiết kiệm", room.Saved + room.GoalPlan, "Đã dành và cần góp tháng này"}}
+	c.Rows = []cardRow{{"Số dư hiện tại", *room.Cash, ""}, {"Hóa đơn và nợ đến hạn", room.Due + room.EarlyDue + room.StatementExtra, ""}, {"Sinh hoạt và dự phòng", room.Essentials + room.Reserve, ""}, {"Tiết kiệm", room.Saved + room.GoalPlan, "Đã dành và cần góp tháng này"}}
+	if room.StatementExtra > 0 {
+		c.Rows[1].Detail = "Gồm phần còn lại để trả đủ sao kê"
+	}
 	switch {
 	case *free == 0:
 		c.Detail = "Chưa nên trả thêm. Ưu tiên sinh hoạt và các khoản đến hạn."
@@ -353,15 +363,15 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 			c.Detail += " Để giữ đủ kế hoạch hiện còn thiếu " + vnd(gap) + "."
 		}
 	case target.Balance == 0:
-		c.Detail = "Đã giữ đủ tiền trả hết sao kê trong kế hoạch. Không cần tính thêm lần nữa. Hãy thanh toán đúng hạn."
+		c.Detail = "Đã giữ đủ tiền cho toàn bộ dư nợ theo lịch. Bạn chỉ cần thanh toán đúng hạn."
 	case !snowball && unknown != "":
 		c.Detail = "Chưa thể so lãi suất. Khoản " + unknown + " có lãi bao nhiêu mỗi năm hay không tính lãi?"
 	case !snowball && target.InterestFree:
-		c.Detail = "Các khoản đều không tính lãi. Không cần trả sớm để tiết kiệm lãi."
+		c.Detail = "Các khoản còn lại đều không tính lãi. Không cần trả sớm để tiết kiệm lãi."
 	default:
 		reason := "lãi suất cao nhất · " + debtRate(target)
 		if snowball {
-			reason = "dư nợ nhỏ nhất"
+			reason = "dư nợ nhỏ nhất sau khi trả theo lịch"
 		}
 		c.Detail = "Xem xét " + target.Name + " trước (" + reason + "). "
 		if target.Kind == "card" {

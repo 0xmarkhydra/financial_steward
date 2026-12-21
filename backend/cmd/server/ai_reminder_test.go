@@ -1775,7 +1775,7 @@ func TestSuggestedRepliesStream(t *testing.T) {
 		if !bytes.Contains(body, []byte("␞")) {
 			t.Error("missing suggestion prompt")
 		}
-		for _, part := range []string{"Giữ lại ", "dự phòng.␞Thử mức thấp hơn? |", "Thử mức thấp hơn?|https://example.com|Nếu nghỉ việc?"} {
+		for _, part := range []string{"Giữ lại ", "dự phòng.␞[pl", "an] Thử mức thấp hơn? |", "[positive]Thử mức thấp hơn?|[detail]https://example.com|[fake]Xem|Nếu nghỉ việc?"} {
 			raw, _ := json.Marshal(part)
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", raw)
 		}
@@ -1785,7 +1785,7 @@ func TestSuggestedRepliesStream(t *testing.T) {
 	var visible strings.Builder
 	ctx := context.WithValue(context.Background(), suggestKey{}, true)
 	reply, err := aiConversation(ctx, upstream.Client(), upstream.URL+"/chat/completions", "test", "test", []aiMessage{{"user", "Mình nên tiết kiệm thế nào?"}}, func(s string) error { visible.WriteString(s); return nil }, "", nil, "", "agent")
-	if err != nil || visible.String() != "Giữ lại dự phòng." || reply.Message != visible.String() || !reflect.DeepEqual(reply.Suggestions, []string{"Thử mức thấp hơn?", "Nếu nghỉ việc?"}) {
+	if err != nil || visible.String() != "Giữ lại dự phòng." || reply.Message != visible.String() || !reflect.DeepEqual(reply.Suggestions, []string{"Thử mức thấp hơn?", "Nếu nghỉ việc?"}) || !reflect.DeepEqual(reply.SuggestionTones, map[string]string{"Thử mức thấp hơn?": "plan"}) {
 		t.Fatal(err, visible.String(), reply)
 	}
 }
@@ -1811,7 +1811,7 @@ func TestReportSuggestionsReopen(t *testing.T) {
 		if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("góc nhìn người dùng")) || !bytes.Contains(body, []byte("Ưu tiên trả nợ hay tiết kiệm?")) {
 			t.Fatal("unexpected recommendation request")
 		}
-		content, _ := json.Marshal(aiProposal{Message: "其他|Другое|Khác|OTHER|Xem lại từng khoản?|So sánh tháng trước?|OTP: 123456|x\u202eẩn"})
+		content, _ := json.Marshal(aiProposal{Message: "其他|Другое|Khác|OTHER|[detail]Xem lại từng khoản?|[plan]So sánh tháng trước?|[caution]OTP: 123456|x\u202eẩn"})
 		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(out))}, nil
 	})}
@@ -1825,12 +1825,12 @@ func TestReportSuggestionsReopen(t *testing.T) {
 		Proposal                        aiProposal
 		ModelUsed, SuggestionsGenerated bool
 	}
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || result.ModelUsed || !result.SuggestionsGenerated || len(result.Proposal.Suggestions) != 2 {
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || result.ModelUsed || !result.SuggestionsGenerated || len(result.Proposal.Suggestions) != 2 || !reflect.DeepEqual(result.Proposal.SuggestionTones, map[string]string{"Xem lại từng khoản?": "detail", "So sánh tháng trước?": "plan"}) {
 		t.Fatal(out.Code, out.Body, calls)
 	}
 	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
 	var turns []aiProposal
-	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Suggestions, result.Proposal.Suggestions) {
+	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Suggestions, result.Proposal.Suggestions) || !reflect.DeepEqual(turns[1].SuggestionTones, result.Proposal.SuggestionTones) {
 		t.Fatal(status, string(saved["messages"]))
 	}
 

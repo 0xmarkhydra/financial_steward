@@ -1834,6 +1834,25 @@ void main() {
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
   });
+  testWidgets('Chi phí thẻ chỉ cộng lãi và phí đã trả đúng thẻ', (t) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.hide = false; });
+    await t.pumpAndSettle();
+    home.sheet('Pay4', home.debtCosts({'id':'a','kind':'card'}, [
+      {'debtId':'a','principal':1000000,'interest':200000,'fee':10000},
+      {'debtId':'a','cardMethod':'rollover','fee':670000},
+      {'debtId':'b','fee':120000},
+    ], detail:true));
+    await t.pumpAndSettle();
+    expect(find.text('880.000 ₫'), findsOneWidget);
+    expect(find.text('Phí 680.000 ₫'), findsOneWidget);
+    expect(find.textContaining('670.000 ₫'), findsOneWidget);
+    expect(find.textContaining('1.000.000'), findsNothing);
+  });
+
   testWidgets('xếp tin khi Cú đang nghĩ, gửi nối tiếp và giữ nháp', (t) async {
     final response = Completer<http.Response>();
     var requests = 0;

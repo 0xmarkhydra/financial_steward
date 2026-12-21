@@ -1249,7 +1249,7 @@ void main() {
           sent.add(jsonDecode(utf8.decode(r.bodyBytes))['messages'].last['content']);
         }
         return http.Response.bytes(utf8.encode(jsonEncode({
-          'proposal': {'message': 'Cú chưa ghi thanh toán.'},
+          'proposal': {'message': 'Cú chưa ghi thanh toán.', 'title':'', 'dueAt':'', 'timeZone':''},
         })), 200);
       }));
     await t.pumpWidget(AIChatApp(book));
@@ -1301,7 +1301,18 @@ void main() {
     expect(sent, ['Chưa trả']);
     expect(choices.single, rent);
     expect(find.text('Khác'), findsNothing);
+    Future<void> chooseDraft(String label) async {
+      final count = sent.length;
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+      expect(home.message.text, label);
+      expect(sent, hasLength(count));
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      expect(sent.last, label);
+    }
     home.update(() {
+      home.suggestions[home.chat.length - 1] = ['Mức chi mỗi ngày', 'Lập ngân sách tháng này'];
       home.reportCards[home.chat.length - 1] = {
         'type':'deadlines', 'title':'Cần trả trong 7 ngày tới',
         'status':'Theo hạn trả', 'date':'2026-12-21', 'amount':1900000,
@@ -1310,10 +1321,9 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mức chi mỗi ngày'), findsOneWidget);
     expect(find.text('Khác'), findsOneWidget);
-    await t.tap(find.text('Lập ngân sách'));
-    await t.pumpAndSettle();
-    expect(sent, ['Chưa trả', 'Lập ngân sách tháng này']);
+    await chooseDraft('Lập ngân sách tháng này');
     home.update(() {
+      home.suggestions[home.chat.length - 1] = ['Cân đối nhóm ăn uống'];
       home.reportCards[home.chat.length - 1] = {
         'type':'spending', 'title':'Khoản chi lớn nhất tháng này',
         'status':'Đã trừ tiền hoàn', 'date':'2026-12-21', 'from':'2026-12-01',
@@ -1326,24 +1336,23 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('02/12'), findsOneWidget);
     expect(find.text('01/12'), findsOneWidget);
-    await t.tap(find.text('Cân đối nhóm này'));
-    await t.pumpAndSettle();
-    expect(sent.last, 'Cân đối giúp mình');
-    home.update(() => home.chat.add('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?'));
-    await t.pumpAndSettle();
-    expect(find.text('Mai 9:00'), findsOneWidget);
-    await t.tap(find.text('Mai 14:00'));
-    await t.pumpAndSettle();
-    expect(sent.last, 'Ngày mai lúc 14h');
+    await chooseDraft('Cân đối nhóm ăn uống');
     home.update(() {
-      home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng ngoài các mục tiêu tiết kiệm? Nếu không cần, bạn trả lời 0 đồng nhé.');
+      home.suggestions[home.chat.length] = ['明天上午提醒我', 'Напомни завтра'];
+      home.chat.add('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mai 9:00'), findsNothing);
+    expect(find.text('明天上午提醒我'), findsOneWidget);
+    await chooseDraft('Напомни завтра');
+    home.update(() {
+      home.suggestions[home.chat.length] = ['Thử 17% thu nhập', 'Khác'];
+      home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng?');
     });
     await t.pumpAndSettle();
     expect(find.text('Khác'), findsOneWidget);
-    await t.tap(find.text('20% thu nhập'));
-    await t.pumpAndSettle();
-    expect(sent.last, '20% thu nhập');
-    expect(find.text('Không để riêng'), findsNothing);
+    expect(find.text('20% thu nhập'), findsNothing);
+    await chooseDraft('Thử 17% thu nhập');
     home.update(() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Sinh hoạt thiết yếu tham khảo', 'amount':4000000,

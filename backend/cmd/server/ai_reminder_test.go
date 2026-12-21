@@ -1685,14 +1685,14 @@ func TestReportSuggestionsReopen(t *testing.T) {
 	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
 		body, _ := io.ReadAll(r.Body)
-		if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("góc nhìn người dùng")) {
+		if bytes.Contains(body, []byte(`"tools"`)) || !bytes.Contains(body, []byte("góc nhìn người dùng")) || !bytes.Contains(body, []byte("Ưu tiên trả nợ hay tiết kiệm?")) {
 			t.Fatal("unexpected recommendation request")
 		}
-		content, _ := json.Marshal(aiProposal{Message: "Xem lại từng khoản?|So sánh tháng trước?|OTP: 123456"})
+		content, _ := json.Marshal(aiProposal{Message: "其他|Другое|Khác|OTHER|Xem lại từng khoản?|So sánh tháng trước?|OTP: 123456|x\u202eẩn"})
 		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(out))}, nil
 	})}
-	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"provider":"OpenAI","recommendations":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Mình còn nợ ai?"}]}`))
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"provider":"OpenAI","recommendations":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Lập kế hoạch"},{"role":"assistant","content":"Ưu tiên trả nợ hay tiết kiệm?"},{"role":"user","content":"Mình còn nợ ai?"}]}`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	out := httptest.NewRecorder()
 	a.withAuth(a.aiReminderProposal)(out, req)

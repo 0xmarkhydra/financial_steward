@@ -3176,70 +3176,31 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final payment = question.endsWith('Bạn đã thanh toán khoản này chưa?') ||
         question.endsWith('Bạn đã trả khoản này chưa?');
     final schedule = report?['type'] == 'deadlines' && report?['status'] == 'Theo hạn trả';
-    final priority = question.endsWith('Bạn muốn xem những khoản cần ưu tiên không?');
-    final cuts = question.endsWith('Bạn muốn xem khoản chi nào có thể giảm không?');
-    final large = question.endsWith('Bạn muốn xem các khoản lớn nhất không?');
-    final pace = question.endsWith('Bạn muốn Cú gợi ý cách cân đối không?');
-    final ranked = report?['type'] == 'spending' && report?['amount'] == null &&
-        report?['category'] != null && report?['status'] == 'Đã trừ tiền hoàn';
-    final budget = report?['type'] == 'budgets';
     final month = report?['title'] == 'Ngân sách linh hoạt cả tháng';
-    final plan = schedule || budget || report?['title'] == 'Chi linh hoạt tối đa mỗi ngày' ||
-        report?['title'] == 'Khoản có thể cân nhắc giảm';
-    final income = report?['title'] == 'Thu nhập tham khảo' || question.startsWith('Để lập ngân sách tháng này, bạn dự kiến thực nhận');
-    final reserve = question.startsWith('Tháng này bạn muốn để riêng bao nhiêu dự phòng');
-    final missingIncome = question.endsWith('Bạn không có thu nhập tháng đó hay còn khoản chưa ghi?');
     final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
         ? numOf(report?['amount']) : 0;
-    final remindDebt = question.endsWith('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
     final recommended = suggestions[index] ?? const <String>[];
     final choices = {
       if (reference > 0)
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
-      if (remindDebt && recommended.isEmpty) ...{
-        'Ngày mai lúc 9h': tr('Mai 9:00', 'Tomorrow 9:00', '明天 9:00', 'Завтра 9:00'),
-        'Ngày mai lúc 14h': tr('Mai 14:00', 'Tomorrow 14:00', '明天 14:00', 'Завтра 14:00'),
-      },
       if (month && numOf(report?['revision']) == b.revision && conversationId.isNotEmpty)
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if (month)
         'Tính lại ngân sách với số liệu mới': tr('Thử số khác', 'Try new figures', '重新试算', 'Пересчитать'),
-      if (recommended.isEmpty) ...{
-        if (income || month)
-          'Lập ngân sách cho thu nhập thất thường': tr('Thu nhập không đều', 'Variable income', '收入不固定', 'Нестабильный доход'),
-        if (income || missingIncome)
-          'Không có thu nhập': tr('Không có thu nhập', 'No income', '没有收入', 'Нет дохода'),
-        if (reserve) ...{
-          '10% thu nhập': tr('10% thu nhập', '10% of income', '收入的10%', '10% дохода'),
-          '20% thu nhập': tr('20% thu nhập', '20% of income', '收入的20%', '20% дохода'),
-          '0 đồng': tr('Không để riêng', 'None', '不预留', 'Не откладывать'),
-        },
-        if (large)
-          'Cho mình xem': tr('Xem khoản lớn nhất', 'Top expenses', '大额支出', 'Крупные расходы'),
-        if (pace || ranked || large)
-          'Cân đối giúp mình': tr('Cân đối nhóm này', 'Review limit', '调整预算', 'Проверить лимит'),
-        if (month || ranked || pace || large)
-          'Xem ngân sách tháng này': tr('Hạn mức từng nhóm', 'Category limits', '分类限额', 'Лимиты категорий'),
-      },
       if (payment) ...{
         'Đã trả': tr('Đã trả', 'Paid', '已付', 'Оплачено'),
         'Chưa trả': tr('Chưa trả', 'Not yet', '未付', 'Ещё нет'),
         'Trả một phần': tr('Trả một phần', 'Partly paid', '部分支付', 'Частично'),
         'Không nhớ': tr('Không nhớ', 'Not sure', '不确定', 'Не помню'),
       },
-      if (recommended.isEmpty && (payment || priority))
+      if (report?['type'] == 'debtWindow')
         'Ưu tiên trả khoản nào trong 7 ngày tới?': tr('Ưu tiên 7 ngày', 'This week', '未来七天', 'На неделю'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
-      if (recommended.isEmpty && (schedule || priority))
-        'Mỗi ngày nên chi bao nhiêu?': tr('Mức chi mỗi ngày', 'Daily limit', '每日限额', 'Лимит на день'),
-      if (recommended.isEmpty && plan)
-        'Lập ngân sách tháng này': tr('Lập ngân sách', 'Plan budget', '制定预算', 'Составить бюджет'),
-      if (recommended.isEmpty && (schedule || cuts || budget || month))
-        'Nên giảm khoản chi nào?': tr('Tìm khoản có thể giảm', 'Find savings', '可节省开支', 'На чём сэкономить'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
-    final drafts = recommended.where((text) => !choices.containsKey(text) && !choices.containsValue(text));
+    final drafts = recommended.where((text) => !choices.entries.any((choice) =>
+        choice.key.toLowerCase() == text.toLowerCase() || choice.value.toLowerCase() == text.toLowerCase()));
     if (choices.length == 1 && drafts.isEmpty) return child;
     final success = dark ? const Color(0xff74e4bd) : const Color(0xff006447);
     final pending = dark ? const Color(0xffffc474) : const Color(0xff954000);
@@ -3248,20 +3209,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final (tone, icon) = switch (key) {
         _ when generated => (planning, LucideIcons.sparkles),
         _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
-        'Ngày mai lúc 9h' || 'Ngày mai lúc 14h' => (pending, LucideIcons.bellRing),
         'Đã trả' => (success, LucideIcons.circleCheck),
         'Chưa trả' => (pending, LucideIcons.clock),
         'Trả một phần' => (design.accent, LucideIcons.chartPie),
         'Không nhớ' => (muted, LucideIcons.circleHelp),
         'Ưu tiên trả khoản nào trong 7 ngày tới?' => (planning, LucideIcons.calendarRange),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
-        'Lập ngân sách tháng này' => (planning, LucideIcons.calendarDays),
         'Tính lại ngân sách với số liệu mới' => (planning, LucideIcons.calculator),
-        'Lập ngân sách cho thu nhập thất thường' => (planning, LucideIcons.trendingUp),
-        'Không có thu nhập' || '0 đồng' => (muted, LucideIcons.circleMinus),
-        '10% thu nhập' || '20% thu nhập' || 'Nên giảm khoản chi nào?' => (success, LucideIcons.piggyBank),
-        'Cân đối giúp mình' => (planning, LucideIcons.slidersHorizontal),
-        'Mỗi ngày nên chi bao nhiêu?' => (design.accent, LucideIcons.wallet),
         'Xem tiếp' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
         _ => (design.accent, LucideIcons.chartColumn),

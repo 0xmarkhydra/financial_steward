@@ -493,7 +493,30 @@ func contextualCash(messages []aiMessage) (amount float64, save, clarify bool) {
 
 func vnd(n float64) string { return message.NewPrinter(language.Vietnamese).Sprintf("%.0f ₫", n) }
 
+const monthlyCashPrompt = "Để so với lịch trả, bạn đang có bao nhiêu trong ví và tài khoản? Gửi một con số để tính thử, Cú chưa lưu số dư."
 const monthlyLivingPrompt = "Để tính phần còn được chi, bạn dự trù bao nhiêu cho sinh hoạt cả tháng, gồm cả phần đã chi và không tính các khoản trong lịch trả?"
+
+func monthlyAnswers(messages []aiMessage) (cash, living *float64) {
+	for i := len(messages) - 1; i >= 2; i -= 2 {
+		prompt, answer := messages[i-1], messages[i]
+		if prompt.Role != "assistant" || answer.Role != "user" || strings.ContainsAny(answer.Content, "?？") {
+			break
+		}
+		amount, ok := chatVND(normalizedQuestion(answer.Content), true)
+		if !ok {
+			break
+		}
+		if strings.HasSuffix(prompt.Content, monthlyCashPrompt) {
+			cash = &amount
+			break
+		}
+		if living != nil || !strings.HasSuffix(prompt.Content, monthlyLivingPrompt) {
+			break
+		}
+		living = &amount
+	}
+	return
+}
 
 func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	now = now.In(spendZone)
@@ -548,6 +571,9 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 	}
 	if room.Carry > 0 {
 		breakdown = p.Sprintf("\n\n- Kế hoạch chi từ tháng trước chưa ghi trả: **%.0f ₫**\n- Lịch tháng này: **%.0f ₫**", room.Carry, total-room.Carry) + breakdown
+	}
+	if cash == nil && total > 0 && room.question == "" && !room.Incomplete {
+		breakdown += "\n\n" + monthlyCashPrompt
 	}
 	if room.Estimated > 0 {
 		text = "Theo lịch tháng " + now.Format("01/2006") + ", dự kiến cần **" + vnd(total) + "**. Trong đó **" + vnd(room.Estimated) + "** chưa xác minh ngày và số tiền."

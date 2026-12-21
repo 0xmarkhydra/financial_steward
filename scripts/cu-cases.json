@@ -1,4 +1,11 @@
 {
+  "monthlyCashReads": [
+    {"fresh":true,"seed":{"cashPlans":[{"id":"rent","title":"Tiền nhà","dueDate":"{today}","amount":4000000,"direction":"out","status":"planned"}]},"q":"Tháng này tôi còn phải trả bao nhiêu?","match":["4.000.000","so với lịch trả"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
+    {"q":"8tr","match":["Chỉ tính thử","sinh hoạt cả tháng"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
+    {"q":"2 triệu","match":["Chỉ tính thử","chi linh hoạt \\*\\*2.000.000"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
+    {"q":"Tháng này còn phải trả bao nhiêu?","match":["so với lịch trả"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
+    {"q":"0","match":["thiếu khoảng \\*\\*4.000.000"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true}
+  ],
   "monthlyLivingReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"reserve":1000000},"cashPlans":[{"id":"rent","title":"Tiền nhà","dueDate":"{today}","amount":4000000,"direction":"out","status":"planned"}]},"q":"Tháng này tôi còn phải trả bao nhiêu?","match":["4.000.000","sinh hoạt cả tháng"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},
     {"q":"2 triệu","match":["Chỉ tính thử","chi linh hoạt \\*\\*1.000.000"],"tools":["list_upcoming_payments"],"noWrite":true,"reopen":true},

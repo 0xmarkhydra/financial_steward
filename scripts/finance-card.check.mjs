@@ -23,6 +23,7 @@ try {
   await page.waitForFunction(()=>window.ready,null,{timeout:4000})
   const view=page.frames()[1]
   const cases=[
+    {type:'spendable',title:'Chi linh hoạt tối đa mỗi ngày',status:'Đến cuối tháng',amount:0,detail:'Ưu tiên chi thiết yếu và khoản đến hạn.',rows:[{label:'Tổng tiền còn thiếu',amount:1000000,detail:'Để giữ đủ các khoản dự trù'}]},
     {type:'debt',title:'Shinhan',amount:50000000,status:'Đã thêm khoản nợ',detail:'Tối thiểu: 2.000.000 ₫/tháng · ngày 25\nKhông tính lãi'},
     {type:'transaction',title:'Trà sữa',status:'Đã ghi',amount:-60000},
     {type:'spending',title:'Chi theo danh mục',status:'Tháng này',amount:1850000,rows:[{label:'Ăn uống',amount:950000},{label:'Di chuyển',amount:580000},{label:'Hiếu hỉ',amount:320000}]},
@@ -45,6 +46,11 @@ try {
           assert.deepEqual(await view.locator('small').allTextContents(),c.detail.split('\n'))
         }
         if(c.type==='balance') assert.equal(await view.locator('.amount').count(),0)
+        if(c.type==='spendable'){
+          assert.equal(await view.locator('.amount').innerText(),'0 ₫')
+          assert.equal(await view.locator('.row strong').innerText(),'1.000.000 ₫')
+          assert.deepEqual(await view.locator('small').allTextContents(),[c.detail,c.rows[0].detail])
+        }
         if(c.title==='Trà sữa') assert.equal(await view.locator('.amount').innerText(),'−60.000 ₫')
         if(c.type==='spending') assert.equal(await view.locator('progress').count(),3)
         if(c.type==='deadlines') assert.match(await view.locator('.row').innerText(),/23\/12\/2026/)

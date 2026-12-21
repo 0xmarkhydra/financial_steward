@@ -919,11 +919,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	room := extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
-	var monthlyLiving *float64
-	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && !strings.ContainsAny(last, "?？") && strings.HasSuffix(input.Messages[n-2].Content, monthlyLivingPrompt) {
-		if amount, ok := chatVND(question, true); ok {
-			monthlyLiving, monthly = &amount, true
-		}
+	var monthlyCash, monthlyLiving *float64
+	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+		monthlyCash, monthlyLiving = monthlyAnswers(input.Messages)
+		monthly = monthly || monthlyCash != nil || monthlyLiving != nil
 	}
 	delayDays, fundMonths := 0, 0
 	var fundLiving, fundIncome *float64
@@ -1888,16 +1887,19 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else if tool == "list_upcoming_payments" && monthly {
 			scenario := d
 			cash := finance.CurrentCash(scenario, sentAt.In(spendZone).Format(time.DateOnly))
+			if monthlyCash != nil {
+				cash = monthlyCash
+			}
 			if monthlyLiving != nil {
 				if cash == nil {
-					proposal = aiProposal{Message: askCash}
+					proposal = aiProposal{Message: monthlyCashPrompt}
 					break
 				}
 				scenario.Preferences.Essentials = *monthlyLiving
 				scenario.Preferences.PlanConfigured = true
 			}
 			proposal = aiProposal{Message: monthlyReply(scenario, sentAt, cash)}
-			if monthlyLiving != nil {
+			if monthlyLiving != nil || monthlyCash != nil {
 				proposal.Message = trialNotice + proposal.Message
 			}
 		} else if (direct || extended) && tool == "list_upcoming_payments" {

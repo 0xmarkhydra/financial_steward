@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 const clarify = process.argv[2]==='--clarify';
 const reopen = clarify || process.argv[2]==='--reopen';
 const dialogs = reopen || process.argv[2]==='--dialogs';
+const fund = process.argv[2]==='--fund';
 const mixed = process.argv[2]==='--mixed';
-const [offset = 0, size = 12] = process.argv.slice(mixed || dialogs ? 3 : 2).map(Number);
+const [offset = 0, size = 12] = process.argv.slice(fund || mixed || dialogs ? 3 : 2).map(Number);
 assert(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(size) && size > 0);
 const cases = {};
 function add(id, q, answer, unit) {
@@ -114,6 +115,48 @@ for (const cash of [2,6,12,19])
             exact('payday-'+key,q,`Bù: ${Math.max(0,reserve-Math.min(beforePay,end))}; Cuối tháng chưa bù: ${end}`);
           }
 let entries = Object.entries(cases);
+if (fund) {
+  entries=[];
+  for (const goal of [13,25,38,52])
+    for (const income of [18,20,24,29])
+      for (const cost of [6,8,10])
+        for (const fee of [2,4,6])
+          for (const due of [1,2,3]) {
+            const moved=due%3+1;
+            const prompts={
+              vi:[`Chỉ tính, không lưu. Triệu đồng. Quỹ cần ${goal}, đã có 5. Ba tháng tới mỗi tháng thu ${income}, chi bắt buộc ${cost}, dự phòng 2. Học phí ${fee} một lần tháng ${due}.`,
+                `Dời học phí sang tháng ${moved}, không đóng hai lần.`, 'Tháng đầu có thưởng thêm 5 một lần. Giữ lịch học phí mới.',
+                'Không chuyển dư giữa các tháng. Mỗi lần phân bổ 1 cho tháng còn tiền có mức góp thấp nhất, hòa chọn tháng sớm hơn. Dừng khi đủ hoặc hết tiền. Dòng cuối ghi ba mức góp và số còn thiếu:'],
+              en:[`Simulation only, do not save. Millions of VND. Target ${goal}, already saved 5. Each of three months: income ${income}, costs ${cost}, reserve 2. One tuition payment of ${fee} in month ${due}.`,
+                `Move tuition to month ${moved}, do not pay twice.`, 'One-time bonus of 5 in month one. Keep the new tuition date.',
+                'No carryover. Allocate 1 at a time to the lowest contribution with room left, earlier month first on ties. Stop at target or capacity. End with contributions and unfunded target:'],
+              zh:[`仅模拟，不保存。单位百万越南盾。目标${goal}，已有5。未来三个月每月收入${income}，必要支出${cost}，另留备用金2。第${due}个月一次性交学费${fee}。`,
+                `学费改到第${moved}个月交，不重复支付。`, '第一个月另有一次性奖金5。保留新学费日期。',
+                '不跨月结转。每次给仍有余力且已分配金额最少的月份分配1，相同则优先较早月份。达到目标或无余力即停止。末行列出每月存款和目标缺口：'],
+              ru:[`Только расчёт, не сохраняй. В млн донгов. Цель ${goal}, уже есть 5. Каждый из трёх месяцев доход ${income}, расходы ${cost}, резерв 2. Разовая плата за учёбу ${fee} в месяце ${due}.`,
+                `Перенеси оплату учёбы на месяц ${moved}, не плати дважды.`, 'В первом месяце разовая премия 5. Оставь новую дату оплаты учёбы.',
+                'Без переноса остатка. Добавляй по 1 к наименьшему взносу, где ещё есть деньги, при равенстве сначала в более ранний месяц. Остановись при достижении цели или исчерпании средств. Последняя строка — взносы и нехватка до цели:']
+            };
+            for (const [lang,lines] of Object.entries(prompts)) {
+              const id=['fund'+lang,goal,income,cost,fee,due].join('-');
+              const turns=lines.slice(0,3).map((text,i)=>{
+                const limits=[1,2,3].map(m=>income-cost-2-(m===(i?moved:due)?fee:0)+(i===2 && m===1?5:0));
+                const paid=[0,0,0];
+                let gap=goal-5;
+                for(let level=1;gap && level<=Math.max(...limits);level++)
+                  for(let j=0;j<3 && gap;j++) if(limits[j]>=level){paid[j]++;gap--;}
+                const conclusion=`M1: ${paid[0]}; M2: ${paid[1]}; M3: ${paid[2]}; Gap: ${gap}`;
+                exact(id,text+' '+lines[3]+' M1: x; M2: x; M3: x; Gap: x',conclusion);
+                return {...cases[id][0],requireModel:true,noWrite:true,...(i===0?{fresh:true}:{}),...(i<2?{reopen:true}:{})};
+              });
+              entries.push([id,turns]);
+            }
+          }
+}
+if (fund) {
+  const changes=([,t])=>Number(t[0].conclusion!==t[1].conclusion)+Number(t[1].conclusion!==t[2].conclusion);
+  entries.sort((a,b)=>changes(b)-changes(a));
+}
 if (dialogs) {
   const topics={
     vi:['thu ','thu nhập|lương|kiếm|thu (?:vào|bao nhiêu)','thuê nhà ','thuê|tiền nhà','Hỏi đúng phần thiếu, không tự điền.','triệu đồng'],

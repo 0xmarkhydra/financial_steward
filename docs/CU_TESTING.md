@@ -270,3 +270,12 @@ node scripts/cu-report.mjs /tmp/cu-clarify.jsonl
 `interruptionCounts` tách HTTP 429 (`rateLimit`), lỗi tài khoản (`account`), HTTP 5xx (`server`), lỗi kết nối (`network`) và lỗi khác. Đây là lượt gián đoạn, không tính là câu trả lời sai. Khi luồng chữ khác câu cuối, xem `failures[].streamedText` và `answer`. Nhật ký mới đặt lại các lượt của ca khi chạy lại sau khi bị dừng, kể cả câu độc lập.
 
 `node scripts/cu-chat.mjs "$API" splitTaxi splitPhoto`: kiểm tra chia hóa đơn qua chữ và dữ liệu giả của ảnh chờ. Hai ca cố ý đảo phần Lan và Bình. Yêu cầu mô hình, xác nhận trên tài khoản tạm, gửi lại cùng yêu cầu để phát hiện ghi trùng, đối chiếu chi cá nhân và từng khoản phải thu liên kết với hóa đơn. Không gửi ảnh thật.
+
+### Lịch góp quỹ sau khi đổi lịch học phí
+
+```sh
+node scripts/cu-matrix.mjs --fund 0 1728 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-fund-model.jsonl 4
+node scripts/cu-report.mjs /tmp/cu-fund-model.jsonl
+```
+
+1.728 hội thoại (432 tổ hợp × Việt, Anh, Trung, Nga), tối đa 5.184 lượt mô hình. Mỗi đợt trên chạy tối đa 4 hội thoại. Tài khoản tạm riêng, mở lại sau mỗi lượt đầu và thứ hai, cấm sửa sổ. Chấm dòng cuối theo từng tháng và số còn thiếu sau ba lượt: lập lịch, chuyển học phí sang tháng khác, thêm thưởng một lần. Không chuyển tiền dư giữa các tháng. Các ca đổi đáp án cả hai lần đứng đầu. Sai định dạng cũng trượt. Kiểm tra ngoại tuyến bằng `node scripts/cu-matrix-check.mjs`: đối chiếu lịch phân bổ từng triệu với phương án có tổng bình phương nhỏ nhất trong mọi lịch góp tối đa khả thi. Đây là kiểm tra tính toán và trí nhớ theo quy tắc cho sẵn, không đánh giá chất lượng tư vấn tự do.

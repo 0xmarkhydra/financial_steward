@@ -171,6 +171,46 @@ for(const [id,turns] of Object.entries(clarification)){
   assert.deepEqual(turns.slice(1).map(t=>t.match),original.map(t=>t.match));
 }
 
+// Independently minimize sum of squared contributions under all three caps.
+// Descending enumeration breaks equal-cost ties in favor of earlier months.
+const fund=JSON.parse(execFileSync(process.execPath,[source,'--fund','0','1728'],{maxBuffer:2**24}));
+assert.equal(Object.keys(fund).length,1728);
+let short=0, changed=0;
+for(const [id,turns] of Object.entries(fund)){
+  const [goal,income,cost,fee,due]=id.split('-').slice(1).map(Number);
+  assert.equal(turns.length,3);
+  assert(turns[0].fresh && turns.every(t=>t.noWrite && t.requireModel));
+  assert.deepEqual(turns.map(t=>!!t.reopen),[true,true,false]);
+  for(const [i,t] of turns.entries()){
+    const caps=Array(3).fill(income-cost-2);
+    caps[i===0?due-1:due%3]-=fee;
+    if(i===2) caps[0]+=5;
+    const total=Math.min(goal-5,caps.reduce((a,b)=>a+b));
+    const gap=goal-5-total;
+    if(gap>0) short++;
+    let best=Infinity, expected;
+    for(let a=caps[0];a>=0;a--) for(let b=caps[1];b>=0;b--){
+      const c=total-a-b;
+      if(c<0 || c>caps[2]) continue;
+      const score=a*a+b*b+c*c;
+      if(score<best){best=score;expected=[a,b,c];}
+    }
+    const [a,b,c]=expected;
+    const line=(x,y,z,g)=>`M1: ${x}; M2: ${y}; M3: ${z}; Gap: ${g}`;
+    const pattern=new RegExp(t.match[0],'iu');
+    assert.equal(t.conclusion,line(a,b,c,gap),id);
+    assert.match(t.conclusion,pattern,id);
+    assert.doesNotMatch(line(a,b,c,gap+1),pattern,id);
+    if(a!==b) assert.doesNotMatch(line(b,a,c,gap),pattern,id);
+    if(i && turns[i-1].conclusion!==t.conclusion){
+      changed++;
+      assert.doesNotMatch(turns[i-1].conclusion,pattern,id);
+    }
+  }
+}
+assert(short>0 && short<5184 && changed>0);
+console.log({fundTurns:5184,short,changed});
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {

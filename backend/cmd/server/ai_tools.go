@@ -1685,7 +1685,7 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 			}
 		} else if expiredPlan(v, now) {
 			question = expiredQuestion(v)
-		} else if v.FixedPlan != nil || len(v.Installments) > 0 {
+		} else if v.FixedPlan != nil || len(v.Installments) > 0 || v.RepaymentType == "installment" && v.Minimum > 0 {
 			if period, left := priorShortfall(v, snapshot.Payments, now); left > 0 {
 				question = installmentQuestion(v.Name, period, left)
 			}

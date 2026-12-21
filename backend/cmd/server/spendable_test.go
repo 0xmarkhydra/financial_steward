@@ -8,6 +8,34 @@ import (
 	"time"
 )
 
+func TestDailyPriorRecurringInstallment(t *testing.T) {
+	now := time.Date(2028, 3, 2, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2028-03-02", Amount: 12e6}
+	d.Preferences.MonthlyIncome = 15e6
+	d.Preferences.Essentials = 3e6
+	d.Debts = []finance.Debt{{ID: "a", Name: "Bank", Kind: "bank", CreatedAt: "2028-02-01", Minimum: 2e6, Balance: 9e6, RepaymentType: "installment", DueDay: 31}}
+	d.Payments = []finance.Payment{
+		{DebtID: "a", Date: "2028-03-01", Period: "2028-02", Principal: 500000, Interest: 100000},
+		{DebtID: "a", Date: "2028-03-03", Period: "2028-02", Principal: 1400000},
+	}
+	q := installmentQuestion("Bank", "29/02/2028", 1400000)
+	if p := dailyReply(d, now); p.report != nil || p.Message != q {
+		t.Fatal(p)
+	}
+	if got := installmentFollowUp(d, now, q, "unpaid", ""); !strings.Contains(got, "1.400.000") {
+		t.Fatal(got)
+	}
+	if p := dailyReply(d, now.AddDate(0, 0, 1)); p.report == nil {
+		t.Fatal(p)
+	}
+	d.Debts[0].CreatedAt = "2028-03-01"
+	d.Payments = nil
+	if q := missingPaymentQuestion(d, now); q != "" {
+		t.Fatal(q)
+	}
+}
+
 func TestDueCheckIn(t *testing.T) {
 	t.Run("prior year paid late", func(t *testing.T) {
 		now := time.Date(2027, 1, 7, 8, 0, 0, 0, spendZone)

@@ -92,9 +92,12 @@ func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (
 			return row.Date[8:] + "/" + row.Date[5:7] + "/" + row.Date[:4], left
 		}
 	}
-	if v.FixedPlan == nil {
+	if v.FixedPlan == nil && (len(v.Installments) > 0 || v.Kind == "card" || v.RepaymentType != "installment" || v.Minimum <= 0 || v.DueDay <= 0) {
 		return "", 0
 	}
+	prior := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location())
+	period := prior.Format("2006-01")
+	var principal float64
 	paid := map[string]float64{}
 	for _, p := range payments {
 		if p.DebtID != v.ID {
@@ -105,6 +108,17 @@ func priorShortfall(v finance.Debt, payments []finance.Payment, now time.Time) (
 			key = p.Date[:7]
 		}
 		paid[key] += p.Principal + p.Interest + p.Fee
+		if key == period {
+			principal += p.Principal
+		}
+	}
+	if v.FixedPlan == nil {
+		// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
+		date := finance.DueInMonth(prior, v.DueDay)
+		if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
+			return date[8:] + "/" + date[5:7] + "/" + date[:4], left
+		}
+		return "", 0
 	}
 	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	for i := v.FixedMonth(now); i > 0; i-- {
@@ -205,7 +219,7 @@ var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) 
 func installmentFollowUp(d finance.Data, now time.Time, previous, answer, follow string) string {
 	snapshot := currentDebts(d, now.Format(time.DateOnly))
 	for _, v := range snapshot.Debts {
-		if v.Balance <= 0 || (v.FixedPlan == nil && len(v.Installments) == 0) || expiredPlan(v, now) {
+		if v.Balance <= 0 || expiredPlan(v, now) {
 			continue
 		}
 		period, left := priorShortfall(v, snapshot.Payments, now)

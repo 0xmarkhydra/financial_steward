@@ -14,6 +14,8 @@
 
 ## Luồng tư vấn trong chat
 
+Với khoản trả góp chỉ có ngày và mức trả hằng tháng, Cú đối chiếu kỳ tháng vừa qua trước khi gợi ý mức chi. Nếu chưa ghi đủ, Cú hỏi phần còn lại thay vì tự trừ tiền. Khoản chuyển muộn có ghi kỳ trả được tính vào đúng kỳ, chỉ từ ngày chuyển. Không suy ngược lịch trước ngày tạo khoản vay. Kiểm thử API: `--reads priorInstallmentReads`.
+
 1. Khi người dùng hỏi “Lương của mình đủ mua máy 8 triệu không?” hoặc “Lập ngân sách sinh hoạt cho tháng này”, gọi `analyze_spending_behavior`. Phân biệt câu hỏi với lệnh đặt ngân sách hoặc ghi giao dịch.
 2. Hỏi dữ liệu thiếu, từng câu một. Thu nhập tháng là tiền dự tính, không thay thế số dư hiện tại. Chi thiết yếu là phần ngoài lịch. Không tự coi giao dịch chưa phân loại là chi thiết yếu.
 3. `dailyLimitWithinCashAndPlan` là mức tham khảo mỗi ngày: lấy số nhỏ hơn giữa phần linh hoạt còn lại và tiền hiện có sau các nghĩa vụ, dự phòng, mục tiêu, chi thiết yếu. Chia cho số ngày còn lại kể cả hôm nay, làm tròn xuống. Không tính tiền chưa về. Nếu thiếu thu nhập, số dư hoặc lịch trả chưa đủ, trả null thay vì khẳng định còn tiền.

@@ -34,6 +34,7 @@ type server struct {
 	push       *pushService
 	db         *sql.DB
 	aiKey      string
+	astraKey   string
 	aiModel    string
 	aiEndpoint string
 	aiClient   *http.Client

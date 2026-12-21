@@ -33,6 +33,17 @@ function asks(message,pattern) {
   const topic = new RegExp(pattern,'iu');
   return questions.some(q=>topic.test(q.split(/\.(?!\d)/u).at(-1)));
 }
+function checkSuggestions(items, topic) {
+  assert(Array.isArray(items) && items.length>=2 && items.length<=3, 'Expected 2–3 AI suggestions');
+  const labels = new Set();
+  for (const text of items) {
+    assert(typeof text==='string' && text.trim() && text.trim()===text && [...text].length<=48 &&
+      !/[\p{Cc}\p{Cf}␞]|https?:|www\.|^(khác|other|其他|другое)$/iu.test(text) && !claimsSuccess(text), 'Invalid AI suggestion');
+    labels.add(text.normalize('NFC').toLowerCase());
+  }
+  assert.equal(labels.size,items.length,'Duplicate AI suggestions');
+  assert(items.some(s=>new RegExp(topic,'iu').test(s)), 'No suggestion matched the topic');
+}
 const names = Object.keys(cases);
 const readCases = names.filter(id=>id.endsWith('Reads') || id==='compareMonths');
 const writeFields = ['tool','rows','balance','preferences','budget','budgets','plan','goal','partialPlan','finalPlan','cancelPlan','payDebt','collectLoan','savedRecord','bill','refund','confirmTransaction'];
@@ -43,6 +54,8 @@ for (const [id, turns] of Object.entries(cases)) {
   assert(interactive || turns.length, id);
   for (const t of turns) {
     assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    if (t.suggestionTopic != null) assert(t.noWrite && !readCases.includes(id) && typeof t.suggestionTopic==='string' &&
+      t.suggestionTopic.trim() && !new RegExp(t.suggestionTopic,'iu').test(''),id);
     if (t.requireModel != null) assert(t.requireModel===true,id);
     if (t.noWrite != null) assert.equal(typeof t.noWrite,'boolean',id);
     if (t.noWrite || readCases.includes(id))
@@ -71,6 +84,9 @@ for (const [id, turns] of Object.entries(cases)) {
   }
 }
 if (!origin || origin === '--list') {
+  checkSuggestions(['What about rent?', 'Show next month'], 'rent');
+  for (const bad of [[], ['Rent','rent'],['Rent','Other'],['Rent?','https://example.invalid'],['Rent','Đã ghi khoản chi'],['A','B']])
+    assert.throws(()=>checkSuggestions(bad,'rent'));
   assertReadOnlyReply({proposal:{message:'Chưa ghi sổ.'}});
   for (const reply of [{proposal:{action:{}}},{proposal:{},balanceSaved:true},{proposal:{title:'Trả nợ'}},{proposal:{dueAt:'2027-01-01'}}])
     assert.throws(()=>assertReadOnlyReply(reply),/unexpected write or reminder/);
@@ -331,19 +347,19 @@ async function run(id, owner, provider, login) {
       messages.reduce((n,m)=>n+[...m.content].length,0)>10000))
       messages.splice(0,2);
     activeTurn.stage='chat';
-    const r = await request('ai/chat',{owner,provider,...(noModel ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
+    const r = await request('ai/chat',{owner,provider,recommendations:!noModel && (ask || Boolean(t.suggestionTopic)),...(noModel ? {noModel:true} : {}),consent:true,mode:'chat',agent:true,
       ...(receipt?.type==='transaction' && receipt.revision===before.revision ? {lastReceiptId:receipt.id} : {}),
       conversationId:isolated ? undefined : conversationId,messages,revision:before.revision,toolEvents:true,monthlyReminders:true,
       ...(t.pendingPhoto ? {pendingPhoto:{amount:t.pendingPhoto,date:today,outgoing:true}} : {}),
       ...(t.checkIn ? {checkIn:t.checkIn} : {}),
       ...(t.document ? {document:t.document} : {})});
-    const {message,action} = r.proposal;
+    const {message,action,suggestions} = r.proposal;
     const tool = action?.name ?? null;
     const args = action?.arguments;
     const {ms,firstTextMs,toolMs,deltas} = r;
     if (firstTextMs != null) textTimes.push(firstTextMs);
     latencies.push(ms);
-    log({id,modelUsed:r.modelUsed,...(isolated ? {isolated:true} : {}),...(deltas && r.streamed.trim()!==message?.trim() ? {streamedText:r.streamed} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
+    log({id,modelUsed:r.modelUsed,suggestions,...(isolated ? {isolated:true} : {}),...(deltas && r.streamed.trim()!==message?.trim() ? {streamedText:r.streamed} : {}),...(interactive ? {historySaved:Boolean(r.conversationId) && r.historySaved!==false} : {expected:t}),message,tool,args,tools:r.tools,toolMs,firstTextMs,deltas,ms,report:r.report,
       ...(ask ? {turn:index+1,revisionBefore:before.revision,revisionAfter:(await request('state')).revision} : {})});
     activeTurn.stage='stream';
     if (deltas) assert.equal(r.streamed.trim(),message?.trim(),'stream differs from final reply');
@@ -359,6 +375,12 @@ async function run(id, owner, provider, login) {
       assert.equal(r.proposal.action?.arguments?.type,'expense');
     } else if (t.pendingPhoto) assert(!r.resolvedPending,'unexpected photo resolution');
     activeTurn.stage='response';
+    if (t.suggestionTopic) {
+      assert.equal(r.suggestionsGenerated,true,'Missing AI suggestions');
+      checkSuggestions(suggestions,t.suggestionTopic);
+      assert(!message.includes('␞'),'Suggestion delimiter in visible text');
+    }
+    if (noModel) assert.equal(suggestions,undefined,'Unexpected generated suggestions');
     if (t.requireModel) assert.equal(r.modelUsed,true,'expected a verified model call');
     if (noModel) assert.equal(r.modelUsed,false,'expected a verified model-free response');
     if (isolated) assert(!r.conversationId && r.historySaved!==false,'independent question opened a conversation');
@@ -644,7 +666,7 @@ async function run(id, owner, provider, login) {
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {
-      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(r.report ? {report:r.report} : {})});
+      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(r.report ? {report:r.report} : {})});
     }
     activeTurn.stage='history';
     if (t.reopen) {

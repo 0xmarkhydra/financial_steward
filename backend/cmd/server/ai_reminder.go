@@ -258,7 +258,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	evaluation := r.Header.Get("X-Cu-Evaluation") == "1"
 	modelUsed := false
-	recommend := input.Recommendations && input.Mode == "chat" && !input.NoModel && !evaluation && input.Provider != nil
+	recommend := input.Recommendations && input.Mode == "chat" && !input.NoModel && (!evaluation || !a.production) && input.Provider != nil
 	if recommend {
 		r = r.WithContext(context.WithValue(r.Context(), suggestKey{}, true))
 	}
@@ -266,6 +266,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		result := map[string]any{"proposal": reply}
 		if evaluation {
 			result["modelUsed"] = modelUsed
+			result["suggestionsGenerated"] = len(reply.Suggestions) > 0
 		}
 		return result
 	}

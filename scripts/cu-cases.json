@@ -1,4 +1,17 @@
 {
+  "suggestedBudget": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"match":["Ngân sách linh hoạt"],"suggestionTopic":"chi|ngân sách|tiết kiệm|dự phòng|thu nhập|kế hoạch|sinh hoạt","noWrite":true,"reopen":true},
+    {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["mỗi ngày"],"suggestionTopic":"chi|tiết kiệm|ngày|tuần|tháng|hạn mức|khoản","noWrite":true,"reopen":true}
+  ],
+  "suggestedEmergency": [
+    {"fresh":true,"q":"How can I build an emergency fund on an irregular income? Give two options without changing my records.","requireModel":true,"match":["emergency|savings|reserve"],"suggestionTopic":"fund|sav|goal|income|budget|month|expense","noWrite":true,"reopen":true}
+  ],
+  "suggestedChinese": [
+    {"fresh":true,"q":"收入不稳定，怎么准备应急金？给两个建议，不记账。","requireModel":true,"match":["应急|储蓄|备用金"],"suggestionTopic":"储蓄|存|预算|收入|支出|应急|月|目标","noWrite":true,"reopen":true}
+  ],
+  "suggestedRussian": [
+    {"fresh":true,"q":"Как накопить финансовую подушку при нестабильном доходе? Дай два совета, без записи в бюджет.","requireModel":true,"match":["подушк|резерв|накоп"],"suggestionTopic":"накоп|сбер|цель|доход|бюджет|месяц|расход|откладыва|подушк","noWrite":true,"reopen":true}
+  ],
   "monthlyArrearsReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":15000000,"essentials":5000000,"reserve":1000000},"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},
     {"q":"Chưa trả","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":5000000,"rows":{"Dự phòng":1000000,"Dành trả Khoản An":2000000}}}

@@ -11,6 +11,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os/exec"
 	"reflect"
 	"strings"
 	"sync"
@@ -1692,17 +1695,84 @@ func TestReportSuggestionsReopen(t *testing.T) {
 		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(out))}, nil
 	})}
-	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"provider":"OpenAI","recommendations":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Lập kế hoạch"},{"role":"assistant","content":"Ưu tiên trả nợ hay tiết kiệm?"},{"role":"user","content":"Mình còn nợ ai?"}]}`))
+	payload := `{"mode":"chat","agent":true,"conversationId":"","consent":true,"provider":"OpenAI","recommendations":true,"owner":"` + owner.ID + `","messages":[{"role":"user","content":"Lập kế hoạch"},{"role":"assistant","content":"Ưu tiên trả nợ hay tiết kiệm?"},{"role":"user","content":"Mình còn nợ ai?"}]}`
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(payload))
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Cu-Evaluation", "1")
 	out := httptest.NewRecorder()
 	a.withAuth(a.aiReminderProposal)(out, req)
-	var result struct{ Proposal aiProposal }
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || len(result.Proposal.Suggestions) != 2 {
+	var result struct {
+		Proposal                        aiProposal
+		ModelUsed, SuggestionsGenerated bool
+	}
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || calls != 1 || result.ModelUsed || !result.SuggestionsGenerated || len(result.Proposal.Suggestions) != 2 {
 		t.Fatal(out.Code, out.Body, calls)
 	}
 	status, saved := reminderRequest(t, base, "GET", "/api/v1/ai/chats/latest?owner="+owner.ID, token, "")
 	var turns []aiProposal
 	if status != 200 || json.Unmarshal(saved["messages"], &turns) != nil || len(turns) != 2 || !reflect.DeepEqual(turns[1].Suggestions, result.Proposal.Suggestions) {
 		t.Fatal(status, string(saved["messages"]))
+	}
+
+	for _, production := range []bool{false, true} {
+		a.production = production
+		data := payload
+		if !production {
+			data = strings.Replace(payload, `"agent":true`, `"agent":true,"noModel":true`, 1)
+		}
+		blocked := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(data))
+		blocked.Header = req.Header.Clone()
+		out := httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, blocked)
+		if out.Code != 200 || calls != 1 || !strings.Contains(out.Body.String(), `"suggestionsGenerated":false`) {
+			t.Fatal(production, out.Code, out.Body, calls)
+		}
+	}
+}
+
+func TestAgentSuggestionCLI(t *testing.T) {
+	base, dsn := reminderTestServer(t)
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &server{db: db, aiEndpoint: "https://api.openai.com/v1/chat/completions", aiModel: "test", aiKey: "test"}
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var req struct {
+			Stream   bool
+			Messages []aiMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		var body string
+		if req.Stream {
+			text := "Save for emergencies in a reserve.␞What savings goal?|How much per month?"
+			q := req.Messages[len(req.Messages)-1].Content
+			switch {
+			case strings.Contains(q, "应急金"):
+				text = "准备应急金。␞每月存多少？|如何计算目标？"
+			case strings.Contains(q, "подушку"):
+				text = "Создайте резерв.␞Как выбрать цель?|Сколько в месяц?"
+			}
+			body = fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\n", text)
+		} else {
+			content, _ := json.Marshal(aiProposal{Message: "Xem chi tiết theo tuần?|Điều chỉnh dự phòng?"})
+			raw, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"}}})
+			body = string(raw)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	upstream, _ := url.Parse(base)
+	mux := http.NewServeMux()
+	mux.Handle("/", httputil.NewSingleHostReverseProxy(upstream))
+	mux.HandleFunc("/api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
+	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
+	api := httptest.NewServer(mux)
+	defer api.Close()
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

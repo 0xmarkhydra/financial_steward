@@ -1335,3 +1335,31 @@ func TestEmergencyFund(t *testing.T) {
 		t.Fatal(a.Message)
 	}
 }
+
+func TestFundContribution(t *testing.T) {
+	now := time.Date(2026, 12, 31, 21, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	target := emergencyFund(d, now, 6, nil).report
+	partial := fundFollowup("mình đã để riêng 5 triệu", target, now)
+	if partial.report == nil || !strings.Contains(partial.Message, "bao nhiêu tháng?") {
+		t.Fatal(partial.Message)
+	}
+	split := fundFollowup("7 tháng", partial.report, now)
+	combined := fundFollowup("đã để riêng 5 triệu, góp trong 7 tháng", target, now)
+	tool, ok := emergencyTool(d, now, map[string]any{"emergencyMonths": 6.0, "emergencySaved": 5e6, "contributionMonths": 7.0})
+	if !ok || split.report == nil || split.Message != combined.Message || split.Message != tool.Message || split.report.Rows[2].Amount != 2714286 {
+		t.Fatal(split, combined, tool)
+	}
+	if a := fundFollowup("đã để riêng 25 triệu", target, now); a.report == nil || a.report.Rows[1].Amount != 0 || !strings.Contains(a.Message, "Đã đủ") {
+		t.Fatal(a)
+	}
+	for _, q := range []string{"mình còn 5 triệu", "ghi chi 5 triệu", "để dành 5 triệu", "đã để riêng 5 triệu, góp trong 0 tháng"} {
+		if a := fundFollowup(q, target, now); a.report != nil {
+			t.Fatal(q)
+		}
+	}
+	if a := fundFollowup("7 tháng", partial.report, now.AddDate(0, 0, 1)); a.report != nil {
+		t.Fatal("stale target")
+	}
+}

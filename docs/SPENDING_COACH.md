@@ -200,3 +200,5 @@ Ca `salaryContextReads` đăng nhập lại giữa ba lượt: hỏi lương tr�
 ### Mục tiêu quỹ khẩn cấp
 
 “Quỹ khẩn cấp 6 tháng cần bao nhiêu?” hoặc `analyze_spending_behavior({"emergencyMonths":6})`. Tính 1–12 tháng trọn vẹn từ tháng sau: sinh hoạt thiết yếu ngoài lịch nhân số tháng cộng các khoản phải trả từng tháng. Không trừ số dư, thu nhập hay tiền đã dành; đây là mục tiêu, không phải số thiếu. Chưa có mức sinh hoạt thì hỏi, hoặc truyền `jobLossEssentials` để tính thử. Nếu thiếu sao kê thì hỏi trước khi tính tổng. Ca `emergencyReads` so sánh thẻ chat và MCP sau khi đăng nhập lại.
+
+Sau thẻ quỹ cùng ngày: “Mình đã để riêng 5 triệu” rồi “7 tháng”. Tính trên mục tiêu vừa xem. MCP: thêm `emergencySaved` (chỉ số tiền đã dành cho quỹ) và `contributionMonths` (1–120 tháng tích góp, khác số tháng quỹ đủ dùng). Làm tròn lên theo đồng, không giả định lãi, không ghi sổ hoặc kết luận người dùng có thể góp nổi.

@@ -530,15 +530,79 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	if !ok || raw < 1 || raw > 12 || math.Trunc(raw) != raw {
 		return aiProposal{}, false
 	}
-	var living *float64
-	if len(args) > 1 {
-		n, ok := args["jobLossEssentials"].(float64)
-		if len(args) != 2 || !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+	var living, saved *float64
+	periods := 0
+	for key, v := range args {
+		n, ok := v.(float64)
+		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
 			return aiProposal{}, false
 		}
-		living = &n
+		switch key {
+		case "emergencyMonths":
+		case "jobLossEssentials":
+			living = &n
+		case "emergencySaved":
+			saved = &n
+		case "contributionMonths":
+			if n < 1 || n > 120 {
+				return aiProposal{}, false
+			}
+			periods = int(n)
+		default:
+			return aiProposal{}, false
+		}
 	}
-	return emergencyFund(d, now, int(raw), living), true
+	if periods > 0 && saved == nil {
+		return aiProposal{}, false
+	}
+	result := emergencyFund(d, now, int(raw), living)
+	if result.report != nil && saved != nil {
+		result = fundContribution(result.report, *saved, periods)
+	}
+	return result, true
+}
+
+var savedFundAnswer = regexp.MustCompile(`^(?:mình |tôi )?(?:(?:đã |đang )(?:để riêng|để dành|dành riêng|tích lũy)|có sẵn trong quỹ) (.+?)(?:,? (?:muốn )?(?:góp|tích lũy) (?:trong |thêm )?([1-9][0-9]?|1[01][0-9]|120) tháng)?$`)
+var fundDuration = regexp.MustCompile(`^(?:trong |góp trong |góp )?([1-9][0-9]?|1[01][0-9]|120) tháng$`)
+
+func fundFollowup(q string, prior *financeCard, now time.Time) aiProposal {
+	if prior == nil || prior.Type != "spendable" || prior.Amount == nil || prior.Date != now.In(spendZone).Format(time.DateOnly) || !strings.HasPrefix(prior.Title, "Quỹ khẩn cấp ") {
+		return aiProposal{}
+	}
+	if m := savedFundAnswer.FindStringSubmatch(q); m != nil {
+		if n, ok := chatVND(m[1], true); ok {
+			months, _ := strconv.Atoi(m[2])
+			return fundContribution(prior, n, months)
+		}
+	}
+	if m := fundDuration.FindStringSubmatch(q); m != nil {
+		for _, row := range prior.Rows {
+			if row.Label == "Đã để riêng" {
+				months, _ := strconv.Atoi(m[1])
+				return fundContribution(prior, row.Amount, months)
+			}
+		}
+	}
+	return aiProposal{}
+}
+
+func fundContribution(prior *financeCard, saved float64, months int) aiProposal {
+	card := *prior
+	gap := max(0, *card.Amount-saved)
+	card.Rows = []cardRow{{"Đã để riêng", saved, "Chỉ tính tiền của quỹ này"}, {"Còn thiếu", gap, "So với mục tiêu"}}
+	card.Detail = "Đã đủ mục tiêu theo ước tính này."
+	if gap > 0 {
+		card.Detail = "Còn thiếu " + vnd(gap) + ". "
+		if months == 0 {
+			card.Detail += "Bạn muốn góp trong bao nhiêu tháng?"
+		} else {
+			payment := math.Ceil(gap / float64(months))
+			period := strconv.Itoa(months) + " tháng"
+			card.Rows = append(card.Rows, cardRow{"Cần góp mỗi tháng", payment, period})
+			card.Detail += "Để đủ trong " + period + ", cần góp khoảng " + vnd(payment) + "/tháng. Chưa tính lãi hay kiểm tra khả năng góp."
+		}
+	}
+	return aiProposal{Message: card.Title + " cần " + vnd(*card.Amount) + ". " + card.Detail, report: &card}
 }
 
 func emergencyFund(d finance.Data, now time.Time, months int, living *float64) aiProposal {

@@ -748,9 +748,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
 	var fundLiving *float64
+	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
 		fundMonths, fundLiving = emergencyContext(input.Messages)
+		contribution = fundFollowup(question, latest.Report, sentAt)
 		delayDays, salaryInputs = salaryContext(input.Messages, sentAt)
 	}
 	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
@@ -805,7 +807,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if input.Photo == nil {
@@ -842,7 +844,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
 		if summary != "" {
 			proposal.call.Name = "get_financial_summary"
-		} else if fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
+		} else if contribution.report != nil || fundMonths > 0 || delayDays > 0 || stress || irregular || cuts || daily || comparison || spendRead.op == "pace" {
 			proposal.call.Name = "analyze_spending_behavior"
 		} else if spendRead.op != "" {
 			proposal.call.Name = "query_spending"
@@ -1430,6 +1432,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = priorityReply(d, sentAt)
 			}
 			report = proposal.report
+		} else if direct && contribution.report != nil {
+			proposal, report = contribution, contribution.report
 		} else if direct && fundMonths > 0 {
 			proposal = emergencyFund(d, sentAt, fundMonths, fundLiving)
 			report = proposal.report

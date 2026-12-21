@@ -88,7 +88,10 @@ extension ReceiptConversation on Home {
         checkInPrompt != null && chat.lastOrNull == checkInPrompt;
     Widget row(Event debt) {
       final selected = debt == focus;
-      final line = spendingLine({'label': debt.name, 'amount': -debt.value},
+      final line = spendingLine({'label': debt.name, 'amount': -debt.value,
+        if ((debt.statementRemaining ?? 0) > -debt.value)
+          'detail': 'Trả hết sao kê: ${cash(debt.statementRemaining)} (đã gồm tối thiểu). Trả ít hơn có thể phát sinh lãi.',
+      },
           pending: true, selected: selectable ? selected : null);
       if (!selectable) return line;
       return paymentChoice(line, selected, () {

@@ -3945,7 +3945,7 @@ extension Panels on Home {
     final current = b.paymentsThrough(iso(b.today));
     final payments = current.paid;
     Widget statement(J s) {
-      final minimum = cardMinimumRemaining(x, s, payments);
+      final (:minimum, :remaining) = cardStatementDue(x, s, payments);
       final rollover = s['method'] == 'rollover';
       final fee = rollover ? cardRolloverFeeRemaining(x, s, payments) : 0;
       final late =
@@ -3982,6 +3982,12 @@ extension Panels on Home {
                     : ink,
               ),
             ),
+            if (!rollover && remaining > minimum) ...[
+              gap(8),
+              row(txt('Còn để trả hết sao kê', 13, muted), fit(cash(remaining), 16, ink)),
+              gap(4),
+              txt('Đã gồm mức tối thiểu. Phần chưa trả có thể phát sinh lãi.', 12, muted),
+            ],
             if (rollover) ...[
               gap(8),
               row(

@@ -10,6 +10,25 @@ import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Nhắc thẻ: không cộng trùng tối thiểu, không trừ phí đáo hay tiền trả sau hôm nay', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    final statement = <String,dynamic>{'period':'2026-12','dueDate':'2026-12-25',
+      'statementBalance':5000000,'minimumDue':500000,'method':'minimum'};
+    final card = <String,dynamic>{'id':'bank','name':'Thẻ','kind':'card','balance':4800000,
+      'createdAt':'2026-12-01','cardStatements':[statement]};
+    b.data['debts'] = [card];
+    b.data['payments'] = [
+      {'debtId':'bank','date':'2026-12-20','cardMethod':'rollover','fee':80000},
+      {'debtId':'bank','date':'2026-12-22','cardMethod':'minimum','principal':200000},
+      {'debtId':'bank','date':'2026-12-25','cardMethod':'minimum','principal':300000},
+    ];
+    final due = b.debtWindow(DateTime.utc(2026,12,23)).single;
+    expect(due.value, -300000);
+    expect(due.statementRemaining, 4800000);
+    expect(b.debtWindow(DateTime.utc(2026,12,25)), isEmpty);
+    expect(cardStatementDue(card, statement, b.items('payments')), (minimum:0,remaining:4500000));
+  });
   test('Đối chiếu mức thử trong ngày, tiền hoàn không tăng mức chi', () {
     final b = Book();
     addTearDown(b.dispose);

@@ -161,12 +161,17 @@ Iterable<J> cardPeriodPayments(J debt, J statement, Iterable<J> payments) =>
                 ? p['date'].toString().substring(0, 7)
                 : p['period']) == statement['period']);
 
-int cardMinimumRemaining(J debt, J statement, Iterable<J> payments) =>
-    max(0, numOf(statement['minimumDue']) - total(
+({int minimum, int remaining}) cardStatementDue(J debt, J statement, Iterable<J> payments) {
+  final paid = total(
       cardPeriodPayments(debt, statement, payments).map((p) =>
           p['cardMethod'] == 'rollover' ? 0 :
           numOf(p['principal']) + numOf(p['interest']) +
-          (p['cardMethod'] == 'minimum' ? numOf(p['fee']) : 0))));
+          (p['cardMethod'] == 'minimum' ? numOf(p['fee']) : 0)));
+  return (
+    minimum: max(0, numOf(statement['minimumDue']) - paid),
+    remaining: max(0, numOf(statement['statementBalance']) - paid),
+  );
+}
 
 int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
     max(0, numOf(statement['rolloverFee']) - total(
@@ -200,6 +205,7 @@ class Event {
   bool get estimated => !done && value < 0 && estimatedSuffix.hasMatch(name);
   bool get transfer => kind == 'transfers';
   final int? reference;
+  final int? statementRemaining;
   bool get marker => reference != null;
   bool get onCard => done && (kind == 'transactions' || kind == 'receivables') && raw['cardId'] != null;
   int get cashValue => onCard ? 0 : value;
@@ -222,7 +228,7 @@ class Event {
     if (numOf(raw['fee']) == 0) return 'Ngân hàng > Lãi vay và thẻ';
     return 'Ngân hàng > Lãi và phí vay';
   }
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference, this.statementRemaining});
 }
 
 class SessionApiError implements Exception {
@@ -1587,7 +1593,7 @@ class Book {
       if (statements.isNotEmpty) {
         for (final s in statements.where((s) => s['period'] == prefix)) {
           final rollover = s['method'] == 'rollover';
-          final minimum = cardMinimumRemaining(x, s, payments.paid);
+          final (:minimum, :remaining) = cardStatementDue(x, s, payments.paid);
           if (rollover && minimum > 0) {
             out.add(Event(s['dueDate'], 'Đối soát tối thiểu · ${x["name"]}', 0,
                 false, 'debts', x, reference: minimum));
@@ -1595,9 +1601,9 @@ class Book {
           final left = rollover
               ? cardRolloverFeeRemaining(x, s, payments.paid) : minimum;
           if (left > 0) {
-            add(x, 'debts',
-                '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
-                s['dueDate'], -left, false);
+            out.add(Event(s['dueDate'], '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
+                -left, false, 'debts', x,
+                statementRemaining: rollover ? null : remaining));
           }
         }
         continue;

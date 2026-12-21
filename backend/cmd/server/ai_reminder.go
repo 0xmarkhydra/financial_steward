@@ -977,10 +977,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	paymentCheck := extended && (duePrompt || strings.HasSuffix(previous, installmentPrompt))
 	shortReply := paymentCheck && !strings.ContainsAny(last, "?？") && (bare || installmentAnswerText.MatchString(question))
 	var arrears []string
-	if paymentCheck && !duePrompt && standalone && input.Photo == nil {
-		arrears = dailyArrearsThread(input.Messages)
+	var dailyInputs []aiMessage
+	if (paymentCheck || dailyTrial) && !duePrompt && standalone && input.Photo == nil {
+		arrears, dailyInputs = dailyArrearsThread(input.Messages)
 	}
-	if len(arrears) > 0 && shortReply && (question == "chưa trả" || question == "chưa") {
+	if paymentCheck && len(arrears) > 0 && shortReply && (question == "chưa trả" || question == "chưa") {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: `{"paymentStatus":"unpaid"}`}
 	} else if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
@@ -1307,7 +1308,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				if duePrompt {
 					proposal = aiProposal{Message: dueReply(d, sentAt.In(spendZone), dueQuestion, status, amount, follow)}
 				} else if len(arrears) > 0 && status == "unpaid" {
-					proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears...)
+					proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears, dailyInputs)
 					report = proposal.report
 				} else {
 					proposal = aiProposal{Message: installmentFollowUp(d, sentAt.In(spendZone), previous, status, follow)}
@@ -1657,6 +1658,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else if direct && cuts {
 			proposal = cutReply(d, sentAt)
 			report = proposal.report
+		} else if direct && daily && len(arrears) > 0 {
+			proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears, dailyInputs)
+			report = proposal.report
 		} else if direct && daily {
 			scenario := withTrialCash(d, sentAt, trialCash)
 			if dailyIncome != nil {
@@ -1672,7 +1676,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = dailyEstimate(scenario, sentAt, zeroIncome, zeroLiving)
 			}
 			if dailyTrial {
-				proposal.Message = "Chỉ tính thử, chưa đổi thiết lập.\n\n" + proposal.Message
+				proposal.Message = trialNotice + proposal.Message
 			}
 			report = proposal.report
 		} else if direct && spendRead.op == "pace" {

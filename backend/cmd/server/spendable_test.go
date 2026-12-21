@@ -27,11 +27,11 @@ func TestDailyPriorRecurringInstallment(t *testing.T) {
 		t.Fatal(got)
 	}
 	// 12m cash - 3m essentials - 2m this month - 1.4m previous, over 30 days.
-	c := dailyWithArrears(d, now, q).report
+	c := dailyWithArrears(d, now, []string{q}, nil).report
 	if c == nil || c.Amount == nil || *c.Amount != 186666 || c.Rows[0].Amount != 1400000 || !strings.HasSuffix(c.Detail, installmentReminder) {
 		t.Fatal(c)
 	}
-	if d.Debts[0].RepaymentType != "installment" || d.Preferences.Reserve != 0 || dailyWithArrears(d, now.AddDate(0, 0, 1), q).report != nil {
+	if d.Debts[0].RepaymentType != "installment" || d.Preferences.Reserve != 0 || dailyWithArrears(d, now.AddDate(0, 0, 1), []string{q}, nil).report != nil {
 		t.Fatal("trial mutated the ledger or reused a settled amount")
 	}
 	if p := dailyReply(d, now.AddDate(0, 0, 1)); p.report == nil {
@@ -41,6 +41,36 @@ func TestDailyPriorRecurringInstallment(t *testing.T) {
 	d.Payments = nil
 	if q := missingPaymentQuestion(d, now); q != "" {
 		t.Fatal(q)
+	}
+}
+
+func TestDailyTrialAroundArrears(t *testing.T) {
+	now := time.Date(2027, 3, 2, 9, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "a", Name: "An", CreatedAt: "2027-01-01", DueDay: 28, Balance: 10e6, Minimum: 2e6, RepaymentType: "installment"}}
+	q := installmentQuestion("An", "28/02/2027", 2e6)
+	h := []aiMessage{{"user", "Mỗi ngày nên chi bao nhiêu?"}, {"assistant", paceCashPrompt}, {"user", "13 triệu"}, {"assistant", trialNotice + q}, {"user", "Chưa trả"}}
+	step := func() aiProposal {
+		prompts, inputs := dailyArrearsThread(h)
+		return dailyWithArrears(d, now, prompts, inputs)
+	}
+	if got := step().Message; got != dailyIncomePrompt {
+		t.Fatal(got)
+	}
+	h = append(h, aiMessage{"assistant", dailyIncomePrompt}, aiMessage{"user", "15 triệu"})
+	p := step()
+	if !strings.HasSuffix(p.Message, dailyLivingPrompt) {
+		t.Fatal(p.Message)
+	}
+	h = append(h, aiMessage{"assistant", p.Message}, aiMessage{"user", "3 triệu"})
+	if c := step().report; c == nil || *c.Amount != 200000 || d.CashOpening != nil || d.Preferences.MonthlyIncome != 0 {
+		t.Fatal(c)
+	}
+	for _, text := range []string{"Ghi chi 3 triệu", "3 triệu?"} {
+		h[len(h)-1].Content = text
+		if prompts, _ := dailyArrearsThread(h); len(prompts) != 0 {
+			t.Fatal(text)
+		}
 	}
 }
 
@@ -63,14 +93,16 @@ func TestDailyMultipleArrears(t *testing.T) {
 			t.Fatal(p.Message)
 		}
 		turns = append(turns, aiMessage{"assistant", q}, aiMessage{"user", "Chưa trả"})
-		p = dailyWithArrears(d, now, dailyArrearsThread(turns)...)
+		prompts, trial := dailyArrearsThread(turns)
+		p = dailyWithArrears(d, now, prompts, trial)
 	}
 	// 15m - 3m essentials - 5m arrears - 2m current dues, divided by 30 days.
 	if p.report == nil || *p.report.Amount != 166666 || len(p.report.Rows) != 3 || d.Debts[0].FixedPlan.Months != 3 || len(d.Debts[1].Installments) != 2 {
 		t.Fatal(p)
 	}
 	d.Payments[0].Principal = 1e6
-	if dailyWithArrears(d, now, dailyArrearsThread(turns)...).report != nil {
+	prompts, trial := dailyArrearsThread(turns)
+	if dailyWithArrears(d, now, prompts, trial).report != nil {
 		t.Fatal("stale payment history")
 	}
 }

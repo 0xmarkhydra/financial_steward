@@ -1,4 +1,11 @@
 {
+  "arrearsTrialReads": [
+    {"fresh":true,"seed":{"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"ví và tài khoản"},
+    {"q":"13 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},
+    {"q":"Chưa trả","tools":["list_upcoming_payments"],"noWrite":true,"askFor":"Thu nhập dự kiến","reopen":true},
+    {"q":"15 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"sinh hoạt thiết yếu","reopen":true},
+    {"q":"3 triệu","tools":["analyze_spending_behavior"],"noWrite":true,"dailyRoom":6000000,"match":["Dành trả Khoản An","chưa ghi thanh toán"]}
+  ],
   "multiplePriorInstallmentReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":12000000},"preferences":{"monthlyIncome":15000000,"essentials":3000000},"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"},{"id":"b","name":"Khoản Bình","kind":"bank","repaymentType":"installment","original":8000000,"balance":8000000,"minimum":1000000,"dueDay":26,"createdAt":"{month-1}-01"}]},"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"noWrite":true,"match":["Khoản An","2[.]000[.]000","Bạn đã trả khoản này chưa"],"reopen":true},
     {"q":"Chưa trả","tools":["list_upcoming_payments"],"noWrite":true,"match":["Khoản Bình","1[.]000[.]000","Bạn đã trả khoản này chưa"],"reopen":true},

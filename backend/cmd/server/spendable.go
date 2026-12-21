@@ -221,25 +221,39 @@ func installmentQuestion(name, period string, left float64) string {
 	return "Kỳ " + period + " của " + name + " còn " + vnd(left) + " chưa ghi nhận theo lịch. " + installmentPrompt
 }
 
-// Replay only contiguous unpaid answers to a daily-limit question.
-func dailyArrearsThread(messages []aiMessage) []string {
-	var prompts []string
-	for i := len(messages) - 2; i > 0 && messages[i].Role == "assistant" && strings.HasSuffix(messages[i].Content, installmentPrompt); i -= 2 {
-		prompts = append(prompts, messages[i].Content)
-		switch q := normalizedQuestion(messages[i-1].Content); {
-		case dailyQuestion.MatchString(q):
+// Retain trial numbers across installment questions, never across a topic change.
+func dailyArrearsThread(messages []aiMessage) (prompts []string, trial []aiMessage) {
+	for i := len(messages) - 2; i > 0 && messages[i].Role == "assistant"; i -= 2 {
+		prompt, answer := messages[i].Content, messages[i+1].Content
+		switch {
+		case strings.HasSuffix(prompt, installmentPrompt):
+			if i+2 < len(messages) && !slices.Contains([]string{"chưa", "chưa trả"}, normalizedQuestion(answer)) {
+				return nil, nil
+			}
+			prompts = append(prompts, strings.TrimPrefix(prompt, trialNotice))
+		case strings.HasSuffix(prompt, paceCashPrompt), strings.HasSuffix(prompt, dailyIncomePrompt), strings.HasSuffix(prompt, dailyLivingPrompt):
+			if _, ok := chatVND(normalizedQuestion(answer), true); !ok || strings.ContainsAny(answer, "?？") {
+				return nil, nil
+			}
+			trial = append(trial, messages[i+1], messages[i])
+		default:
+			return nil, nil
+		}
+		if dailyQuestion.MatchString(normalizedQuestion(messages[i-1].Content)) {
 			slices.Reverse(prompts)
-			return prompts
-		case q != "chưa trả" && q != "chưa":
-			return nil
+			trial = append(trial, messages[i-1])
+			slices.Reverse(trial)
+			return prompts, trial
 		}
 	}
-	return nil
+	return nil, nil
 }
+
+const trialNotice = "Chỉ tính thử, chưa đổi thiết lập.\n\n"
 
 // Trial only. Recheck every answer against today's ledger, then project only
 // the current and future schedule, reserving the confirmed arrears once.
-func dailyWithArrears(d finance.Data, now time.Time, prompts ...string) aiProposal {
+func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []aiMessage) aiProposal {
 	snapshot := currentDebts(d, now.Format(time.DateOnly))
 	snapshot.Debts = slices.Clone(snapshot.Debts)
 	var rows []cardRow
@@ -286,17 +300,28 @@ func dailyWithArrears(d finance.Data, now time.Time, prompts ...string) aiPropos
 	if len(prompts) > 0 || len(rows) == 0 {
 		return changed
 	}
-	reply := dailyReply(snapshot, now)
+	income, living, cash := dailyAnswers(trial)
+	snapshot = withTrialCash(snapshot, now, cash)
+	if income != nil {
+		snapshot.Preferences.MonthlyIncome = *income
+	}
+	if living != nil {
+		snapshot.Preferences.Essentials = *living
+	}
+	reply := dailyEstimate(snapshot, now, income != nil && *income == 0, living != nil && *living == 0)
+	if reply.report == nil {
+		return reply
+	}
 	reminder := installmentReminder
 	if len(rows) > 1 {
 		reminder = "Bạn muốn Cú nhắc khoản nào, vào ngày nào và lúc mấy giờ?"
 	}
-	if c := reply.report; c != nil && !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
-		c.Rows = append(rows, c.Rows...)
+	c := reply.report
+	c.Rows = append(rows, c.Rows...)
+	if !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
 		c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + reminder
-		return reportReply(*c)
 	}
-	return aiProposal{Message: "Các kỳ chưa trả còn " + vnd(snapshot.Preferences.Reserve-d.Preferences.Reserve) + " theo lịch. Cú chưa ghi thanh toán. " + reminder}
+	return reportReply(*c)
 }
 
 var installmentAnswerText = regexp.MustCompile(`^(?:(?:tôi|mình|em|anh|chị) )?(?:(?:vẫn )?chưa(?: trả| thanh toán)?|không|ko|rồi|có|(?:đã |vừa |mới )?(?:trả|thanh toán)(?: được)?(?: hết| đủ| một phần| 1 phần)?(?: rồi)?|một phần|1 phần|không nhớ|ko nhớ|không rõ)$`)

@@ -1939,10 +1939,17 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		var body string
 		history, _ := json.Marshal(req.Messages)
 		if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
+			args, answer := `{"view":"monthly"}`, "Tháng tới bạn dự tính thu về bao nhiêu?"
+			if req.Messages[len(req.Messages)-1].Content == "2 triệu" {
+				if !bytes.Contains(history, []byte("previousSavingsCard:")) {
+					t.Error("missing prior savings context")
+				}
+				args, answer = `{"view":"monthly","trialIncome":2000000}`, "Còn thiếu 6 triệu."
+			}
 			if bytes.Contains(history, []byte("Kết quả query_savings_goals")) {
-				body = `data: {"choices":[{"delta":{"content":"Bạn cần góp 4 triệu mỗi tháng cho học phí."},"finish_reason":"stop"}]}` + "\n\n"
+				body = fmt.Sprintf(`data: {"choices":[{"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\n", answer)
 			} else {
-				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_savings_goals","arguments":"{\"view\":\"monthly\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_savings_goals","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 			}
 		} else if req.Stream && req.Messages[len(req.Messages)-1].Content == "Xem ngân sách tháng này" {
 			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_spending","arguments":"{\"view\":\"budgets\",\"period\":\"month\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"

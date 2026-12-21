@@ -1295,7 +1295,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	tagged := 0
 	essentialSpent := 0.0
 	flexibleSpent := 0.0
-	flexibleUsed := 0.0
 	impulseSpent := 0.0
 	historySum := make(map[string]float64)
 	keptThisMonth := make(map[string]float64)
@@ -1345,7 +1344,6 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 				if t.RefundOf == "" {
 					kept := t.Amount - refunds[t.ID]
 					keptThisMonth[labels[t.Category]] += kept
-					flexibleUsed += kept
 				}
 			}
 			if t.Trigger == "impulse" || t.Trigger == "promotion" || t.Trigger == "emotion" {
@@ -1408,7 +1406,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	committed := base + essentials + bills + room.PaidBills
 	flexibleCap := max(0, income-committed)
 	excessEssentials := math.Max(0, room.EssentialUsed-essentials)
-	remaining := math.Max(0, flexibleCap-flexibleUsed-excessEssentials)
+	remaining := math.Max(0, flexibleCap-room.flexibleUsed-excessEssentials)
 	lastDay := first.AddDate(0, 1, -1).Day()
 	daysLeft := lastDay - now.Day() + 1
 	if daysLeft < 1 {
@@ -1659,7 +1657,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,
 		"estimatedFlexibleMonthlyLimit": flexibleCap, "estimatedFlexibleRemaining": remaining,
 		"estimatedFlexibleDailyLimit": dayLimit, "daysLeft": daysLeft,
-		"flexiblePurchasesKeptThisMonth": flexibleUsed,
+		"flexiblePurchasesKeptThisMonth": room.flexibleUsed,
 		"essentialSpentRecorded":         essentialSpent, "flexibleOrUnclassifiedSpent": flexibleSpent,
 		"impulsiveOrEmotionDrivenSpent": impulseSpent, "labeledTransactions": tagged,
 		"expenseTransactions": expenses, "completeMonthsWithHistory": len(historyCount),
@@ -1667,9 +1665,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"cashRoom": room, "dailyLimitWithinCashAndPlan": daily,
 		"savingsNeededThroughMonthEnd": goalPlan, "dailyLimitAfterDatedGoals": afterGoals,
 		"savingsPlanGap": gap, "overdueGoals": room.overdueGoals, "undatedGoals": room.undated,
-		"monthlyPlanShortfall": max(0, committed-income),
-		"flexibleOverspend":    max(0, flexibleUsed+excessEssentials-flexibleCap),
-		"warning":              "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
+		"monthlyNetAfterSpendingAndGoals": room.monthAfterSpending(income-committed-goalPlan, essentials),
+		"monthlyPlanShortfall":            max(0, committed-income),
+		"flexibleOverspend":               max(0, room.flexibleUsed+excessEssentials-flexibleCap),
+		"warning":                         "Read-only advisory estimate. Historic records without behavior tags are treated conservatively as flexible; amounts are self-reported, not bank-verified. No transaction notes or bank credentials are exposed.",
 	}
 }
 
@@ -1881,6 +1880,11 @@ func monthlyPlanThread(messages []aiMessage) (map[string]float64, []string) {
 	return nil, nil
 }
 
+// Signed room under the income plan, distinct from cash currently on hand.
+func (r cashRoom) monthAfterSpending(net, essentials float64) float64 {
+	return net - r.flexibleUsed - max(0, r.EssentialUsed-essentials)
+}
+
 func (r cashRoom) monthBeforeGoals(p finance.Preferences, debt, phuong float64) float64 {
 	return p.MonthlyIncome - p.Essentials - p.Reserve - debt - phuong - r.unpaidBills - r.PaidBills
 }
@@ -2044,7 +2048,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 		c.Rows = append(c.Rows, cardRow{"Còn theo kế hoạch", remaining, "Từ hôm nay đến cuối tháng"})
 	}
 	// Reducing a future contribution cannot undo purchases already made.
-	if shortfall := used + excess - net; shortfall > 0 {
+	if shortfall := -room.monthAfterSpending(net, p.Essentials); shortfall > 0 {
 		if net < 0 {
 			c.Rows = append(c.Rows, cardRow{planDeficit, -net, ""})
 			if remaining < 0 {

@@ -50,7 +50,7 @@ type cashRoom struct {
 	FullPlanGap                 *float64     `json:"cashGapAfterStatementsAndGoals"`
 	StatementRoom               *float64     `json:"spendableIfStatementsPaid,omitempty"`
 	StatementCheck              bool         `json:"verifyStatementBalance,omitempty"`
-	unpaidBills                 float64
+	unpaidBills, flexibleUsed   float64
 	paidBillIDs                 map[string]bool
 	PaidBills                   float64 `json:"paidBillsThisMonth"`
 	GoalPlan                    float64 `json:"savingsNeededThroughMonthEnd"`
@@ -482,6 +482,13 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			r.PaidBills += t.Amount - refunds[t.ID]
 		} else if t.Need == "essential" {
 			r.EssentialUsed += t.Amount - refunds[t.ID]
+		} else {
+			r.flexibleUsed += t.Amount - refunds[t.ID]
+		}
+	}
+	for _, transfer := range d.Transfers {
+		if transfer.Date >= first && transfer.Date <= today {
+			r.flexibleUsed += float64(transfer.Fee)
 		}
 	}
 	r.Essentials = max(0, d.Preferences.Essentials-r.EssentialUsed)

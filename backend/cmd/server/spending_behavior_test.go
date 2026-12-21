@@ -1815,6 +1815,13 @@ func TestMonthlyGoalCutIncludesPurchasesAlreadyMade(t *testing.T) {
 		{ID: "gift", Type: "expense", Date: "2026-12-02", Amount: 12e5},
 		{ID: "refund", Type: "income", Date: "2026-12-03", RefundOf: "gift", Amount: 2e5},
 	}
+	for _, tool := range []string{"suggest_spending_budget", "analyze_spending_behavior"} {
+		d.Transfers = []finance.Transfer{{ID: "fee", Date: "2026-12-12", Amount: 4e6, Fee: 5000}, {ID: "future", Date: "2026-12-31", Amount: 5e6, Fee: 50000}}
+		if got := mcpFinanceOutputAt(d, tool, now).(map[string]any)["monthlyNetAfterSpendingAndGoals"]; got != -2005000.0 {
+			t.Fatal(tool, got)
+		}
+		d.Transfers = nil
+	}
 	before := monthlyPlanReply(d, now, nil)
 	for _, want := range []string{"tháng này thiếu 2.000.000 ₫", "ít nhất 8.000.000 ₫/tháng", "vẫn thiếu 500.000 ₫"} {
 		if !strings.Contains(before.Message, want) {

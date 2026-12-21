@@ -82,6 +82,33 @@ for (const principal of [6,12,18,24,36,48,60,90])
         const received = principal*1000-fee;
         exact('loanfee-'+key,q,'Nhận: '+received+'; Trả: '+paid+'; Phí và lãi: '+(paid-received));
       }
+// Choose the cheapest feasible option, keeping the emergency buffer intact.
+for (const price of [6000,12000,18000,24000])
+  for (const months of [3,6,12])
+    for (const cash of [6000,9000,16000,30000])
+      for (const free of [500,1000,2000,4000])
+        for (const fee of [0,3,5])
+          for (const reserve of [3000,6000]) {
+            const key = [price,months,cash,free,fee,reserve].join('-');
+            const q = `Đơn vị nghìn đồng. Máy giá ${price}. Có ${cash} kể cả quỹ khẩn cấp ${reserve} không được đụng. Trả thẳng ngay hoặc góp 0% trong ${months} tháng, trả đều từ tháng sau, phí ${fee}% giá máy trả ngay một lần nếu góp. Mỗi tháng từ tháng sau dư ${free} sau sinh hoạt. Phí phải trả bằng tiền sẵn có ngoài quỹ, mỗi kỳ góp không được vượt khoản dư tháng đó. Không vay thêm. Chọn phương án khả thi ít tốn nhất, bằng nhau ưu tiên trả thẳng, không đủ thì hoãn. Không lưu. Kết thúc bằng dòng “Chọn: X; Mỗi kỳ góp: Y; Tổng nếu góp: Z” (X là Thẳng, Góp hoặc Hoãn; Y và Z luôn tính cho phương án góp, số nguyên không dấu phân cách).`;
+            const cost = price*fee/100;
+            const choice = cash-reserve>=price ? 'Thẳng' : cash-reserve>=cost && free*months>=price ? 'Góp' : 'Hoãn';
+            exact('choice-'+key,q,`Chọn: ${choice}; Mỗi kỳ góp: ${price/months}; Tổng nếu góp: ${price+cost}`);
+          }
+
+// A positive month-end balance can hide a missed payment before payday.
+for (const cash of [2,6,12,19])
+  for (const rent of [3,5,8,11])
+    for (const salary of [6,12,20])
+      for (const payday of [3,10,20])
+        for (const bill of [2,4,7,13])
+          for (const reserve of [1,3]) {
+            const key = [cash,rent,salary,payday,bill,reserve].join('-');
+            const q = `Đơn vị triệu đồng. Đầu tháng có ${cash}, yêu cầu giữ quỹ dự phòng tối thiểu ${reserve} từ đầu tháng và sau từng giao dịch. Ngày 5 trả thuê nhà ${rent}, ngày 15 đóng học phí ${bill}. Lương ${salary} chỉ về ngày ${payday}. Không khoản nào khác. Cần bù một lần tối thiểu bao nhiêu ngay đầu tháng để không vi phạm dự phòng? Tính cả số dư cuối tháng trước khi bù, gồm quỹ, có thể âm. Không lưu. Kết thúc bằng dòng “Bù: X; Cuối tháng chưa bù: Y” (số nguyên triệu, dùng dấu - nếu âm).`;
+            const end = cash+salary-rent-bill;
+            const beforePay = cash-(payday>5 ? rent : 0)-(payday>15 ? bill : 0);
+            exact('payday-'+key,q,`Bù: ${Math.max(0,reserve-Math.min(beforePay,end))}; Cuối tháng chưa bù: ${end}`);
+          }
 const entries = Object.entries(cases);
 assert(offset < entries.length && new Set(entries.map(([,t])=>t[0].q)).size === entries.length);
 console.error(JSON.stringify({total:entries.length, offset, selected:Math.min(size,entries.length-offset)}));

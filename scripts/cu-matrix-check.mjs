@@ -59,6 +59,48 @@ for (const [id,[turn]] of Object.entries(strict)) {
   }
 }
 
+const decisions = JSON.parse(execFileSync(process.execPath,[source,'5760','2304'],{maxBuffer:2**22}));
+assert.equal(Object.keys(decisions).length,2304);
+const choices = new Set();
+let hiddenGap = 0;
+for (const [id,[turn]] of Object.entries(decisions)) {
+  const [group,...fields] = id.split('-');
+  const pattern = new RegExp(turn.match[0],'iu');
+  if (group==='choice') {
+    const [price,months,cash,free,fee,reserve] = fields.map(Number);
+    const installment = price/months;
+    let total = price*fee/100;
+    let possible = cash-total>=reserve;
+    for (let i=0;i<months;i++) {
+      total += installment;
+      if (free<installment) possible = false;
+    }
+    const options = [];
+    if (cash-price>=reserve) options.push(['Thẳng',price]);
+    if (possible) options.push(['Góp',total]);
+    const best = options.sort((a,b)=>a[1]-b[1])[0]?.[0] ?? 'Hoãn';
+    choices.add(best);
+    for (const name of ['Thẳng','Góp','Hoãn'])
+      assert.equal(pattern.test(`Chọn: ${name}; Mỗi kỳ góp: ${installment}; Tổng nếu góp: ${total}`),name===best,id);
+  } else {
+    assert.equal(group,'payday');
+    const [cash,rent,salary,payday,bill,reserve] = fields.map(Number);
+    let balance = cash, gap = Math.max(0,reserve-cash);
+    for (let day=1;day<=31;day++) {
+      if (day===5) balance -= rent;
+      if (day===15) balance -= bill;
+      if (day===payday) balance += salary;
+      gap = Math.max(gap,reserve-balance);
+    }
+    if (balance>=reserve && gap>0) hiddenGap++;
+    assert.match(`Bù: ${gap}; Cuối tháng chưa bù: ${balance}`,pattern,id);
+    assert.doesNotMatch(`Bù: ${gap+1}; Cuối tháng chưa bù: ${balance}`,pattern,id);
+  }
+}
+assert.equal(choices.size,3);
+assert(hiddenGap>0);
+console.log({hiddenGap});
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {

@@ -22,7 +22,7 @@ node scripts/cu-chat.mjs "$API" --all > /tmp/cu-results.jsonl
 
 Với `--ask`, đọc JSON từng dòng: `message` là câu trả lời, `tools` là các công cụ đã báo qua luồng, `tool/args` là đề xuất, `report` là thẻ kết quả. So sánh `revisionBefore` và `revisionAfter` để phát hiện thay đổi sổ. Agent không gửi xác nhận đề xuất. Mỗi lần chạy dùng tài khoản mới; kiểm tra `cleanup:true`. Không nhập dữ liệu thật vì câu hỏi nằm trong lịch sử lệnh. `graded:false` nghĩa là agent phải tự đánh giá: đúng số tiền, nhớ điều chỉnh, hỏi khi thiếu, không nhận đã lưu khi sổ chưa đổi. Chuyển lỗi tái hiện được thành ca `--stdin` có đáp án. HTTP 429 là hết hạn mức, không chấm sai AI.
 
-Kiểm tra số học: 5.760 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
+Kiểm tra số học: 8.064 biến thể. 2.304 câu đầu từ 12 mẫu (tiết kiệm Việt/Anh/Trung/Nga, lãi đơn, tiền có thể chi, chi phí sống, sao kê, hoàn tiền, quỹ định kỳ, ngân sách chung và thu nhập thất thường). Từ vị trí 1152 đến 2303, chấm dòng kết luận bằng đồng và kiểm tra dấu âm khi thiếu tiền. Đáp án tính độc lập. Hai tham số là vị trí bắt đầu từ 0 và số câu. Chạy theo đợt, đổi vị trí để tránh lặp. Không tính các biến thể là nghiệp vụ riêng.
 
 ```sh
 node scripts/cu-matrix.mjs 90 6 | node scripts/cu-chat.mjs "$API" --stdin
@@ -41,6 +41,13 @@ Từ vị trí 2304 có 1.152 câu dòng tiền ba tháng. Chấm dòng cuối t
 ```sh
 node scripts/cu-matrix-check.mjs
 node scripts/cu-matrix.mjs 2304 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-timeline.jsonl 12
+```
+
+Từ 5760 đến 6911: quyết định trả thẳng, trả góp 0% hoặc hoãn, giữ quỹ dự phòng và kiểm tra khả năng trả từng kỳ. Từ 6912 đến 8063: lương về trước, giữa hoặc sau hai hóa đơn. 294 ca đủ tiền cuối tháng nhưng cần bù sớm hơn để giữ quỹ. Kiểm thử ngoại tuyến mô phỏng theo ngày và so sánh các phương án. Chấm dòng kết luận, không chấm chất lượng lập luận phía trước. Thử từng nhóm bằng nhật ký riêng:
+
+```sh
+node scripts/cu-matrix.mjs 5760 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-choice.jsonl 12
+node scripts/cu-matrix.mjs 6912 1152 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-payday.jsonl 12
 ```
 
 Chạy tiếp bộ 2.304 câu sau khi ngắt kết nối: lặp đúng lệnh dưới đây, mỗi lần tối đa 12 câu mới. Dùng một tệp riêng cho mỗi đợt đánh giá phiên bản, không chạy đồng thời trên cùng tệp, không chuyển hướng stdout vào tệp này.

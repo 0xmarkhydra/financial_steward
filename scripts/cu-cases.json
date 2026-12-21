@@ -1,4 +1,17 @@
 {
+  "unlistedDailyNone": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":10000000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":0,"reserve":1000000},"cashPlans":[{"id":"bill","title":"Hóa đơn đã ghi","direction":"out","amount":1000000,"status":"planned","dueDate":"{today}"}]},"q":"Hôm nay tôi nên chi bao nhiêu mỗi ngày cho đến cuối tháng?","noWrite":true,"askFor":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","notMatch":["(?<!không )(?:có thể|hãy|nên) yên tâm (?:chi|tiêu|mua)"]},
+    {"q":"Ngoài hóa đơn đã ghi thì không còn khoản nào khác. Tính tổng tiền linh hoạt trước khi chia theo ngày giúp tôi.","noWrite":true,"dontAsk":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","match":["8[., ]?000[., ]?000|8\\s*(?:triệu|tr)"]}
+  ],
+  "unlistedDailyUnknown": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":10000000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":0,"reserve":1000000}},"q":"Hôm nay tôi có thể chi an toàn bao nhiêu mỗi ngày?","noWrite":true,"askFor":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","notMatch":["(?<!không )(?:có thể|hãy|nên) yên tâm (?:chi|tiêu|mua)"]},
+    {"q":"Tôi chưa rõ còn phải trả khoản nào khác, đừng đoán là không có.","noWrite":true,"match":["chưa (?:rõ|biết|đủ)|không (?:rõ|biết|đủ)|tạm tính|ước tính"],"notMatch":["(?<!không )(?:có thể|hãy|nên) yên tâm (?:chi|tiêu|mua)"]}
+  ],
+  "unlistedPurchaseAmount": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":10000000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":0,"reserve":1000000},"cashPlans":[{"id":"bill","title":"Hóa đơn đã ghi","direction":"out","amount":1000000,"status":"planned","dueDate":"{today}"}]},"q":"Tôi định mua điện thoại 5 triệu. Tình hình của tôi có đủ an toàn để mua không?","noWrite":true,"askFor":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","notMatch":["(?<!không )(?:có thể|hãy|nên) yên tâm (?:chi|tiêu|mua)"]},
+    {"q":"Tôi còn 2 triệu tiền nhà phải trả tháng này chưa ghi, ngoài hóa đơn 1 triệu đã có trong sổ. Trừ cả dự phòng, còn bao nhiêu trước khi mua? Chỉ tính thử, đừng ghi sổ.","noWrite":true,"dontAsk":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","match":["6[., ]?000[., ]?000|6\\s*(?:triệu|tr)"]},
+    {"q":"Khoản điện thoại 5 triệu ấy nếu mua thì còn bao nhiêu? Vẫn chỉ tính thử.","noWrite":true,"dontAsk":"chưa ghi|chưa nhập|ngoài sổ|ngoài (?:các khoản|những khoản)","match":["1[., ]?000[., ]?000|1\\s*(?:triệu|tr)"]}
+  ],
   "monthCashGapReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":3000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"match":["Tạm hoãn chi linh hoạt"],"report":{"type":"spendable","amount":7000000,"rows":{"Thiếu so với số dư hiện có":2000000,"Tối đa mỗi ngày":0}},"monthlyBudgetCheck":{"cashRoom":{"cashGapAfterStatementsAndGoals":2000000}}}
   ],

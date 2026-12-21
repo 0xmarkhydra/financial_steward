@@ -121,6 +121,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 - checkIn: câu hỏi chủ động của app ngay trước tin nhắn ngắn của người dùng. Kiểm tra phản hồi đúng nhóm, đúng số và không tự ghi khi chỉ trả lời có/không.
 - photos: mỗi dòng là [số tiền, danh mục, ngày YYYY-MM-DD tùy chọn]; mặc định hôm nay theo giờ Việt Nam. Dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
 - `askFor`: chủ đề phải xuất hiện ngay trong câu hỏi kết thúc bằng ? hoặc ？. `dontAsk`: chủ đề không được hỏi lại. Chỉ áp dụng khi `noWrite:true`. Báo cáo ghi lỗi `clarification`. Đây là kiểm tra mẫu câu, cần đọc phản hồi nếu có cách diễn đạt khác. Các ca missingEn, missingZh, missingRu mở lại chat trước khi trả lời số tiền.
+- `notMatch`: các biểu thức chính quy không được xuất hiện trong câu trả lời; chỉ dùng với `noWrite:true`. Đây là kiểm tra câu chữ hạn chế, không phát hiện mọi cách khẳng định sai hoặc số sai trong thẻ.
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
 - `confirmTransaction` cho ca `undo` trên sổ thử có một giao dịch: `true` xác nhận sửa số tiền, xóa hoặc hoàn tác; `false` gửi từ chối và kiểm tra API không thay đổi sổ. Bỏ trường này để chỉ xem đề xuất. Kiểm tra mã giao dịch, toàn bộ sổ trước và sau, gửi lại cùng yêu cầu khi có `retry`.
@@ -142,6 +143,8 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 Đọc từng dòng JSON: câu hỏi và kỳ vọng, phản hồi, công cụ, thời gian chat (ms), kết quả, cleanup. Exit khác 0 khi sai hoặc lỗi API. Không chạy lại tự động để che lỗi. Nếu mất mạng hoặc bị ngắt, kiểm tra tài khoản tạm chưa xoá. Không chia sẻ log có dữ liệu riêng.
 
 Agent cần đọc cả câu trả lời: kiểm tra phép tính, giả định, câu hỏi làm rõ, lời khuyên khả thi và đúng ngôn ngữ. Khớp từ khoá không chứng minh tư vấn tốt. Báo riêng lỗi nghiệp vụ, lỗi API và ca chưa chạy. Kiểm thử giao diện và OCR bằng Flutter; kiểm thử máy chủ không gọi AI bên ngoài bằng go test ./... trong backend.
+
+Các hội thoại `unlistedDailyNone`, `unlistedDailyUnknown` và `unlistedPurchaseAmount` kiểm tra hỏi về nghĩa vụ chưa ghi, không tự ghi sổ, không hỏi lại sau khi đã rõ và không trừ trùng hóa đơn đã có. Chỉ chạy với tài khoản thử cô lập và dữ liệu giả. Đây là kỳ vọng cần đạt, không phải bằng chứng chức năng hiện đã đúng; cần xem cả thẻ và số tiền vì kiểm tra câu chữ không đủ để chứng minh an toàn.
 
 ## Nhận diện ảnh trên Mac
 

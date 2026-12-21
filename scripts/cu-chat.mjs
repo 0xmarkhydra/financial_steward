@@ -34,6 +34,9 @@ function asks(message,pattern) {
   const topic = new RegExp(pattern,'iu');
   return questions.some(q=>topic.test(q.split(/\.(?!\d)/u).at(-1)));
 }
+function avoidPatterns(message,patterns) {
+  for (const pattern of patterns) assert.doesNotMatch(message.normalize('NFC').replace(/[*_`]/g,''),new RegExp(pattern,'iu'));
+}
 function checkSuggestions(items, topic) {
   assert(Array.isArray(items) && items.length>=2 && items.length<=3, 'Expected 2–3 AI suggestions');
   const labels = new Set();
@@ -80,6 +83,9 @@ for (const [id, turns] of Object.entries(cases)) {
     if (t.stream != null) assert.equal(typeof t.stream,'boolean');
     if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
+    if (t.notMatch != null) {
+      assert(t.noWrite && Array.isArray(t.notMatch) && t.notMatch.length && t.notMatch.every(p=>typeof p==='string' && p.trim() && !new RegExp(p,'iu').test('')),id);
+    }
     for (const pattern of [t.askFor,t.dontAsk]) {
       if (pattern===undefined) continue;
       assert(t.noWrite && typeof pattern==='string' && pattern.trim() && !new RegExp(pattern,'iu').test(''),id);
@@ -101,6 +107,8 @@ if (!origin || origin === '--list') {
     assert(asks(text,topic),text);
   for (const text of ['Bạn đã nói về lãi. Ghi nhé?', 'Chưa rõ lãi! Đã nhận đủ chưa?', 'Lãi 0%\nXác nhận?', 'Lãi suất chưa rõ.'])
     assert(!asks(text,'lãi'),text);
+  avoidPatterns('Chưa đủ thông tin, không nên yên tâm mua.', ['(?<!không )nên yên tâm mua']);
+  assert.throws(()=>avoidPatterns('Bạn có thể **yên tâm mua**.', ['yên tâm mua']));
   log({cases:names, turns:Object.values(cases).flat().length});
   process.exit(0);
 }
@@ -127,7 +135,7 @@ if (ids[0]==='--stdin' && ids.length>1) {
   assert(Object.entries(cases).every(([id,turns])=>
     independent(id) ||
     turns[0].fresh && turns.every(t=>t.noWrite && (t.match?.length || t.askFor) &&
-      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite','reopen','askFor','dontAsk','requireModel'].includes(k)))),
+      Object.keys(t).every(k=>['q','match','notMatch','conclusion','fresh','noWrite','reopen','askFor','dontAsk','requireModel'].includes(k)))),
     'Resume requires isolated questions or fresh read-only dialogues');
   const suite = createHash('sha256').update(JSON.stringify({origin,cases},(k,v)=>k==="conclusion" && typeof v==="string" ? undefined : v)).digest('hex');
   const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';
@@ -471,6 +479,7 @@ async function run(id, owner, provider, login) {
     if (t.dontAsk) assert(!asks(message,t.dontAsk),'redundant question about: '+t.dontAsk);
     activeTurn.stage='answer';
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
+    avoidPatterns(message,t.notMatch ?? []);
     activeTurn.stage='report';
     if (t.costKind) {
       const {from,date}=r.report;

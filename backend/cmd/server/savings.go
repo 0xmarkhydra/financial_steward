@@ -189,27 +189,10 @@ func savingsNotice(d finance.Data, now time.Time) *financeCard {
 		note := "Sau các khoản phải trả, thiết yếu và dự phòng"
 		if through[:7] != today[:7] {
 			// The monthly cash room stops before these deadlines. Never count expected income.
-			lastDue, _ := time.Parse(time.DateOnly, through)
-			var dueNext float64
-			for _, row := range paymentSchedule(d, now, false) {
-				if row.Date < through[:7]+"-01" || row.Date > through {
-					continue
-				}
-				if question := checkPaymentMarkers([]mcpDeadline{row}); question != "" {
-					c.Detail = "Cần kiểm tra lịch đầu tháng trước khi dành thêm tiền. " + question
-					return &c
-				}
-				if outflowLabels[row.Kind] != "" {
-					dueNext += row.Amount
-				}
-			}
-			for _, debt := range d.Debts {
-				if debt.Kind == "card" && debt.Balance > 0 && debt.DueDay <= lastDue.Day() {
-					if _, ok := finance.CardStatementFor(debt, through[:7]); !ok {
-						c.Detail = "Cần kiểm tra sao kê đầu tháng. Khoản tối thiểu và ngày đến hạn của thẻ là bao nhiêu?"
-						return &c
-					}
-				}
+			_, dueNext, question := earlyNextMonth(d, now, through)
+			if question != "" {
+				c.Detail = question
+				return &c
 			}
 			if dueNext > 0 {
 				c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", dueNext, "Đã trừ trước khi tính tiền có thể dành"})

@@ -803,3 +803,60 @@ func TestDailyTrialAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestCrossMonthPurchase(t *testing.T) {
+	for year := 2026; year <= 2028; year++ {
+		for month := time.January; month <= time.December; month++ {
+			next := time.Date(year, month+1, 1, 9, 0, 0, 0, spendZone)
+			for days := 1; days <= 8; days++ {
+				now := next.AddDate(0, 0, -days)
+				today := now.Format(time.DateOnly)
+				d := finance.Empty()
+				d.CashOpening = &finance.CashOpening{Date: today, Amount: 10e6}
+				d.Preferences.MonthlyIncome = 25e6
+				d.Preferences.Essentials = 1e6
+				d.Preferences.Reserve = 1e6
+				d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 5e6}}
+				d.SavingsGoals = []finance.SavingsGoal{{Target: 1e6, DueDate: today}}
+				d.CashPlans = []finance.CashPlan{
+					{Title: "Hôm nay", Direction: "out", Status: "planned", Amount: 1e6, DueDate: today},
+					{Title: "Nhà", Direction: "out", Status: "planned", Amount: 4e6, DueDate: next.Format(time.DateOnly)},
+					{Title: "Lương", Direction: "in", Status: "planned", Amount: 25e6, DueDate: next.Format(time.DateOnly)},
+					{Title: "Sau tuần", Direction: "out", Status: "planned", Amount: 5e6, DueDate: next.AddDate(0, 0, 7).Format(time.DateOnly)},
+				}
+				want := 6e6
+				if days <= 7 {
+					want -= 4e6
+				}
+				r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
+				a := r["purchaseAdvice"].(map[string]any)
+				c := dailyReply(d, now).report
+				if *a["oneTimeFlexibleCap"].(*float64) != min(want, 5e6) || c == nil || *c.Amount != float64(int(want)/days) {
+					t.Fatal(today, want, a, c)
+				}
+			}
+		}
+	}
+}
+
+func TestEarlyCardUnknown(t *testing.T) {
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-31", Amount: 10e6}
+	d.Preferences.MonthlyIncome = 15e6
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 2e6}}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Balance: 3e6, DueDay: 2, CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-02", StatementBalance: 1e6, MinimumDue: 1e5, Method: "minimum"}}}}
+	for _, msg := range []string{dailyReply(d, now).Message, budgetPaceReply(d, budgetKey("Ăn uống"), now).Message} {
+		if !strings.Contains(msg, "kiểm tra sao kê đầu tháng") {
+			t.Fatal(msg)
+		}
+	}
+	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, budgetKey("Cafe")).(map[string]any)
+	if r["purchaseAdvice"].(map[string]any)["oneTimeFlexibleCap"].(*float64) != nil {
+		t.Fatal("unverified cap")
+	}
+	d.Debts[0].DueDay = 8
+	if _, _, q := earlyNextMonth(d, now, "2027-01-07"); q != "" {
+		t.Fatal(q)
+	}
+}

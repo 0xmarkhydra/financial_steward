@@ -213,6 +213,9 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	if room.StatementCheck {
 		return aiProposal{Message: "Số dư thẻ và sao kê chưa khớp. Bạn kiểm tra lại số tiền còn phải trả trên sao kê nhé."}
 	}
+	if question := r["nextMonthPaymentQuestion"].(string); question != "" {
+		return aiProposal{Message: question}
+	}
 	daily := r["dailyLimitAfterDatedGoals"].(*float64)
 	if daily == nil {
 		return aiProposal{Message: dailyIncomePrompt}
@@ -225,9 +228,14 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	if room.GoalPlan > 0 {
 		c.Rows = append(c.Rows, cardRow{"Cần góp cho mục tiêu", room.GoalPlan, "Đã tính đến cuối tháng"})
 	}
+	earlyDue := r["nextMonthDueWithinWeek"].(float64)
+	if earlyDue > 0 {
+		c.Rows = append(c.Rows, cardRow{"Phải trả đầu tháng", earlyDue, "Trong 7 ngày tới, đã trừ trước khi chia"})
+	}
+	short := room.GoalPlan + room.StatementExtra + earlyDue - *room.Left
 	switch {
-	case room.FullPlanGap != nil && *room.FullPlanGap > 0:
-		c.Rows = append(c.Rows, cardRow{"Tổng tiền còn thiếu", *room.FullPlanGap, "Để giữ đủ các khoản dự trù"})
+	case short > 0:
+		c.Rows = append(c.Rows, cardRow{"Tổng tiền còn thiếu", short, "Để giữ đủ các khoản dự trù"})
 		c.Detail += " Ưu tiên chi thiết yếu và khoản đến hạn. Tạm hoãn mua sắm chưa cần."
 		if room.StatementExtra > 0 {
 			c.Detail += " Chỉ trả tối thiểu có thể phát sinh lãi."
@@ -278,6 +286,8 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		card.Detail = room.question
 	case room.Cash == nil:
 		card.Detail = "Hạn mức không phải số dư. " + paceCashPrompt
+	case r["nextMonthPaymentQuestion"] != "":
+		card.Detail = r["nextMonthPaymentQuestion"].(string)
 	case b.Purchase == nil:
 		card.Detail = dailyIncomePrompt
 	default:
@@ -285,6 +295,9 @@ func budgetPaceReply(d finance.Data, key string, now time.Time) aiProposal {
 		if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
 			daily = min(daily, *full)
 			card.Detail = "Đã tính phương án trả hết sao kê tháng này. "
+		}
+		if due := r["nextMonthDueWithinWeek"].(float64); due > 0 {
+			card.Detail += "Đã giữ " + vnd(due) + " cho các khoản đầu tháng trong 7 ngày tới. "
 		}
 		if daily > 0 && d.Preferences.Essentials <= 0 {
 			card.Rows = append(card.Rows, cardRow{"Tạm tính mỗi ngày", daily, "Chưa trừ sinh hoạt còn lại"})
@@ -707,16 +720,17 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			noIncome["cardWarning"] = "Base scenario pays the scheduled minimum. Remaining statement debt may accrue interest."
 		}
 	}
+	_, earlyDue, earlyQuestion := earlyNextMonth(d, now, now.AddDate(0, 0, 7).Format(time.DateOnly))
 	goalPlan := room.GoalPlan
 	var daily, afterGoals, gap, flexible, fullDaily, fullFlexible *float64
-	if room.Spendable != nil && income > 0 {
-		available := min(remaining, *room.Spendable)
+	if room.Spendable != nil && income > 0 && earlyQuestion == "" {
+		available := min(remaining, max(0, *room.Spendable-earlyDue))
 		n := math.Floor(available / float64(daysLeft))
 		left := max(0, available-goalPlan)
 		flexible = &left
 		if room.StatementRoom != nil {
 			// Apply the additional payment to cash, not to the category cap.
-			full := max(0, min(remaining, *room.StatementRoom)-goalPlan)
+			full := max(0, min(remaining, *room.StatementRoom-earlyDue)-goalPlan)
 			perDay := math.Floor(full / float64(daysLeft))
 			fullFlexible, fullDaily = &full, &perDay
 		}
@@ -870,8 +884,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"repeatedFlexible30d":               cuts[:min(3, len(cuts))],
 		"dailyLimitAfterStatementsAndGoals": fullDaily,
 		"purchaseAdvice":                    purchase,
-		"noIncomeScenario":                  noIncome,
-		"categoryLimitTotal":                ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
+		"nextMonthDueWithinWeek":            earlyDue, "nextMonthPaymentQuestion": earlyQuestion,
+		"noIncomeScenario":   noIncome,
+		"categoryLimitTotal": ceiling, "categoryLimitsAboveIncome": aboveIncome, "budgetCount": len(d.Budgets),
 		"recurringCategoryBudgets": limits[:min(10, len(limits))], "moreBudgets": max(0, len(limits)-10),
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":       compareMonthSpend(d, now),

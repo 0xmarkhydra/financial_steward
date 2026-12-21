@@ -426,6 +426,30 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 
 const weekIntro = "Trong 7 ngày tới, "
 
+// Only add deadlines outside the current monthly projection.
+func earlyNextMonth(d finance.Data, now time.Time, through string) ([]mcpDeadline, float64, string) {
+	if through[:7] == now.Format("2006-01") {
+		return nil, 0, ""
+	}
+	end, _ := time.Parse(time.DateOnly, through)
+	rows := nextMonthPayments(d, now)["deadlines"].([]mcpDeadline)
+	rows = slices.DeleteFunc(rows, func(row mcpDeadline) bool { return row.Date > through })
+	var due float64
+	for _, row := range rows {
+		if outflowLabels[row.Kind] != "" {
+			due += row.Amount
+		}
+	}
+	for _, debt := range paymentsThrough(d, now.Format(time.DateOnly)).Debts {
+		if debt.Kind == "card" && debt.Balance > 0 && debt.DueDay <= end.Day() {
+			if _, ok := finance.CardStatementFor(debt, through[:7]); !ok {
+				return rows, due, "Cần kiểm tra sao kê đầu tháng. Khoản tối thiểu và ngày đến hạn của thẻ là bao nhiêu?"
+			}
+		}
+	}
+	return rows, due, checkPaymentMarkers(rows)
+}
+
 func weekSchedule(d finance.Data, now time.Time) (cashRoom, []mcpDeadline) {
 	now = now.In(spendZone)
 	today, end := now.Format(time.DateOnly), now.AddDate(0, 0, 7).Format(time.DateOnly)
@@ -434,12 +458,10 @@ func weekSchedule(d finance.Data, now time.Time) (cashRoom, []mcpDeadline) {
 		r.Saved += g.Saved
 	}
 	rows := paymentSchedule(d, now, true)
-	if end[:7] != today[:7] {
-		next := nextMonthPayments(d, now)
-		rows = append(rows, next["deadlines"].([]mcpDeadline)...)
-		if next["missingStatementCount"].(int) > 0 && r.question == "" {
-			r.question = "Bạn đã có sao kê thẻ tháng sau chưa?"
-		}
+	next, _, question := earlyNextMonth(d, now, end)
+	rows = append(rows, next...)
+	if r.question == "" {
+		r.question = question
 	}
 	rows = slices.DeleteFunc(rows, func(row mcpDeadline) bool { return row.Date > end })
 	r.applySchedule(d, today, rows)

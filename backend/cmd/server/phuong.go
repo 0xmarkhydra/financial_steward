@@ -172,9 +172,11 @@ func phuongProjectRound(g finance.PhuongGroup, entries []finance.PhuongEntry, ro
 
 // Gross nominal commitment, including contributions covered at payout.
 func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
-	month := now.Format("2006-01")
+	return phuongCommitments(d, now)[0]
+}
+
+func phuongCommitments(d finance.Data, now time.Time) (amount [3]float64) {
 	entries := phuongThrough(d.PhuongEntries, now.Format(time.DateOnly))
-	amount := 0.0
 	for _, g := range d.PhuongGroups {
 		if g.Status != "active" {
 			continue
@@ -184,12 +186,12 @@ func monthlyPhuongCommitment(d finance.Data, now time.Time) float64 {
 			if err != nil {
 				break
 			}
-			dateMonth := day.Format("2006-01")
-			if dateMonth > month {
+			i := (day.Year()-now.Year())*12 + int(day.Month()-now.Month())
+			if i >= len(amount) {
 				break
 			}
-			if dateMonth == month {
-				amount += phuongRoundAmount(g, entries, round)
+			if i >= 0 {
+				amount[i] += phuongRoundAmount(g, entries, round)
 			}
 		}
 	}

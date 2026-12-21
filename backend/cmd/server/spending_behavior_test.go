@@ -1181,3 +1181,17 @@ func TestTrialSupportTiming(t *testing.T) {
 		t.Fatal("write treated as trial")
 	}
 }
+
+func TestReplayPhuongAcrossYear(t *testing.T) {
+	now := time.Date(2027, 12, 31, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	d.PhuongGroups = []finance.PhuongGroup{{ID: "g", Status: "active", Role: "member", Cycle: "monthly", StartDate: "2027-11-10", Rounds: 2, Contribution: 3e6}}
+	for _, date := range []string{"2027-09-01", "2027-10-01", "2027-11-01"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "income", Amount: 5e6, Date: date})
+	}
+	r := spendingBehaviorMCP(d, now, 0).(map[string]any)
+	if r["phuongByMonth"] != ([3]float64{3e6, 0, 0}) || *r["incomeReplay"].(*incomeReplay) != (incomeReplay{Opening: 2e6, Peak: 1}) {
+		t.Fatal(r)
+	}
+}

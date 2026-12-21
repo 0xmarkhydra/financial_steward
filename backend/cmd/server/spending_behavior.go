@@ -212,14 +212,14 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 			}
 			net -= extra
 		}
-		replay := replayIncome(months, first, essentials+r["monthlyBaseExcludingEssentials"].(float64)+answers["extraAmount"], r["billsAndGoalsByMonth"].([3]float64), pct)
+		replay := replayIncome(months, first, essentials+answers["extraAmount"], r["replayCostsByMonth"].([3]float64), pct)
 		if net < 0 || replay.Opening > 0 {
 			if replay.Opening > 0 {
 				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, tính riêng với kịch bản tháng thu thấp", replay.Peak)})
 			} else {
 				advice += " Nếu các tháng thu cao đến trước, giữ lại phần dư để bù tháng thấp."
 			}
-			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Tính hóa đơn theo tháng đến hạn và góp mục tiêu theo số ngày, giữ mức trả nợ và đóng phường tháng này."
+			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Tính hóa đơn theo tháng đến hạn và góp mục tiêu theo số ngày, đóng phường theo lịch, giữ mức trả nợ tháng này."
 			if replay.EndNet < 0 {
 				advice += " Sau 3 tháng, tổng chi theo kế hoạch vượt thu " + vnd(-replay.EndNet) + ". Cần giảm chi hoặc tăng thu để không phải rút quỹ liên tục."
 			}
@@ -930,7 +930,8 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	income := d.Preferences.MonthlyIncome
 	reserve := d.Preferences.Reserve
 	essentials := d.Preferences.Essentials
-	phuongDue := monthlyPhuongCommitment(d, now)
+	phuong := phuongCommitments(d, now)
+	phuongDue := phuong[0]
 	available := math.Max(0, income-reserve-minimumDebt-phuongDue)
 	flexibleCap := math.Max(0, available-essentials)
 	room := spendingRoom(d, now)
@@ -968,6 +969,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			}
 		}
 	}
+	replayCosts := scheduled
+	for i := range replayCosts {
+		replayCosts[i] += reserve + minimumDebt + phuong[i]
+	}
 	var replay *incomeReplay
 	var lowNet, lowAfter *float64
 	if lowIncome != nil && essentials > 0 && !room.Incomplete {
@@ -975,7 +980,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		lowNet = &net
 		after := net - bills - room.GoalPlan
 		lowAfter = &after
-		scenario := replayIncome(incomeByMonth, first, essentials+base, scheduled, 0)
+		scenario := replayIncome(incomeByMonth, first, essentials, replayCosts, 0)
 		replay = &scenario
 	}
 	var noIncome map[string]any
@@ -1159,7 +1164,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":                compareMonthSpend(d, now),
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
-		"incomeReplay": replay, "billsAndGoalsByMonth": scheduled,
+		"incomeReplay": replay, "replayCostsByMonth": replayCosts, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,

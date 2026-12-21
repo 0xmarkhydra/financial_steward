@@ -80,7 +80,7 @@ Giữ tiến trình chạy; không chạy song song trên cùng nhật ký. Ch�
 
 Với `--stdin`, ca một lượt chỉ có `q`, `match` và tùy chọn `conclusion` bỏ hẳn `conversationId` để không nhận tóm tắt từ câu trước, không lưu hội thoại và không chấp nhận đề xuất ghi. Các ca vẫn dùng chung tài khoản thử. Báo cáo `isolated` đếm số câu đã chấm theo chế độ này. Nhật ký cũ không có cờ, không tính là đã cô lập. Dùng nhiều lượt hoặc `fresh:true` để kiểm tra trí nhớ của chat trong app.
 
-Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt chỉ có câu hỏi, đáp án `match` và `noWrite:true` (có thể thêm `reopen:true` để đăng nhập lại). Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
+Dùng `--resume` cho câu độc lập gồm `q` và `match` hoặc hội thoại có `fresh:true` ở lượt đầu và tất cả các lượt có câu hỏi, đáp án `match` hoặc `askFor` và `noWrite:true` (có thể thêm `dontAsk`, `requireModel:true`, `reopen:true`). Không thay URL hay bộ câu hỏi giữa các lần. `completed` tính câu đã chấm kể cả sai; `failedIds` liệt kê lỗi tích lũy. Lỗi kết nối được đánh dấu `interrupted`, lần sau thử lại. Khi `remaining` bằng 0 không tạo thêm tài khoản. Mã thoát khác 0 nếu có lỗi, kể cả lỗi chấm từ đợt trước.
 
 Với `X-Cu-Evaluation: 1`, API trả `modelUsed` trong kết quả cuối. Báo cáo `routes` đếm phản hồi thuộc các ca đã chấm: `model` có gọi mô hình, `direct` xử lý trực tiếp, `unknown` thiếu dấu hiệu (nhật ký cũ). `received` đếm mọi phản hồi cuối có ghi trong nhật ký, kể cả lượt trước khi hội thoại bị ngắt hoặc phải chạy lại. `interrupted[].responses` là số phản hồi đã nhận trong lần chạy bị ngắt. Ví dụ nhận hai phản hồi rồi gặp 429 ở lượt ba, chạy lại đủ bốn lượt: `received` có 6, `routes` có 4, chỉ chấm một hội thoại. Đây là số lượt chat, không phải số lần gọi nhà cung cấp: một lượt có thể thử lại hoặc gọi tiếp sau khi đọc sổ. Có gọi mô hình không có nghĩa mọi câu chữ đều do mô hình viết. Không suy ra từ stream, tên công cụ hoặc `noModel:false`. Với `--reads`, thiếu xác nhận `modelUsed:false` là lỗi.
 
@@ -249,3 +249,12 @@ Thay 0 bằng chỉ số lỗi và 8 bằng 1 để chạy riêng một ca. Mỗ
 `freshAccounts` đếm số ca đã chấm có tài khoản mới riêng, khác `isolated` (câu độc lập không có hội thoại). `cu-dialog-check.mjs` kiểm tra tách sổ: ca đầu nhập khoản chi 70.000 đồng từ dữ liệu ảnh giả, ca thứ hai hỏi tổng chi phải nhận 0 đồng, cả hai không đặt cờ fresh. Báo cáo lỗi chứa cả thẻ kỳ vọng và thẻ thực nhận khi có.
 
 `node scripts/cu-chat.mjs "$API" salaryModel` kiểm tra câu tự nhiên về lương chậm ba hôm. Ca có `requireModel:true` chỉ đạt khi API xác nhận gọi mô hình, số tiền đúng, thẻ khớp MCP và còn nguyên sau đăng nhập lại. Không dùng ca này với `--reads`. Kiểm thử Go `TestSalaryToolReportSurvivesReopen` giả lập phản hồi mô hình để kiểm tra riêng việc lưu thẻ.
+
+### Hỏi đúng phần thiếu, rồi nhớ dữ liệu sau đăng nhập lại
+
+```sh
+node scripts/cu-matrix.mjs --clarify 0 1440 | node scripts/cu-chat.mjs "$API" --stdin --resume /tmp/cu-clarify.jsonl 8
+node scripts/cu-report.mjs /tmp/cu-clarify.jsonl
+```
+
+1.440 biến thể của hai tình huống thiếu thu nhập hoặc tiền thuê nhà, bằng bốn ngôn ngữ. Tám ca đầu phủ cả hai tình huống trong từng ngôn ngữ. Mỗi ca tối đa 5 lượt, bắt buộc API xác nhận gọi mô hình từng lượt và không đổi sổ. Kiểm tra câu hỏi bằng từ khóa, không hỏi lại khoản đã biết, rồi kiểm tra kết quả sau khi bổ sung, sửa chi phí, thêm học phí một lần và chuyển tháng. Đăng nhập lại giữa các lượt. Chạy lại cùng lệnh để tiếp tục, không chạy đồng thời với đợt khác. Kiểm tra ngoại tuyến bằng `node scripts/cu-matrix-check.mjs` chỉ xác nhận bộ đề và đáp án. Đọc lại phản hồi trong nhật ký để kiểm tra lời tư vấn ngoài dòng kết quả.

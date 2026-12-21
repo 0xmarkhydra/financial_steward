@@ -89,8 +89,8 @@ if (ids[0]==='--stdin' && ids.length>1) {
   assert(journal && (ids.length===4 || wait) && Number.isSafeInteger(limit) && limit>0 && limit<=500,'--stdin --resume FILE COUNT (1–500) [--wait]');
   assert(Object.entries(cases).every(([id,turns])=>
     independent(id) ||
-    turns[0].fresh && turns.every(t=>t.noWrite && t.match?.length &&
-      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite','reopen'].includes(k)))),
+    turns[0].fresh && turns.every(t=>t.noWrite && (t.match?.length || t.askFor) &&
+      Object.keys(t).every(k=>['q','match','conclusion','fresh','noWrite','reopen','askFor','dontAsk','requireModel'].includes(k)))),
     'Resume requires isolated questions or fresh read-only dialogues');
   const suite = createHash('sha256').update(JSON.stringify({origin,cases},(k,v)=>k==="conclusion" && typeof v==="string" ? undefined : v)).digest('hex');
   const history = existsSync(journal) ? readFileSync(journal,'utf8') : '';

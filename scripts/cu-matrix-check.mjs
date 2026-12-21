@@ -158,6 +158,19 @@ for (const [id,turns] of Object.entries(dialogs)) {
   }
 }
 
+const clarification=JSON.parse(execFileSync(process.execPath,[source,'--clarify','0','1440'],{maxBuffer:2**24}));
+assert.equal(Object.keys(clarification).length,1440);
+assert.equal(new Set(Object.keys(clarification).slice(0,8).map(id=>id.split('-')[0])).size,8);
+for(const [id,turns] of Object.entries(clarification)){
+  const [topic,...numbers]=id.split('-');
+  const original=dialogs[['dialog'+topic.slice(-2),...numbers].join('-')];
+  assert.equal(turns.length,5);
+  assert(turns.every(t=>t.requireModel && t.noWrite));
+  assert(turns[0].fresh && turns[0].askFor && turns[0].dontAsk);
+  assert.deepEqual(turns.map(t=>!!t.reopen),[true,true,true,true,false]);
+  assert.deepEqual(turns.slice(1).map(t=>t.match),original.map(t=>t.match));
+}
+
 // A completed journal must not open a new account, even after waiting.
 const dir = mkdtempSync(join(tmpdir(),'cu-resume-'));
 try {
@@ -236,7 +249,7 @@ try {
   };`);
   const throttled=path+'.account';
   assert.throws(()=>execFileSync(process.execPath,['--import',mock,cli('cu-chat.mjs'),origin,'--stdin','--resume',throttled,'1'],
-    {input:JSON.stringify(sample)}),e=>e.status===1);
+    {input:JSON.stringify(Object.fromEntries(Object.entries(clarification).slice(0,1)))}),e=>e.status===1);
   const blocked=JSON.parse(execFileSync(process.execPath,[cli('cu-report.mjs'),throttled]));
   assert.equal(blocked.interrupted[0].stage,'account');
   assert.equal(blocked.remaining,1);

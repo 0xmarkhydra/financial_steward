@@ -1,7 +1,8 @@
 // Generate deterministic, read-only advice cases for cu-chat.mjs --stdin.
 import assert from 'node:assert/strict';
 
-const reopen = process.argv[2]==='--reopen';
+const clarify = process.argv[2]==='--clarify';
+const reopen = clarify || process.argv[2]==='--reopen';
 const dialogs = reopen || process.argv[2]==='--dialogs';
 const mixed = process.argv[2]==='--mixed';
 const [offset = 0, size = 12] = process.argv.slice(mixed || dialogs ? 3 : 2).map(Number);
@@ -114,9 +115,16 @@ for (const cash of [2,6,12,19])
           }
 let entries = Object.entries(cases);
 if (dialogs) {
+  const topics={
+    vi:['thu ','thu nhập|lương|kiếm|thu (?:vào|bao nhiêu)','thuê nhà ','thuê|tiền nhà','Hỏi đúng phần thiếu, không tự điền.','triệu đồng'],
+    en:['income ','income|earn|take.home|salary|paycheck','rent ','rent|housing','Ask for the missing amount, do not assume it.','million VND'],
+    zh:['收入','收入|工资|薪水','房租','房租|租金','请只询问缺少的金额，不要猜测。','百万越南盾'],
+    ru:['доход ','доход|зарплат|зарабат','аренда ','аренд|жиль','Спроси только о недостающей сумме, не угадывай.','млн донгов']
+  };
+  const incomes=[18,24,32,15,28,40], rents=[6,4,8,10];
   entries = [];
-  for (const income of [18,24,32,15,28,40])
-    for (const rent of [6,4,8,10])
+  for (const income of incomes)
+    for (const rent of rents)
       for (const living of [7,10,5,12])
         for (const debt of [3,0,5])
           for (const saving of [2,4,6]) {
@@ -136,9 +144,32 @@ if (dialogs) {
                 ...(i===0?{fresh:true}:{}),...(reopen && (i===1 || i===2)?{reopen:true}:{}),q:q+' '+suffix,noWrite:true,conclusion:label+': '+answers[i],
                 match:['(?:^|\\n)[ *]*'+label+'[ *]*[:：][ *]*'+(answers[i]<0?'[-−]':'[+]?')+Math.abs(answers[i])+'[ *。.!]*\\s*$']
               }));
-              entries.push([['dialog'+lang,income,rent,living,debt,saving].join('-'),turns]);
+              if (!clarify) {
+                entries.push([['dialog'+lang,income,rent,living,debt,saving].join('-'),turns]);
+                continue;
+              }
+              const [pay,payTopic,home,homeTopic,ask,unit]=topics[lang];
+              for (const [field,label,value,askFor,dontAsk] of [
+                ['income',pay,income,payTopic,homeTopic],['rent',home,rent,homeTopic,payTopic]
+              ]) {
+                assert(qs[0].includes(label+value),qs[0]);
+                const q=qs[0].replace(label+value,label+'?')+' '+ask;
+                // One varied answer per visible prompt, independent of language.
+                const options=field==='income'?incomes:rents;
+                const other=field==='income'?rent:income;
+                if (value!==options[(other+living+debt+saving)%options.length]) continue;
+                const answer={...turns[0],fresh:false,reopen:true,q:label+value+' '+unit+'. '+suffix};
+                entries.push([[field+lang,income,rent,living,debt,saving].join('-'),[
+                  {q,fresh:true,noWrite:true,askFor,dontAsk,reopen:true},answer,...turns.slice(1)
+                ].map(t=>({...t,requireModel:true}))]);
+              }
             }
           }
+}
+if (clarify) {
+  const income=entries.filter(([id])=>id.startsWith('income'));
+  const rent=entries.filter(([id])=>id.startsWith('rent'));
+  entries=Array.from({length:Math.max(income.length,rent.length)},(_,i)=>[income[i],rent[i]]).flat().filter(Boolean);
 }
 if (mixed) {
   // Skip permissive legacy grading. Interleave topics with a stable order for --resume.

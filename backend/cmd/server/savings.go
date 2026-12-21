@@ -16,6 +16,9 @@ var savingsQuestion = regexp.MustCompile(`^(xem |cho (tôi|mình) xem )?(tiến 
 var monthlyGoalQuestion = regexp.MustCompile(`^(mỗi tháng (mình |tôi |em )?|(mình |tôi |em )?mỗi tháng )(cần |nên )?(góp|để dành|tiết kiệm)( thêm)? bao nhiêu( tiền)? (để kịp|để đạt|cho) (tất cả |các |những )?mục tiêu( tiết kiệm)?( của mình)?$`)
 
 const monthlyGoalTitle = "Mức góp đều mỗi tháng"
+const goalCashPrompt = "Để tính thử lần góp đầu, bạn đang có tổng cộng bao nhiêu tiền mặt và tiền trong tài khoản, kể cả tiền đã để riêng?"
+const goalCashRow = "Số dư tính thử"
+const goalLivingRow = "Sinh hoạt tính thử"
 const goalLivingPrompt = "Để kiểm tra mức có thể góp ngay, cả tháng này bạn cần bao nhiêu cho sinh hoạt thiết yếu ngoài các khoản trong lịch trả, gồm cả phần đã chi?"
 
 var firstContributionTrial = regexp.MustCompile(`^(?:nếu |giả sử )?tháng này (?:mình |tôi )?(?:chỉ )?(?:góp|để dành)(?: được)? (.+?) thì sao$`)
@@ -32,18 +35,86 @@ func goalTrial(question string, prior *financeCard, now time.Time) *float64 {
 	return nil
 }
 
+func goalFollowup(text string, prior *financeCard, now time.Time) map[string]any {
+	if prior == nil || prior.Type != "savings" || prior.Title != monthlyGoalTitle {
+		return nil
+	}
+	args := map[string]any{"view": "monthly"}
+	q := normalizedQuestion(text)
+	if first := goalTrial(q, prior, now); first != nil {
+		args["firstContribution"] = *first
+	} else {
+		n, ok := chatVND(q, true)
+		if !ok || strings.ContainsAny(text, "?？") {
+			return nil
+		}
+		switch {
+		case strings.HasSuffix(prior.Detail, goalCashPrompt):
+			args["trialCash"] = n
+		case strings.HasSuffix(prior.Detail, goalLivingPrompt):
+			args["trialEssentials"] = n
+		default:
+			return nil
+		}
+	}
+	for _, row := range prior.Rows {
+		switch row.Label {
+		case goalCashRow:
+			args["trialCash"] = row.Amount
+		case goalLivingRow:
+			args["trialEssentials"] = row.Amount
+		case "Thử góp tháng này":
+			if args["firstContribution"] == nil {
+				args["firstContribution"] = row.Amount
+			}
+		}
+	}
+	return args
+}
+
 func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 	if args["view"] != "monthly" {
 		return nil, false
 	}
-	if len(args) == 1 {
-		return nil, true
+	var first *float64
+	for key, v := range args {
+		if key == "view" {
+			continue
+		}
+		n, ok := v.(float64)
+		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
+			return nil, false
+		}
+		switch key {
+		case "firstContribution":
+			first = &n
+		case "trialCash", "trialEssentials":
+		default:
+			return nil, false
+		}
 	}
-	n, ok := args["firstContribution"].(float64)
-	if !ok || len(args) != 2 || n < 0 || n > 9e15 || math.Trunc(n) != n {
-		return nil, false
+	return first, true
+}
+
+func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[string]any) financeCard {
+	cash, hasCash := args["trialCash"].(float64)
+	living, hasLiving := args["trialEssentials"].(float64)
+	if hasCash {
+		d.CashOpening = nil
+		d = withTrialCash(d, now, &cash)
 	}
-	return &n, true
+	if hasLiving {
+		d.Preferences.Essentials = living
+		d.Preferences.PlanConfigured = true
+	}
+	c := monthlyGoalPlan(d, now, first)
+	if hasCash {
+		c.Rows = append(c.Rows, cardRow{goalCashRow, cash, "Gồm tiền đã để riêng. Chưa lưu."})
+	}
+	if hasLiving {
+		c.Rows = append(c.Rows, cardRow{goalLivingRow, living, "Cả tháng, ngoài các khoản theo lịch. Chưa lưu."})
+	}
+	return c
 }
 
 // Contributions arrive at the start of each month, including one today.
@@ -55,7 +126,7 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 	due := map[string]float64{}
 	var dates []string
 	missing, late := 0, 0
-	askLiving := false
+	var question string
 	for _, g := range d.SavingsGoals {
 		left := g.Target - g.Saved
 		if left <= 0 {
@@ -109,15 +180,15 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 		var cash *float64
 		switch {
 		case room.Cash == nil:
-			c.Detail += " Chưa có số dư để kiểm tra lần góp đầu."
+			question = goalCashPrompt
 		case room.Incomplete:
-			c.Detail += " " + room.question
+			question = room.question
 		case room.EarlyQuestion != "":
-			c.Detail += " " + room.EarlyQuestion
+			question = room.EarlyQuestion
 		case room.StatementCheck:
 			c.Detail += " Cần đối chiếu sao kê trước khi góp."
 		case d.Preferences.Essentials == 0 && !d.Preferences.PlanConfigured:
-			askLiving = true
+			question = goalLivingPrompt
 		default:
 			available := *room.Left - room.StatementExtra
 			c.Rows = append(c.Rows, cardRow{"Có thể dành ngay", max(0, available), "Giữ dự phòng, thiết yếu và tiền trả các khoản đã biết"})
@@ -153,7 +224,10 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 			}
 			if miss > 0 {
 				c.Rows = append(c.Rows, cardRow{"Cần bù trong tháng này", miss, "Để kịp các hạn tháng này"})
-				c.Detail += " Nếu góp " + vnd(initial) + ", không kịp hạn " + firstMiss + ". Tăng mức góp từ tháng sau sẽ quá muộn. Bạn muốn điều chỉnh hạn nào?"
+				c.Detail += " Nếu góp " + vnd(initial) + ", không kịp hạn " + firstMiss + ". Tăng mức góp từ tháng sau sẽ quá muộn."
+				if question == "" {
+					question = "Bạn muốn điều chỉnh hạn nào?"
+				}
 			} else {
 				c.Rows = append(c.Rows, cardRow{"Mỗi tháng từ tháng sau", next, "Góp đầu tháng, dừng khi đủ"})
 				c.Detail += " Nếu góp " + vnd(initial) + " tháng này, từ tháng sau cần " + vnd(next) + "/tháng."
@@ -162,10 +236,13 @@ func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard 
 	}
 	if missing+late > 0 {
 		c.Status = "Chỉ tính mục tiêu còn hạn"
-		c.Detail += fmt.Sprintf(" Chưa tính %d mục tiêu quá hạn và %d mục tiêu chưa có hạn. Bạn muốn đặt hạn nào?", late, missing)
+		c.Detail += fmt.Sprintf(" Chưa tính %d mục tiêu quá hạn và %d mục tiêu chưa có hạn.", late, missing)
+		if question == "" {
+			question = "Bạn muốn đặt hạn nào?"
+		}
 	}
-	if askLiving {
-		c.Detail += " " + goalLivingPrompt
+	if question != "" {
+		c.Detail += " " + question
 	}
 	return c
 }

@@ -480,6 +480,14 @@ async function run(id, owner, provider, login) {
       assert(card && r.report,'missing simulation card');
       assert.deepEqual(card,r.report,'MCP and chat disagree on stress scenario');
     }
+    if (t.goalTrialArgs) {
+      const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'query_savings_goals',arguments:{view:'monthly',...t.goalTrialArgs}}});
+      assert(result && !result.isError,'MCP monthly savings unavailable');
+      const {monthlyPlan,card}=JSON.parse(result.content[0].text);
+      assert.deepEqual(card,monthlyPlan);
+      assert.partialDeepStrictEqual(r.report,monthlyPlan);
+    }
     if (t.report) {
       assert.equal(r.report?.type,t.report.type);
       assert.equal(r.report.currency,'VND');

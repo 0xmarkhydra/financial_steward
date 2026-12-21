@@ -1427,8 +1427,8 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			result = nextMonthPayments(d, now)
 		} else {
 			result = mcpFinanceOutputAt(d, call.Name, now, focus).(map[string]any)
-			if monthlyGoals && initial != nil {
-				result["monthlyPlan"] = monthlyGoalPlan(d, now, initial)
+			if monthlyGoals && len(args) > 1 {
+				result["monthlyPlan"] = trialGoalPlan(d, now, initial, args)
 			}
 		}
 		if _, ok := result["monthlyDebtAllocation"]; ok {

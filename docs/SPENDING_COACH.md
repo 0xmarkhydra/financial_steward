@@ -271,3 +271,5 @@ Khi hụt ngân sách tháng, Cú tính thử giảm phần góp mục tiêu t�
 ## Khả năng góp thực tế
 
 Mức góp đều để kịp hạn khác số có thể dành ngay. Nếu có số dư nhưng chưa khai sinh hoạt, Cú hỏi tổng sinh hoạt cả tháng ngoài lịch trả. Khi người dùng trả lời, chỉ tính thử và giữ phương án góp vừa nêu. Kiểm tra `goalLivingReads` qua cả lần mở lại trò chuyện. Nếu sổ thay đổi, cần tính lại. Lịch hoàn tất có liên kết giao dịch không tồn tại, sai chiều, trỏ vào khoản hoàn hoặc dùng chung một giao dịch sẽ chặn tư vấn cho đến khi đối chiếu. Sổ cũ chưa có liên kết vẫn đọc được.
+
+Nếu thiếu số dư, Cú hỏi tổng tiền hiện có gồm cả phần đã để riêng, sau đó hỏi sinh hoạt ngoài lịch nếu chưa biết. Khi mở lại chat trong ngày, có thể đổi số góp đầu tiên mà không nhập lại hai khoản trên. MCP `query_savings_goals` với `view=monthly` nhận `trialCash`, `trialEssentials` và `firstContribution` theo đồng, chỉ để tính thử. Kiểm tra đối chiếu chat và MCP bằng `goalCashReads`.

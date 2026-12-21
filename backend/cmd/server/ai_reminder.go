@@ -888,38 +888,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	question := normalizedQuestion(input.Messages[len(input.Messages)-1].Content)
 	nextMonth := nextMonthQuestion.MatchString(question)
 	checkBook := question == "đối soát sổ" || question == "đối soát sổ thu chi" || question == "kiểm tra sổ có khớp không"
-	var initialGoal, goalLiving *float64
-	if extended && input.Photo == nil && input.CheckIn == "" {
-		initialGoal = goalTrial(question, latest.Report, sentAt)
-		if prior := latest.Report; prior != nil && prior.Type == "savings" && prior.Title == monthlyGoalTitle && input.Batch == nil {
-			if strings.HasSuffix(prior.Detail, goalLivingPrompt) && !strings.ContainsAny(last, "?？") {
-				if n, ok := chatVND(question, true); ok {
-					goalLiving = &n
-					for _, row := range prior.Rows {
-						if row.Label == "Thử góp tháng này" {
-							initialGoal = &row.Amount
-						}
-					}
-				}
-			} else if initialGoal != nil {
-				for _, row := range prior.Rows {
-					if row.Label == "Sinh hoạt tính thử" {
-						goalLiving = &row.Amount
-					}
-				}
+	var goalArgs map[string]any
+	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+		goalArgs = goalFollowup(last, latest.Report, sentAt)
+		if goalArgs != nil {
+			if !loadBook() {
+				return
 			}
-			if goalLiving != nil {
-				if !loadBook() {
-					return
-				}
-				if prior.Revision != revision || prior.Date != sentAt.In(spendZone).Format(time.DateOnly) {
-					finish(aiProposal{Message: "Sổ đã thay đổi. Bạn hỏi lại mức góp hằng tháng để Cú tính theo số mới nhé."}, false)
-					return
-				}
+			if latest.Report.Revision != revision || latest.Report.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+				finish(aiProposal{Message: "Sổ đã thay đổi. Bạn hỏi lại mức góp hằng tháng để Cú tính theo số mới nhé."}, false)
+				return
 			}
 		}
 	}
-	monthlyGoals := goalLiving != nil || initialGoal != nil || monthlyGoalQuestion.MatchString(question)
+	monthlyGoals := goalArgs != nil || monthlyGoalQuestion.MatchString(question)
 	savings := monthlyGoals || savingsQuestion.MatchString(question)
 	worth := worthQuestion.MatchString(question)
 	catalog := extended && input.Photo == nil && catalogQuestion.MatchString(searchText(question))
@@ -1189,8 +1171,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.call.Name = "query_savings_goals"
 			if monthlyGoals {
 				proposal.call.Arguments = `{"view":"monthly"}`
-				if initialGoal != nil {
-					proposal.call.Arguments = fmt.Sprintf(`{"view":"monthly","firstContribution":%.0f}`, *initialGoal)
+				if goalArgs != nil {
+					raw, _ := json.Marshal(goalArgs)
+					proposal.call.Arguments = string(raw)
 				}
 			}
 		} else if costPeriod != "" {
@@ -1886,16 +1869,8 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				break
 			}
 			if args["view"] == "monthly" {
-				scenario := d
-				if goalLiving != nil {
-					scenario.Preferences.Essentials = *goalLiving
-					scenario.Preferences.PlanConfigured = true
-				}
-				c = monthlyGoalPlan(scenario, sentAt, initial)
+				c = trialGoalPlan(d, sentAt, initial, args)
 				c.Revision = revision
-				if goalLiving != nil {
-					c.Rows = append(c.Rows, cardRow{"Sinh hoạt tính thử", *goalLiving, "Cả tháng, ngoài các khoản theo lịch. Chưa lưu."})
-				}
 			}
 			proposal = reportReply(c)
 			report = &c

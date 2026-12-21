@@ -854,6 +854,9 @@ func TestGoalContributionSchedule(t *testing.T) {
 		{Target: 7e6, Saved: 7e6},
 	}
 	c := monthlyGoalPlan(d, now, nil)
+	if !strings.HasSuffix(c.Detail, goalCashPrompt) || strings.Count(c.Detail, "?") != 1 {
+		t.Fatal(c.Detail)
+	}
 	if c.Amount == nil || *c.Amount != 5e6 || c.Rows[0].Amount != 10e6 || c.Rows[1].Amount != 2e6 || c.Rows[2].Amount != 3e6 || !strings.Contains(c.Detail, "1 mục tiêu quá hạn và 1 mục tiêu chưa có hạn") {
 		t.Fatal(c)
 	}

@@ -31,6 +31,25 @@ describe('financial spending coach',()=>{
    {...bill,id:'next',dueDate:'2026-11-01'},{...bill,id:'paid',status:'completed'},{...bill,id:'salary',direction:'in'}];
   expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(1000000);
  });
+ it('keeps prior refunds out of current room and caps suggestions at observed spending',()=>{
+  const d=scenario();
+  const old=tx('old',2000000,'2026-09-01');
+  const coffee=tx('coffee',80000,'2026-10-02');
+  d.transactions=[old,coffee,{...old,type:'income',id:'r1',refundOf:'old',date:'2026-10-01'},
+    {...coffee,type:'income',id:'r2',refundOf:'coffee',date:'2026-10-03',amount:20000}];
+  const v=analyzeSpending(d,'2026-10-02');
+  expect(v.freeFlexible).toBe(5920000);
+  expect(v.totalExpenseRecords).toBe(1);
+  expect(v.categoryGuidance[0].suggestedLimit).toBe(80000);
+  expect(analyzeSpending(d,'2026-10-03').freeFlexible).toBe(5940000);
+ });
+ it('reserves the settled part of a bill outside essential living costs',()=>{
+  const d=scenario();
+  d.transactions=[tx('rent',1000000,'2026-10-01','essential')];
+  const bill={id:'paid',title:'Rent',direction:'out',dueDate:'2026-10-01',amount:1000000,note:''} as const;
+  d.cashPlans=[{...bill,status:'completed',linkedTransactionId:'rent'},{...bill,id:'rest',amount:3000000,status:'planned'}];
+  expect(analyzeSpending(d,'2026-10-11').freeFlexible).toBe(2000000);
+ });
  it('protects against essential overrun and does not recommend extra borrowing',()=>{
   const d=scenario();
   d.transactions=[tx('over',8500000,'2026-10-02','essential','planned'),tx('other',5000000,'2026-10-10','flexible','social')];

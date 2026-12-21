@@ -42,7 +42,12 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const [year,m]=month.split('-').map(Number);
   const daysInMonth=new Date(Date.UTC(year,m,0)).getUTCDate();
   const daysLeft=daysInMonth-day+1;
-  const current=cashTransactions(data).filter(t=>spending(t)&&monthKey(t.date)===month&&t.date<=asOf);
+  // Attribute refunds to the purchase for planning, not to the month cash arrived.
+  const refunds=new Map<string,number>();
+  for(const t of data.transactions)if(t.refundOf)refunds.set(t.refundOf,(refunds.get(t.refundOf)??0)+t.amount);
+  const purchases=cashTransactions(data).filter(t=>t.type==='expense')
+    .map(t=>refunds.has(t.id)?{...t,amount:t.amount-refunds.get(t.id)!}:t);
+  const current=purchases.filter(t=>monthKey(t.date)===month);
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
   const flexible=current.filter(t=>t.need!=='essential');
@@ -51,24 +56,27 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const phuongCommitment=phuongMonthlyCommitment(data,month,asOf);
   const configured=monthlyIncome>0;
   const bills=total((data.cashPlans??[]).filter(p=>p.status==='planned' && p.direction==='out' && monthKey(p.dueDate)<=month).map(p=>p.amount));
-  const committed=reserve+minimumDebt+phuongCommitment+bills;
+  const settled=new Set((data.cashPlans??[]).filter(p=>p.status==='completed' && p.direction==='out').map(p=>p.linkedTransactionId));
+  const paidEssentialBills=sum(essential.filter(t=>settled.has(t.id)));
+  const committed=reserve+minimumDebt+phuongCommitment+bills+paidEssentialBills;
   const monthlyLivingCap=Math.max(0,monthlyIncome-committed);
   const flexibleCap=Math.max(0,monthlyLivingCap-essentials);
   // Essential overspend must reduce the remaining flexible allowance as well.
-  const excessEssential=Math.max(0,sum(essential)-essentials);
+  const excessEssential=Math.max(0,sum(essential)-paidEssentialBills-essentials);
   const freeFlexible=Math.max(0,flexibleCap-sum(flexible)-excessEssential);
   const triggerRecords=current.filter(t=>Boolean(t.need)&&Boolean(t.trigger));
   const impulseTotal=sum(current.filter(t=>t.trigger==='impulse'||t.trigger==='promotion'||t.trigger==='emotion'));
   const historicalMonths=[addMonths(month,-3),addMonths(month,-2),addMonths(month,-1)];
-  const historical=cashTransactions(data).filter(t=>spending(t)&&historicalMonths.includes(monthKey(t.date)));
-  const completedMonths=new Set(historical.map(t=>monthKey(t.date))).size;
-  const baseline=completedMonths?historical:current;
-  const count=completedMonths||1;
+  const historical=purchases.filter(t=>historicalMonths.includes(monthKey(t.date)));
   const categories=new Map<string,number>();
-  for(const t of baseline.filter(t=>t.need!=='essential')){
-    categories.set(t.category,(categories.get(t.category)||0)+spending(t));
+  function collect(rows:Transaction[]) {
+    for(const t of rows)if(t.need!=='essential' && t.amount>0)
+      categories.set(t.category,(categories.get(t.category)??0)+t.amount);
   }
-  for(const [key,value] of categories)if(value<=0)categories.delete(key);
+  collect(historical);
+  const completedMonths=categories.size?new Set(historical.map(t=>monthKey(t.date))).size:0;
+  if(!completedMonths)collect(current);
+  const count=completedMonths||1;
   const totalHistory=total([...categories.values()]);
   const categoryGuidance=[...categories.entries()]
     .sort((a,b)=>b[1]-a[1])
@@ -76,8 +84,8 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
     .map(([category,amount])=>{
       const existing=data.budgets.find(b=>b.category===category);
       return {
-        category, historicalAverage:Math.round(amount/count),
-        suggestedLimit:totalHistory>0?rounded(flexibleCap*amount/totalHistory):0,
+        category, historicalAverage:completedMonths?Math.round(amount/count):0,
+        suggestedLimit:totalHistory>0?rounded(Math.min(amount/count,flexibleCap*amount/totalHistory)):0,
         actualThisMonth:sum(flexible.filter(t=>t.category===category)),
         ...(existing?{userLimit:existing.limit}:{})
       };

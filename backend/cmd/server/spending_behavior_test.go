@@ -162,7 +162,7 @@ func TestBudgetCeiling(t *testing.T) {
 		t.Fatal(msg)
 	}
 	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
-	if ceiling, _ := monthlyBudgetPlan(d); ceiling != nil {
+	if ceiling, _ := monthlyBudgetPlan(d, nil); ceiling != nil {
 		t.Fatal("ambiguous fuel budget")
 	}
 }
@@ -898,8 +898,28 @@ func TestNestedBudgetOverlap(t *testing.T) {
 		{Category: "Học tập > Ngoại ngữ > Tiếng Trung", Limit: 1e6},
 		{Category: "Học tập > Tin học > Excel", Limit: 2e6},
 	}
-	total, rows := monthlyBudgetPlan(d)
+	total, rows := monthlyBudgetPlan(d, nil)
 	if total == nil || *total != 3e6 || len(rows) != 2 || rows[0].Excess != 1e6 || rows[1].Excess != 5e5 || !strings.Contains(budgetPlanWarning(d), "vượt mức chung 1.000.000") {
 		t.Fatal(total, rows)
+	}
+}
+
+func TestSharedBudgetSplit(t *testing.T) {
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{
+		{Category: "A", Limit: 3000}, {Category: "A > B", Limit: 2000}, {Category: "A > C", Limit: 2000},
+		{Category: "A > B > D", Limit: 1500}, {Category: "A > B > E", Limit: 1500},
+	}
+	for _, tc := range []struct{ a, b, c, first, second, leaf int64 }{
+		{0, 0, 0, 1500, 1500, 750},
+		{1500, 1000, 0, 500, 1000, 250},
+		{2500, 2500, 0, 0, 500, 0},
+		{3001, 0, 0, 0, 0, 0},
+		{1001, 0, 0, 999, 999, 499},
+	} {
+		_, rows := monthlyBudgetPlan(d, map[string]int64{"a": tc.a, "a > b": tc.b, "a > c": tc.c})
+		if len(rows) != 2 || rows[0].Split[0].Amount != float64(tc.first) || rows[0].Split[1].Amount != float64(tc.second) || rows[1].Split[0].Amount != float64(tc.leaf) {
+			t.Fatal(tc, rows)
+		}
 	}
 }

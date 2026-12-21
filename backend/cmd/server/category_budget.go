@@ -67,18 +67,36 @@ func addBudgetSpend(spent map[string]int64, path []string, n int64) {
 }
 
 type budgetOverlap struct {
+	Category string        `json:"category"`
+	Limit    float64       `json:"limit"`
+	Children float64       `json:"childLimits"`
+	Excess   float64       `json:"excess"`
+	Split    []budgetShare `json:"suggestedRemaining,omitempty"`
+}
+
+type budgetShare struct {
 	Category string  `json:"category"`
-	Limit    float64 `json:"limit"`
-	Children float64 `json:"childLimits"`
-	Excess   float64 `json:"excess"`
+	Amount   float64 `json:"amount"`
 }
 
 func (b budgetOverlap) notice() string {
-	return fmt.Sprintf("%s có hạn mức chung %s. Các nhóm con có tổng hạn mức %s, vượt mức chung %s. Các nhóm con dùng chung ngân sách, không thể cùng dùng hết hạn mức. Đây chưa phải chi vượt.", b.Category, vnd(b.Limit), vnd(b.Children), vnd(b.Excess))
+	text := fmt.Sprintf("%s: tổng hạn mức con %s, vượt mức chung %s so với trần %s. Đây là chênh lệch hạn mức, không phải số đã chi.", b.Category, vnd(b.Children), vnd(b.Excess), vnd(b.Limit))
+	if len(b.Split) == 0 {
+		return text
+	}
+	parts := []string{}
+	for _, share := range b.Split {
+		if len(parts) == 3 {
+			parts = append(parts, fmt.Sprintf("và %d nhóm khác", len(b.Split)-3))
+			break
+		}
+		parts = append(parts, share.Category+" "+vnd(share.Amount))
+	}
+	return text + " Gợi ý chia phần còn lại theo tỷ lệ hạn mức chưa dùng: " + strings.Join(parts, ", ") + ". Chưa đổi ngân sách."
 }
 
 // Count each budget only against its closest capped ancestor.
-func monthlyBudgetPlan(d finance.Data) (*float64, []budgetOverlap) {
+func monthlyBudgetPlan(d finance.Data, spent map[string]int64) (*float64, []budgetOverlap) {
 	if len(d.Budgets) == 0 {
 		return nil, nil
 	}
@@ -133,9 +151,17 @@ func monthlyBudgetPlan(d finance.Data) (*float64, []budgetOverlap) {
 		labels[key] = b.Category
 	}
 	var sum float64
-	children := map[string]float64{}
-outer:
+	children := map[string][]string{}
+	remaining := map[string]float64{}
+	keys := make([]string, 0, len(limits))
 	for key, limit := range limits {
+		keys = append(keys, key)
+		remaining[key] = max(0, limit-float64(spent[budgetKey(labels[key])]))
+	}
+	// Prefixes sort before descendants, so nested groups inherit the parent's share.
+	slices.Sort(keys)
+outer:
+	for _, key := range keys {
 		for parent := key; ; {
 			i := strings.LastIndex(parent, " > ")
 			if i < 0 {
@@ -143,16 +169,40 @@ outer:
 			}
 			parent = parent[:i]
 			if limits[parent] > 0 {
-				children[parent] += limit
+				children[parent] = append(children[parent], key)
 				continue outer
 			}
 		}
-		sum += limit
+		sum += limits[key]
 	}
 	overlaps := []budgetOverlap{}
-	for key, total := range children {
-		if excess := total - limits[key]; excess > 0 && !secretChat.MatchString(labels[key]) {
-			overlaps = append(overlaps, budgetOverlap{labels[key], limits[key], total, excess})
+	for _, key := range keys {
+		group := children[key]
+		if len(group) == 0 {
+			continue
+		}
+		var total, unused float64
+		private := false
+		for _, child := range group {
+			total += limits[child]
+			unused += remaining[child]
+			private = private || secretChat.MatchString(labels[child])
+		}
+		b := budgetOverlap{Category: labels[key], Limit: limits[key], Children: total, Excess: total - limits[key]}
+		if spent != nil {
+			left := remaining[key]
+			for _, child := range group {
+				if unused > remaining[key] {
+					remaining[child] = min(left, math.Floor(remaining[child]*remaining[key]/unused))
+				}
+				left -= remaining[child]
+				if !private {
+					b.Split = append(b.Split, budgetShare{labels[child], remaining[child]})
+				}
+			}
+		}
+		if b.Excess > 0 && !secretChat.MatchString(b.Category) {
+			overlaps = append(overlaps, b)
 		}
 	}
 	slices.SortFunc(overlaps, func(a, b budgetOverlap) int {
@@ -168,7 +218,7 @@ func budgetPlanWarning(d finance.Data) string {
 	if len(d.Budgets) == 0 {
 		return ""
 	}
-	total, overlaps := monthlyBudgetPlan(d)
+	total, overlaps := monthlyBudgetPlan(d, nil)
 	if total == nil {
 		return "Có hạn mức trùng hoặc chưa rõ nhóm cha. Bạn muốn kiểm tra lại các nhóm không?"
 	}
@@ -304,7 +354,7 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 	}
 	lines := []string{"Ngân sách tháng này · Chia đều từ hôm nay theo hạn mức, không cộng dồn các nhóm. Đây không phải số dư."}
 	if key == "" {
-		if _, overlaps := monthlyBudgetPlan(d); len(overlaps) > 0 {
+		if _, overlaps := monthlyBudgetPlan(d, spent); len(overlaps) > 0 {
 			card.Detail = overlaps[0].notice()
 			lines = append(lines, card.Detail)
 		}

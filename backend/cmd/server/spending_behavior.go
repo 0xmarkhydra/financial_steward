@@ -800,7 +800,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		}
 	}
 	caps := budgetDailyLimits(d.Budgets, spent, 1)
-	ceiling, overlaps := monthlyBudgetPlan(d)
+	ceiling, overlaps := monthlyBudgetPlan(d, spent)
 	var aboveIncome *float64
 	if ceiling != nil && income > 0 {
 		excess := max(0, *ceiling-income)

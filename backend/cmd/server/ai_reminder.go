@@ -768,12 +768,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
-	var fundLiving *float64
+	var fundLiving, fundIncome *float64
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
 	if extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
 		fundMonths, fundLiving = emergencyContext(input.Messages)
 		contribution = fundFollowup(question, latest.Report, sentAt)
+		if contribution.report == nil {
+			contribution, fundIncome = fundIncomeAnswer(last, latest.Report, sentAt)
+		}
 		delayDays, salaryInputs = salaryContext(input.Messages, sentAt)
 	}
 	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
@@ -1488,7 +1491,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			report = proposal.report
 		} else if direct && contribution.report != nil {
-			checkFundPlan(&contribution, d, sentAt)
+			checkFundPlan(&contribution, d, sentAt, fundIncome)
 			proposal, report = contribution, contribution.report
 		} else if direct && fundMonths > 0 {
 			proposal = emergencyFund(d, sentAt, fundMonths, fundLiving)

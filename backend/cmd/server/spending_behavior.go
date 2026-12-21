@@ -530,7 +530,7 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	if !ok || raw < 1 || raw > 12 || math.Trunc(raw) != raw {
 		return aiProposal{}, false
 	}
-	var living, saved *float64
+	var living, saved, trialIncome *float64
 	periods := 0
 	for key, v := range args {
 		n, ok := v.(float64)
@@ -541,6 +541,8 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 		case "emergencyMonths":
 		case "jobLossEssentials":
 			living = &n
+		case "fundMonthlyIncome":
+			trialIncome = &n
 		case "emergencySaved":
 			saved = &n
 		case "contributionMonths":
@@ -552,13 +554,13 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 			return aiProposal{}, false
 		}
 	}
-	if periods > 0 && saved == nil {
+	if periods > 0 && saved == nil || trialIncome != nil && periods == 0 {
 		return aiProposal{}, false
 	}
 	result := emergencyFund(d, now, int(raw), living)
 	if result.report != nil && saved != nil {
 		result = fundContribution(result.report, *saved, periods)
-		checkFundPlan(&result, d, now)
+		checkFundPlan(&result, d, now, trialIncome)
 	}
 	return result, true
 }
@@ -611,7 +613,20 @@ func fundContribution(prior *financeCard, saved float64, months int) aiProposal 
 	return aiProposal{Message: card.Title + " cần " + vnd(*card.Amount) + ". " + card.Detail, report: &card}
 }
 
-func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
+const fundIncomePrompt = "Để tính thử khả năng góp, mỗi tháng bạn thực nhận bao nhiêu? Cú chỉ dùng số này cho kế hoạch này."
+
+func fundIncomeAnswer(text string, prior *financeCard, now time.Time) (aiProposal, *float64) {
+	if prior == nil || !strings.HasSuffix(prior.Detail, fundIncomePrompt) || len(prior.Rows) != 5 || strings.ContainsAny(text, "?？") {
+		return aiProposal{}, nil
+	}
+	amount, ok := chatVND(normalizedQuestion(text), true)
+	if !ok {
+		return aiProposal{}, nil
+	}
+	return fundFollowup(prior.Rows[2].Detail, prior, now), &amount
+}
+
+func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time, trialIncome *float64) {
 	c := reply.report
 	if c == nil || len(c.Rows) != 4 || c.Rows[2].Label != "Cần góp mỗi tháng" || c.Rows[3].Label != "Thiết yếu mỗi tháng" {
 		return
@@ -622,9 +637,8 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
 	}
 	income := d.Preferences.MonthlyIncome
 	add := func(s string) { c.Detail += " " + s; reply.Message += " " + s }
-	if income <= 0 {
-		add("Chưa có thu nhập tháng để kiểm tra khả năng góp.")
-		return
+	if trialIncome != nil {
+		income = *trialIncome
 	}
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
@@ -653,6 +667,11 @@ func checkFundPlan(reply *aiProposal, d finance.Data, now time.Time) {
 			worst = free
 			when = start.Format("01/2006")
 		}
+	}
+	if income == 0 && trialIncome == nil {
+		c.Rows = append(c.Rows, cardRow{"Thu nhập cần để góp đều", -worst, when})
+		add(fmt.Sprintf("Trong %d tháng tới, để góp đều mà không dùng tiền tích lũy, tháng %s cần nhiều nhất: %s, chưa tính chi linh hoạt. ", horizon, when, vnd(-worst)) + fundIncomePrompt)
+		return
 	}
 	label := "Còn ít nhất sau góp"
 	if worst < 0 {

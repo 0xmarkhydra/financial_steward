@@ -1348,8 +1348,8 @@ func TestFundContribution(t *testing.T) {
 	split := fundFollowup("7 tháng", partial.report, now)
 	combined := fundFollowup("đã để riêng 5 triệu, góp trong 7 tháng", target, now)
 	tool, ok := emergencyTool(d, now, map[string]any{"emergencyMonths": 6.0, "emergencySaved": 5e6, "contributionMonths": 7.0})
-	checkFundPlan(&split, d, now)
-	checkFundPlan(&combined, d, now)
+	checkFundPlan(&split, d, now, nil)
+	checkFundPlan(&combined, d, now, nil)
 	if !ok || split.report == nil || split.Message != combined.Message || split.Message != tool.Message || split.report.Rows[2].Amount != 2714286 {
 		t.Fatal(split, combined, tool)
 	}
@@ -1397,5 +1397,37 @@ func TestFundRedistribution(t *testing.T) {
 		if !strings.Contains(got, tc.want) || strings.Contains(tc.want, "thiếu") && len(c.Rows) > 0 {
 			t.Fatal(got, c)
 		}
+	}
+}
+
+func TestFundIncomeTrial(t *testing.T) {
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	args := map[string]any{"emergencyMonths": 3.0, "emergencySaved": 6e6, "contributionMonths": 3.0}
+	r, ok := emergencyTool(d, now, args)
+	if !ok || len(r.report.Rows) != 5 || r.report.Rows[4].Amount != 6e6 {
+		t.Fatal(r.Message)
+	}
+	for _, text := range []string{"0", "9 triệu"} {
+		trial, income := fundIncomeAnswer(text, r.report, now)
+		if income == nil || trial.report == nil {
+			t.Fatal(text)
+		}
+		checkFundPlan(&trial, d, now, income)
+		args["fundMonthlyIncome"] = *income
+		tool, ok := emergencyTool(d, now, args)
+		if !ok || tool.Message != trial.Message || strings.Contains(tool.Message, fundIncomePrompt) || (text == "0" && !strings.Contains(tool.Message, "vẫn thiếu")) {
+			t.Fatal(tool.Message)
+		}
+	}
+	for _, text := range []string{"9 triệu?", "lương vừa về 9 triệu", "9 USD"} {
+		if _, n := fundIncomeAnswer(text, r.report, now); n != nil {
+			t.Fatal(text)
+		}
+	}
+	delete(args, "contributionMonths")
+	if _, ok := emergencyTool(d, now, args); ok {
+		t.Fatal("income without duration")
 	}
 }

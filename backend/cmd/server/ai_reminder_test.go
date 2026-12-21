@@ -1867,7 +1867,25 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			return nil, err
 		}
 		var body string
-		if req.Stream && strings.Contains(req.Messages[len(req.Messages)-1].Content, "Ghi chi ăn sáng hôm nay") {
+		history, _ := json.Marshal(req.Messages)
+		if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {
+			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
+			answer := "Vượt 150.000 ₫."
+			if bytes.Contains(history, []byte("trong ví chỉ còn 1tr3")) {
+				args["trialCash"], args["trialIncome"] = 1300000, 0
+				answer = "Vượt 350.000 ₫."
+			}
+			if bytes.Contains(history, []byte("giảm xuống 200k")) {
+				args["purchasePrice"] = 200000
+				answer = "Còn 100.000 ₫."
+			}
+			if bytes.Contains(history, []byte("Kết quả analyze_spending_behavior")) {
+				body = fmt.Sprintf(`data: {"choices":[{"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\n", answer)
+			} else {
+				raw, _ := json.Marshal(args)
+				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", raw)
+			}
+		} else if req.Stream && strings.Contains(req.Messages[len(req.Messages)-1].Content, "Ghi chi ăn sáng hôm nay") {
 			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"record_transaction","arguments":"{\"type\":\"expense\",\"amount\":85000,\"category\":\"Ăn uống > Ăn sáng\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else if req.Stream {
 			text := "Save for emergencies in a reserve.␞What savings goal?|WHAT SAVINGS GOAL?|Other"
@@ -1904,7 +1922,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 	mux.HandleFunc("/api/v1/ai/provider", a.withAuth(a.showAIProvider))
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api.URL, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "purchaseDialogue")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

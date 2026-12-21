@@ -307,7 +307,13 @@ Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL`
 Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai gợi ý sau khi lọc trùng, kể cả báo cáo tính tại máy chủ, có thể gọi bổ sung tối đa 3 giây bằng câu trước của Cú, tin người dùng và trả lời rút gọn, không kèm công cụ, ảnh hoặc bản gốc tài liệu. Bỏ qua nếu thiếu đồng ý, chế độ noModel, X-Cu-Evaluation trên máy chủ production hoặc không nhận được gợi ý hợp lệ. Kiểm thử nhà cung cấp mô phỏng: `TestSuggestedRepliesStream`, `TestReportSuggestionsReopen`; Flutter: `flutter test test/chat_ui_test.dart --plain-name 'Gợi ý AI'`.
 
 
-Agent kiểm tra tám lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng và đổi chủ đề từ dự phòng sang phí vay) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian`. Không chạy các ca này trên dịch vụ dùng chung.
+Agent kiểm tra 11 lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng, đổi chủ đề từ dự phòng sang phí vay và tính thử mua hàng qua ba lượt) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian purchaseDialogue`. Không chạy các ca này trên dịch vụ dùng chung.
+
+`purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì còn 100.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
+
+```sh
+STEWARD_LIVE_AI=1 CU_TEST_API_MODE=chat_completions REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES=purchaseDialogue go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v
+```
 
 `suggestedExpense` ghi 85.000đ tiền ăn sáng trong tài khoản thử có ngân sách ăn uống 100.000đ. Kiểm tra cảnh báo, gợi ý gắn đúng biên nhận trong lịch sử, gửi lại xác nhận không ghi trùng và truy vấn ngân sách còn 15.000đ.
 

@@ -2169,7 +2169,13 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 		if room.EarlyDue > 0 {
 			c.Rows = append(c.Rows, earlyPaymentRow(room.EarlyDue, room.EarlyEstimated))
 		}
-		if available := room.flexibleCash(); available < remaining || p.MonthlyIncome == 0 {
+		if gap := room.FullPlanGap; gap != nil && *gap > 0 {
+			c.Rows = append(c.Rows, cardRow{"Thiếu so với số dư hiện có", *gap, "Để giữ đủ dự trù, chưa tính tiền sắp về. Không cộng với mức thiếu theo tháng hoặc theo lịch."})
+			if c.Status == "Tính thử" {
+				c.Status = "Chưa đủ tiền hiện có"
+			}
+			c.Detail += " Tạm hoãn chi linh hoạt đến khi tiền về."
+		} else if available := room.flexibleCash(); available < remaining || p.MonthlyIncome == 0 {
 			c.Rows = append(c.Rows, cardRow{"Có thể chi từ tiền hiện có", available, "Đã giữ các khoản cần trả, sinh hoạt, dự phòng và tiết kiệm"})
 		}
 		daily := r["dailyLimitAfterDatedGoals"].(*float64)

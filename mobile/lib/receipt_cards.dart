@@ -208,9 +208,15 @@ extension ReceiptConversation on Home {
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
-    final deficit = report['title'] == 'Ngân sách linh hoạt cả tháng'
-        ? rows.where((row) => row['label'] == 'Thiếu theo kế hoạch').firstOrNull
+    final monthly = report['title'] == 'Ngân sách linh hoạt cả tháng';
+    final deficit = monthly
+        ? rows.where((row) => const {'Thiếu theo kế hoạch', 'Vượt trần linh hoạt'}.contains(row['label']))
+            .fold<int>(0, (sum, row) => sum + numOf(row['amount']))
+        : 0;
+    final cashGap = monthly && deficit == 0
+        ? rows.where((row) => row['label'] == 'Thiếu so với số dư hiện có').firstOrNull
         : null;
+    final shortage = deficit + numOf(cashGap?['amount']);
     final due = (report['dueToday'] as List?)?.whereType<J>().toList() ?? const <J>[];
     final detail = (report['detail'] as String? ?? '').split('Dự kiến trả hôm nay (chưa tính vào chi):');
     final splitDue = due.isNotEmpty && detail.length == 2;
@@ -261,7 +267,7 @@ extension ReceiptConversation on Home {
             else ...[
               const SizedBox(height: 8),
               Text(
-                deficit == null ? report['title'] : 'Cần bù trong tháng',
+                cashGap?['label'] ?? (deficit == 0 ? report['title'] : 'Cần bù trong tháng'),
                 style: TextStyle(
                   color: ink,
                   fontSize: 16,
@@ -272,14 +278,16 @@ extension ReceiptConversation on Home {
                 fit(cash(amount.toInt()), 26, tone)
               else if (amount != null)
                 Text(
-                  cash(deficit == null ? amount.toInt() : numOf(deficit['amount'])),
+                  cash(shortage == 0 ? amount.toInt() : shortage),
                   style: TextStyle(
                     fontSize: 26,
-                    color: deficit != null && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
+                    color: shortage > 0 && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
             ],
+            if (cashGap != null && amount != null)
+              txt("Trần linh hoạt cả tháng: ${cash(amount.toInt())} · Chưa phải tiền có thể chi ngay", 13, muted),
             if (drill && (report['type'] == 'spending_limit' || amount == null))
               for (final row in rows) spendingLine(row)
             else if (drill && report['type'] == 'spending' && rows.length == 1)
@@ -288,7 +296,8 @@ extension ReceiptConversation on Home {
               for(final item in rows)
                 categoryBar(item['label'],numOf(item['amount']),numOf(amount),
                     ()=>openSpending(report,item['label']))
-            else for (final row in rows) if (row != deficit) ...[
+            else for (final row in rows)
+              if (row != cashGap && !(deficit > 0 && row['label'] == 'Thiếu theo kế hoạch' && numOf(row['amount']) == deficit)) ...[
               const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,

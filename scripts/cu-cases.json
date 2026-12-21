@@ -1,4 +1,7 @@
 {
+  "monthCashGapReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":3000000},"preferences":{"monthlyIncome":12000000,"essentials":4000000,"reserve":1000000}},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"match":["Tạm hoãn chi linh hoạt"],"report":{"type":"spendable","amount":7000000,"rows":{"Thiếu so với số dư hiện có":2000000,"Tối đa mỗi ngày":0}},"monthlyBudgetCheck":{"cashRoom":{"cashGapAfterStatementsAndGoals":2000000}}}
+  ],
   "monthActualGapReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":6000000,"essentials":4000000,"reserve":1000000},"transactions":[{"id":"gift","date":"{today}","type":"expense","category":"Quà biếu","amount":1000000}],"savingsGoals":[{"id":"fund","name":"Học phí","target":1500000,"saved":0,"dueDate":"{today}"}]},"q":"Lập ngân sách tháng này giúp mình","tools":["analyze_spending_behavior"],"noWrite":true,"match":["tháng này thiếu 1.500.000","giảm phần góp mục tiêu tháng này 1.500.000"],"report":{"type":"spendable","amount":0,"rows":{"Thiếu theo kế hoạch":500000,"Vượt trần linh hoạt":1000000}},"monthlyBudgetCheck":{"monthlyShortfallIncludingGoals":500000,"monthlyNetAfterSpendingAndGoals":-1500000},"reopen":true}
   ],

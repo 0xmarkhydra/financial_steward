@@ -1430,6 +1430,23 @@ void main() {
     expect(find.text('Cần bù trong tháng'), findsOneWidget);
     expect(find.text('1.200.000 ₫'), findsOneWidget);
     expect(find.text('0 ₫'), findsNothing);
+    home.update(() {
+      final rows = home.reportCards[home.chat.length - 1]!['rows'] as List;
+      rows.add({'label':'Vượt trần linh hoạt','amount':300000});
+      rows.add({'label':'Thiếu so với số dư hiện có','amount':500000});
+    });
+    await t.pumpAndSettle();
+    expect(find.text('1.500.000 ₫'), findsOneWidget);
+    expect(find.text('500.000 ₫'), findsOneWidget);
+    home.update(() {
+      final report = home.reportCards[home.chat.length - 1]!;
+      report['amount'] = 7000000;
+      (report['rows'] as List).removeRange(1, 3);
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Thiếu so với số dư hiện có'), findsOneWidget);
+    expect(find.text('500.000 ₫'), findsOneWidget);
+    expect(find.textContaining('Trần linh hoạt cả tháng: 7.000.000 ₫'), findsOneWidget);
     final beforeEdit = sent.length;
     await t.tap(find.text('Dự phòng'));
     await t.pumpAndSettle();

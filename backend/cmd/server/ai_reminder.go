@@ -730,11 +730,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	worth := worthQuestion.MatchString(question)
 	room := roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
+	priority := extended && (question == "mình nên trả khoản nào trước" || question == "ưu tiên trả khoản nào trước")
 	cuts := extended && cutQuestion.MatchString(question)
-	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && input.CheckIn == "" && strings.HasSuffix(input.Messages[n-2].Content, cutPrompt) {
+	if n := len(input.Messages); extended && n >= 3 && input.Photo == nil && input.CheckIn == "" {
 		switch question {
 		case "có", "ừ", "ok", "xem đi", "có, cho mình xem":
-			cuts = true
+			prompt := input.Messages[n-2].Content
+			cuts = cuts || strings.HasSuffix(prompt, cutPrompt)
+			priority = priority || strings.HasSuffix(prompt, priorityPrompt)
 		}
 	}
 	summary := ""
@@ -776,7 +779,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
 	standalone := !extended || input.Batch == nil && !save
-	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
+	direct := standalone && !reminding && !document && input.EntryTool == "" && input.Mode == "chat" && (summary != "" || priority || stress || irregular || cuts || daily || comparison || balance || checkBook || savings || worth || room || nextMonth || monthly || upcomingQuestion.MatchString(question))
 	var spendRead spendCommand
 	if extended && standalone && !direct {
 		if key := largestBudgetReply(input.CheckIn, question); key != "" {
@@ -1380,6 +1383,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 		if direct && summary != "" {
 			proposal = monthSummaryReply(d, sentAt, summary, strings.Contains(question, "tháng trước"))
+			report = proposal.report
+		} else if direct && priority {
+			proposal = priorityReply(d, sentAt)
 			report = proposal.report
 		} else if direct && stress {
 			proposal = stressProjection(d, sentAt, trial, stressAdjustment.MatchString(question))

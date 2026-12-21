@@ -4,6 +4,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -405,6 +406,9 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 	if !forecast && !r.Incomplete {
 		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})
 	}
+	if r.Gap != nil || r.ProtectedGap != nil && r.Due > 0 {
+		c.Detail += " " + priorityPrompt
+	}
 	if r.Incomplete {
 		c.Status = "Thiếu thông tin"
 		c.Title, c.Amount = "Cần kiểm tra lịch trả", nil
@@ -414,6 +418,64 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		}
 	}
 	return c
+}
+
+const priorityPrompt = "Bạn muốn xem những khoản cần ưu tiên không?"
+
+func priorityReply(d finance.Data, now time.Time) aiProposal {
+	now = now.In(spendZone)
+	today := now.Format(time.DateOnly)
+	room := calculateRoom(d, now)
+	if room.Incomplete {
+		return aiProposal{Message: room.question}
+	}
+	if room.Due == 0 {
+		return aiProposal{Message: "Không còn khoản phải trả theo lịch đến cuối tháng. Cú chưa tính chi ngoài lịch."}
+	}
+	rows := paymentSchedule(d, now, true)
+	if room.Carry > 0 {
+		for _, p := range d.CashPlans {
+			if p.Direction == "out" && p.Status == "planned" && p.DueDate < today[:7]+"-01" {
+				rows = append(rows, mcpDeadline{Name: p.Title, Amount: p.Amount, Date: p.DueDate, Kind: "scheduled_payable"})
+			}
+		}
+		slices.SortStableFunc(rows, func(a, b mcpDeadline) int { return strings.Compare(a.Date, b.Date) })
+	}
+	card := financeCard{Version: 1, Type: "deadlines", Currency: "VND", Date: today, Title: "Cần trả đến cuối tháng", Amount: &room.Due, Status: "Theo hạn trả"}
+	for _, r := range rows {
+		label := outflowLabels[r.Kind]
+		if label == "" || r.Amount <= 0 {
+			continue
+		}
+		if len(card.Rows) >= 4 {
+			card.More++
+			continue
+		}
+		if r.Date < today {
+			label = "Quá hạn · " + label
+		}
+		card.Rows = append(card.Rows, cardRow{r.Name, r.Amount, r.Date + " · " + label})
+	}
+	if card.More > 0 {
+		card.Detail = "Hiển thị 4 khoản đến hạn sớm nhất. Tổng đã gồm các khoản còn lại. "
+	}
+	if room.Overdue > 0 {
+		card.Detail += "Kiểm tra khoản quá hạn đã trả chưa để tránh trả hai lần. "
+	}
+	gap := room.Gap
+	if room.ProtectedGap != nil {
+		gap = room.ProtectedGap
+		card.Detail += "Mức bù gồm cả dự phòng và tiết kiệm. "
+	}
+	if gap != nil {
+		if gap.FirstDate != gap.PeakDate {
+			card.Detail += "Nguy cơ hụt tiền từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + ". "
+		}
+		card.Detail += "Cần bù tối đa " + vnd(gap.Peak) + " ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + ". Tính chi trước thu cùng ngày. Nếu chưa đủ tiền, hãy trao đổi dời hạn trước kỳ trả."
+	} else if room.Cash == nil {
+		card.Detail += "Chưa có số dư để kiểm tra khả năng thanh toán."
+	}
+	return reportReply(card)
 }
 
 func roomReply(d finance.Data, now time.Time, q string) aiProposal {
@@ -472,5 +534,5 @@ func scheduleChangeNotice(before, after finance.Data, now time.Time) string {
 	if protected := next.ProtectedGap; protected != nil {
 		text += " Để giữ cả dự phòng và tiết kiệm, tổng cần bù là " + vnd(protected.Peak) + " (đã gồm phần thiếu trên)."
 	}
-	return text + " Cú tính chi trước thu cùng ngày. Bạn muốn xem những khoản cần ưu tiên không?"
+	return text + " Cú tính chi trước thu cùng ngày. " + priorityPrompt
 }

@@ -510,3 +510,18 @@ func TestPaydayReserveMatrix(t *testing.T) {
 		t.Fatal(total, hidden)
 	}
 }
+
+func TestPriorityReply(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-21", Amount: 2e6}
+	d.Preferences.Reserve = 1e6
+	for _, day := range []string{"2026-12-31", "2026-12-25", "2026-11-30", "2026-12-28", "2026-12-22", "2027-01-01"} {
+		d.CashPlans = append(d.CashPlans, finance.CashPlan{Title: day, Status: "planned", Direction: "out", Amount: 1e6, DueDate: day})
+	}
+	reply := priorityReply(d, now)
+	c := reply.report
+	if c == nil || *c.Amount != 5e6 || len(c.Rows) != 4 || c.More != 1 || c.Rows[0].Label != "2026-11-30" || c.Rows[1].Label != "2026-12-22" || !strings.Contains(reply.Message, "4.000.000 ₫ ngày 31/12") || !strings.Contains(reply.Message, "từ 22/12") {
+		t.Fatal(reply.Message)
+	}
+}

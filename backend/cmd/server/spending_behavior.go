@@ -181,6 +181,14 @@ func irregularTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 		if key == "irregularIncome" {
 			continue
 		}
+		if key == "cardMinimums" {
+			minimums, ok := trialMinimums(d, now, raw, 2)
+			if !ok {
+				return aiProposal{}, false
+			}
+			maps.Copy(answers, minimums)
+			continue
+		}
 		n, ok := raw.(float64)
 		if !ok || n < 0 || n > 9e15 || math.Trunc(n) != n {
 			return aiProposal{}, false
@@ -682,7 +690,7 @@ func mergeCardMinimums(old, updates []any) []any {
 	return append(rows, updates...)
 }
 
-func trialMinimums(d finance.Data, now time.Time, raw any) (map[string]float64, bool) {
+func trialMinimums(d finance.Data, now time.Time, raw any, horizon int) (map[string]float64, bool) {
 	rows, ok := raw.([]any)
 	if !ok || len(rows) == 0 || len(rows) > 60 {
 		return nil, false
@@ -696,7 +704,7 @@ func trialMinimums(d finance.Data, now time.Time, raw any) (map[string]float64, 
 		period, _ := row["month"].(string)
 		amount, valid := row["amount"].(float64)
 		date, err := time.ParseInLocation("2006-01", period, spendZone)
-		if len(row) != 3 || name == "" || err != nil || !date.After(start) || date.After(start.AddDate(0, 12, 0)) || !valid || amount < 0 || amount > 9e15 || math.Trunc(amount) != amount {
+		if len(row) != 3 || name == "" || err != nil || !date.After(start) || date.After(start.AddDate(0, horizon, 0)) || !valid || amount < 0 || amount > 9e15 || math.Trunc(amount) != amount {
 			return nil, false
 		}
 		matches := namedDebts(d, spendKey(name), true)
@@ -725,7 +733,7 @@ func emergencyTool(d finance.Data, now time.Time, args map[string]any) (aiPropos
 	periods := 0
 	for key, v := range args {
 		if key == "cardMinimums" {
-			minimums, ok = trialMinimums(d, now, v)
+			minimums, ok = trialMinimums(d, now, v, 12)
 			if !ok {
 				return aiProposal{}, false
 			}
@@ -1011,7 +1019,7 @@ func stressArgs(d finance.Data, now time.Time, args map[string]any) (stressTrial
 	for key, raw := range args {
 		if key == "cardMinimums" {
 			var ok bool
-			t.minimums, ok = trialMinimums(d, now, raw)
+			t.minimums, ok = trialMinimums(d, now, raw, 12)
 			if !ok || args["jobLoss"] != true {
 				return stressTrial{}, false
 			}

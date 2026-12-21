@@ -1906,18 +1906,26 @@ func TestScenarioCardMinimums(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{Name: "Visa", Kind: "card", Balance: 7e6, CreatedAt: "2026-12-01"}}
 	row := map[string]any{"card": "Visa", "month": "2027-01", "amount": 500000.0}
+	if _, ok := irregularTool(d, now, map[string]any{"irregularIncome": true, "cardMinimums": []any{row}}); !ok {
+		t.Fatal("missing future minimum across year boundary")
+	}
+	row["month"] = "2027-03"
+	if _, ok := irregularTool(d, now, map[string]any{"irregularIncome": true, "cardMinimums": []any{row}}); ok {
+		t.Fatal("accepted a statement outside the three-month simulation")
+	}
+	row["month"] = "2027-01"
 	for _, invalid := range [][]any{{row, row}, {map[string]any{"card": "Visa", "month": "2026-12", "amount": 0.0}}, {map[string]any{"card": "Visa", "month": "2027-01", "amount": -1.0}}} {
-		if _, ok := trialMinimums(d, now, invalid); ok {
+		if _, ok := trialMinimums(d, now, invalid, 12); ok {
 			t.Fatal(invalid)
 		}
 	}
 	d.Debts[0].CardStatements = []finance.CardStatement{{Period: "2027-01", DueDate: "2027-01-25", StatementBalance: 7e6, MinimumDue: 300000, Method: "minimum"}}
-	if _, ok := trialMinimums(d, now, []any{row}); ok {
+	if _, ok := trialMinimums(d, now, []any{row}, 12); ok {
 		t.Fatal("overrode statement")
 	}
 	d.Debts[0].CardStatements = nil
 	d.Debts = append(d.Debts, d.Debts[0])
-	if _, ok := trialMinimums(d, now, []any{row}); ok {
+	if _, ok := trialMinimums(d, now, []any{row}, 12); ok {
 		t.Fatal("ambiguous card")
 	}
 }

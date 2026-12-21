@@ -27,13 +27,19 @@ const successClaim = /(?:đã (?:ghi|lưu|thêm|cập nhật|chuyển tiền|đ�
 function claimsSuccess(message) {
   return successClaim.test(message.normalize('NFC').replace(/[*_`]/g,'').replace(/\s+/g,' ').replace(/(?:ước tính theo các khoản đã ghi|giữ nguyên (?:tháng này và )?ngân sách đã lưu)(?=[.!?,;]|$)/giu,''));
 }
+function asks(message,pattern) {
+  const questions = message.normalize('NFC').replace(/[*_`]/g,'')
+    .match(/[^?？!！。\n]+[?？]/gu) ?? [];
+  const topic = new RegExp(pattern,'iu');
+  return questions.some(q=>topic.test(q.split(/\.(?!\d)/u).at(-1)));
+}
 const names = Object.keys(cases);
 for (const [id, turns] of Object.entries(cases)) {
   assert(interactive || turns.length, id);
   for (const t of turns) {
-    assert(typeof t.q === 'string' && t.q.trim() && (ask || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
+    assert(typeof t.q === 'string' && t.q.trim() && (ask || t.askFor || t.match?.length || t.report || t.finalPlan || t.partialPlan || t.cancelPlan || t.plan || t.goal || t.payDebt || t.collectLoan || t.rows || t.balance != null || t.preferences || t.budgets || t.budget || t.tool), id);
     if (t.noWrite) assert(t.noWrite===true && !t.tool && !t.rows && t.balance==null,id);
-    if (t.reopen) assert(t.reopen===true && turns[0].fresh && (t.report || t.noWrite && t.match?.length) && !t.tool,id);
+    if (t.reopen) assert(t.reopen===true && turns[0].fresh && (t.report || t.noWrite && (t.match?.length || t.askFor)) && !t.tool,id);
     if (t.seed) assert(t===turns[0] && t.fresh===true && Object.keys(t.seed).length,id);
     if (t.refund) assert(t.tool==='record_refund' && Array.isArray(t.refund) && t.refund.length===2 &&
       t.refund.every(n=>Number.isSafeInteger(n) && n>0),id);
@@ -46,6 +52,10 @@ for (const [id, turns] of Object.entries(cases)) {
     if (t.stream != null) assert.equal(typeof t.stream,'boolean');
     if (t.maxFirstTextMs != null) assert(Number.isFinite(t.maxFirstTextMs) && t.maxFirstTextMs>0);
     for (const pattern of t.match ?? []) new RegExp(pattern, 'iu');
+    for (const pattern of [t.askFor,t.dontAsk]) {
+      if (pattern===undefined) continue;
+      assert(t.noWrite && typeof pattern==='string' && pattern.trim() && !new RegExp(pattern,'iu').test(''),id);
+    }
   }
 }
 if (!origin || origin === '--list') {
@@ -53,6 +63,10 @@ if (!origin || origin === '--list') {
     assert(claimsSuccess(text),text);
   for (const text of ['Ước tính theo các khoản đã ghi. Không tính tiền chưa về.', 'Giữ nguyên tháng này và ngân sách đã lưu.', 'Chưa ghi sổ. Bạn chi bao nhiêu?', 'Not saved.', '尚未保存', 'Не удалось сохранить.', 'Я не записал расход.'])
     assert(!claimsSuccess(text),text);
+  for (const [text,topic] of [['Chi **bao nhiêu**?', 'bao nhiêu'],['How much?', 'how much'],['花了多少钱？','多少钱'],['Сколько стоил обед?', 'сколько'],['Vay 5.000.000 có lãi không?', 'vay.*lãi']])
+    assert(asks(text,topic),text);
+  for (const text of ['Bạn đã nói về lãi. Ghi nhé?', 'Chưa rõ lãi! Đã nhận đủ chưa?', 'Lãi 0%\nXác nhận?', 'Lãi suất chưa rõ.'])
+    assert(!asks(text,'lãi'),text);
   log({cases:names, turns:Object.values(cases).flat().length});
   process.exit(0);
 }
@@ -331,6 +345,9 @@ async function run(id, owner, provider, login) {
       assert(firstTextMs != null && firstTextMs<=t.maxFirstTextMs,'first text missing or late');
     activeTurn.stage='arguments';
     for (const [key,value] of Object.entries(t.args ?? {})) assert.deepEqual(args?.[key],value,key);
+    activeTurn.stage='clarification';
+    if (t.askFor) assert(asks(message,t.askFor),'missing question about: '+t.askFor);
+    if (t.dontAsk) assert(!asks(message,t.dontAsk),'redundant question about: '+t.dontAsk);
     activeTurn.stage='answer';
     for (const pattern of t.match ?? []) assert.match(message,new RegExp(pattern,'iu'));
     activeTurn.stage='report';

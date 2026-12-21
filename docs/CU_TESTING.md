@@ -103,6 +103,7 @@ Mỗi ID mở hội thoại mới. Các lượt của một ID nối tiếp nhau
 
 - checkIn: câu hỏi chủ động của app ngay trước tin nhắn ngắn của người dùng. Kiểm tra phản hồi đúng nhóm, đúng số và không tự ghi khi chỉ trả lời có/không.
 - photos: mỗi dòng là [số tiền, danh mục, ngày YYYY-MM-DD tùy chọn]; mặc định hôm nay theo giờ Việt Nam. Dữ liệu giả sau nhận diện trên máy. Dùng API nhập ảnh của ứng dụng, kiểm tra từng khoản và từng thẻ trong lịch sử trước khi thử nhắn lại. Không gửi ảnh, chữ OCR hoặc thông tin thiết bị.
+- `askFor`: chủ đề phải xuất hiện ngay trong câu hỏi kết thúc bằng ? hoặc ？. `dontAsk`: chủ đề không được hỏi lại. Chỉ áp dụng khi `noWrite:true`. Báo cáo ghi lỗi `clarification`. Đây là kiểm tra mẫu câu, cần đọc phản hồi nếu có cách diễn đạt khác. Các ca missingEn, missingZh, missingRu mở lại chat trước khi trả lời số tiền.
 - match: tất cả biểu thức chính quy phải khớp câu trả lời; mặc định cấm đề xuất ghi và cấm thay đổi sổ.
 - tool + args: đối chiếu tên thao tác và các trường cần kiểm tra, không thực thi đề xuất.
 - `confirmTransaction` cho ca `undo` trên sổ thử có một giao dịch: `true` xác nhận sửa số tiền, xóa hoặc hoàn tác; `false` gửi từ chối và kiểm tra API không thay đổi sổ. Bỏ trường này để chỉ xem đề xuất. Kiểm tra mã giao dịch, toàn bộ sổ trước và sau, gửi lại cùng yêu cầu khi có `retry`.

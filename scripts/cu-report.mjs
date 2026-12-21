@@ -88,7 +88,7 @@ for (const [id,result] of results) {
     stats.failed++;
     const reason=diagnose(result,reply);
     failureCounts[reason]=(failureCounts[reason] ?? 0)+1;
-    failures.push({id,reason,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
+    failures.push({id,reason,askFor:reply?.expected.askFor,dontAsk:reply?.expected.dontAsk,expectedConclusion:reply?.expected.conclusion,expectedTools:reply?.expected.tools,expectedReport:reply?.expected.report,actualReport:reply?.report,turn:result.turn,history:turns.slice(0,reply ? -1 : turns.length).map(t=>({question:t.expected.q,answer:t.message,tools:t.tools})),question:result.question ?? reply?.expected.q,answer:reply?.message,tools:reply?.tools,error:result.error});
     if (reply) retry[id] = turns.map(t=>t.expected);
   }
 }

@@ -171,6 +171,48 @@ void main() {
     payment['principal'] = 1800000;
     expect(b.checkIn(now), isNot(contains('Shinhan')));
   });
+  testWidgets('Đồng bộ trả một phần rồi trả đủ không chuyển câu trả lời sang nợ khác', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    var paid = 500000;
+    late final Book book;
+    book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        expect(r.url.path, endsWith('/state'));
+        return http.Response(jsonEncode({'revision':book.revision + 1,'data':{
+          ...book.data, 'payments':[{'debtId':'d21','period':'2026-12','date':'2026-12-20','principal':paid}],
+        }}), 200, headers: {'content-type':'application/json; charset=utf-8'});
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'user';
+      book.data = {'debts': [
+        for (final day in [20, 21])
+          {'id':'d$day','name':'Bank $day','balance':9000000,'minimum':1500000,
+            'createdAt':'2026-12-10','dueDay':day,'repaymentType':'installment'},
+      ]};
+    });
+    await t.pumpAndSettle();
+    await h.offerCheckIn(at: DateTime.utc(2026,12,20,19));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bank 21'));
+    await t.pumpAndSettle();
+    await h.resumeCheckIn();
+    await t.pumpAndSettle();
+    expect(h.checkInPrompt, contains('Bank 21 đến hạn ngày mai · ${money(1000000)}'));
+    expect(find.text('2.500.000 ₫'), findsOneWidget);
+    paid = 1500000;
+    await h.resumeCheckIn();
+    await t.pumpAndSettle();
+    expect(h.checkInPrompt, isNull);
+    expect(find.text('Chưa trả'), findsNothing);
+    expect(find.textContaining('Cú đã bỏ nhắc'), findsOneWidget);
+  });
   testWidgets('Mở chat buổi tối: ưu tiên nợ hôm nay, gom kỳ qua năm và báo thiếu', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

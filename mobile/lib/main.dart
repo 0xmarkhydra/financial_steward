@@ -232,7 +232,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         checkInPrompt = prompt;
         if (remind) {
           reportCards[chat.length] = {
-            'type': 'debtWindow', 'date': iso(now),
+            'type': 'debtWindow', 'date': iso(now), 'revision': revision,
             'cash': b.cash(now, b.events(now, asOf: now)),
             'protected': numOf(b.data['preferences']?['reserve']) +
                 total(b.items('savingsGoals').map((g) => numOf(g['saved']))),
@@ -465,8 +465,27 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       resumeFile();
       unawaited(refreshNotifications(verifyDevice: true));
       unawaited(scanPhotos());
-      unawaited(offerCheckIn());
+      unawaited(resumeCheckIn());
     }
+  }
+
+  Future<void> resumeCheckIn() async {
+    if (deviceLocked || obscured || !active || busy || aiBusy) return;
+    if (checkInPrompt != null && reportCards[chat.length - 1]?['type'] == 'debtWindow') {
+      final owner = b.userId, generation = b.sessionGeneration;
+      try {
+        await b.reload();
+      } catch (_) {
+        if (mounted && b.isReminderSession(generation, owner) && checkInPrompt != null) {
+          update(() => error = 'Chưa đồng bộ được lịch trả. Kiểm tra lại trước khi ghi.');
+        }
+        return;
+      }
+      if (!mounted || !b.isReminderSession(generation, owner)) return;
+      update(() {});
+      return;
+    }
+    await offerCheckIn();
   }
 
   bool _renewingPush = false;
@@ -559,7 +578,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
     });
     resumeFile();
-    if (!deviceLocked) { trackActivity(); unawaited(offerCheckIn()); }
+    if (!deviceLocked) { trackActivity(); unawaited(resumeCheckIn()); }
     if (!deviceLocked && !obscured) {
       unawaited(refreshNotifications(verifyDevice: true));
       unawaited(scanPhotos());
@@ -718,7 +737,39 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     child: FilledButton(onPressed: fn, child: Text(label)),
   );
   void update(VoidCallback fn) {
-    if (mounted) setState(fn);
+    if (!mounted) return;
+    setState(() {
+      fn();
+      if (checkInPrompt != null && chat.lastOrNull == checkInPrompt) {
+        final card = reportCards[chat.length - 1];
+        if (card != null && card['type'] == 'debtWindow' && card['revision'] != b.revision) {
+          refreshDebtPrompt(card);
+        }
+      }
+    });
+  }
+
+  void refreshDebtPrompt(J card) {
+    final date = card['date'] as String;
+    final now = DateTime.parse(date);
+    final old = card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, date)!;
+    final dues = b.debtWindow(now);
+    final same = dues.where((e) => e.kind == old.kind && e.raw['id'] == old.raw['id'] &&
+        e.day == old.day && e.name == old.name);
+    // Never redirect a short answer to the next debt when the selected one disappears.
+    if (same.length != 1) {
+      reportCards.remove(chat.length - 1);
+      checkInPrompt = null;
+      chat.last = 'Lịch trả đã thay đổi. Cú đã bỏ nhắc khoản cũ.';
+      return;
+    }
+    card['dues'] = dues;
+    card['focus'] = same.single;
+    card['revision'] = b.revision;
+    card['cash'] = b.cash(now, b.events(now, asOf: now));
+    card['protected'] = numOf(b.data['preferences']?['reserve']) +
+        total(b.items('savingsGoals').map((g) => numOf(g['saved'])));
+    chat.last = checkInPrompt = b.debtPrompt(same.single, now);
   }
 
   Future<void> openLegacy() async {
@@ -4775,7 +4826,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
         final receipt = receiptCards[chat.length - 1];
         final dueChoice = reportCards[chat.length - 1]?['dueChoice'];
-        final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
+        final prompt = checkInPrompt;
+        final replying = prompt != null && chat.lastOrNull == prompt;
         final prior = reportCards[chat.length - 1];
         final upload = !queued && !viewingHistory && file == null && scope == null &&
             photo == null && date == null && pending == null && !replying &&
@@ -4791,6 +4843,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         var dequeued = false;
         try {
           final provider = await aiSharing();
+          if (replying && prompt != checkInPrompt) return;
           if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
           if (queued) {

@@ -1274,6 +1274,11 @@ func TestBillsBoundBothCashAndIncome(t *testing.T) {
 	if r := spendingBehaviorMCP(d, now, 0).(map[string]any); r["monthlyPlanShortfall"] != 1e6 {
 		t.Fatal(r)
 	}
+	d.SavingsGoals = []finance.SavingsGoal{{Target: 2e6, Saved: 5e5, DueDate: "2026-12-31"}}
+	budget := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)
+	if budget["unpaidCashPlansThroughMonthEnd"] != 4e6 || budget["minimumPaymentShortfall"] != 1e6 || budget["monthlyShortfallIncludingGoals"] != 2.5e6 || budget["discretionaryMonthlyBudget"] != 0.0 {
+		t.Fatal(budget)
+	}
 }
 
 func TestPartialBillReplay(t *testing.T) {
@@ -1297,6 +1302,10 @@ func TestPartialBillReplay(t *testing.T) {
 			now := time.Date(2026, 12, day, 0, 0, 0, 0, spendZone)
 			r := spendingBehaviorMCP(d, now, 0).(map[string]any)
 			want := 3e6 + float64(day-3)*2e5
+			budget := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)
+			if budget["discretionaryMonthlyBudget"] != want {
+				t.Fatal(need, day, budget)
+			}
 			if *r["lowIncomeAfterBillsAndGoals"].(*float64) != want || r["estimatedFlexibleRemaining"] != want || r["incomeReplay"].(*incomeReplay).Closing[0] != want {
 				t.Fatal(r)
 			}

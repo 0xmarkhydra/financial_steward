@@ -44,6 +44,7 @@ type cashRoom struct {
 	FullPlanGap           *float64     `json:"cashGapAfterStatementsAndGoals"`
 	StatementRoom         *float64     `json:"spendableIfStatementsPaid,omitempty"`
 	StatementCheck        bool         `json:"verifyStatementBalance,omitempty"`
+	unpaidBills           float64
 	paidEssentialBills    float64
 	PaidBills             float64 `json:"paidBillsThisMonth"`
 	GoalPlan              float64 `json:"savingsNeededThroughMonthEnd"`
@@ -453,6 +454,7 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 	for _, p := range d.CashPlans {
 		if p.Status == "planned" && p.Direction == "out" && p.DueDate < first {
 			r.Carry += p.Amount
+			r.unpaidBills += p.Amount
 			r.Due += p.Amount
 			r.Overdue += p.Amount
 		}
@@ -481,6 +483,9 @@ func (r *cashRoom) applySchedule(d finance.Data, today string, rows []mcpDeadlin
 		switch {
 		case outflowLabels[row.Kind] != "":
 			r.Due += row.Amount
+			if row.Kind == "scheduled_payable" {
+				r.unpaidBills += row.Amount
+			}
 			checkGap(day, credited)
 			if row.Date < today {
 				r.Overdue += row.Amount

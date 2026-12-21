@@ -1318,24 +1318,19 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	room := spendingRoom(d, now)
 	base := reserve + minimumDebt + phuongDue
 	scheduled := room.goalContributions
-	scheduled[0] += room.PaidBills
-	var ends [3]string
-	for i := range ends {
-		ends[i] = first.AddDate(0, i+1, -1).Format(time.DateOnly)
-	}
-	var bills float64
+	bills := room.unpaidBills
+	scheduled[0] += room.PaidBills + bills
+	next := first.AddDate(0, 1, 0).Format(time.DateOnly)
+	third := first.AddDate(0, 2, 0).Format(time.DateOnly)
+	end := first.AddDate(0, 3, 0).Format(time.DateOnly)
 	for _, p := range d.CashPlans {
-		if p.Direction != "out" || p.Status != "planned" {
+		if p.Direction != "out" || p.Status != "planned" || p.DueDate < next || p.DueDate >= end {
 			continue
 		}
-		for i, end := range ends {
-			if p.DueDate <= end {
-				scheduled[i] += p.Amount
-				if i == 0 {
-					bills += p.Amount
-				}
-				break
-			}
+		if p.DueDate < third {
+			scheduled[1] += p.Amount
+		} else {
+			scheduled[2] += p.Amount
 		}
 	}
 	// Cash and monthly income are independent ceilings. Reserve the same unpaid

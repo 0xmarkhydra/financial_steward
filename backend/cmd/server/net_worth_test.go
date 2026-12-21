@@ -31,7 +31,7 @@ func TestExtraDebtPlan(t *testing.T) {
 	d.Preferences.Reserve = 1e6
 	d.Debts = []finance.Debt{{ID: "a", Name: "Lan", Balance: 1e6, InterestFree: true}, {ID: "b", Name: "Nam", Balance: 6e6, APR: 15}}
 	d.CashPlans = []finance.CashPlan{{Title: "Nhà", Direction: "out", Status: "planned", DueDate: "2027-01-02", Amount: 2e6}, {Title: "Lương", Direction: "in", Status: "planned", DueDate: "2026-12-30", Amount: 20e6}}
-	plan := func() aiProposal { return extraDebtPlan(d, today, spendingRoom(d, now)) }
+	plan := func() aiProposal { return extraDebtPlan(d, today, spendingRoom(d, now), true) }
 	r := plan()
 	if *r.report.Amount != 4e6 || !strings.Contains(r.Message, "Nam trước") || *mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)["extraDebtRoom"].(*float64) != *r.report.Amount {
 		t.Fatal(r.Message)
@@ -47,5 +47,19 @@ func TestExtraDebtPlan(t *testing.T) {
 	d.CashOpening.Amount = 5e6
 	if !strings.Contains(plan().Message, "thiếu 1.000.000 ₫") || *plan().report.Amount != 0 {
 		t.Fatal(plan().Message)
+	}
+}
+
+func TestDebtTrialAnswers(t *testing.T) {
+	h := []aiMessage{{Role: "user", Content: "Trả thêm khoản nào?"}, {Role: "assistant", Content: debtCashPrompt}, {Role: "user", Content: "8 triệu"}, {Role: "assistant", Content: debtLivingPrompt}, {Role: "user", Content: "0"}}
+	cash, living := debtTrialAnswers(h)
+	if cash == nil || *cash != 8e6 || living == nil || *living != 0 {
+		t.Fatal(cash, living)
+	}
+	for _, q := range []string{"3 triệu?", "ăn trưa 70k", "chuyển 3 triệu", "3 triệu USD"} {
+		h[4].Content = q
+		if a, b := debtTrialAnswers(h); a != nil || b != nil {
+			t.Fatal(q)
+		}
 	}
 }

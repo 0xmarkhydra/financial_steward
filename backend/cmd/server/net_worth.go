@@ -250,15 +250,40 @@ func debtOverview(d finance.Data, today string) aiProposal {
 
 var extraDebtQuestion = regexp.MustCompile(`^(cú ơi,? )?((mình|tôi|em) )?(nên |có thể )?trả thêm (cho )?(nợ |vào )?(khoản (nợ |vay )?nào( trước)?|bao nhiêu( tiền)?)( tháng này)?$`)
 
-func extraDebtRoom(room cashRoom, essentials float64) *float64 {
-	if room.FullPlanGap == nil || essentials == 0 || room.Overdue > 0 {
+const debtCashPrompt = "Để tính thử phần có thể trả thêm, hiện bạn có bao nhiêu tiền mặt và tiền trong tài khoản? Cú chỉ dùng số này để tính thử."
+const debtLivingPrompt = "Mỗi tháng bạn cần giữ bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch? Cú chỉ dùng số này để tính thử."
+
+func debtTrialAnswers(messages []aiMessage) (cash, living *float64) {
+	for i := len(messages) - 1; i >= 2 && i >= len(messages)-3; i -= 2 {
+		prompt, answer := messages[i-1], messages[i]
+		if prompt.Role != "assistant" || answer.Role != "user" || strings.ContainsAny(answer.Content, "?？") {
+			break
+		}
+		amount, ok := chatVND(normalizedQuestion(answer.Content), true)
+		if !ok {
+			break
+		}
+		if prompt.Content == debtCashPrompt {
+			cash = &amount
+			break
+		}
+		if prompt.Content != debtLivingPrompt || living != nil {
+			break
+		}
+		living = &amount
+	}
+	return
+}
+
+func extraDebtRoom(room cashRoom, livingKnown bool) *float64 {
+	if room.FullPlanGap == nil || !livingKnown || room.Overdue > 0 {
 		return nil
 	}
 	free := max(0, *room.Left-room.StatementExtra-room.GoalPlan)
 	return &free
 }
 
-func extraDebtPlan(d finance.Data, today string, room cashRoom) aiProposal {
+func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool) aiProposal {
 	var target finance.Debt
 	snowball := d.Preferences.Strategy == "snowball"
 	unknown := ""
@@ -282,15 +307,15 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom) aiProposal {
 	case room.EarlyQuestion != "":
 		return aiProposal{Message: room.EarlyQuestion}
 	case room.Cash == nil:
-		return aiProposal{Message: askCash}
+		return aiProposal{Message: debtCashPrompt}
 	case room.StatementCheck:
 		return aiProposal{Message: "Sao kê chưa khớp. Bạn còn phải trả bao nhiêu trên sao kê thẻ kỳ này?"}
-	case d.Preferences.Essentials == 0:
-		return aiProposal{Message: "Mỗi tháng bạn cần giữ bao nhiêu cho sinh hoạt thiết yếu ngoài các hóa đơn đã lên lịch?"}
+	case !livingKnown:
+		return aiProposal{Message: debtLivingPrompt}
 	case room.Overdue > 0:
 		return aiProposal{Message: "Có " + vnd(room.Overdue) + " quá hạn theo sổ. Bạn đã thanh toán khoản quá hạn nào chưa?"}
 	}
-	free := extraDebtRoom(room, d.Preferences.Essentials)
+	free := extraDebtRoom(room, livingKnown)
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: today, Title: "Tiền dư trước khi trả thêm", Amount: free, Status: "Theo số dư hôm nay"}
 	c.Rows = []cardRow{{"Số dư hiện tại", *room.Cash, ""}, {"Hóa đơn và nợ đến hạn", room.Due + room.EarlyDue + room.StatementExtra, "Gồm phần còn lại để trả đủ sao kê"}, {"Sinh hoạt và dự phòng", room.Essentials + room.Reserve, ""}, {"Tiết kiệm", room.Saved + room.GoalPlan, "Đã dành và cần góp tháng này"}}
 	switch {

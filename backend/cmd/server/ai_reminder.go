@@ -760,6 +760,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	extraDebt := extended && input.Photo == nil && input.CheckIn == "" && extraDebtQuestion.MatchString(question) &&
 		(strings.Contains(question, "khoản") || strings.Contains(question, "nợ") || latest.Report != nil && (latest.Report.Title == "Tiền dư trước khi trả thêm" || latest.Report.Title == "Dư nợ theo sổ"))
+	var debtCash, debtLiving *float64
+	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil {
+		debtCash, debtLiving = debtTrialAnswers(input.Messages)
+		extraDebt = extraDebt || debtCash != nil || debtLiving != nil
+	}
 	room := extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	delayDays, fundMonths := 0, 0
@@ -1558,7 +1563,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 		} else if (direct || extended) && tool == "suggest_spending_budget" {
 			if extraDebt {
-				proposal = extraDebtPlan(d, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(d, sentAt))
+				scenario := withTrialCash(d, sentAt, debtCash)
+				if debtLiving != nil {
+					scenario.Preferences.Essentials = *debtLiving
+				}
+				proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0)
+				if proposal.report != nil && (debtCash != nil || debtLiving != nil) {
+					proposal.report.Status = "Tính thử"
+					proposal.report.Detail += " Các số bạn vừa cung cấp chỉ dùng để tính thử, không thay đổi sổ."
+					proposal = reportReply(*proposal.report)
+				}
 			} else {
 				proposal = roomReply(d, sentAt.In(spendZone), question)
 			}

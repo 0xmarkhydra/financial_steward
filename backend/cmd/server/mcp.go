@@ -491,7 +491,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			shortfall = 0
 		}
 		return map[string]any{
-			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": room, "extraDebtRoom": extraDebtRoom(room, d.Preferences.Essentials), "debtStrategy": d.Preferences.Strategy,
+			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": room, "extraDebtRoom": extraDebtRoom(room, d.Preferences.Essentials > 0), "debtStrategy": d.Preferences.Strategy,
 			"essentialsAssumed":               d.Preferences.Essentials,
 			"reserveAssumed":                  d.Preferences.Reserve,
 			"minimumDebtPayments":             minTotal,

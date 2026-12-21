@@ -220,3 +220,5 @@ Sau khi mở cảnh báo 7 ngày hoặc hỏi “Mình nên trả khoản nào t
 **Dư nợ:** “Mình còn nợ ai?” và “Khoản nào lãi cao nhất?” đọc số dư đến hôm nay, tách gốc vay và thẻ. Chỉ so lãi suất năm đã ghi; không xếp lãi ước tính chung với lãi hợp đồng. Chưa biết lãi khác với miễn lãi. Kiểm tra bằng `--reads debtOverviewReads borrowerNameReads`.
 
 **Trả thêm nợ:** “Mình nên trả thêm khoản nào trước?” dùng số dư hiện có, trừ nghĩa vụ đến hết tháng và đầu tháng trong 7 ngày, phần bù sao kê, dự phòng, sinh hoạt còn lại, tiền đã dành và phần cần góp. Không cộng thu nhập chưa nhận. MCP `suggest_spending_budget.extraDebtRoom` là tiền dư trước khi trả thêm, không phải báo giá tất toán. Giá trị null khi thiếu dữ liệu hoặc cần đối soát quá hạn. `debtStrategy` chọn ưu tiên lãi cao hoặc dư nợ nhỏ. Chi tiết từng khoản lấy riêng qua `list_financial_records`. Kiểm tra `--reads extraDebtReads`.
+
+Nếu thiếu số dư hoặc chi phí thiết yếu, chat hỏi lần lượt để tính thử, không lưu vào sổ. Chỉ nhận câu trả lời số tiền ngay sau câu hỏi tương ứng. `--reads extraDebtTrialReads` kiểm tra cả đăng nhập lại giữa các lượt và trạng thái sổ sau khi tính.

@@ -44,7 +44,46 @@ extension ReceiptConversation on Home {
     );
   }
 
+  Widget debtWindowView(J report) {
+    if (hide) return Text('Đang ẩn chi tiết tài chính', style: TextStyle(color: muted));
+    final dues = report['dues'] as List<Event>;
+    final today = report['date'] as String;
+    final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
+    final sum = -total(dues.map((e) => e.value));
+    final available = report['cash'] as int?;
+    final accent = dues.first.day == today ? red : design.accent;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(16),
+      constraints: const BoxConstraints(maxWidth: 440),
+      decoration: BoxDecoration(color: design.surface, borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.event_available_rounded, size: 19, color: accent),
+          const SizedBox(width: 7),
+          Expanded(child: txt('Dự kiến trả đến ${dues.last.day.substring(8)}/${dues.last.day.substring(5,7)}', 14, accent, FontWeight.w600)),
+        ]),
+        const SizedBox(height: 5),
+        txt(cash(sum), 25, ink, FontWeight.w700),
+        if (available != null && available < sum)
+          txt('Thiếu ${cash(sum - available)} so với số dư trong sổ', 13, red, FontWeight.w600),
+        for (final day in dues.map((e) => e.day).toSet()) ...[
+          Divider(height: 20, color: line),
+          txt(day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),
+              13, day == today ? red : muted, FontWeight.w600),
+          for (final debt in dues.where((e) => e.day == day))
+            spendingLine({'label': debt.name, 'amount': -debt.value}, pending: true),
+        ],
+        txt(dues.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
+            'Bạn đã trả khoản ${dues.first.name} ngày ${dm(DateTime.parse(dues.first.day))} chưa?',
+            15, ink, FontWeight.w600),
+      ]),
+    );
+  }
+
   Widget reportView(J report) {
+    if (report['type'] == 'debtWindow') return debtWindowView(report);
     final amount = report['amount'] as num?;
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';

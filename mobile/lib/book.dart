@@ -499,7 +499,7 @@ class Book {
     }
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
-    // Never displace a personal reminder. Schedule only generic evening prompts.
+    // Never displace a personal reminder. Keep lock-screen reminders free of financial details.
     final prefs = await checkInPreferences();
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
@@ -508,8 +508,12 @@ class Book {
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
+      final dueDays = debtWindow(vn, days: 9).map((e) => e.day).toSet();
       for (var i = 0; i < 7 && reminders.length < 50; i++) {
-        final at = DateTime.utc(vn.year, vn.month, vn.day + i, 13);
+        final early = [0, 1, 3].any((offset) =>
+            dueDays.contains(iso(DateTime.utc(vn.year, vn.month, vn.day + i + offset))));
+        final morning = DateTime.utc(vn.year, vn.month, vn.day + i, 2);
+        final at = early && morning.isAfter(now) ? morning : DateTime.utc(vn.year, vn.month, vn.day + i, 13);
         if (!at.isAfter(now) || personal.any((r) =>
             (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
         reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
@@ -1718,14 +1722,40 @@ class Book {
     return null;
   }
 
-  String? checkIn(DateTime now) {
+  List<Event> debtWindow(DateTime now, {int days = 3}) {
+    final end = DateTime.utc(now.year, now.month, now.day + days);
+    final start = iso(now), last = iso(end);
+    return [
+      for (final month in [now, if (end.month != now.month) end])
+        for (final e in events(month, asOf: now))
+          if (e.kind == 'debts' && !e.done && e.value < 0 &&
+              e.day.startsWith(iso(month).substring(0, 7)) &&
+              e.day.compareTo(start) >= 0 && e.day.compareTo(last) <= 0) e,
+    ]..sort((a, b) {
+      final date = a.day.compareTo(b.day);
+      return date != 0 ? date : a.value.compareTo(b.value);
+    });
+  }
+
+  String debtPrompt(Event e, DateTime now) {
+    final days = DateTime.parse('${e.day}T00:00:00Z')
+        .difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final when = days == 0 ? 'hôm nay' : days == 1 ? 'ngày mai' : 'sau $days ngày';
+    return 'Theo lịch, ${e.name} đến hạn $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+  }
+
+  String? checkIn(DateTime now, {bool skipDebts = false}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     final rows = events(now, asOf: now);
+    if (!skipDebts) {
+      final debt = debtWindow(now).firstOrNull;
+      if (debt != null) return debtPrompt(debt, now);
+    }
     if (now.hour < 12) {
       final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
       Event? dueOn(List<Event> entries, String day) => entries.where(
-          (e) => !e.done && e.value < 0 && e.day == day).firstOrNull;
+          (e) => e.kind != 'debts' && !e.done && e.value < 0 && e.day == day).firstOrNull;
       final due = dueOn(rows, date) ??
           dueOn(tomorrow.month == now.month ? rows : events(tomorrow, asOf: now), iso(tomorrow));
       if (due != null) {

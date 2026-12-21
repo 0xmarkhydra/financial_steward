@@ -102,7 +102,7 @@ class LocalReminders(private val context: Context) {
         return true
     }
 
-    // One inexact alarm for the next batch. Negative timestamps mark generic evening prompts.
+    // One inexact alarm for the next batch. Negative timestamps mark check-ins.
     private fun save(times: List<Long>) {
         val next = times.minOfOrNull { kotlin.math.abs(it) }
         if (next == null) alarms.cancel(alarm)
@@ -121,7 +121,10 @@ class LocalReminders(private val context: Context) {
         if (due.isEmpty() || permission() != "authorized") return
         val count = due.count { it > 0 }
         val body = when (count) {
-            0 -> "Mình cùng xem lại ngày hôm nay nhé?"
+            // 02:00 UTC is the 09:00 Vietnam payment check-in.
+            0 -> if (due.any { (-it / 3_600_000L) % 24L == 2L })
+                "Có lịch thanh toán sắp đến. Mở Cú để kiểm tra nhé."
+            else "Mình cùng xem lại ngày hôm nay nhé?"
             1 -> "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
             else -> "Bạn có $count lời nhắc đến hạn. Mở ứng dụng để xem."
         }

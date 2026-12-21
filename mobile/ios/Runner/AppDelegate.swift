@@ -538,7 +538,11 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           let content = UNMutableNotificationContent()
           let checkIn = id.hasPrefix("c0ffee00-0000-4000-8000-")
           content.title = checkIn ? "Cú Quản Gia" : "Nhắc nhở"
-          content.body = checkIn ? "Mình cùng xem lại ngày hôm nay nhé?" : "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
+          if checkIn && components.hour == 2 { // 09:00 in Vietnam, scheduled by Book.
+            content.body = "Có lịch thanh toán sắp đến. Mở Cú để kiểm tra nhé."
+          } else {
+            content.body = checkIn ? "Mình cùng xem lại ngày hôm nay nhé?" : "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
+          }
           content.sound = .default
           let request = UNNotificationRequest(identifier: batchPrefix + id, content: content,
                                               trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))

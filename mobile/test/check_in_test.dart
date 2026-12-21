@@ -52,6 +52,42 @@ void main() {
     payment['principal'] = 1800000;
     expect(b.checkIn(now), isNot(contains('Shinhan')));
   });
+  testWidgets('Mở chat buổi tối: ưu tiên nợ hôm nay, gom kỳ qua năm và báo thiếu', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'user';
+      book.data = {
+        'cashOpening': {'date':'2026-12-30','amount': 2000000},
+        'debts': [
+          for (final day in [2,30,3])
+            {'id':'d$day','name':'Bank $day','balance':9000000,'minimum':1500000,
+              'createdAt':'2026-12-10','dueDay':day,'repaymentType':'installment'},
+        ],
+      };
+    });
+    await t.pumpAndSettle();
+    final evening = DateTime.utc(2026,12,30,19);
+    await h.offerCheckIn(at: evening);
+    await t.pumpAndSettle();
+    expect(h.checkInPrompt, contains('Bank 30 đến hạn hôm nay'));
+    expect(find.text('Bank 2'), findsOneWidget);
+    expect(find.text('Bank 3'), findsNothing);
+    expect(find.textContaining('Thiếu 1.000.000'), findsOneWidget);
+    expect(find.text('Chưa trả'), findsOneWidget);
+    await h.offerCheckIn(at: evening);
+    expect(h.chat, hasLength(1));
+    h.update(() => h.hide = true);
+    await t.pumpAndSettle();
+    expect(find.text('Bank 2'), findsNothing);
+  });
   testWidgets('Mục tiêu: không chen vào nháp, không lặp khi đổi khung giờ', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

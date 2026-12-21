@@ -197,11 +197,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
       if (blocked() || prefs.getString('$key.slot') == slot ||
           now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
-      final local = b.checkIn(now);
+      final debts = b.debtWindow(now);
+      final focus = debts.firstOrNull;
+      final stamp = focus == null ? null : '${iso(now)}:${focus.raw["id"]}:${focus.day}';
+      final remind = focus != null && prefs.getString('$key.debt') != stamp;
+      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true);
       final warning = now.hour < 18 && local?.startsWith('Theo lịch, ') != true &&
           prefs.getString('$key.week') != iso(now) ? await b.weekCheckIn(now) : null;
       if (blocked()) return;
-      final notice = warning == null && now.hour >= 12 && prefs.getString('$key.savings') != iso(now)
+      final notice = !remind && warning == null && now.hour >= 12 && prefs.getString('$key.savings') != iso(now)
           ? await b.savingsCheckIn(now) : null;
       if (blocked()) return;
       final prompt = notice == null ? warning ?? local
@@ -211,9 +215,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (aiGeneration != generation) resetAiConversation();
         aiGeneration = generation;
         checkInPrompt = prompt;
+        if (remind) {
+          reportCards[chat.length] = {
+            'type': 'debtWindow', 'date': iso(now),
+            'cash': b.cash(now, b.events(now, asOf: now)),
+            'dues': debts,
+          };
+        }
         if (notice != null) reportCards[chat.length] = notice;
         chat.add(prompt);
       });
+      if (remind) await prefs.setString('$key.debt', stamp!);
       if (warning != null) await prefs.setString('$key.week', iso(now));
       if (notice != null) await prefs.setString('$key.savings', iso(now));
       await prefs.setString('$key.slot', slot);
@@ -4315,6 +4327,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       celebrate();
       await b.reload();
       if (!current()) return;
+      if (const {'record_debt', 'update_debt', 'record_debt_payment', 'set_card_statement'}.contains(action['name'])) {
+        unawaited(refreshNotifications());
+      }
       if (matchesPhoto) {
         try {
           await dismissPhoto(photo, result: result);

@@ -695,6 +695,16 @@ void main() {
           'dueAtMs': DateTime.utc(2099, 1, 2, 2, 30).millisecondsSinceEpoch,
         },
     ]);
+    final vn = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final due = vn.add(const Duration(days: 2));
+    book.data['debts'] = [{
+      'id':'test', 'name':'Bank', 'balance':5000000, 'minimum':1000000,
+      'createdAt':iso(vn), 'dueDay':due.day, 'repaymentType':'installment',
+    }];
+    await book.syncNotifications();
+    final updated = calls.lastWhere((call) => call.method == 'replace').arguments['reminders'] as List;
+    final morning = DateTime.utc(vn.year, vn.month, vn.day + 1, 2);
+    expect(updated.where((r) => r['dueAtMs'] == morning.millisecondsSinceEpoch), hasLength(1));
     expect(find.textContaining('chỉ cập nhật khi mở ứng dụng'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });

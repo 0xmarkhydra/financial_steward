@@ -1,4 +1,9 @@
 {
+  "purchaseLivingReads": [
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":2000000},"budgets":[{"category":"Ăn uống","limit":500000}]},"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":200000,"trialIncome":0,"needsEssentials":true,"roomAfterPurchase":300000},"analysis":{"configuredIncome":true,"configuredEssentials":false,"recommendedDailyLimit":null}},
+    {"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":200000,"trialIncome":0,"trialEssentials":0,"needsEssentials":false,"roomAfterPurchase":300000},"analysis":{"configuredIncome":true,"configuredEssentials":true}},
+    {"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":500000}},"purchaseCheck":{"category":"Cafe","purchasePrice":200000,"trialEssentials":0,"needsEssentials":false,"oneTimeFlexibleCap":null},"analysis":{"configuredIncome":false,"configuredEssentials":true,"recommendedDailyLimit":null}}
+  ],
   "recommendedDailyReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":9000000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":2000000,"reserve":1000000},"cashPlans":[{"id":"pay","title":"Lương","amount":20000000,"direction":"in","dueDate":"{today}","status":"planned"}],"debts":[
       {"id":"card","name":"Thẻ xanh","kind":"card","createdAt":"{month-1}-01","original":5000000,"balance":5000000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]}

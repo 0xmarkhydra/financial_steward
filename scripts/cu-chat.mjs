@@ -314,7 +314,8 @@ async function run(id, owner, provider, login) {
         assert.equal(card.amount,expected.purchasePrice);
         const room = purchaseAdvice.roomAfterPurchaseIfStatementsPaid ?? purchaseAdvice.roomAfterPurchase;
         if (room != null && !analysis.cashRoom.verifyStatementBalance) {
-          assert.equal(card.rows[1].label,room < 0 ? 'Vượt trần' : 'Hạn mức còn sau khi mua');
+          assert.equal(card.rows[1].label,room < 0 ? 'Vượt trần' : purchaseAdvice.needsEssentials ? 'Còn trước khi trừ sinh hoạt' : 'Hạn mức còn sau khi mua');
+          if (purchaseAdvice.needsEssentials) assert.match(card.detail,/sinh hoạt thiết yếu/);
           assert.equal(card.rows[1].amount,Math.abs(room));
         }
       }

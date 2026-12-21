@@ -516,6 +516,11 @@ func purchaseScenario(d finance.Data, now time.Time, args map[string]any) financ
 	if living, ok := args["trialEssentials"].(float64); ok {
 		d.Preferences.Essentials = living
 	}
+	// Explicit zero is known only for the supplied field, not its missing counterpart.
+	if (args["trialIncome"] != nil || d.Preferences.MonthlyIncome > 0) &&
+		(args["trialEssentials"] != nil || d.Preferences.Essentials > 0) {
+		d.Preferences.PlanConfigured = true
+	}
 	return d
 }
 
@@ -528,13 +533,20 @@ func priceComparison(result, args map[string]any) {
 	}
 	advice := result["purchaseAdvice"].(map[string]any)
 	advice["purchasePrice"] = price
+	if args["trialIncome"] != nil {
+		result["configuredIncome"] = true
+	}
+	if args["trialEssentials"] != nil {
+		result["configuredEssentials"] = true
+	}
+	advice["needsEssentials"] = result["configuredEssentials"] != true
 	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials"} {
 		if value, ok := args[key]; ok {
 			advice[key] = value
 		}
 	}
 	// A category cap is not the budget for all the remaining days.
-	if args["trialIncome"] == float64(0) && result["configuredIncome"] != true && advice["ambiguous"] != true {
+	if args["trialIncome"] == float64(0) && advice["needsEssentials"] == true && advice["ambiguous"] != true {
 		room := result["cashRoom"].(cashRoom)
 		if room.Spendable != nil && !room.StatementCheck {
 			overall := max(0, *room.Spendable-room.GoalPlan)

@@ -61,6 +61,24 @@ extension ReceiptConversation on Home {
     );
   }
 
+  Widget paymentChoice(Widget line, bool selected, VoidCallback onTap) {
+    return Semantics(
+      button: true, selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(page) ? Duration.zero : const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(color: selected ? design.accent.withAlpha(20) : Colors.transparent,
+              borderRadius: BorderRadius.circular(12)),
+          child: line,
+        ),
+      ),
+    );
+  }
+
   Widget debtWindowView(J report, {required bool latest}) {
     if (hide) return Text('Đang ẩn chi tiết tài chính', style: TextStyle(color: muted));
     final dues = report['dues'] as List<Event>;
@@ -73,28 +91,14 @@ extension ReceiptConversation on Home {
       final line = spendingLine({'label': debt.name, 'amount': -debt.value},
           pending: true, selected: selectable ? selected : null);
       if (!selectable) return line;
-      return Semantics(
-        button: true, selected: selected,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            if (aiBusy || chat.lastOrNull != checkInPrompt || reportCards[chat.length - 1] != report) return;
-            update(() {
-              report['focus'] = debt;
-              checkInPrompt = b.debtPrompt(debt, DateTime.parse(today));
-              chat.last = checkInPrompt!;
-            });
-          },
-          child: AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(page) ? Duration.zero : const Duration(milliseconds: 160),
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(color: selected ? design.accent.withAlpha(20) : Colors.transparent,
-                borderRadius: BorderRadius.circular(12)),
-            child: line,
-          ),
-        ),
-      );
+      return paymentChoice(line, selected, () {
+        if (aiBusy || chat.lastOrNull != checkInPrompt || reportCards[chat.length - 1] != report) return;
+        update(() {
+          report['focus'] = debt;
+          checkInPrompt = b.debtPrompt(debt, DateTime.parse(today));
+          chat.last = checkInPrompt!;
+        });
+      });
     }
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
@@ -159,6 +163,8 @@ extension ReceiptConversation on Home {
     final due = (report['dueToday'] as List?)?.whereType<J>().toList() ?? const <J>[];
     final detail = (report['detail'] as String? ?? '').split('Dự kiến trả hôm nay (chưa tính vào chi):');
     final splitDue = due.isNotEmpty && detail.length == 2;
+    final chosen = report['dueChoice'] ?? due.firstOrNull;
+    final canSelect = latest && due.length > 1 && !aiBusy && !dictating && conversationId.isNotEmpty;
     final note = splitDue ? detail.first.trim() : report['detail'];
     final showBars =
         report['type'] == 'spending' && amount != null && amount > 0 && !hide;
@@ -303,11 +309,17 @@ extension ReceiptConversation on Home {
             if (splitDue && !hide) ...[
               Divider(color: line, height: 20),
               Text('Dự kiến hôm nay · Chưa tính vào chi', style: TextStyle(color: muted, fontSize: 13)),
-              for (final item in due.skip(1)) spendingLine(item, pending: true),
+              for (final item in due)
+                if (canSelect)
+                  paymentChoice(spendingLine(item, pending: true, selected: item == chosen), item == chosen, () {
+                    if (!aiBusy && reportCards[chat.length - 1] == report) update(() => report['dueChoice'] = item);
+                  })
+                else
+                  spendingLine(item, pending: true),
               for (final text in detail.last.split('\n'))
                 if (text.startsWith('Còn ')) Text(text, style: TextStyle(color: muted)),
-              spendingLine(due.first, pending: true),
-              Text('Bạn đã thanh toán khoản này chưa?',
+              Text(due.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
+                  'Bạn đã trả ${paymentName(chosen['label'])} · ${cash(numOf(chosen['amount']))} chưa?',
                 style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w600)),
             ],
             if (more > 0 && !drill)

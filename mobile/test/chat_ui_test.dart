@@ -1210,9 +1210,11 @@ void main() {
   testWidgets('Thanh toán: Khác mở ô nhập, trả lời nhanh chỉ gửi một lần', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final sent = <String>[];
+    final choices = <dynamic>[];
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async {
         if (r.url.path.endsWith('/ai/chat')) {
+          choices.add(jsonDecode(utf8.decode(r.bodyBytes))['dueChoice']);
           sent.add(jsonDecode(utf8.decode(r.bodyBytes))['messages'].last['content']);
         }
         return http.Response.bytes(utf8.encode(jsonEncode({
@@ -1251,9 +1253,21 @@ void main() {
     await t.pumpAndSettle();
     expect(home.composerFocus.hasFocus, isTrue);
     expect(sent, isEmpty);
+    final rent = {'label':'Tiền nhà','amount':3000000};
+    home.update(() {
+      home.conversationId = 'example';
+      home.reportCards[0]!['dueToday'] = [...home.reportCards[0]!['dueToday'], rent];
+    });
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Tiền nhà'));
+    await t.tap(find.text('Tiền nhà'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Bạn đã trả Tiền nhà'), findsOneWidget);
+    await t.ensureVisible(find.text('Chưa trả'));
     await t.tap(find.text('Chưa trả'));
     await t.pumpAndSettle();
     expect(sent, ['Chưa trả']);
+    expect(choices.single, rent);
     expect(find.text('Khác'), findsNothing);
     home.update(() {
       home.reportCards[home.chat.length - 1] = {

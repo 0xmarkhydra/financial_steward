@@ -1437,6 +1437,7 @@ func TestDueChatFollowup(t *testing.T) {
 	now := time.Now().In(spendZone)
 	d := finance.Empty()
 	d.CashPlans = []finance.CashPlan{{ID: "fe", Title: "FE Credit", Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: 1900000}}
+	d.CashPlans = append(d.CashPlans, finance.CashPlan{ID: "rent", Title: "Tiền nhà", Direction: "out", Status: "planned", DueDate: now.Format(time.DateOnly), Amount: 3000000})
 	raw, _ := json.Marshal(d)
 	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
 		t.Fatal(err)
@@ -1457,7 +1458,13 @@ func TestDueChatFollowup(t *testing.T) {
 		})}
 		thread := ""
 		for _, text := range []string{tc.ask, tc.answer} {
-			body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}})
+			input := map[string]any{"mode": "chat", "agent": true, "conversationId": thread, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", text}}}
+			wantName := "FE Credit"
+			if thread != "" && tc.status == "partial" {
+				wantName = "Tiền nhà"
+				input["dueChoice"] = cardRow{Label: wantName, Amount: 3000000}
+			}
+			body, _ := json.Marshal(input)
 			req := httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+token)
 			out := httptest.NewRecorder()
@@ -1475,7 +1482,7 @@ func TestDueChatFollowup(t *testing.T) {
 					t.Fatal(text, out.Body)
 				}
 				thread = result.ConversationID
-			} else if !strings.Contains(result.Proposal.Message, tc.want) || !strings.Contains(result.Proposal.Message, "FE Credit") {
+			} else if !strings.Contains(result.Proposal.Message, tc.want) || !strings.Contains(result.Proposal.Message, wantName) {
 				t.Fatal(text, out.Body)
 			}
 		}

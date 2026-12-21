@@ -4734,6 +4734,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
 
         final receipt = receiptCards[chat.length - 1];
+        final dueChoice = reportCards[chat.length - 1]?['dueChoice'];
         final replying = checkInPrompt != null && chat.lastOrNull == checkInPrompt;
         update(() => aiBusy = true);
         final files = chatFiles.toList();
@@ -4806,6 +4807,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
+              if (!replying && file == null && scope == null && photo == null && dueChoice != null)
+                'dueChoice': dueChoice,
               if (file == null && scope == null && !replying &&
                   !viewingHistory && conversationId.isNotEmpty &&
                   receipt?['type'] == 'transaction' && receipt?['revision'] == b.revision)

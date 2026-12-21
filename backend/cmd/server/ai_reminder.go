@@ -1000,7 +1000,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				finish(aiProposal{Message: "Cú chưa đổi thiết lập. Bạn nhắn “Lập ngân sách tháng này” để tính lại theo sổ mới nhất nhé."}, false)
 				return
 			}
-			args, _ := json.Marshal(map[string]float64{"monthlyIncome": prior.Rows[0].Amount, "essentials": prior.Rows[1].Amount, "reserve": prior.Rows[2].Amount})
+			settings := map[string]float64{"monthlyIncome": prior.Rows[0].Amount, "essentials": prior.Rows[1].Amount}
+			if prior.ReservePercent > 0 {
+				settings["reservePercent"] = float64(prior.ReservePercent)
+			} else {
+				settings["reserve"] = prior.Rows[2].Amount
+			}
+			args, _ := json.Marshal(settings)
 			reply, toolErr := a.runAITool(r, s, d, input.Messages, financeContext, aiCall{Name: "update_financial_preferences", Arguments: string(args), revision: &revision}, emit, memory)
 			if toolErr != nil {
 				fail(w, 422, "Không thể áp dụng ngân sách. Chưa thay đổi sổ.")
@@ -1943,7 +1949,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		} else if direct && daily {
 			scenario := withTrialCash(d, sentAt, trialCash)
 			if dailyIncome != nil {
-				scenario.Preferences.MonthlyIncome = *dailyIncome
+				scenario.Preferences.SetMonthlyIncome(*dailyIncome)
 			}
 			if dailyLiving != nil {
 				scenario.Preferences.Essentials = *dailyLiving

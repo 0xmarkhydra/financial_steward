@@ -126,7 +126,7 @@ func mcpExtraTools() []any {
 	add("settle_cash_plan", "Record an actual completed receipt/payment once, linked to the cash plan. For a partial receipt/payment use partial=true and remainingDueDate (YYYY-MM-DD) for the unpaid balance. For a smaller final amount set partial=false only when explicitly final; otherwise ask. Not for loan principal, phuong or debt repayments; use their dedicated tools.", map[string]any{"planId": str, "amount": money, "date": date, "category": str, "partial": map[string]any{"type": "boolean"}, "remainingDueDate": date}, []string{"planId", "amount", "category"}, true)
 	add("cancel_cash_plan", "Cancel one open plan after confirmation. With following=true cancel this and later open plans of the same series only. No money movement.", map[string]any{"planId": str, "following": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}}, []string{"planId", "confirmed"}, true)
 	add("set_loan_due_date", "Set the explicitly agreed repayment date for an existing loan.", map[string]any{"loanId": str, "dueDate": date}, []string{"loanId", "dueDate"}, true)
-	add("update_financial_preferences", "Update only requested preferences. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "strategy": enum("avalanche", "snowball")}, []string{}, true)
+	add("update_financial_preferences", "Update only requested preferences. For a recurring reserve as a whole percentage of planned income use reservePercent (0-100) instead of reserve. A fixed reserve replaces a prior percentage. Changing monthlyIncome alone automatically recalculates percentage reserves. To remember an expense label separately set expenseAlias and expenseGroup; to forget use expenseAlias and forgetAlias=true. Both require explicit user confirmation (confirmed=true). No historical edits. Set defaultWallet (nickname only) or clearDefaultWallet=true ONLY on explicit request, separately from budget changes. Never infer a default from a transaction.", map[string]any{"expenseAlias": str, "expenseGroup": str, "forgetAlias": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "defaultWallet": str, "clearDefaultWallet": map[string]any{"type": "boolean"}, "monthlyIncome": money, "essentials": money, "reserve": money, "reservePercent": map[string]any{"type": "integer", "minimum": 0, "maximum": 100}, "strategy": enum("avalanche", "snowball")}, []string{}, true)
 	add("correct_transaction", "Correct an existing income/expense by ID. For shared bills, amount is only the personal part. Category changes also update linked refunds. Preserve unprovided fields.", map[string]any{"transactionId": str, "amount": money, "category": str, "date": date, "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "reason", "confirmed"}, true)
 	add("remove_duplicate_debt", "Remove a confirmed duplicate historical debt while preserving the specified existing canonical debt. Both must have matching principal, balance, APR, opening date and due day. Refuses linked payment, rollover, installment or payoff data on the duplicate and any cash disbursement. No actual payment or cash movement. Explicit user confirmation required.", map[string]any{"duplicateDebtId": str, "keepDebtId": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"duplicateDebtId", "keepDebtId", "reason", "confirmed"}, true)
 	add("restore_transaction", "Undo only the most recent standalone transaction deletion while the book is unchanged. Use the exact requestKey of the previous void_financial_record as deletionKey, its recordId as transactionId and a NEW requestKey. Only after the user explicitly requests undo. Never recreate by recording a new expense.", map[string]any{"transactionId": str, "deletionKey": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"transactionId", "deletionKey", "confirmed"}, true)
@@ -1184,13 +1184,22 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			output = *p
 			break
 		}
+		pct, byRate := args["reservePercent"].(float64)
+		if byRate {
+			if pct < 0 || pct > 100 || pct != float64(int(pct)) || args["reserve"] != nil {
+				return nil, fmt.Errorf("provide one reserve amount or percentage")
+			}
+			if args["monthlyIncome"] == nil && !p.PlanConfigured && p.MonthlyIncome == 0 {
+				return nil, fmt.Errorf("monthly income required for percentage reserve")
+			}
+		}
 		// A confirmed complete plan distinguishes deliberate zeros from an empty book.
-		if args["monthlyIncome"] != nil && args["essentials"] != nil && args["reserve"] != nil {
+		if args["monthlyIncome"] != nil && args["essentials"] != nil && (args["reserve"] != nil || byRate) {
 			p.PlanConfigured = true
 		}
 		changed := false
 		if _, ok := args["monthlyIncome"]; ok {
-			p.MonthlyIncome = n("monthlyIncome")
+			p.SetMonthlyIncome(n("monthlyIncome"))
 			changed = true
 		}
 		if _, ok := args["essentials"]; ok {
@@ -1198,7 +1207,12 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			changed = true
 		}
 		if _, ok := args["reserve"]; ok {
+			p.ReservePercent = 0
 			p.Reserve = n("reserve")
+			changed = true
+		} else if byRate {
+			p.ReservePercent = int(pct)
+			p.Reserve = finance.PercentReserve(p.MonthlyIncome, int(pct))
 			changed = true
 		}
 		if _, ok := args["strategy"]; ok {

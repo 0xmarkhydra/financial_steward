@@ -512,12 +512,13 @@ func purchaseScenario(d finance.Data, now time.Time, args map[string]any) financ
 		d.CashOpening = &finance.CashOpening{Date: today, Amount: cash - finance.CashMovement(d, today, today).Net}
 	}
 	if income, ok := args["trialIncome"].(float64); ok {
-		d.Preferences.MonthlyIncome = income
+		d.Preferences.SetMonthlyIncome(income)
 	}
 	if living, ok := args["trialEssentials"].(float64); ok {
 		d.Preferences.Essentials = living
 	}
 	if reserve, ok := args["trialReserve"].(float64); ok {
+		d.Preferences.ReservePercent = 0
 		d.Preferences.Reserve = reserve
 	}
 	// Explicit zero is known only for the supplied field, not its missing counterpart.
@@ -2187,13 +2188,18 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 
 func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64, prompts ...string) aiProposal {
 	p := &d.Preferences
+	if _, fixed := answers[planReserve]; !fixed && p.ReservePercent > 0 && answers["recalculate"] != 1 {
+		if _, explicit := answers["reservePercent"]; !explicit {
+			answers = mergeBudgetTrial(map[string]float64{"reservePercent": float64(p.ReservePercent)}, answers)
+		}
+	}
 	newPlan := !p.PlanConfigured && p.MonthlyIncome == 0 && len(d.Debts) == 0 && len(d.CashPlans) == 0 && len(d.Transactions) == 0
 	for _, item := range []struct {
 		prompt string
 		value  *float64
 	}{{planIncome, &p.MonthlyIncome}, {planLiving, &p.Essentials}, {planReserve, &p.Reserve}} {
 		if pct, ok := answers["reservePercent"]; ok && item.prompt == planReserve {
-			p.Reserve = math.Ceil(p.MonthlyIncome * pct / 100)
+			p.Reserve = finance.PercentReserve(p.MonthlyIncome, int(pct))
 		} else if n, ok := answers[item.prompt]; ok {
 			*item.value = n
 		} else if answers["recalculate"] == 1 || *item.value == 0 && !p.PlanConfigured {
@@ -2236,6 +2242,7 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	c.Rows = []cardRow{{"Thu nhập dự kiến", p.MonthlyIncome, "Không gồm tiền vay"}, {"Sinh hoạt thiết yếu", p.Essentials, "Ngoài hóa đơn"}, {"Dự phòng", reserve, ""}}
 	c.Rows = append(c.Rows, arrears...)
 	if pct, ok := answers["reservePercent"]; ok {
+		c.ReservePercent = int(pct)
 		c.Rows[2].Detail = fmt.Sprintf("%.0f%% thu nhập dự kiến", pct)
 	}
 	cardCosts := r["cardCostsPaidThisMonth"].(float64)

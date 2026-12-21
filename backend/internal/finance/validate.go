@@ -121,8 +121,21 @@ type Preferences struct {
 	MonthlyIncome  float64        `json:"monthlyIncome"`
 	Essentials     float64        `json:"essentials"`
 	Reserve        float64        `json:"reserve"`
+	ReservePercent int            `json:"reservePercent,omitempty"`
 	Strategy       string         `json:"strategy"`
 }
+
+func PercentReserve(income float64, percent int) float64 {
+	return float64((int64(income)*int64(percent) + 99) / 100)
+}
+
+func (p *Preferences) SetMonthlyIncome(income float64) {
+	p.MonthlyIncome = income
+	if p.ReservePercent > 0 {
+		p.Reserve = PercentReserve(income, p.ReservePercent)
+	}
+}
+
 type Rollover struct {
 	ID          string  `json:"id"`
 	DebtID      string  `json:"debtId"`
@@ -368,6 +381,9 @@ func (d Data) Validate() error {
 	}
 	if !amount(p.MonthlyIncome) || !amount(p.Essentials) || !amount(p.Reserve) || (p.Strategy != "avalanche" && p.Strategy != "snowball") {
 		return errors.New("invalid preferences")
+	}
+	if p.ReservePercent < 0 || p.ReservePercent > 100 || p.ReservePercent > 0 && p.Reserve != PercentReserve(p.MonthlyIncome, p.ReservePercent) {
+		return errors.New("invalid percentage reserve")
 	}
 	ids := make(map[string]bool, len(d.Debts))
 	totals := map[string]float64{}

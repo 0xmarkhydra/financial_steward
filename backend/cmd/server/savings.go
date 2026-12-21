@@ -126,6 +126,7 @@ func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[strin
 		d.Preferences.Essentials = living
 	}
 	if hasReserve {
+		d.Preferences.ReservePercent = 0
 		d.Preferences.Reserve = reserve
 	}
 	c := goalPlan(d, now, first, goalBudgetQuestion(d.Preferences, hasLiving, hasReserve), args)
@@ -307,12 +308,12 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 						c.Detail += " Nếu chưa có khoản thu khác, sau lần góp này bạn còn thiếu " + vnd(gap) + " trước ngày lương dự kiến " + payday[8:] + "/" + payday[5:7] + ". Kiểm tra hạn mục tiêu trước khi đổi ngày góp."
 					}
 				}
-				required := nextContribution + dueNext + p.Essentials + p.Reserve
-				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
 				income, trial := args["trialIncome"].(float64)
 				if trial {
-					p.MonthlyIncome = income
+					p.SetMonthlyIncome(income)
 				}
+				required := nextContribution + dueNext + p.Essentials + p.Reserve
+				c.Rows = append(c.Rows, cardRow{"Thu nhập cần tháng sau", required, "Gồm mức góp, lịch trả đã biết, sinh hoạt và dự phòng như tháng này"})
 				if trial || p.MonthlyIncome > 0 || p.PlanConfigured {
 					if gap := required - p.MonthlyIncome; gap > 0 {
 						c.Rows = append(c.Rows, cardRow{"Thiếu so với thu nhập tháng sau", gap, "Chưa dùng số dư chuyển sang"})

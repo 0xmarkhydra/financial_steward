@@ -339,7 +339,7 @@ func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []a
 	income, living, cash := dailyAnswers(trial)
 	snapshot = withTrialCash(snapshot, now, cash)
 	if income != nil {
-		snapshot.Preferences.MonthlyIncome = *income
+		snapshot.Preferences.SetMonthlyIncome(*income)
 	}
 	if living != nil {
 		snapshot.Preferences.Essentials = *living

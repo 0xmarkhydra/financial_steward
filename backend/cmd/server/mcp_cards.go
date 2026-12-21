@@ -17,7 +17,8 @@ const cardMIME = "text/html;profile=mcp-app"
 var cardHTML string
 
 type financeCard struct {
-	ShowAdvice bool `json:"showAdvice,omitempty"`
+	ShowAdvice     bool `json:"showAdvice,omitempty"`
+	ReservePercent int  `json:"reservePercent,omitempty"`
 
 	From     string    `json:"from,omitempty"`
 	Category string    `json:"category,omitempty"`

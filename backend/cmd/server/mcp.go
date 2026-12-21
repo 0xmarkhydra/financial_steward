@@ -446,6 +446,9 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		result := spendingBehaviorMCP(d, now, debtPlan, focus...).(map[string]any)
 		result["minimumDebtPayments"] = minTotal
 		result["monthlyDebtAllocation"] = debtPlan
+		if d.Preferences.ReservePercent > 0 {
+			result["reservePercent"] = d.Preferences.ReservePercent
+		}
 		result["cardCostsPaidThisMonth"] = cardCosts
 		return result
 	}
@@ -546,7 +549,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		case !reserveKnown:
 			question = planReserve
 		}
-		return map[string]any{
+		result := map[string]any{
 			"configuredIncome": incomeKnown, "configuredEssentials": livingKnown, "configuredReserve": reserveKnown, "monthlyPlanQuestion": question,
 			"currency": "VND", "asOf": today, "monthlyIncomeAssumed": d.Preferences.MonthlyIncome, "cashRoom": room, "extraDebtRoom": extraDebtRoom(room, livingKnown), "debtStrategy": d.Preferences.Strategy,
 			"essentialsAssumed":   d.Preferences.Essentials,
@@ -562,6 +565,10 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"minimumPaymentShortfall":         max(0, -beforeGoals),
 			"warning":                         "Estimates depend on manually entered data. A minimum credit-card payment may be less than the full statement balance.",
 		}
+		if p.ReservePercent > 0 {
+			result["reservePercent"] = p.ReservePercent
+		}
+		return result
 	}
 	upcoming := paymentSchedule(d, now, false)
 	return map[string]any{

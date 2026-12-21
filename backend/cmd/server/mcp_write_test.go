@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"financialsteward/backend/internal/finance"
 	"net/http/httptest"
 	"strconv"
@@ -833,5 +834,41 @@ func TestChatCatalogIsNotTransactionHistory(t *testing.T) {
 		if catalogQuestion.MatchString(searchText(normalizedQuestion(q))) {
 			t.Fatal(q)
 		}
+	}
+}
+
+func TestRecurringReserve(t *testing.T) {
+	d := finance.Empty()
+	update := func(args map[string]any) error {
+		args["requestKey"] = "test-reserve"
+		if err := validateExtra("update_financial_preferences", args); err != nil {
+			return err
+		}
+		_, err := applyMCPWrite(&d, "update_financial_preferences", args, "id", "2026-12-15")
+		return err
+	}
+	if update(map[string]any{"reservePercent": 15.0}) == nil {
+		t.Fatal("missing income")
+	}
+	if err := update(map[string]any{"monthlyIncome": 20e6, "reservePercent": 15.0, "essentials": 7e6}); err != nil || d.Preferences.Reserve != 3e6 || !d.Preferences.PlanConfigured {
+		t.Fatal(err, d.Preferences)
+	}
+	if err := update(map[string]any{"monthlyIncome": 25000001.0}); err != nil || d.Preferences.Reserve != 3750001 {
+		t.Fatal(err, d.Preferences)
+	}
+	raw, _ := json.Marshal(d)
+	restored, err := finance.Decode(raw)
+	if err != nil || restored.Preferences.ReservePercent != 15 {
+		t.Fatal(err)
+	}
+	d = restored
+	if update(map[string]any{"reservePercent": 101.0}) == nil || update(map[string]any{"reservePercent": 10.0, "reserve": 1e6}) == nil {
+		t.Fatal("invalid reserve")
+	}
+	if err := update(map[string]any{"reserve": 2e6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := update(map[string]any{"monthlyIncome": 30e6}); err != nil || d.Preferences.Reserve != 2e6 || d.Preferences.ReservePercent != 0 {
+		t.Fatal(err, d.Preferences)
 	}
 }

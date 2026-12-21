@@ -1357,6 +1357,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			action.Preview = []string{record.(string)}
 		}
 		if call.Name == "update_financial_preferences" {
+			if p := d.Preferences; args["reservePercent"] != nil || args["monthlyIncome"] != nil && p.ReservePercent > 0 {
+				action.Preview = append(action.Preview, fmt.Sprintf("Dự phòng: %d%% thu nhập dự kiến · %s/tháng", p.ReservePercent, vnd(p.Reserve)))
+			}
 			if args["expenseAlias"] != nil {
 				action.Preview = []string{aliasSummary(args)}
 			} else if args["clearDefaultWallet"] == true {

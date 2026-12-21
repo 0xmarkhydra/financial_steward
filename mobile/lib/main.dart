@@ -4140,7 +4140,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'update_financial_preferences' when args['expenseAlias'] != null =>
         args['forgetAlias'] == true ? 'Xóa quy tắc phân loại' : 'Phân loại chi tiêu',
       'update_financial_preferences' when args['monthlyIncome'] != null &&
-          args['essentials'] != null && args['reserve'] != null => 'Ngân sách hằng tháng',
+          args['essentials'] != null && (args['reserve'] != null || args['reservePercent'] != null) => 'Ngân sách hằng tháng',
       'record_loan_given' => 'Cho vay',
       'manage_savings_goal' => switch (args['operation']) {
         'delete' => 'Xóa mục tiêu',

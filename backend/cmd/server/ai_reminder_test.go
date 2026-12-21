@@ -1800,7 +1800,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 		}
 	}
 	action := chat(apply).Action
-	if action == nil || action.Name != "update_financial_preferences" || action.Args["reserve"] != 3000000.0 || action.Args["monthlyIncome"] != 20000000.0 || action.Args["essentials"] != 7000000.0 {
+	if action == nil || action.Name != "update_financial_preferences" || action.Args["reservePercent"] != 15.0 || action.Args["reserve"] != nil || action.Args["monthlyIncome"] != 20000000.0 || action.Args["essentials"] != 7000000.0 {
 		t.Fatal(action)
 	}
 	check := func(want float64) {

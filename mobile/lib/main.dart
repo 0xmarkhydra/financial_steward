@@ -4049,7 +4049,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     pendingExpenses = null;
     if (matchesPhoto && possibleDuplicate(photo) &&
-        !text.contains('khoản mới')) {
+        (!RegExp(r'^khoản mới,\s+\S').hasMatch(text) ||
+         text.contains(RegExp(r'[?？]|^khoản mới,\s+(?:không|đừng) ghi')))) {
       update(() {
         entryDay = DateTime.parse(photo['date']);
         entryPhoto = photo;
@@ -4223,6 +4224,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     final J? photo = canReply ? pendingPhotos[index]
         : typed && file == null ? entryPhoto : null;
+    if (photo != null && !busy && !aiBusy && !scanning && !deviceLocked && !obscured &&
+        RegExp(r'^(?:ảnh trùng|ảnh này trùng rồi|trùng rồi|không phải khoản mới|đừng ghi ảnh này)[.!]*$', caseSensitive: false).hasMatch(purpose) &&
+        photo['id'] != null && pendingPhotos.any((item) => item['id'] == photo['id'])) {
+      final owner = b.userId, generation = b.sessionGeneration;
+      await run(() async {
+        await dismissPhoto(photo, clean: false);
+        if (!mounted || !b.isReminderSession(generation, owner)) return;
+        update(() {
+          if (entryPhoto?['id'] == photo['id']) clearEntry();
+          if (message.text == raw) message.clear();
+          chat.add('Cú đã bỏ qua ảnh này. Không ghi thêm giao dịch, ảnh gốc vẫn ở trên máy.');
+        });
+      });
+      return;
+    }
     final selectedPhoto = photo == null ? null : entryPhoto;
     final date = typed && photo == null ? entryDay : null;
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;

@@ -1355,6 +1355,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				result["monthlyPlan"] = monthlyGoalPlan(d, now, initial)
 			}
 		}
+		if _, ok := result["monthlyDebtAllocation"]; ok {
+			summary += "\nmonthlyDebtAllocation đã gồm khoản vay thực trả, phần vay và thẻ còn theo lịch cùng lãi, phí thẻ đã trả (cardCostsPaidThisMonth). Không trừ thêm tiền gốc thẻ, lãi phí hay mức tối thiểu. Kiểm tra cashRoom trước khi nói có thể chi ngay."
+		}
 		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
 			if room, ok := result["cashRoom"].(cashRoom); ok {
 				result["calendarRemainingPayable"] = room.Due

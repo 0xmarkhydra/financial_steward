@@ -1,3 +1,4 @@
+import {cardMinimumRemaining,cardRolloverFeeRemaining} from './cardStatements';
 import { loansThrough, cashTransactions, spending, debtPeriod, addMonths, localISO, monthKey, total } from './finance';
 import type { FinanceData, Transaction } from './types';
 import { phuongMonthlyCommitment } from './phuong';
@@ -53,8 +54,8 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
   const essential=current.filter(t=>t.need==='essential');
   // Untagged legacy records conservatively reduce discretionary room until classified.
   const cards=new Set(data.debts.filter(d=>d.kind==='card').map(d=>d.id));
-  const loanPaid=total(data.payments.filter(p=>!cards.has(p.debtId) && monthKey(p.date)===month).map(p=>p.principal+p.interest+p.fee));
-  let minimumDebt=0, debtAllocation=loanPaid;
+  const paidThisMonth=total(data.payments.filter(p=>monthKey(p.date)===month).map(p=>(cards.has(p.debtId)?0:p.principal)+p.interest+p.fee));
+  let minimumDebt=0, debtAllocation=paidThisMonth;
   for(const d of data.debts){
     if(d.balance<=0)continue;
     const {due,paid}=debtPeriod(data,d,month);
@@ -62,7 +63,9 @@ export function analyzeSpending(data:FinanceData, asOf=localISO()):SpendingAdvic
       const statement=d.cardStatements?.find(s=>s.period===month);
       const planned=statement?(statement.method==='rollover'?statement.rolloverFee??0:statement.minimumDue):d.cardStatements?.length?0:due;
       minimumDebt+=planned;
-      debtAllocation+=planned;
+      debtAllocation+=statement
+        ? (statement.method==='rollover'?cardRolloverFeeRemaining(data,d,statement):cardMinimumRemaining(data,d,statement))
+        : Math.max(0,planned-paid);
     }else{
       minimumDebt+=due;
       debtAllocation+=Math.max(0,due-paid);

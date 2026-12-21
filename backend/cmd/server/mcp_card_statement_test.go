@@ -95,3 +95,34 @@ func TestCardStatementRejectsInvalidPeriodAndNonCard(t *testing.T) {
 		t.Fatal("accepted mismatched period")
 	}
 }
+
+func TestCardBudgetSeparatesCostsFromPayments(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Essentials = 2e6
+	d.Preferences.Reserve = 1e6
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", CreatedAt: "2026-12-01", Balance: 0}}
+	d.Payments = []finance.Payment{
+		{DebtID: "card", Date: "2026-12-05", Principal: 3e6, Interest: 8e4, Fee: 2e4},
+		{DebtID: "card", Date: "2026-11-30", Fee: 1e4},
+		{DebtID: "card", Date: "2026-12-20", Fee: 2e4},
+	}
+	r := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)
+	if r["discretionaryMonthlyBudget"] != 6.9e6 || r["cardCostsPaidThisMonth"] != 1e5 {
+		t.Fatal(r)
+	}
+	c := monthlyPlanReply(d, now, nil).report
+	if c == nil || *c.Amount != 6.9e6 || c.Rows[3].Label != "Lãi và phí thẻ đã trả" || c.Rows[3].Amount != 1e5 {
+		t.Fatal(c)
+	}
+	d.Debts[0].Balance = 5e6
+	d.Debts[0].CardStatements = []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-25", Method: "rollover", RolloverFee: 2e5, MinimumDue: 5e5, StatementBalance: 5e6}}
+	for _, fee := range []float64{0, 8e4, 2e5, 3e5} {
+		d.Payments = []finance.Payment{{DebtID: "card", Date: "2026-12-05", Period: "2026-12", CardMethod: "rollover", Fee: fee}}
+		r = mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+		if r["monthlyDebtAllocation"] != max(2e5, fee) || r["cardCostsPaidThisMonth"] != fee {
+			t.Fatal(fee, r["monthlyDebtAllocation"])
+		}
+	}
+}

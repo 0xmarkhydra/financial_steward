@@ -49,7 +49,11 @@ describe('financial spending coach',()=>{
    {period:'2026-10',dueDate:'2026-10-25',statementBalance:5000000,minimumDue:500000,method:'rollover',rolloverFee:100000}
   ]});
   expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(6800000);
-  expect(analyzeSpending(d,'2026-11-01').flexibleCap).toBe(10000000);
+  d.payments.push({id:'fee',debtId:'card',date:'2026-10-10',period:'2026-10',cardMethod:'rollover',principal:0,interest:0,fee:60000,note:''});
+  expect(analyzeSpending(d,'2026-10-11').flexibleCap).toBe(6800000);
+  d.payments.push({id:'final',debtId:'card',date:'2026-11-01',principal:5000000,interest:120000,fee:30000,note:''});
+  d.debts[1].balance=0;
+  expect(analyzeSpending(d,'2026-11-01').flexibleCap).toBe(9850000);
  });
  it('keeps prior refunds out of current room and caps suggestions at observed spending',()=>{
   const d=scenario();

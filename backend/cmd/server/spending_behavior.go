@@ -1939,7 +1939,8 @@ func monthlyPlanReply(d finance.Data, now time.Time, answers map[string]float64,
 	if pct, ok := answers["reservePercent"]; ok {
 		c.Rows[2].Detail = fmt.Sprintf("%.0f%% thu nhập dự kiến", pct)
 	}
-	for _, row := range []cardRow{{"Nợ và phường", debt + phuong, "Vay đã trả và còn đến hạn, thẻ theo phương án sao kê"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
+	cardCosts := r["cardCostsPaidThisMonth"].(float64)
+	for _, row := range []cardRow{{"Nợ và phường", debt + phuong - cardCosts, "Vay đã trả và còn đến hạn, thẻ chỉ tính phần còn theo lịch"}, {"Lãi và phí thẻ đã trả", cardCosts, "Gồm phí đáo thẻ, không gồm gốc"}, {"Hóa đơn", room.unpaidBills + room.PaidBills, "Đã trả sau hoàn tiền và còn phải trả, gồm quá hạn"}, {"Góp mục tiêu", room.GoalPlan, "Các mục tiêu có hạn từ hôm nay"}} {
 		if row.Amount > 0 {
 			c.Rows = append(c.Rows, row)
 		}

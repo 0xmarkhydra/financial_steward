@@ -13,6 +13,9 @@
   "suggestedRussian": [
     {"fresh":true,"q":"Как накопить финансовую подушку при нестабильном доходе? Дай два совета, без записи в бюджет.","requireModel":true,"match":["подушк|резерв|накоп"],"suggestionTopic":"накоп|сбер|цель|доход|бюджет|месяц|расход|откладыва|подушк","noWrite":true,"reopen":true}
   ],
+  "settledCardBudgetReads": [
+    {"fresh":true,"seed":{"preferences":{"monthlyIncome":10000000,"essentials":2000000,"reserve":1000000},"debts":[{"id":"closed","name":"Thẻ xanh","kind":"card","original":3000000,"balance":0,"dueDay":25,"createdAt":"{month-1}-01"}],"payments":[{"id":"paid","debtId":"closed","date":"{today}","principal":3000000,"interest":80000,"fee":20000}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":6900000,"rows":{"Lãi và phí thẻ đã trả":100000}},"reopen":true}
+  ],
   "monthlyArrearsReads": [
     {"fresh":true,"seed":{"preferences":{"monthlyIncome":15000000,"essentials":5000000,"reserve":1000000},"debts":[{"id":"a","name":"Khoản An","kind":"bank","repaymentType":"installment","original":10000000,"balance":10000000,"minimum":2000000,"dueDay":28,"createdAt":"{month-1}-01"}]},"q":"Lập ngân sách tháng này","tools":["analyze_spending_behavior"],"noWrite":true,"askFor":"Bạn đã trả khoản này chưa","reopen":true},
     {"q":"Chưa trả","tools":["analyze_spending_behavior"],"noWrite":true,"report":{"type":"spendable","amount":5000000,"rows":{"Dự phòng":1000000,"Dành trả Khoản An":2000000}}}

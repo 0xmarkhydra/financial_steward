@@ -359,13 +359,15 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	loans, cards, receivable, future := balancesAt(d, today)
 	principalThisMonth := map[string]float64{}
 	paidForPeriod, interestForPeriod := map[string]float64{}, map[string]float64{}
-	paidByDate := map[string]float64{}
+	paidByDate, costsByDate := map[string]float64{}, map[string]float64{}
+	cardCosts := 0.0
 	for _, p := range d.Payments {
 		if p.Date > today {
 			continue
 		}
 		if strings.HasPrefix(p.Date, today[:7]) {
 			paidByDate[p.DebtID] += p.Principal + p.Interest + p.Fee
+			costsByDate[p.DebtID] += p.Interest + p.Fee
 		}
 		if p.Period == today[:7] || (p.Period == "" && strings.HasPrefix(p.Date, today[:7])) {
 			principalThisMonth[p.DebtID] += p.Principal
@@ -380,31 +382,38 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		v.Balance += future[v.ID]
 		// Loan cash left on the payment date, including closed loans and payments
 		// for another period. Card purchases already enter spending separately.
-		if v.Kind != "card" && v.CreatedAt <= today {
-			debtPlan += paidByDate[v.ID]
-		}
-		if v.Balance <= 0 || v.CreatedAt > today {
+		if v.CreatedAt > today {
 			continue
 		}
-
 		if v.Kind == "card" {
+			cardCosts += costsByDate[v.ID]
+			debtPlan += costsByDate[v.ID]
+			if v.Balance <= 0 {
+				continue
+			}
 			if row, ok := finance.CardStatementFor(v, now.Format("2006-01")); ok {
-				cardBankMinimumRemaining += finance.CardMinimumRemaining(v, row, d.Payments, today)
+				remaining := finance.CardMinimumRemaining(v, row, d.Payments, today)
+				cardBankMinimumRemaining += remaining
 				planned := row.MinimumDue
 				if row.Method == "rollover" {
 					planned = row.RolloverFee
+					remaining = finance.CardRolloverFeeRemaining(v, row, d.Payments, today)
 				}
 				cardPlannedCash += planned
 				minTotal += planned
-				debtPlan += planned
+				debtPlan += remaining
 			} else {
 				missingStatementCount++
 				if len(v.CardStatements) == 0 {
 					due := v.MonthlyDue(now, principalThisMonth[v.ID])
 					minTotal += due
-					debtPlan += due
+					debtPlan += max(0, due-paidForPeriod[v.ID])
 				}
 			}
+			continue
+		}
+		debtPlan += paidByDate[v.ID]
+		if v.Balance <= 0 {
 			continue
 		}
 		due := v.MonthlyDue(now, principalThisMonth[v.ID])
@@ -419,6 +428,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		result := spendingBehaviorMCP(d, now, debtPlan, focus...).(map[string]any)
 		result["minimumDebtPayments"] = minTotal
 		result["monthlyDebtAllocation"] = debtPlan
+		result["cardCostsPaidThisMonth"] = cardCosts
 		return result
 	}
 	if tool == "get_financial_summary" {
@@ -497,6 +507,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"currency": "VND", "asOf": today, "debtBalance": loans + cards,
 			"calendarRemainingPayable": room.Due, "priorUnpaidCashPlans": room.Carry, "incompleteObligations": room.Incomplete,
 			"monthlyDebtMinimum": minTotal, "monthIncomeRecorded": income,
+			"cardCostsPaidThisMonth":          cardCosts,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"monthRefundsReceived": refunds, "monthExpenseRecorded": expense, "monthDebtPaid": paid, "monthPrincipalPaid": principalPaid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
@@ -514,6 +525,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"essentialsAssumed":   d.Preferences.Essentials,
 			"reserveAssumed":      d.Preferences.Reserve,
 			"minimumDebtPayments": minTotal, "monthlyDebtAllocation": debtPlan,
+			"cardCostsPaidThisMonth":          cardCosts,
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"phuongCommitmentThisMonth":      phuong,
 			"unpaidCashPlansThroughMonthEnd": room.unpaidBills, "paidBillsThisMonth": room.PaidBills, "savingsNeededThroughMonthEnd": room.GoalPlan,

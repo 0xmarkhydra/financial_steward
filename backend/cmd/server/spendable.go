@@ -40,6 +40,7 @@ func (g *scheduleGap) include(day string, short float64) *scheduleGap {
 type cashRoom struct {
 	firstEstimate, firstOverdue mcpDeadline
 	spendThrough                string
+	reservedStatements          map[string]float64
 	EarlyStatementExtra         float64      `json:"nextMonthStatementExtraIncluded,omitempty"`
 	EarlyEstimated              float64      `json:"nextMonthEstimatedIncluded,omitempty"`
 	EarlyDue                    float64      `json:"nextMonthDueWithinWeek,omitempty"`
@@ -408,7 +409,7 @@ func spendingRoom(d finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	through := now.AddDate(0, 0, 7).Format(time.DateOnly)
 	rows, due, q := earlyNextMonth(d, now, through)
-	r := cashRoom{EarlyDue: due, EarlyQuestion: q, spendThrough: through}
+	r := cashRoom{EarlyDue: due, EarlyQuestion: q, spendThrough: through, reservedStatements: make(map[string]float64)}
 	for _, row := range rows {
 		if outflowLabels[row.Kind] != "" && estimatedPayment.MatchString(row.Name) {
 			r.EarlyEstimated += row.Amount
@@ -506,6 +507,9 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 						break
 					}
 					r.StatementExtra += max(0, statement.StatementBalance-max(paid, statement.MinimumDue))
+					if r.reservedStatements != nil && remaining > 0 {
+						r.reservedStatements[card.ID] = remaining
+					}
 				}
 				if r.spendThrough == "" || r.spendThrough[:7] == today[:7] || r.EarlyQuestion != "" {
 					continue
@@ -524,6 +528,7 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 					continue
 				}
 				r.EarlyStatementExtra += max(0, next.StatementBalance-max(paid, next.MinimumDue))
+				r.reservedStatements[card.ID] = next.StatementBalance - paid
 			}
 			r.StatementExtra += r.EarlyStatementExtra
 			if r.StatementCheck {

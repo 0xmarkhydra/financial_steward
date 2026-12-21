@@ -288,9 +288,17 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 	var target finance.Debt
 	snowball := d.Preferences.Strategy == "snowball"
 	unknown := ""
+	hasDebt := false
 	for _, v := range currentDebts(d, today).Debts {
 		if v.Balance <= 0 {
 			continue
+		}
+		hasDebt = true
+		if v.Kind == "card" {
+			v.Balance -= room.reservedStatements[v.ID]
+			if v.Balance <= 0 {
+				continue
+			}
 		}
 		if v.APR == 0 && !v.InterestFree && unknown == "" {
 			unknown = v.Name
@@ -299,7 +307,7 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 			target = v
 		}
 	}
-	if target.Balance == 0 {
+	if !hasDebt {
 		return aiProposal{Message: "Sổ chưa có khoản nào còn dư nợ."}
 	}
 	switch {
@@ -344,6 +352,8 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 		if gap := *room.FullPlanGap; gap > 0 {
 			c.Detail += " Để giữ đủ kế hoạch hiện còn thiếu " + vnd(gap) + "."
 		}
+	case target.Balance == 0:
+		c.Detail = "Đã giữ đủ tiền trả hết sao kê trong kế hoạch. Không cần tính thêm lần nữa. Hãy thanh toán đúng hạn."
 	case !snowball && unknown != "":
 		c.Detail = "Chưa thể so lãi suất. Khoản " + unknown + " có lãi bao nhiêu mỗi năm hay không tính lãi?"
 	case !snowball && target.InterestFree:

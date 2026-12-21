@@ -50,6 +50,41 @@ func TestExtraDebtPlan(t *testing.T) {
 	}
 }
 
+func TestExtraDebtExcludesReservedStatements(t *testing.T) {
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, spendZone)
+	const today = "2026-12-30"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: today, Amount: 12e6}
+	d.Preferences.Essentials = 1e6
+	d.Debts = []finance.Debt{
+		{ID: "card", Name: "Thẻ", Kind: "card", Balance: 4e6, APR: 36, DueDay: 31,
+			CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-31", StatementBalance: 5e6, MinimumDue: 5e5, Method: "minimum"}}},
+		{ID: "loan", Name: "Minh", Kind: "personal", Balance: 2e6, APR: 15, RepaymentType: "flexible"},
+	}
+	d.Payments = []finance.Payment{{DebtID: "card", Period: "2026-12", Date: today, Principal: 1e6}}
+	plan := func() string { return extraDebtPlan(d, today, spendingRoom(d, now), true).Message }
+	if got := plan(); !strings.Contains(got, "Minh trước") || !strings.Contains(got, "6.000.000 ₫") {
+		t.Fatal(got)
+	}
+	d.Preferences.Strategy = "snowball"
+	d.Debts[0].Balance = 5e6
+	if got := plan(); !strings.Contains(got, "Thẻ trước") {
+		t.Fatal(got)
+	}
+	d.Debts = d.Debts[:1]
+	d.Debts[0].Balance = 4e6
+	if got := plan(); !strings.Contains(got, "Đã giữ đủ tiền") {
+		t.Fatal(got)
+	}
+	d.Debts[0].CardStatements[0].StatementBalance = 1e6
+	d.Debts[0].CardStatements = append(d.Debts[0].CardStatements, finance.CardStatement{
+		Period: "2027-01", DueDate: "2027-01-02", StatementBalance: 4e6, MinimumDue: 4e5, Method: "minimum",
+	})
+	if got := plan(); !strings.Contains(got, "Đã giữ đủ tiền") {
+		t.Fatal(got)
+	}
+}
+
 func TestDebtTrialAnswers(t *testing.T) {
 	h := []aiMessage{{Role: "user", Content: "Trả thêm khoản nào?"}, {Role: "assistant", Content: debtCashPrompt}, {Role: "user", Content: "8 triệu"}, {Role: "assistant", Content: debtLivingPrompt}, {Role: "user", Content: "0"}}
 	cash, living := debtTrialAnswers(h)

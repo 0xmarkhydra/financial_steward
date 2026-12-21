@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -96,7 +97,7 @@ func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 	}
 	var first *float64
 	for key, v := range args {
-		if key == "view" {
+		if key == "view" || key == "cardMinimums" {
 			continue
 		}
 		n, ok := v.(float64)
@@ -114,7 +115,7 @@ func monthlyGoalArgs(args map[string]any) (*float64, bool) {
 	return first, true
 }
 
-func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[string]any) financeCard {
+func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[string]any) (financeCard, bool) {
 	cash, hasCash := args["trialCash"].(float64)
 	living, hasLiving := args["trialEssentials"].(float64)
 	reserve, hasReserve := args["trialReserve"].(float64)
@@ -129,7 +130,44 @@ func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[strin
 		d.Preferences.ReservePercent = 0
 		d.Preferences.Reserve = reserve
 	}
-	c := goalPlan(d, now, first, goalBudgetQuestion(d.Preferences, hasLiving, hasReserve), args)
+	next := d
+	var rows []cardRow
+	if raw, supplied := args["cardMinimums"]; supplied {
+		items, ok := raw.([]any)
+		if !ok || len(items) == 0 || len(items) > 60 {
+			return financeCard{}, false
+		}
+		// Substitute only next month's schedule. Current statements and cash remain intact.
+		next.Debts = slices.Clone(d.Debts)
+		next.CashPlans = slices.Clone(d.CashPlans)
+		for _, item := range items {
+			row, _ := item.(map[string]any)
+			values := maps.Clone(row)
+			date, dated := values["dueDate"]
+			delete(values, "dueDate")
+			if _, valid := trialMinimums(next, now, []any{values}, 1); !valid {
+				return financeCard{}, false
+			}
+			month := values["month"].(string)
+			due, note := month+"-01", "Chưa rõ hạn, tạm giữ từ đầu tháng"
+			if dated {
+				due, _ = date.(string)
+				if _, err := time.Parse(time.DateOnly, due); err != nil || !strings.HasPrefix(due, month+"-") {
+					return financeCard{}, false
+				}
+				note = "Hạn tính thử " + due[8:] + "/" + due[5:7]
+			}
+			card := namedDebts(next, spendKey(values["card"].(string)), true)[0]
+			next.Debts = slices.DeleteFunc(next.Debts, func(v finance.Debt) bool { return v.ID == card.ID })
+			n := values["amount"].(float64)
+			if n > 0 {
+				next.CashPlans = append(next.CashPlans, finance.CashPlan{Title: card.Name, Amount: n, DueDate: due, Direction: "out", Status: "planned"})
+			}
+			rows = append(rows, cardRow{"Tối thiểu tháng sau · " + card.Name, n, note + " · Chưa ghi thanh toán"})
+		}
+	}
+	c := goalPlan(d, next, now, first, goalBudgetQuestion(d.Preferences, hasLiving, hasReserve), args)
+	c.Rows = append(c.Rows, rows...)
 	if income, ok := args["trialIncome"].(float64); ok {
 		c.Rows = append(c.Rows, cardRow{goalIncomeRow, income, "Sau thuế, không gồm tiền vay. Chưa lưu."})
 	}
@@ -142,11 +180,11 @@ func trialGoalPlan(d finance.Data, now time.Time, first *float64, args map[strin
 	if hasReserve {
 		c.Rows = append(c.Rows, cardRow{goalReserveRow, reserve, "Ngoài mục tiêu tiết kiệm. Chưa lưu."})
 	}
-	return c
+	return c, true
 }
 
 func monthlyGoalPlan(d finance.Data, now time.Time, first *float64) financeCard {
-	return goalPlan(d, now, first, goalBudgetQuestion(d.Preferences, false, false), nil)
+	return goalPlan(d, d, now, first, goalBudgetQuestion(d.Preferences, false, false), nil)
 }
 
 func goalBudgetQuestion(p finance.Preferences, living, reserve bool) string {
@@ -163,7 +201,7 @@ func goalBudgetQuestion(p finance.Preferences, living, reserve bool) string {
 
 // Contributions arrive at the start of each month, including one today.
 // Each deadline must be covered by then, not just by the final month.
-func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget string, args map[string]any) financeCard {
+func goalPlan(d, nextBook finance.Data, now time.Time, first *float64, missingBudget string, args map[string]any) financeCard {
 	now = now.In(spendZone)
 	today := now.Format(time.DateOnly)
 	c := financeCard{Version: 1, Type: "savings", Currency: "VND", Date: today, Title: monthlyGoalTitle, Status: "Ưu tiên hạn gần"}
@@ -220,7 +258,7 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 			left -= n
 		}
 		c.Detail = "Góp lần đầu hôm nay, sau đó vào đầu tháng, ưu tiên hạn gần và dừng khi đủ. Mốc quyết định mức góp: " + peak + ". Chưa ghi sổ."
-		room := spendingRoom(d, now)
+		room := spendingRoomWithNext(d, nextBook, now)
 		var cash *float64
 		switch {
 		case room.Cash == nil:
@@ -283,7 +321,7 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 		}
 		if cash != nil && nextContribution > 0 {
 			start := now.AddDate(0, 0, 1-now.Day()).AddDate(0, 1, 0)
-			dueNext, ask := futureOutflow(paymentsThrough(d, today), start, today, nil)
+			dueNext, ask := futureOutflow(paymentsThrough(nextBook, today), start, today, nil)
 			if ask != "" {
 				c.Detail += " Chưa thể kiểm tra khả năng góp tháng sau. " + ask
 			} else {
@@ -296,7 +334,7 @@ func goalPlan(d finance.Data, now time.Time, first *float64, missingBudget strin
 				}
 				if payday > start.Format(time.DateOnly) && initial <= *cash && args["trialIncome"] != float64(0) {
 					var bills float64
-					for _, row := range nextMonthPayments(d, now)["deadlines"].([]mcpDeadline) {
+					for _, row := range nextMonthPayments(nextBook, now)["deadlines"].([]mcpDeadline) {
 						if row.Date < payday && outflowLabels[row.Kind] != "" {
 							bills += row.Amount
 						}

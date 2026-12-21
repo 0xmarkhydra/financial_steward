@@ -2025,6 +2025,14 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		history, _ := json.Marshal(req.Messages)
 		if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
 			args, answer := `{"view":"monthly"}`, "Tháng tới bạn dự tính thu về bao nhiêu?"
+			if req.Messages[len(req.Messages)-1].Content == "Visa tháng tới tối thiểu 500k, hạn ngày 10" {
+				now := time.Now().In(spendZone)
+				month := now.AddDate(0, 1, 1-now.Day()).Format("2006-01")
+				args = fmt.Sprintf(`{"view":"monthly","cardMinimums":[{"card":"Visa","month":"%s","amount":500000,"dueDate":"%s-10"}]}`, month, month)
+				answer = "Cần giữ 4,5 triệu trước ngày lương."
+			} else if bytes.Contains(history, []byte("mức trả tối thiểu của Visa")) {
+				answer = "Mức tối thiểu Visa tháng tới là bao nhiêu?"
+			}
 			if req.Messages[len(req.Messages)-1].Content == "2 triệu" {
 				if !bytes.Contains(history, []byte("previousSavingsCard:")) {
 					t.Error("missing prior savings context")
@@ -2182,7 +2190,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "goalCardModel", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

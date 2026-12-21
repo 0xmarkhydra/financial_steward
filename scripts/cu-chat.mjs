@@ -492,6 +492,14 @@ async function run(id, owner, provider, login) {
       const {showAdvice, ...figures} = r.report;
       assert.deepEqual(card,figures,'MCP and chat disagree on stress scenario');
     }
+    if (t.nextCardCheck) {
+      const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
+        params:{name:'query_savings_goals',arguments:{view:'monthly',...t.nextCardCheck}}});
+      assert(result && !result.isError,'MCP savings with trial minimum unavailable');
+      const {card}=JSON.parse(result.content[0].text);
+      assert.equal(card.rows.find(row=>row.label==='Thu nhập cần tháng sau')?.amount,8500000);
+      assert.equal(card.rows.find(row=>row.label==='Cần giữ thêm trước ngày lương')?.amount,4500000);
+    }
     if (t.goalTrialArgs) {
       const {result}=await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'query_savings_goals',arguments:{view:'monthly',...t.goalTrialArgs}}});

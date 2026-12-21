@@ -1109,3 +1109,39 @@ func TestGoalPaydayAlreadyReserved(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestGoalTrialCardTiming(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Preferences.Reserve = 1e6
+	d.Preferences.Essentials = 3e6
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 20e6}
+	d.SavingsGoals = []finance.SavingsGoal{{Name: "Học phí", Target: 8e6, DueDate: "2027-01-20"}}
+	d.CashPlans = []finance.CashPlan{{Title: "Lương", Amount: 10e6, Direction: "in", DueDate: "2027-01-15", Status: "planned"}}
+	d.Debts = []finance.Debt{{ID: "v", Name: "Visa", Kind: "card", Balance: 2e6, DueDay: 2, CreatedAt: "2026-01-01", CardStatements: []finance.CardStatement{{Period: "2026-12", DueDate: "2026-12-30", StatementBalance: 2e6, MinimumDue: 5e5, Method: "minimum"}}}}
+	row := map[string]any{"card": "Visa", "month": "2027-01", "amount": 5e5}
+	args := map[string]any{"view": "monthly", "cardMinimums": []any{row}}
+	for _, tc := range []struct {
+		date              string
+		available, before float64
+	}{
+		{"", 13.5e6, 4e6}, {"2027-01-02", 13.5e6, 4e6}, {"2027-01-10", 14e6, 4.5e6}, {"2027-01-20", 14e6, 4e6},
+	} {
+		if tc.date != "" {
+			row["dueDate"] = tc.date
+		}
+		c, ok := trialGoalPlan(d, now, nil, args)
+		values := map[string]float64{}
+		for _, r := range c.Rows {
+			values[r.Label] = r.Amount
+		}
+		if !ok || values["Thu nhập cần tháng sau"] != 8.5e6 || values["Có thể dành ngay"] != tc.available || values["Cần giữ thêm trước ngày lương"] != tc.before || d.Debts[0].Name != "Visa" || len(d.CashPlans) != 1 {
+			t.Fatal(tc, c)
+		}
+	}
+	row["dueDate"] = "2027-02-01"
+	if _, ok := trialGoalPlan(d, now, nil, args); ok {
+		t.Fatal("accepted wrong period")
+	}
+}

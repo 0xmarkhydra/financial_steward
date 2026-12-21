@@ -406,9 +406,13 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 
 // Spending decisions protect imminent bills; calendar forecasts still stop at month end.
 func spendingRoom(d finance.Data, now time.Time) cashRoom {
+	return spendingRoomWithNext(d, d, now)
+}
+
+func spendingRoomWithNext(d, next finance.Data, now time.Time) cashRoom {
 	now = now.In(spendZone)
 	through := now.AddDate(0, 0, 7).Format(time.DateOnly)
-	rows, due, q := earlyNextMonth(d, now, through)
+	rows, due, q := earlyNextMonth(next, now, through)
 	r := cashRoom{EarlyDue: due, EarlyQuestion: q, spendThrough: through, reservedStatements: make(map[string]float64)}
 	for _, row := range rows {
 		if outflowLabels[row.Kind] != "" && estimatedPayment.MatchString(row.Name) {

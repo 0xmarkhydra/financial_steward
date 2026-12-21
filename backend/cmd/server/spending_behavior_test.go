@@ -1195,3 +1195,30 @@ func TestReplayPhuongAcrossYear(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestReplayDebtPayments(t *testing.T) {
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "d", Kind: "personal", DueDay: 31, Minimum: 2e6, Balance: 2.5e6, InterestFree: true, CreatedAt: "2026-12-01"}}
+	d.Payments = []finance.Payment{{DebtID: "d", Date: "2026-12-10", Principal: 5e5}}
+	if got, q := replayDebt(d, first, "2026-12-31", 2e6, nil); q != "" || got != ([3]float64{2e6, 1e6, 0}) {
+		t.Fatal(got, q)
+	}
+	d.Debts[0].FixedPlan = &finance.FixedPlan{Months: 2, LastPayment: 1.3e6, FirstDueDate: "2026-12-31"}
+	d.Debts[0].InterestFree = false
+	if got, q := replayDebt(d, first, "2026-12-31", 2e6, nil); q != "" || got != ([3]float64{2e6, 1.3e6, 0}) {
+		t.Fatal(got, q)
+	}
+	d.Debts = []finance.Debt{{ID: "c", Name: "Visa", Kind: "card", Balance: 7e6, CreatedAt: "2026-12-01"}}
+	answers := map[string]float64{}
+	for i, month := range []string{"01/2027", "02/2027"} {
+		_, q := replayDebt(d, first, "2026-12-31", 5e5, answers)
+		if !strings.Contains(q, month) {
+			t.Fatal(q)
+		}
+		answers[q] = float64(i) * 1e6
+	}
+	if got, q := replayDebt(d, first, "2026-12-31", 5e5, answers); q != "" || got != ([3]float64{5e5, 0, 1e6}) {
+		t.Fatal(got, q)
+	}
+}

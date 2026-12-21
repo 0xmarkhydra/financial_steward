@@ -68,11 +68,13 @@ var missingIncomePrompt = regexp.MustCompile(`Tháng ([01][0-9]/[0-9]{4}) chưa 
 // Only consecutive replies to this plan can supply temporary assumptions.
 func irregularAnswers(messages []aiMessage) map[string]float64 {
 	answers := map[string]float64{}
-	for i := len(messages) - 1; i >= 2 && len(answers) < 5; i -= 2 {
+	for i := len(messages) - 1; i >= 2; i -= 2 {
 		prompt := messages[i-1].Content
 		answer := normalizedQuestion(messages[i].Content)
 		key := ""
-		if strings.HasPrefix(prompt, trialTitle+":") {
+		if m := minimumPrompt.FindString(prompt); m != "" && strings.HasPrefix(prompt, trialTitle+":") && !strings.ContainsAny(messages[i].Content, "?？") {
+			key = m
+		} else if strings.HasPrefix(prompt, trialTitle+":") {
 			_, pctSet := answers["extraPercent"]
 			_, amountSet := answers["extraAmount"]
 			if m := trialSaving.FindStringSubmatch(answer); m != nil {
@@ -212,14 +214,24 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 			}
 			net -= extra
 		}
-		replay := replayIncome(months, first, essentials+answers["extraAmount"], r["replayCostsByMonth"].([3]float64), pct)
-		if net < 0 || replay.Opening > 0 {
+		costs := r["replayCostsByMonth"].([3]float64)
+		question := r["replayQuestion"].(string)
+		if question != "" && len(answers) > 0 {
+			before := r["debtByMonth"].([3]float64)
+			var debt [3]float64
+			debt, question = replayDebt(d, first, c.Date, before[0], answers)
+			for i := range costs {
+				costs[i] += debt[i] - before[i]
+			}
+		}
+		replay := replayIncome(months, first, essentials+answers["extraAmount"], costs, pct)
+		if question == "" && (net < 0 || replay.Opening > 0) {
 			if replay.Opening > 0 {
 				c.Rows = append(c.Rows, cardRow{"Cần có từ đầu kỳ", replay.Opening, fmt.Sprintf("Hụt nhiều nhất cuối tháng thứ %d, tính riêng với kịch bản tháng thu thấp", replay.Peak)})
 			} else {
 				advice += " Nếu các tháng thu cao đến trước, giữ lại phần dư để bù tháng thấp."
 			}
-			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Tính hóa đơn theo tháng đến hạn và góp mục tiêu theo số ngày, đóng phường theo lịch, giữ mức trả nợ tháng này."
+			advice += " Giả sử thu nhập lặp lại đúng thứ tự 3 tháng trên, nhận đầu tháng. Tính hóa đơn theo tháng đến hạn và góp mục tiêu theo số ngày, đóng phường và trả nợ theo lịch."
 			if replay.EndNet < 0 {
 				advice += " Sau 3 tháng, tổng chi theo kế hoạch vượt thu " + vnd(-replay.EndNet) + ". Cần giảm chi hoặc tăng thu để không phải rút quỹ liên tục."
 			}
@@ -232,6 +244,9 @@ func irregularReply(d finance.Data, now time.Time, answers map[string]float64) a
 		c.Detail = "Lấy tháng thu thấp nhất, trừ sinh hoạt thiết yếu, dự phòng, mức trả nợ theo kế hoạch và đóng phường. Đã tính kế hoạch chi chưa trả và tiến độ mục tiêu có hạn tháng này. Chưa tính chi ngoài kế hoạch. Đây không phải số tiền có thể tiêu ngay." + advice
 		if len(answers) > 0 {
 			c.Detail += " Chỉ tính thử, chưa thay đổi sổ hoặc ngân sách."
+		}
+		if question != "" {
+			c.Detail += " Chưa đủ dữ liệu tính quỹ đệm 3 tháng. " + question
 		}
 	}
 	return reportReply(c)
@@ -693,6 +708,59 @@ func stressProjection(d finance.Data, now time.Time, trial stressTrial, adjustme
 }
 
 // Use the same calendar as the payment reminders, frozen at today's ledger.
+func futureOutflow(d finance.Data, start time.Time, today string, minimums map[string]float64) (float64, string) {
+	month := start.Format("2006-01")
+	snapshot := d
+	var assumed float64
+	question := ""
+	for _, debt := range d.Debts {
+		if debt.Kind == "card" && debt.Balance > 0 && debt.CreatedAt < start.AddDate(0, 1, 0).Format(time.DateOnly) {
+			if _, ok := finance.CardStatementFor(debt, month); !ok {
+				label := "thẻ"
+				if debt.Name != "" {
+					label = debt.Name
+				}
+				question = "Theo sao kê tháng " + start.Format("01/2006") + ", mức trả tối thiểu của " + label + " là bao nhiêu?"
+				amount, ok := minimums[question]
+				if !ok {
+					break
+				}
+				if len(namedDebts(d, spendKey(debt.Name), true)) > 1 {
+					question = "Có nhiều thẻ trùng tên. Bạn phân biệt chúng bằng tên riêng trong mục Nợ nhé."
+					break
+				}
+				// Replace any recurring estimate for this card only; never manufacture a statement or payment.
+				if assumed == 0 {
+					snapshot.Debts = slices.Clone(snapshot.Debts)
+				}
+				snapshot.Debts = slices.DeleteFunc(snapshot.Debts, func(v finance.Debt) bool { return v.ID == debt.ID })
+				assumed += amount
+				question = ""
+			}
+		}
+	}
+	rows := scheduleAsOf(snapshot, start, true, today)
+	if question == "" {
+		question = checkPaymentMarkers(rows)
+	}
+	return assumed + upcomingOutflows(rows)[month], question
+}
+
+func replayDebt(d finance.Data, first time.Time, today string, current float64, minimums map[string]float64) ([3]float64, string) {
+	debt := [3]float64{current}
+	d = paymentsThrough(d, today)
+	// Bills and group contributions already have separate monthly allocations.
+	d.CashPlans, d.PhuongGroups, d.Receivables = nil, nil, nil
+	for i := 1; i < len(debt); i++ {
+		n, question := futureOutflow(d, first.AddDate(0, i, 0), today, minimums)
+		if question != "" {
+			return debt, question
+		}
+		debt[i] = n
+	}
+	return debt, ""
+}
+
 func incomeStress(d finance.Data, first time.Time, today string, net, essentials float64, trial stressTrial) map[string]any {
 	var support float64
 	if trial.support != nil {
@@ -712,45 +780,13 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 	for i := 1; i <= 12; i++ {
 		start := first.AddDate(0, i, 0)
 		month := start.Format("2006-01")
-		snapshot := d
-		var assumed float64
-		question := ""
-		for _, debt := range d.Debts {
-			if debt.Kind == "card" && debt.Balance > 0 && debt.CreatedAt < start.AddDate(0, 1, 0).Format(time.DateOnly) {
-				if _, ok := finance.CardStatementFor(debt, month); !ok {
-					label := "thẻ"
-					if debt.Name != "" {
-						label = debt.Name
-					}
-					question = "Theo sao kê tháng " + start.Format("01/2006") + ", mức trả tối thiểu của " + label + " là bao nhiêu?"
-					amount, ok := trial.minimums[question]
-					if !ok {
-						break
-					}
-					if len(namedDebts(d, spendKey(debt.Name), true)) > 1 {
-						question = "Có nhiều thẻ trùng tên. Bạn phân biệt chúng bằng tên riêng trong mục Nợ nhé."
-						break
-					}
-					// Replace any recurring estimate for this card only; never manufacture a statement or payment.
-					if assumed == 0 {
-						snapshot.Debts = slices.Clone(snapshot.Debts)
-					}
-					snapshot.Debts = slices.DeleteFunc(snapshot.Debts, func(v finance.Debt) bool { return v.ID == debt.ID })
-					assumed += amount
-					question = ""
-				}
-			}
-		}
-		rows := scheduleAsOf(snapshot, start, true, today)
-		if question == "" {
-			question = checkPaymentMarkers(rows)
-		}
+		outflow, question := futureOutflow(d, start, today, trial.minimums)
 		if i > 3 {
 			if question != "" {
 				runway["incompleteFrom"], runway["question"] = month, question
 				break
 			}
-			left += support - (essentials + assumed + upcomingOutflows(rows)[month])
+			left += support - (essentials + outflow)
 			if left < 0 {
 				runway["firstShortMonth"], runway["firstShortfall"] = month, -left
 				runway["topUpThroughShortMonth"] = math.Ceil(-left / float64(i))
@@ -762,7 +798,7 @@ func incomeStress(d finance.Data, first time.Time, today string, net, essentials
 		if question != "" {
 			return map[string]any{"monthEndNetIncludingReserve": net, "costsByMonth": costs, "firstShortMonth": short, "firstShortfall": firstGap, "incompleteFrom": month, "question": question}
 		}
-		costs[month] = essentials + assumed + upcomingOutflows(rows)[month]
+		costs[month] = essentials + outflow
 		left += support - costs[month]
 		gapThree = max(gapThree, -left)
 		// Cover any current deficit separately. Later deposits cannot pay an earlier bill.
@@ -969,9 +1005,10 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			}
 		}
 	}
+	debt, replayQuestion := replayDebt(d, first, today, minimumDebt, nil)
 	replayCosts := scheduled
 	for i := range replayCosts {
-		replayCosts[i] += reserve + minimumDebt + phuong[i]
+		replayCosts[i] += reserve + debt[i] + phuong[i]
 	}
 	var replay *incomeReplay
 	var lowNet, lowAfter *float64
@@ -981,7 +1018,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		after := net - bills - room.GoalPlan
 		lowAfter = &after
 		scenario := replayIncome(incomeByMonth, first, essentials, replayCosts, 0)
-		replay = &scenario
+		if replayQuestion == "" {
+			replay = &scenario
+		}
 	}
 	var noIncome map[string]any
 	if room.Forecast != nil && essentials > 0 {
@@ -1164,7 +1203,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 		"asOf": today, "currency": "VND", "month": month,
 		"monthComparison":                compareMonthSpend(d, now),
 		"unpaidCashPlansThroughMonthEnd": bills, "lowIncomeAfterBillsAndGoals": lowAfter,
-		"incomeReplay": replay, "replayCostsByMonth": replayCosts, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
+		"incomeReplay": replay, "replayQuestion": replayQuestion, "debtByMonth": debt, "replayCostsByMonth": replayCosts, "phuongByMonth": phuong, "billsAndGoalsByMonth": scheduled,
 		"recordedIncomeByMonth": incomeByMonth, "lowestRecordedMonthlyIncome": lowIncome, "lowIncomePlanNet": lowNet, "monthlyBaseExcludingEssentials": base,
 		"configuredIncome": income > 0, "monthlyIncomeAssumed": income,
 		"minimumDebtPayments": minimumDebt, "phuongCommitmentThisMonth": phuongDue, "reserveAssumed": reserve, "essentialsAssumed": essentials,

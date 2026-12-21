@@ -16,12 +16,26 @@ type scheduleGap struct {
 	Peak      float64 `json:"peakVND"`
 }
 
+func (g *scheduleGap) include(day string, short float64) *scheduleGap {
+	if short <= 0 {
+		return g
+	}
+	if g == nil {
+		g = &scheduleGap{FirstDate: day}
+	}
+	if short > g.Peak {
+		g.Peak, g.PeakDate = short, day
+	}
+	return g
+}
+
 type cashRoom struct {
-	StatementExtra        float64  `json:"extraToPayStatements,omitempty"`
-	FullPlanGap           *float64 `json:"cashGapAfterStatementsAndGoals"`
-	StatementRoom         *float64 `json:"spendableIfStatementsPaid,omitempty"`
-	StatementCheck        bool     `json:"verifyStatementBalance,omitempty"`
-	GoalPlan              float64  `json:"savingsNeededThroughMonthEnd"`
+	ProtectedGap          *scheduleGap `json:"gapToProtectReserveAndSavings,omitempty"`
+	StatementExtra        float64      `json:"extraToPayStatements,omitempty"`
+	FullPlanGap           *float64     `json:"cashGapAfterStatementsAndGoals"`
+	StatementRoom         *float64     `json:"spendableIfStatementsPaid,omitempty"`
+	StatementCheck        bool         `json:"verifyStatementBalance,omitempty"`
+	GoalPlan              float64      `json:"savingsNeededThroughMonthEnd"`
 	overdueGoals, undated int
 
 	Gap        *scheduleGap `json:"scheduledCashGap,omitempty"`
@@ -232,19 +246,12 @@ func calculateRoom(d finance.Data, now time.Time) cashRoom {
 			return
 		}
 		short := r.Due - (*r.Cash + credited)
-		if short <= 0 {
-			return
-		}
-		if r.Gap == nil {
-			r.Gap = &scheduleGap{FirstDate: day}
-		}
-		if short > r.Gap.Peak {
-			r.Gap.Peak, r.Gap.PeakDate = short, day
+		r.Gap = r.Gap.include(day, short)
+		if protected := r.Reserve + r.Saved; protected > 0 {
+			r.ProtectedGap = r.ProtectedGap.include(day, short+protected)
 		}
 	}
-	if r.Carry > 0 {
-		checkGap(today, 0)
-	}
+	checkGap(today, 0)
 	day, credited := today, 0.0
 	for _, row := range rows {
 		if row.Date > day {
@@ -384,6 +391,16 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 		}
 		c.Rows = append(c.Rows, cardRow{label, gap.Peak, "Tính chi trước thu cùng ngày. Không cộng thêm vào khoản thiếu khác."})
 		c.Detail += " Kiểm tra ngày tiền về hoặc trao đổi dời hạn trước khi đến kỳ."
+	}
+	if gap := r.ProtectedGap; gap != nil {
+		if r.Gap == nil {
+			c.Status = "Có thể phải dùng tiền đã để riêng"
+		}
+		c.Rows = append(c.Rows, cardRow{"Cần bù để giữ dự phòng và tiết kiệm", gap.Peak, "Theo lịch, đã gồm phần thiếu trả hóa đơn nếu có. Không cộng các mức thiếu."})
+		c.Detail += " Có thể phải dùng tiền đã để riêng từ " + gap.FirstDate[8:] + "/" + gap.FirstDate[5:7] + "."
+		if gap.PeakDate != gap.FirstDate {
+			c.Detail += " Hụt nhiều nhất ngày " + gap.PeakDate[8:] + "/" + gap.PeakDate[5:7] + "."
+		}
 	}
 	if !forecast && !r.Incomplete {
 		c.Rows = append(c.Rows, cardRow{"Cuối tháng theo lịch", *r.Forecast, "Chưa trừ chi ngoài lịch"})

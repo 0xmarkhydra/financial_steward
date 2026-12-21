@@ -463,3 +463,50 @@ func TestFullStatementRoom(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestPaydayReserveMatrix(t *testing.T) {
+	now := time.Date(2028, 2, 1, 10, 0, 0, 0, spendZone)
+	hidden, total := 0, 0
+	for _, cash := range []int{2, 6, 12, 19} {
+		for _, rent := range []int{3, 5, 8, 11} {
+			for _, salary := range []int{6, 12, 20} {
+				for _, payday := range []int{3, 10, 20} {
+					for _, bill := range []int{2, 4, 7, 13} {
+						for _, reserve := range []int{1, 3} {
+							total++
+							d := finance.Empty()
+							d.CashOpening = &finance.CashOpening{Date: "2028-02-01", Amount: float64(cash) * 1e6}
+							d.Preferences.Reserve = float64(reserve) * 1e6
+							d.CashPlans = []finance.CashPlan{
+								{Direction: "out", Amount: float64(rent) * 1e6, Status: "planned", DueDate: "2028-02-05"},
+								{Direction: "out", Amount: float64(bill) * 1e6, Status: "planned", DueDate: "2028-02-15"},
+								{Direction: "in", Amount: float64(salary) * 1e6, Status: "planned", DueDate: now.AddDate(0, 0, payday-1).Format(time.DateOnly)},
+							}
+							room := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any)["cashRoom"].(cashRoom)
+							end := cash + salary - rent - bill
+							low := min(cash, end)
+							if payday > 5 {
+								low = min(low, cash-rent)
+							}
+							if payday > 15 {
+								low = min(low, cash-rent-bill)
+							}
+							check := func(g *scheduleGap, want int) bool {
+								return want <= 0 && g == nil || want > 0 && g != nil && g.Peak == float64(want)*1e6
+							}
+							if room.Forecast == nil || *room.Forecast != float64(end)*1e6 || !check(room.Gap, -low) || !check(room.ProtectedGap, reserve-low) {
+								t.Fatal(d, room)
+							}
+							if end >= reserve && room.ProtectedGap != nil {
+								hidden++
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if total != 1152 || hidden != 294 {
+		t.Fatal(total, hidden)
+	}
+}

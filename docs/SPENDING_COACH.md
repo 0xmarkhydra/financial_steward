@@ -188,3 +188,7 @@ Trong báo cáo thu nhập thất thường, “Nhầm, tháng 11 mình thu 6 tr
 Trong `incomeReplay`, `cumulativeNetByMonth` là ba số dư lũy kế chưa cộng quỹ ban đầu. Có thể thay quỹ đầu kỳ bằng `minimumMonthlyTopUp` bù đều đầu mỗi tháng trong 3 tháng: lấy mức lớn nhất giữa 0 và số thiếu lũy kế chia cho số tháng đã qua, làm tròn lên đồng. Không cộng hai phương án. Không giả định có thể dùng tiền tháng sau để thanh toán kỳ trước.
 
 `partialBillReads`: ngân sách cả tháng tính phần hóa đơn đã thanh toán theo giao dịch liên kết trong tháng sau hoàn tiền (`cashRoom.paidBillsThisMonth`) cộng phần chưa trả đến cuối tháng. `billsAndGoalsByMonth` đã gồm cả hai. Với số dư hiện tại chỉ giữ thêm phần chưa trả. Chi thiết yếu ngoài lịch không bao gồm các giao dịch thanh toán hóa đơn đã liên kết.
+
+### Lương về trễ
+
+“Nếu lương về trễ 3 ngày thì sao?” hoặc `analyze_spending_behavior({"salaryDelayDays":3})` (1–30 ngày, không kèm tham số khác) thử dời một khoản dự thu có tiêu đề bắt đầu bằng Lương, Tiền lương, Nhận lương hoặc Thu lương trong 7 ngày tới. Không sửa lịch, không thay đổi số dư. Khi không tìm thấy hoặc có nhiều kỳ phù hợp, hỏi lại. Lương về sau cửa sổ 7 ngày không được tính vào khả năng trả trong tuần. Cùng ngày tính chi trước thu. Giữ các khoản thu khác theo lịch, chưa tính sinh hoạt ngoài lịch. Ca `lateSalaryReads`, `noSalaryReads`.

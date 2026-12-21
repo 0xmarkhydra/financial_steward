@@ -359,7 +359,7 @@ async function run(id, owner, provider, login) {
       assert(result && !result.isError,'MCP stress simulation unavailable');
       const {card} = JSON.parse(result.content[0].text);
       assert(card && r.report,'missing simulation card');
-      assert.deepEqual(card,r.report,'MCP and chat disagree on income loss');
+      assert.deepEqual(card,r.report,'MCP and chat disagree on stress scenario');
     }
     if (t.report) {
       assert.equal(r.report?.type,t.report.type);

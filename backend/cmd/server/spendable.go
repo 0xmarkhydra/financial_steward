@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -528,6 +529,52 @@ func weekSchedule(d finance.Data, now time.Time) (cashRoom, []mcpDeadline) {
 	rows = slices.DeleteFunc(rows, func(row mcpDeadline) bool { return row.Date > end })
 	r.applySchedule(d, today, rows)
 	return r, rows
+}
+
+var lateSalary = regexp.MustCompile(`^(?:nếu |giả sử )?(?:tiền )?lương (?:về |bị )?(?:muộn|trễ|chậm) ([1-9]|[12][0-9]|30) ngày(?: thì sao| thì có đủ (?:tiền )?trả hóa đơn không)?$`)
+
+var salaryTitle = regexp.MustCompile(`^(?:tiền |nhận |thu )?lương(?:$|[ :·-])`)
+
+func salaryTrial(d finance.Data, now time.Time, days int) aiProposal {
+	now = now.In(spendZone)
+	today, end := now.Format(time.DateOnly), now.AddDate(0, 0, 7).Format(time.DateOnly)
+	idx := -1
+	for i, p := range d.CashPlans {
+		if p.Direction != "in" || p.Status != "planned" || p.DueDate < today || p.DueDate > end || !salaryTitle.MatchString(spendKey(p.Title)) {
+			continue
+		}
+		if idx >= 0 {
+			return aiProposal{Message: "Có nhiều kỳ lương trong 7 ngày tới. Bạn muốn tính thử kỳ nào, ngày nào?"}
+		}
+		idx = i
+	}
+	if idx < 0 {
+		return aiProposal{Message: "Cú chưa thấy lịch nhận lương trong 7 ngày tới. Bạn dự kiến nhận bao nhiêu và ngày nào?"}
+	}
+	d.CashPlans = slices.Clone(d.CashPlans)
+	p := &d.CashPlans[idx]
+	date, _ := time.Parse(time.DateOnly, p.DueDate)
+	p.DueDate = date.AddDate(0, 0, days).Format(time.DateOnly)
+	room, rows := weekSchedule(d, now)
+	if room.Cash == nil {
+		return aiProposal{Message: "Bạn đang có bao nhiêu tiền để Cú tính thử nếu lương trễ?"}
+	}
+	reply := priorityCard(d, today, room, rows, "trong 7 ngày tới")
+	if reply.report == nil {
+		return reply
+	}
+	card := *reply.report
+	card.Status = "Lương trễ " + strconv.Itoa(days) + " ngày · Chỉ tính thử"
+	if room.Gap == nil && room.ProtectedGap == nil {
+		card.Detail += "Theo lịch vẫn đủ trả và giữ tiền để riêng. "
+	}
+	card.Detail = strings.TrimSpace(card.Detail) + " Giả sử nhận lương ngày " + p.DueDate[8:] + "/" + p.DueDate[5:7] + ". Chưa tính chi ngoài lịch, chưa đổi ngày nhận lương."
+	return reportReply(card)
+}
+
+func salaryDays(args map[string]any) (int, bool) {
+	n, ok := args["salaryDelayDays"].(float64)
+	return int(n), len(args) == 1 && ok && n >= 1 && n <= 30 && math.Trunc(n) == n
 }
 
 func weekNotice(d finance.Data, now time.Time) string {

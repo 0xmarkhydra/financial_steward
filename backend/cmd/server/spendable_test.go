@@ -647,3 +647,30 @@ func TestFirstDayGapIncludesAllDebits(t *testing.T) {
 		t.Fatal(r.ProtectedGap)
 	}
 }
+
+func TestDelayedSalaryTrial(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-30", Amount: 1e6}
+	d.Preferences.Reserve = 5e5
+	d.CashPlans = []finance.CashPlan{
+		{Title: "Tiền lương", Direction: "in", Status: "planned", Amount: 10e6, DueDate: "2026-12-31"},
+		{Title: "Tiền thưởng", Direction: "in", Status: "planned", Amount: 1e6, DueDate: "2026-12-31"},
+		{Title: "Tiền nhà", Direction: "out", Status: "planned", Amount: 5e6, DueDate: "2027-01-02"},
+	}
+	for delay, want := range map[int]string{1: "vẫn đủ trả", 2: "thiếu tối đa 3.000.000", 7: "3.500.000"} {
+		r := salaryTrial(d, now, delay)
+		if r.report == nil || !strings.Contains(r.Message, want) || d.CashPlans[0].DueDate != "2026-12-31" {
+			t.Fatal(r.Message)
+		}
+	}
+	d.CashPlans[1].Title = "Lương tháng 13"
+	if r := salaryTrial(d, now, 2); r.report != nil || !strings.Contains(r.Message, "kỳ nào") {
+		t.Fatal(r)
+	}
+	for _, args := range []map[string]any{{"salaryDelayDays": 1.5}, {"salaryDelayDays": 31.0}, {"salaryDelayDays": 1.0, "monthlySupport": 0.0}} {
+		if _, ok := salaryDays(args); ok {
+			t.Fatal(args)
+		}
+	}
+}

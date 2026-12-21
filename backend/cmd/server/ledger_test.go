@@ -335,6 +335,10 @@ func TestBookAccountIsolation(t *testing.T) {
 	call("PUT", "state", one, string(body), 200)
 	call("PUT", "state", two, string(body), 409)
 	call("GET", "state?view=savings-check-in&owner="+owner, two, "", 409)
+	call("GET", "state?view=daily-check-in&owner="+owner, two, "", 409)
+	if daily := call("GET", "state?view=daily-check-in&owner="+owner, one, "", 200); string(daily["limit"]) != "null" || len(daily) != 3 {
+		t.Fatal(daily)
+	}
 	call("GET", "state?view=week-check-in&owner="+owner, two, "", 409)
 	if week := call("GET", "state?view=week-check-in&owner="+owner, one, "", 200); string(week["prompt"]) != `""` || week["data"] != nil {
 		t.Fatal(week)

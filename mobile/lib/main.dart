@@ -217,7 +217,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
         }
       }
-      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true, trial: trial);
+      final daily = trial != null && trial > 0 ? await b.dailyCheckIn(now) : null;
+      if (blocked()) return;
+      final local = remind ? b.debtPrompt(focus, now) : b.checkIn(now, skipDebts: true, trial: trial, dailyLimit: daily);
       final warning = now.hour < 18 && local?.startsWith('Theo lịch, ') != true &&
           prefs.getString('$key.week') != iso(now) ? await b.weekCheckIn(now) : null;
       if (blocked()) return;

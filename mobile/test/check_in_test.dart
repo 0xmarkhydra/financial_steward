@@ -59,6 +59,38 @@ void main() {
     expect(b.checkIn(now.add(const Duration(days: 1))), contains('chưa có khoản chi'));
   });
 
+  test('Mức cuối ngày chỉ dùng số liệu đúng ngày, đúng phiên bản sổ', () async {
+    final now = DateTime.utc(2026,12,21,19);
+    var offline = false;
+    final result = <String,dynamic>{'date':iso(now),'revision':7,'limit':0};
+    final b = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((r) async {
+        if (offline) throw http.ClientException('offline');
+        expect(r.url.queryParameters, {'view':'daily-check-in','owner':'trial'});
+        return http.Response(jsonEncode(result),200);
+      }));
+    addTearDown(b.dispose);
+    b.token = 'test';
+    b.userId = 'trial';
+    b.revision = 7;
+    b.data = {'cashOpening':{'date':iso(now),'amount':1000000},'transactions':[
+      {'type':'expense','date':iso(now),'category':'Ăn trưa','amount':120000},
+    ]};
+    final limit = await b.dailyCheckIn(now);
+    expect(limit,0);
+    expect(b.checkIn(now,trial:150000,dailyLimit:limit),contains('Nên hoãn'));
+    expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains(money(30000)));
+    expect(b.checkIn(now,trial:150000,dailyLimit:10000),contains(money(10000)));
+    expect(b.checkIn(now,trial:100000,dailyLimit:10000),contains('đã vượt'));
+    expect(await b.dailyCheckIn(now.add(const Duration(days:1))),isNull);
+    result['revision'] = 8;
+    expect(await b.dailyCheckIn(now),isNull);
+    offline = true;
+    final offlineLimit = await b.dailyCheckIn(now);
+    expect(offlineLimit,isNull);
+    expect(b.checkIn(now,trial:150000,dailyLimit:offlineLimit),isNot(contains(money(30000))));
+  });
+
   testWidgets('Nhắc cuối ngày dùng mức thử mới nhất trong chat hôm nay', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

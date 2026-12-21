@@ -296,6 +296,8 @@ async function run(id, owner, provider, login) {
         params:{name:'analyze_spending_behavior',arguments:{}}});
       assert(result && !result.isError,'MCP daily estimate unavailable');
       const analysis = JSON.parse(result.content[0].text);
+      const daily = await request('state?view=daily-check-in&owner='+owner);
+      assert.deepEqual(daily,{date:analysis.asOf,revision:before.revision,limit:analysis.recommendedDailyLimit});
       assert.equal(analysis.recommendedDailyLimit,t.dailyRoom == null ? null : Math.floor(t.dailyRoom/analysis.daysLeft));
     }
     if (t.purchaseCheck) {

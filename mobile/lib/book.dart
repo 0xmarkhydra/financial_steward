@@ -1695,6 +1695,20 @@ class Book {
     }
   }
 
+  Future<int?> dailyCheckIn(DateTime now) async {
+    if (data['cashOpening'] == null) return null;
+    final owner = userId, generation = sessionGeneration, rev = revision;
+    try {
+      final response = await api('state?view=daily-check-in&owner=${Uri.encodeQueryComponent(owner)}');
+      final limit = response['limit'];
+      if (isReminderSession(generation, owner) && revision == rev && response['revision'] == rev &&
+          response['date'] == iso(now) && limit is int && limit >= 0) return limit;
+    } catch (_) {
+      // Keep the local spending recap without promising any allowance.
+    }
+    return null;
+  }
+
   Future<String?> weekCheckIn(DateTime now) async {
     if (data['cashOpening'] == null) return null;
     final owner = userId, generation = sessionGeneration, rev = revision;
@@ -1781,7 +1795,7 @@ class Book {
     }
   }
 
-  String? checkIn(DateTime now, {bool skipDebts = false, int? trial}) {
+  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
     if (!skipDebts) {
@@ -1861,6 +1875,14 @@ class Book {
         : 'Hôm nay đã chi ${money(spent + refunds)}, nhận hoàn ${money(refunds)}.';
     if (trial == null) return '$summary Còn khoản nào chưa vào sổ không?';
     final left = trial - (spent > 0 ? spent : 0);
+    if (left > 0 && dailyLimit == null && data['cashOpening'] != null) {
+      return '$summary Bạn chưa chạm mức tự chọn, nhưng Cú chưa xác định được ngân sách còn lại. Còn khoản nào chưa vào sổ không?';
+    }
+    if (left > 0 && dailyLimit != null) {
+      final advice = dailyLimit == 0 ? 'Nên hoãn chi chưa cần thiết.'
+          : 'Hôm nay có thể chi linh hoạt thêm tối đa ${money(left < dailyLimit ? left : dailyLimit)}.';
+      return '$summary $advice Còn khoản nào chưa vào sổ không?';
+    }
     final status = left < 0 ? 'đã vượt ${money(-left)}'
         : left == 0 ? 'đã chạm mức này' : 'còn ${money(left)} theo mức tự chọn, chưa xét ngân sách tháng';
     return '$summary So với mức tính thử ${money(trial)} hôm nay, bạn $status. Còn khoản nào chưa vào sổ không?';

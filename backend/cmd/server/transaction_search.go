@@ -72,7 +72,7 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 	text := func(k string) string { v, _ := args[k].(string); return v }
 	from, to, after := text("fromDate"), text("toDate"), text("afterId")
 	query, wallet, direction := searchText(text("query")), searchText(text("wallet")), text("direction")
-	amount, _ := args["amount"].(float64)
+	amount, hasAmount := args["amount"].(float64)
 	limit, ok := args["limit"].(float64)
 	if !ok {
 		limit = 10
@@ -122,7 +122,7 @@ func searchTransactions(d finance.Data, args map[string]any) (any, error) {
 	matches := make([]int, 0, int(limit)+1)
 	var spent, income, refunds big.Int
 	for i, t := range d.Transactions {
-		if t.Date < from || to != "" && t.Date > to || amount != 0 && t.Amount != amount && int64(t.Amount)+shares[t.ID] != int64(amount) {
+		if t.Date < from || to != "" && t.Date > to || hasAmount && t.Amount != amount && int64(t.Amount)+shares[t.ID] != int64(amount) {
 			continue
 		}
 		kind := t.Type

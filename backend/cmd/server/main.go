@@ -852,7 +852,7 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, err.Error())
 		return
 	}
-	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
+	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.CashPlans == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
 		if data.Preferences.ExpenseAliases == nil {
 			data.Preferences.ExpenseAliases = previous.Preferences.ExpenseAliases
 		}
@@ -871,6 +871,9 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		if data.Transfers == nil {
 			data.Transfers = previous.Transfers
+		}
+		if data.CashPlans == nil {
+			data.CashPlans = previous.CashPlans
 		}
 		if err := data.Validate(); err != nil {
 			fail(w, 400, "Dữ liệu không khớp sổ hiện tại.")

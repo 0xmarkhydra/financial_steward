@@ -4891,7 +4891,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             photo == null && date == null && pending == null && !replying &&
             prior?['type'] == 'photo_draft' ? prior : null;
         final draftPhoto = photo ?? upload;
-        update(() => aiBusy = true);
+        update(() { aiBusy = true; error = ''; });
         final files = chatFiles.toList();
         final images = bankEmail == null
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
@@ -5276,6 +5276,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               }
               final status = e is SessionApiError ? e.status : null;
               if (status == 428) _aiProvider = null;
+              final uncertainReply = tr(
+                'Chưa rõ Cú đã xử lý yêu cầu đến đâu. Hãy kiểm tra lịch sử trò chuyện và sổ trước khi gửi lại để tránh ghi trùng.',
+                'It is unclear how far Cú processed your request. Check the conversation history and your records before sending again to avoid duplicates.',
+                '无法确定 Cú 已处理到哪一步。重新发送前，请检查聊天记录和账本，避免重复记账。',
+                'Неясно, насколько Cú обработал запрос. Проверьте историю чата и записи перед повторной отправкой, чтобы избежать дублирования.',
+              );
               update(
                 () => chat.add(switch (status) {
                   428 => 'Dịch vụ AI đã thay đổi. Hãy gửi lại để xem quyền chia sẻ mới.',
@@ -5290,14 +5296,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   409 =>
                     'Sổ có thể đã thay đổi. Hãy tải lại và kiểm tra trước khi gửi lại.',
 
-                  503 => 'AI chưa sẵn sàng. Hãy thử gửi lại sau.',
+                  503 => uncertainReply,
                   502 ||
-                  504 => 'AI chưa trả lời được. Bạn có thể gửi lại tin nhắn.',
-                  _ when e is TimeoutException =>
-                    'AI phản hồi quá lâu. Bạn có thể gửi lại tin nhắn.',
-                  _ when e is FormatException =>
-                    'Câu trả lời bị ngắt. Bạn có thể gửi lại tin nhắn.',
-                  _ => 'Không thể kết nối AI. Hãy thử lại sau.',
+                  504 => uncertainReply,
+                  _ when e is TimeoutException => uncertainReply,
+                  _ when e is FormatException => uncertainReply,
+                  _ => uncertainReply,
                 }),
               );
             }

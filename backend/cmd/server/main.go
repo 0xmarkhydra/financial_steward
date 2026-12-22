@@ -793,6 +793,20 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 		for _, key := range []string{"rollovers", "phuongGroups", "phuongEntries"} {
+			found := ""
+			for supplied := range incoming {
+				if strings.EqualFold(supplied, key) {
+					if found != "" {
+						fail(w, 400, "Dữ liệu tài chính chứa trường trùng lặp.")
+						return
+					}
+					found = supplied
+				}
+			}
+			if found != "" && found != key {
+				incoming[key] = incoming[found]
+				delete(incoming, found)
+			}
 			if value, present := incoming[key]; !present || strings.TrimSpace(string(value)) == "null" {
 				if existing, ok := stored[key]; ok {
 					incoming[key] = existing

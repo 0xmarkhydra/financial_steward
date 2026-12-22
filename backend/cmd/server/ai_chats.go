@@ -182,6 +182,11 @@ func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance
 
 // Append only the new turn. Never persist client-supplied history or executable actions.
 func (a *server) saveChat(ctx context.Context, owner, thread, reference, question string, proposal aiProposal, sentAt time.Time) (string, error) {
+	thread, _, err := a.saveChatWithID(ctx, owner, thread, reference, question, proposal, sentAt)
+	return thread, err
+}
+
+func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, question string, proposal aiProposal, sentAt time.Time) (string, string, error) {
 	answer := proposal.Message
 	if proposal.Title != "" {
 		answer += "\n\nĐề xuất lời nhắc: " + proposal.Title + " · " + proposal.DueAt
@@ -207,24 +212,31 @@ func (a *server) saveChat(ctx context.Context, owner, thread, reference, questio
 			reply["pendingKey"] = key
 		}
 	}
-	request := map[string]any{"role": "user", "content": question}
+	messageID, err := id()
+	if err != nil {
+		return "", "", err
+	}
+	request := map[string]any{"role": "user", "content": question, "messageId": messageID}
 	if thread == "" && reference != "" {
 		request["continuedFrom"] = reference
 	}
 	turn, err := json.Marshal([]map[string]any{request, reply})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if thread == "" {
 		thread, err = id()
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		_, err = a.db.ExecContext(ctx, "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,$4)", thread, owner, turn, sentAt)
 	} else {
 		err = a.db.QueryRowContext(ctx, "UPDATE ai_chats SET messages=messages || $3::jsonb, updated_at=greatest(updated_at,$4) WHERE id=$1 AND user_id=$2 RETURNING id", thread, owner, turn, sentAt).Scan(&thread)
 	}
-	return thread, err
+	if err != nil {
+		return "", "", err
+	}
+	return thread, messageID, nil
 }
 
 // Keep the receipt context in the model history, but show only the user's reply.

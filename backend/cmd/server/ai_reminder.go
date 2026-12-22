@@ -483,11 +483,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			result["report"] = reply.report
 		}
 		if input.Conversation != nil {
-			thread, err := a.saveChat(r.Context(), s.user.ID, *input.Conversation, reference, last, reply, sentAt)
+			thread, messageID, err := a.saveChatWithID(r.Context(), s.user.ID, *input.Conversation, reference, last, reply, sentAt)
 			if err != nil {
 				result["historySaved"] = false
 			} else {
 				result["conversationId"] = thread
+				result["messageId"] = messageID
 			}
 		}
 		response(w, 200, result)
@@ -2241,11 +2242,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal.snapshot.Revision, proposal.snapshot.Date = revision, sentAt.In(spendZone).Format(time.DateOnly)
 			proposal.snapshot.Arrears = monthArrears
 		}
-		thread, saveErr := a.saveChat(r.Context(), s.user.ID, *input.Conversation, reference, last, proposal, sentAt)
+		thread, messageID, saveErr := a.saveChatWithID(r.Context(), s.user.ID, *input.Conversation, reference, last, proposal, sentAt)
 		if saveErr != nil {
 			result["historySaved"] = false
 		} else {
 			result["conversationId"] = thread
+			result["messageId"] = messageID
 		}
 	}
 	if started {

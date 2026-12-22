@@ -762,12 +762,6 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 			fail(w, 400, "Yêu cầu ghi ảnh không hợp lệ.")
 			return
 		}
-	} else {
-		data, err = finance.Decode(in.Data)
-		if err != nil {
-			fail(w, 400, "Dữ liệu tài chính không hợp lệ: "+err.Error())
-			return
-		}
 	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -790,6 +784,31 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	if err != nil {
 		fail(w, 500, "Dữ liệu đã lưu không hợp lệ.")
 		return
+	}
+	if in.PhotoExpenses == nil {
+		// Merge omitted legacy collections before validating their cross-references.
+		var incoming, stored map[string]json.RawMessage
+		if json.Unmarshal(in.Data, &incoming) != nil || incoming == nil || json.Unmarshal(currentRaw, &stored) != nil {
+			fail(w, 400, "Dữ liệu tài chính không hợp lệ.")
+			return
+		}
+		for _, key := range []string{"rollovers", "phuongGroups", "phuongEntries"} {
+			if value, present := incoming[key]; !present || strings.TrimSpace(string(value)) == "null" {
+				if existing, ok := stored[key]; ok {
+					incoming[key] = existing
+				}
+			}
+		}
+		merged, err := json.Marshal(incoming)
+		if err != nil {
+			fail(w, 400, "Dữ liệu tài chính không hợp lệ.")
+			return
+		}
+		data, err = finance.Decode(merged)
+		if err != nil {
+			fail(w, 400, "Dữ liệu tài chính không hợp lệ: "+err.Error())
+			return
+		}
 	}
 	if in.PhotoExpenses != nil {
 		data = previous

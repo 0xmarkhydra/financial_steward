@@ -712,6 +712,15 @@ class Book {
             iso(DateTime.now().toUtc().add(const Duration(hours: 7))),
           );
   List<J> items(String k) => list(data, k);
+  // Net spending so far today or since Monday, for a daily or weekly cap.
+  int periodSpent(J budget, DateTime now) {
+    final to = iso(now);
+    final from = budget['period'] == 'week'
+        ? iso(DateTime(now.year, now.month, now.day - now.weekday + 1)) : to;
+    return total(events(now, asOf: now).where((e) => e.spent != 0 &&
+        e.day.compareTo(from) >= 0 && e.day.compareTo(to) <= 0 &&
+        inCategory(e.spendingCategory, budget['category'])).map((e) => e.spent));
+  }
   Future<void> sample() async {
     final previousOwner = userId;
     final generation = ++_sessionGeneration;
@@ -844,7 +853,7 @@ class Book {
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
     if (onDelta != null) req.headers['Accept'] = 'application/x-ndjson';
     return _receive(req, onDelta, onTool).timeout(
-      Duration(seconds: onTool != null ? 48 : path == 'ai/reminder-proposal' ? 30 : 15),
+      Duration(seconds: onTool != null ? 108 : path == 'ai/reminder-proposal' ? 30 : 15),
     );
   }
 

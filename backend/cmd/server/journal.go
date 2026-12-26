@@ -65,6 +65,9 @@ func financeAuditRecords(d finance.Data) map[string]auditRecord {
 	for _, b := range d.Budgets {
 		add("budget", b.Category, "Ngân sách: "+b.Category, b.Limit, b)
 	}
+	for _, b := range d.PeriodBudgets {
+		add("budget", b.Period+":"+b.Category, "Ngân sách "+budgetFrequency[b.Period]+": "+b.Category, b.Limit, b)
+	}
 	for _, plan := range d.CashPlans {
 		add("cash_plan", plan.ID, "Lịch thu/chi: "+plan.Title, plan.Amount, plan)
 	}

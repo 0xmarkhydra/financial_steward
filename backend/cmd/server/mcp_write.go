@@ -115,8 +115,8 @@ func mcpExtraTools() []any {
 	add("edit_category", "Rename or move a category. Use full paths for name and newName. Include descendants only if explicitly requested with includeChildren=true. First call confirmed=false; show preview and wait for confirmation, then repeat with confirmed=true, same requestKey, previewToken and previewRevision.", map[string]any{"kind": enum("income", "expense"), "name": str, "newName": str, "includeChildren": map[string]any{"type": "boolean"}, "confirmed": map[string]any{"type": "boolean"}, "previewToken": str, "previewRevision": integer}, []string{"kind", "name", "newName", "confirmed"}, true)
 	add("create_category", "Create an income or expense category without a transaction. Supply the full path in name, e.g. Đi lại > Taxi/thuê xe > Đi công tác. Preview with confirmed=false. Show it and wait for confirmation, then repeat with confirmed=true, the same requestKey, previewToken and previewRevision.", map[string]any{"kind": enum("income", "expense"), "name": str, "confirmed": map[string]any{"type": "boolean"}, "previewToken": str, "previewRevision": integer}, []string{"kind", "name", "confirmed"}, true)
 	add("manage_category", "Create or change one exact income or expense category, including linked refunds. For create put the new full path in fromCategory only, without a transaction. No implicit descendants. Use rename_branch only to explicitly move an entire custom subtree. First call with confirmed=false for preview. Show it and wait for explicit confirmation, then repeat with confirmed=true and both previewRevision and previewToken from the response, reusing requestKey. Rename requires unused target; merge requires existing target. Archive prevents new entries but preserves history.", map[string]any{"operation": enum("create", "rename", "rename_branch", "merge", "archive", "restore"), "kind": enum("expense", "income"), "fromCategory": str, "toCategory": str, "confirmed": map[string]any{"type": "boolean"}, "previewRevision": integer, "previewToken": str}, []string{"operation", "kind", "fromCategory", "confirmed"}, true)
-	add("set_budget", "Set monthly spending caps on explicit request only. For one use category and amount. For 2–12 use only budgets with every requested category and amount, never split into separate calls. Ask about missing values or ambiguous parent vs child scope before submitting any cap. Preserve clear items and submit the complete batch after clarification. Never infer rent from a generic home label.", map[string]any{
-		"category": str, "amount": money,
+	add("set_budget", "Set daily, weekly or monthly spending caps on explicit request only. period is day, week (Monday to Sunday) or month (default) and applies to every row, so use one call per period. Never convert a weekly or daily amount into a monthly one. For one use category and amount. For 2–12 use only budgets with every requested category and amount, never split into separate calls. Ask about missing values or ambiguous parent vs child scope before submitting any cap. Preserve clear items and submit the complete batch after clarification. Never infer rent from a generic home label.", map[string]any{
+		"category": str, "amount": money, "period": enum("day", "week", "month"),
 		"budgets": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": map[string]any{
 			"type": "object", "additionalProperties": false, "properties": map[string]any{"category": str, "amount": money}, "required": []string{"category", "amount"},
 		}},
@@ -208,7 +208,7 @@ func validateExtra(name string, args map[string]any) error {
 				}
 				if k == "budgets" {
 					rows, ok := v.([]any)
-					if !ok || len(rows) < 2 || len(rows) > 12 || len(args) != 2 {
+					if !ok || len(rows) < 2 || len(rows) > 12 || args["category"] != nil || args["amount"] != nil {
 						return fmt.Errorf("budget: Mỗi lần đặt từ 2 đến 12 hạn mức riêng nhé.")
 					}
 					for _, row := range rows {
@@ -1058,6 +1058,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		if !batch {
 			rows = []any{args}
 		}
+		if period := s("period"); period == "day" || period == "week" {
+			return setPeriodBudgets(d, rows, period, batch)
+		}
 		limits := slices.Clone(d.Budgets)
 		changes := make([]finance.Budget, 0, len(rows))
 		seen := map[string]bool{}
@@ -1887,7 +1890,7 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		return row["wallet"] != nil
 	})
 	if appendOnly && !explicitWallet {
-		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('version',s.data->'version','preferences',s.data->'preferences','budgets',s.data->'budgets')
+		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('version',s.data->'version','preferences',s.data->'preferences','budgets',s.data->'budgets','periodBudgets',s.data->'periodBudgets')
  FROM financial_states s JOIN ledger_checkpoint l USING(user_id)
  JOIN spend_index i USING(user_id)
  WHERE s.user_id=$1 AND s.revision=l.revision
@@ -2106,6 +2109,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	}
 	switch name {
 	case "set_budget":
+		if period, _ := args["period"].(string); period == "day" || period == "week" {
+			result["debtReceipt"] = "Đã đặt ngân sách " + budgetFrequency[period] + "\n" + strings.Join(budgetLines(record), "\n")
+			break
+		}
 		result["debtReceipt"] = strings.TrimSpace("Đã đặt ngân sách tháng\n" + strings.Join(budgetLines(record), "\n") + "\n" + budgetPlanWarning(next))
 	case "manage_savings_goal":
 		g := record.(finance.SavingsGoal)
@@ -2440,6 +2447,9 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		records = d.Preferences
 	case "budget":
 		records = d.Budgets
+		if len(d.PeriodBudgets) > 0 {
+			records = map[string]any{"monthly": d.Budgets, "dayAndWeek": d.PeriodBudgets}
+		}
 	}
 	return map[string]any{"records": records, "currency": "VND", "note": "Recorded data only; transaction list limited to last 100 stored entries"}, nil
 }

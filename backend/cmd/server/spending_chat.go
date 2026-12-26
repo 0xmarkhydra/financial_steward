@@ -287,7 +287,7 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		if i != last {
 			c, ok := parseSpend(messages[i].Content)
 			if ok {
-				if c.op != "query" && c.op != "items" && (c.op != "budgets" || period != "" && period != "month") {
+				if c.op != "query" && c.op != "items" && (c.op != "budgets" || period != "" && budgetFrequency[period] == "") {
 					break
 				}
 				if period != "" {
@@ -378,6 +378,9 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 }
 func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now time.Time) (string, *financeCard, error) {
 	if c.op == "budgets" {
+		if c.period == "day" || c.period == "week" {
+			return periodBudgetReport(ctx, tx, owner, c.key, c.period, now)
+		}
 		return budgetReport(ctx, tx, owner, c.key, c.page, now)
 	}
 	rules, err := spendRules(ctx, tx, owner)

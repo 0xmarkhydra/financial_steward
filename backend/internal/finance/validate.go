@@ -120,6 +120,13 @@ type Budget struct {
 	Category string  `json:"category"`
 	Limit    float64 `json:"limit"`
 }
+
+// Kept apart from monthly budgets so older clients never read a weekly cap as a monthly one.
+type PeriodBudget struct {
+	Category string  `json:"category"`
+	Period   string  `json:"period"` // day or week (Monday to Sunday, Vietnam time)
+	Limit    float64 `json:"limit"`
+}
 type ExpenseAlias struct {
 	Name  string `json:"name"`
 	Group string `json:"group"`
@@ -274,6 +281,7 @@ type Data struct {
 	Transactions        []Transaction        `json:"transactions"`
 	Payments            []Payment            `json:"payments"`
 	Budgets             []Budget             `json:"budgets"`
+	PeriodBudgets       []PeriodBudget       `json:"periodBudgets,omitempty"`
 	Rollovers           []Rollover           `json:"rollovers,omitempty"`
 	PhuongGroups        []PhuongGroup        `json:"phuongGroups,omitempty"`
 	PhuongEntries       []PhuongEntry        `json:"phuongEntries,omitempty"`
@@ -729,6 +737,15 @@ func (d Data) Validate() error {
 	for _, v := range d.Budgets {
 		if v.Category == "" || len(v.Category) > 100 || !unique(ids, v.Category) || !amount(v.Limit) {
 			return errors.New("invalid budget record")
+		}
+	}
+	if len(d.PeriodBudgets) > 40 {
+		return errors.New("too many period budgets")
+	}
+	ids = map[string]bool{}
+	for _, v := range d.PeriodBudgets {
+		if strings.TrimSpace(v.Category) == "" || len(v.Category) > 100 || v.Period != "day" && v.Period != "week" || !unique(ids, v.Period+":"+v.Category) || !amount(v.Limit) || v.Limit <= 0 {
+			return errors.New("invalid period budget record")
 		}
 	}
 	return nil

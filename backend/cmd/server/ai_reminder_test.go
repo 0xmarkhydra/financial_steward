@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1270,7 +1271,7 @@ func TestChatImages(t *testing.T) {
 	}
 	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 	data, _ := base64.StdEncoding.DecodeString(pixel)
-	if !validChatImages([][]byte{data}) || validChatImages([][]byte{data[:35]}) || validChatImages([][]byte{data, data, data, data, data}) {
+	if !validChatImages([][]byte{data}) || validChatImages([][]byte{data[:35]}) || validChatImages(slices.Repeat([][]byte{data}, maxChatImages+1)) {
 		t.Fatal("invalid PNG validation")
 	}
 	for _, chat := range []bool{true, false} {
@@ -2108,6 +2109,15 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			} else {
 				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_savings_goals","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 			}
+		} else if last := req.Messages[len(req.Messages)-1]; req.Stream && last.Role == "tool" && bytes.Contains(history, []byte("Mua xe trả trước 2 triệu")) {
+			for _, want := range []string{"Sau một kỳ: -50.000 ₫", "Nếu là kỳ cuối: 950.000 ₫", "62.600.000 ₫", "10.600.000 ₫"} {
+				if !strings.Contains(last.Content, want) {
+					t.Error("missing installment breakdown", want)
+				}
+			}
+			body = `data: {"choices":[{"delta":{"content":"Mua xe hết 62.600.000 ₫, trong đó vay tốn 10.600.000 ₫. Kỳ thường thiếu 50.000 ₫.␞So với trả thẳng?|Đổi kỳ hạn?"},"finish_reason":"stop"}]}` + "\n\n"
+		} else if last := req.Messages[len(req.Messages)-1]; req.Stream && last.Role == "tool" && strings.Contains(last.Content, "Ngân sách tháng này") {
+			body = `data: {"choices":[{"delta":{"content":"Ăn uống còn 15.000 ₫ đến hết tháng.␞Ngân sách ăn tuần này còn đủ không?|Tăng hạn mức ăn uống?"},"finish_reason":"stop"}]}` + "\n\n"
 		} else if req.Stream && req.Messages[len(req.Messages)-1].Content == "Xem ngân sách tháng này" {
 			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_spending","arguments":"{\"view\":\"budgets\",\"period\":\"month\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Lập ngân sách tháng này")) {
@@ -2130,12 +2140,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Mua xe trả trước 2 triệu")) {
-			if bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
-				if len(req.Tools) != 0 || !bytes.Contains(history, []byte("Sau một kỳ: -50.000 ₫")) || !bytes.Contains(history, []byte("Nếu là kỳ cuối: 950.000 ₫")) || !bytes.Contains(history, []byte("62.600.000 ₫")) || !bytes.Contains(history, []byte("10.600.000 ₫")) {
-					t.Error("expected read-only installment breakdown")
-				}
-				body = `data: {"choices":[{"delta":{"content":"Mua xe hết 62.600.000 ₫, trong đó vay tốn 10.600.000 ₫. Kỳ thường thiếu 50.000 ₫.␞So với trả thẳng?|Đổi kỳ hạn?"},"finish_reason":"stop"}]}` + "\n\n"
-			} else {
+			{
 				args := `{"amount":50000000,"fixedPayment":2000000,"remainingPayments":30,"lastPayment":1000000,"periodicFee":50000,"feeIncluded":false,"downPayment":2000000,"upfrontFee":100000,"compareMonthlyBudget":true}`
 				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"estimate_installment_interest","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 			}

@@ -249,6 +249,11 @@ describe('legacy backup import', () => {
     const goal = {id:'g',name:'Du lịch',target:10000000,saved:2500000,dueDate:'2027-12-31'};
     const restored = parseData({...legacy(), savingsGoals:[goal]});
     expect(restored.savingsGoals).toEqual([goal]);
+    const cap={category:'Ăn uống',period:'week' as const,limit:1400000};
+    expect(parseData({...legacy(),periodBudgets:[cap]}).periodBudgets).toEqual([cap]);
+    expect(parseData(legacy())).not.toHaveProperty('periodBudgets');
+    expect(()=>parseData({...legacy(),periodBudgets:[{...cap,period:'year'}]})).toThrow();
+    expect(()=>parseData({...legacy(),periodBudgets:[cap,cap]})).toThrow();
     expect(restored.transactions).toHaveLength(0);
     expect(() => parseData({...legacy(), savingsGoals:[goal,{...goal,id:'other',name:'du lịch'}]})).toThrow();
   });

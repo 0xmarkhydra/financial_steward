@@ -126,6 +126,16 @@ Khi học thói quen và đề xuất hạn mức, gộp nhãn theo đường d�
 
 `cashRoom.cashGapAfterStatementsAndGoals` tính phần tiền thiếu từ số dư sau nghĩa vụ (giữ cả số âm), trừ thêm phần sao kê ngoài mức tối thiểu và phần cần góp. Không cộng lại với thiếu hụt khác. Nếu tiền đủ nhưng kế hoạch tháng không đủ, báo riêng là vượt ngân sách. Giá trị null khi thiếu số dư, lịch trả hoặc cần đối chiếu sao kê.
 
+### Hạn mức ngày và tuần
+
+“Đặt ngân sách ăn uống 1,4 triệu mỗi tuần” gọi `set_budget` với `period=week` (`day`, `week`, mặc định `month`). Hạn mức nằm ở `periodBudgets`, tách khỏi `budgets` (chỉ là hạn mức tháng), nên không cộng vào kế hoạch tháng. Bản app cũ không gửi trường này thì máy chủ giữ nguyên; gửi `[]` mới là xóa. Tuần tính từ thứ Hai đến Chủ nhật theo giờ Việt Nam.
+
+Hỏi “Ngân sách ăn uống tuần này còn bao nhiêu?” (hoặc `query_spending` với `view=budgets`, `period=week`) trả về đã chi ròng, còn lại, dự kiến cần và phần có thể dành thêm:
+
+- Dự kiến cần là trung bình các khoản không linh hoạt trong những ngày còn lại của tuần, lấy từ tối đa 4 tuần trước, chỉ tính tuần có ghi chi nhóm đó. Cần ít nhất 2 tuần, nếu không chỉ chia đều phần còn lại, không đoán. Làm tròn lên 10.000 ₫. Hôm nay được tính vào ngày còn lại khi chưa ghi khoản nào.
+- Phần dành thêm không vượt hạn mức tháng, hạn mức tuần của nhóm cha và số tiền có thể chi. Chưa có số dư thì chỉ nêu phần dư theo hạn mức, không gợi ý tiêu.
+- Khi ghi chi mới, Cú báo lúc dùng 80%, dùng hết và vượt hạn mức ngày hoặc tuần, mỗi mốc một lần.
+
 ### Cân đối khi hết ngân sách
 
 Sau lời mời xem khoản nên giảm, trả lời “Có” hoặc hỏi “Nên giảm khoản nào?” để xem tối đa ba nhóm linh hoạt lặp ít nhất hai lần trong 30 ngày, xếp theo tổng chi sau hoàn. `repeatedFlexible30d` loại khoản chưa phân loại, thiết yếu và đã hoàn hết. Trung bình một lần chỉ minh họa chi phí có thể tránh nếu phát sinh lần mua tương tự, không làm tăng số dư và không sửa hạn mức. Kiểm tra: `cutReads`.

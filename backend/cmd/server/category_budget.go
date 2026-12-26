@@ -40,6 +40,13 @@ func duplicateBudget(old, next []finance.Budget) bool {
 var budgetAsk = regexp.MustCompile("^(?:xem |kiểm tra )?(?:các )?ngân sách(?: (?:tháng này|tháng))?(?: (?:cho )?(.+?))? (?:còn(?: lại)? bao nhiêu|đã (?:dùng|chi) bao nhiêu|có vượt không|vượt bao nhiêu)(?: rồi)?$")
 
 func budgetQuestion(q string) (spendCommand, bool) {
+	if cmd, ok := periodBudgetQuestion(q); ok {
+		return cmd, true
+	}
+	return monthBudgetQuestion(q)
+}
+
+func monthBudgetQuestion(q string) (spendCommand, bool) {
 	q = strings.TrimPrefix(strings.TrimSuffix(q, " tháng này"), "tháng này ")
 	switch q {
 	case "ngân sách", "xem ngân sách", "xem các ngân sách", "ngân sách tháng", "xem ngân sách tháng", "kiểm tra ngân sách", "ngân sách theo danh mục":
@@ -51,7 +58,7 @@ func budgetQuestion(q string) (spendCommand, bool) {
 	}
 	label := strings.TrimSuffix(m[1], " tháng này")
 	key, ok := spendFilterKey(label)
-	if strings.Contains(label, "tháng") || strings.HasPrefix(q, "ngân sách tháng trước") || strings.HasPrefix(q, "ngân sách tháng sau") {
+	if strings.Contains(label, "tháng") || strings.Contains(label, "tuần") || strings.Contains(label, "hôm ") || strings.HasPrefix(q, "ngân sách tháng trước") || strings.HasPrefix(q, "ngân sách tháng sau") {
 		return spendCommand{}, false
 	}
 	return spendCommand{op: "budgets", period: "month", key: key}, ok || label == ""
@@ -332,7 +339,7 @@ func matchingBudgets(all []finance.Budget, key string) ([]finance.Budget, bool) 
 func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, page int, now time.Time) (string, *financeCard, error) {
 	var raw []byte
 	var revision int64
-	if err := tx.QueryRowContext(ctx, "SELECT revision, CASE WHEN $2 THEN data ELSE jsonb_build_object('budgets',data->'budgets') END FROM financial_states WHERE user_id=$1", owner, key == "").Scan(&revision, &raw); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT revision, CASE WHEN $2 THEN data ELSE jsonb_build_object('budgets',data->'budgets','periodBudgets',data->'periodBudgets') END FROM financial_states WHERE user_id=$1", owner, key == "").Scan(&revision, &raw); err != nil {
 		return "", nil, err
 	}
 	var d finance.Data
@@ -342,6 +349,12 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, page int, 
 	all := d.Budgets
 	budgets, shared := matchingBudgets(all, key)
 	if len(budgets) == 0 {
+		// Without a monthly cap, "còn bao nhiêu" can only mean the shorter cap.
+		for _, period := range []string{"week", "day"} {
+			if len(periodBudgetsFor(d.PeriodBudgets, period, key)) > 0 {
+				return periodBudgetReport(ctx, tx, owner, key, period, now)
+			}
+		}
 		if key != "" {
 			return "Chưa đặt ngân sách riêng cho " + spendLabel(key) + ".", nil, nil
 		}
@@ -419,6 +432,11 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, page int, 
 		}
 		lines = append(lines, fmt.Sprintf("• %s · %s · %s %s", r.Label, r.Detail, label, vnd(n)))
 	}
+	for _, period := range []string{"week", "day"} {
+		if len(periodBudgetsFor(d.PeriodBudgets, period, key)) > 0 {
+			lines = append(lines, "Bạn cũng có hạn mức "+budgetFrequency[period]+". Nhắn “Ngân sách "+map[string]string{"week": "tuần này", "day": "hôm nay"}[period]+" còn bao nhiêu?” để xem.")
+		}
+	}
 	if card.More > 0 {
 		lines = append(lines, fmt.Sprintf("Còn %d nhóm khác. Nhắn “Xem tiếp” để xem thêm.", card.More))
 	}
@@ -427,16 +445,20 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, page int, 
 
 // One notice per crossing, including a batch that skips several thresholds.
 func budgetCrossing(b finance.Budget, before, after float64) (cardRow, bool) {
-	row := cardRow{Label: b.Category, Detail: "Ngân sách tháng " + vnd(b.Limit)}
+	return capCrossing(b, "tháng", before, after)
+}
+
+func capCrossing(b finance.Budget, unit string, before, after float64) (cardRow, bool) {
+	row := cardRow{Label: b.Category, Detail: "Ngân sách " + unit + " " + vnd(b.Limit)}
 	switch {
 	case after > b.Limit && before <= b.Limit:
-		row.Label += " · Vượt ngân sách tháng"
+		row.Label += " · Vượt ngân sách " + unit
 		row.Amount = after - b.Limit
 	case after == b.Limit && before < b.Limit:
-		row.Label += " · Đã dùng hết ngân sách tháng"
+		row.Label += " · Đã dùng hết ngân sách " + unit
 		row.Amount = b.Limit
 	case after < b.Limit && after >= b.Limit*0.8 && before < b.Limit*0.8:
-		row.Label += " · Ngân sách tháng còn"
+		row.Label += " · Ngân sách " + unit + " còn"
 		row.Amount = b.Limit - after
 	default:
 		return cardRow{}, false
@@ -445,6 +467,16 @@ func budgetCrossing(b finance.Budget, before, after float64) (cardRow, bool) {
 }
 
 func budgetLines(record any) []string {
+	if row, ok := record.(finance.PeriodBudget); ok {
+		record = []finance.PeriodBudget{row}
+	}
+	if rows, ok := record.([]finance.PeriodBudget); ok {
+		var lines []string
+		for _, row := range rows {
+			lines = append(lines, row.Category+" · "+vnd(row.Limit)+"/"+budgetFrequency[row.Period])
+		}
+		return lines
+	}
 	rows, ok := record.([]finance.Budget)
 	if !ok {
 		rows = []finance.Budget{record.(finance.Budget)}

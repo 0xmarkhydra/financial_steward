@@ -2619,7 +2619,7 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		return aiProposal{}, false
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
-	var available, goals, firstGap float64
+	var available, goals, firstGap, firstUnfunded, monthlyAdjustment, peakGap, peakMonth float64
 	for m := 1.0; m <= months; m++ {
 		income := checked.report.Rows[0].Amount
 		if replacement, exists := overrides[m]; exists {
@@ -2648,6 +2648,16 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		goals += save
 		if available-goals < -9e15 {
 			return aiProposal{}, false
+		}
+		if available < goals {
+			if firstUnfunded == 0 {
+				firstUnfunded = m
+			}
+			if goals-available > peakGap {
+				peakGap, peakMonth = goals-available, m
+			}
+			// A fixed net adjustment must cover every prefix, not just the final balance.
+			monthlyAdjustment = max(monthlyAdjustment, math.Ceil((goals-available)/m))
 		}
 		if firstGap == 0 && income-expense-save < 0 {
 			firstGap = m
@@ -2681,7 +2691,10 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		c.Detail += fmt.Sprintf(" Từ tháng %.0f cần dùng phần dư trước đó. Đừng coi toàn bộ tiền dư từng tháng là tiền có thể tiêu.", firstGap)
 	}
 	if c.OpeningBuffer > 0 {
-		c.Detail += " Để góp đúng từng tháng, cần có sẵn " + vnd(c.OpeningBuffer) + " từ đầu kỳ nếu không điều chỉnh chi. Không cộng khoản này vào phần thiếu cuối kỳ."
+		c.Detail += fmt.Sprintf(" Nếu bắt đầu từ 0, đến tháng %.0f sẽ thiếu tiền. Cần có sẵn %s từ đầu kỳ. Không cộng khoản này vào phần thiếu cuối kỳ.", firstUnfunded, vnd(c.OpeningBuffer))
+		if peakMonth > 1 && monthlyAdjustment < c.OpeningBuffer {
+			c.Detail += fmt.Sprintf(" Hoặc tăng phần dư sau tiết kiệm ít nhất %s mỗi tháng từ tháng 1 đến hết tháng %.0f và giữ lại để bù thiếu.", vnd(monthlyAdjustment), peakMonth)
+		}
 	}
 	c.Detail += " Chỉ tính các khoản đã nêu, chưa thay đổi sổ."
 	reply := reportReply(c)

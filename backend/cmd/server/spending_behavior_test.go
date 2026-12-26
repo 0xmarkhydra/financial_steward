@@ -2211,3 +2211,12 @@ func TestHouseholdAddOneOffAndRevise(t *testing.T) {
 		}
 	}
 }
+
+func TestHouseholdMonthlyAdjustmentCoversEarlyShortfall(t *testing.T) {
+	// A surplus at the end cannot fund the second month retrospectively.
+	args := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 10e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 7e6}}, "incomeOverrides": []any{map[string]any{"month": 2.0, "amount": 999999.0}, map[string]any{"month": 3.0, "amount": 12e6}}}
+	result, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || *result.report.HouseholdNet != 1999999 || result.report.OpeningBuffer != 3000001 || !strings.Contains(result.report.Detail, "tháng 2") || !strings.Contains(result.report.Detail, vnd(1500001)) {
+		t.Fatal(result.Message)
+	}
+}

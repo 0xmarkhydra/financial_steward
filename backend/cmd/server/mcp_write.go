@@ -440,7 +440,12 @@ func fixedInterest(v *finance.Debt, amount, day float64) error {
 
 func debtReceiptTerms(v finance.Debt, quote string) string {
 	if len(v.Installments) > 0 {
-		return scheduleTerms(v)
+		terms := scheduleTerms(v)
+		if len(v.DueDayHistory) > 1 {
+			change := v.DueDayHistory[len(v.DueDayHistory)-1]
+			terms += fmt.Sprintf("\nNgày trả: %02d hằng tháng từ %s", change.Day, change.FromMonth)
+		}
+		return terms
 	}
 	text := ""
 	if v.RepaymentType == "interest_only" && v.Minimum > 0 {
@@ -797,7 +802,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				changed = true
 			}
 			rescheduled := false
-			if args["dueDay"] != nil && args["interestExpected"] == nil && !hasInstallmentQuote(args) && v.RepaymentType == "installment" {
+			if args["dueDay"] != nil && (args["interestExpected"] == nil || args["interestExpected"] == float64(0)) && !hasInstallmentQuote(args) && v.RepaymentType == "installment" {
 				day := n("dueDay")
 				now, err := time.Parse(time.DateOnly, today)
 				if err != nil || day != math.Trunc(day) || day < 1 || day > 31 || v.DueDay < 1 || len(v.CreatedAt) < 7 {

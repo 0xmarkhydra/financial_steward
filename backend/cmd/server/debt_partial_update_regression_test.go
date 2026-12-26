@@ -4,6 +4,7 @@ import (
 	"financialsteward/backend/internal/finance"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,5 +42,22 @@ func TestDueDayChangePreservesOverduePreviousCycle(t *testing.T) {
 	period, amount := priorShortfall(d.Debts[0], d.Payments, time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC))
 	if period != "21/11/2026" || amount != 1823731 {
 		t.Fatalf("previous overdue cycle changed: %q %.0f", period, amount)
+	}
+}
+
+func TestRescheduleInterestFreeInstallmentsTogether(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", Original: 2e6, Balance: 2e6, Minimum: 1e6, DueDay: 21, CreatedAt: "2026-11-01", RepaymentType: "installment",
+		Installments: []finance.Installment{{Date: "2027-01-21", Principal: 1e6}, {Date: "2027-02-21", Principal: 1e6}}}}
+	args := map[string]any{"debtId": "loan", "dueDay": 1.0, "interestExpected": 0.0, "repaymentType": "installment", "reason": "correct terms", "confirmed": true, "requestKey": "free-day"}
+	if _, err := applyMCPWrite(&d, "update_debt", args, "unused", "2026-12-23"); err != nil {
+		t.Fatal(err)
+	}
+	v := d.Debts[0]
+	if !v.InterestFree || v.DueDay != 1 || v.Installments[0].Date != "2027-01-01" || v.Installments[1].Date != "2027-02-01" || v.Balance != 2e6 || len(d.Payments) != 0 {
+		t.Fatal(v)
+	}
+	if receipt := debtReceiptTerms(v, ""); !strings.Contains(receipt, "01 hằng tháng từ 2027-01") {
+		t.Fatal(receipt)
 	}
 }

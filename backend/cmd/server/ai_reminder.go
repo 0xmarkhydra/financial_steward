@@ -1780,8 +1780,25 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				err = errors.New("invalid arguments")
 				break
 			}
-			if tool == "analyze_spending_behavior" && !(billAnswer != nil && step == 0) {
+			if (tool == "analyze_spending_behavior" || tool == "suggest_spending_budget") && !(billAnswer != nil && step == 0) {
+				reuse, requested := params["reuseCurrentBills"]
+				if requested && (reuse != true || params["unlistedBills"] != nil || params["replaceBill"] != nil || params["continueScenario"] != nil || params["continueTrial"] != nil) {
+					proposal = aiProposal{Message: "Bạn muốn giữ các hóa đơn cũ hay thay bằng danh sách mới? Cú chưa thay đổi sổ."}
+					break
+				}
+				_, supplied := params["unlistedBills"]
 				checkBillEvidence(params, last)
+				if tool == "suggest_spending_budget" && supplied && len(params) == 0 {
+					proposal = aiProposal{Message: planUnlisted}
+					break
+				}
+				if requested {
+					delete(params, "reuseCurrentBills")
+					if !carryCurrentBills(tool, params, previousScenario, priorBudget, priorBills) {
+						proposal = aiProposal{Message: unlistedGuardQuestion}
+						break
+					}
+				}
 				raw, _ := json.Marshal(params)
 				proposal.call.Arguments = string(raw)
 			}
@@ -2038,6 +2055,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			}
 			if latest.Trial != nil {
 				proposal.trial = monthAnswers
+				if latest.Snapshot != nil && monthAnswers[planUnlisted] == latest.Trial[planUnlisted] {
+					proposal.snapshot.Bills = latest.Snapshot.Bills
+				}
 			}
 		} else if direct && contribution.report != nil {
 			checkFundPlan(&contribution, d, sentAt, fundIncome, fundPlanMinimums(input.Messages))

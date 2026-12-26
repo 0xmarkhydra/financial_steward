@@ -546,6 +546,33 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 
 const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nhà, hóa đơn hoặc nợ nào chưa ghi và chưa tính trong sinh hoạt không? Nếu có, tổng bao nhiêu; nếu không có hoặc chưa rõ, bạn cứ nói Cú nhé."
 
+// Carry only the current month's bills between two revision-checked simulations.
+func carryCurrentBills(tool string, params, scenario map[string]any, trial map[string]float64, bills []float64) bool {
+	if tool == "suggest_spending_budget" {
+		rows, ok := scenario["unlistedBills"].([]any)
+		if !ok || rows == nil {
+			return false
+		}
+		params["unlistedBills"] = rows
+		return true
+	}
+	total, known := trial[planUnlisted]
+	if !known || total < 0 {
+		return false
+	}
+	rows := make([]any, 0, len(bills))
+	var sum float64
+	for _, bill := range bills {
+		rows = append(rows, bill)
+		sum += bill
+	}
+	if sum != total {
+		rows = []any{total}
+	}
+	params["unlistedBills"] = rows
+	return true
+}
+
 // A model-generated empty array is not evidence of zero obligations.
 // Only the current user turn can override an existing scenario.
 func checkBillEvidence(params map[string]any, last string) {

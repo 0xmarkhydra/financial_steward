@@ -134,6 +134,45 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 		if json.Unmarshal(raw, &scenario) != nil || scenario.PurchasePrice != 5000000 || len(scenario.UnlistedBills) != 1 || scenario.UnlistedBills[0] != 2000000 || rev != revision {
 			t.Fatal(string(raw), rev)
 		}
+		original := a.aiClient
+		defer func() { a.aiClient = original }()
+		for _, step := range []struct{ question, tool, args string }{
+			{"Lập ngân sách với hóa đơn trên", "suggest_spending_budget", `{"reuseCurrentBills":true,"trialIncome":15000000,"trialEssentials":4000000,"trialReserve":1000000,"trialCash":12000000}`},
+			{"Tính lại món 5 triệu với hóa đơn đó", "analyze_spending_behavior", `{"reuseCurrentBills":true,"purchasePrice":5000000}`},
+		} {
+			a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+				data, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(data), "Kết quả analyze_spending_behavior") || strings.Contains(string(data), "Kết quả tính thử MCP") {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Đã tính theo hóa đơn trước.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`))}, nil
+				}
+				if !strings.Contains(string(data), "reuseCurrentBills") {
+					t.Error("missing bill reuse schema")
+				}
+				args, _ := json.Marshal(step.args)
+				response := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"` + step.tool + `","arguments":` + string(args) + `}}]}}]}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+			})}
+			payload, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": id, "messages": []aiMessage{{"user", step.question}}})
+			res := httptest.NewRecorder()
+			a.aiReminderProposal(res, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(payload))), session{user: owner})
+			if res.Code != 200 {
+				t.Fatal(step.tool, res.Body)
+			}
+			if err := db.QueryRow("SELECT messages->-1->'budgetSnapshot', revision FROM ai_chats JOIN financial_states USING(user_id) WHERE ai_chats.id=$1", id).Scan(&raw, &rev); err != nil {
+				t.Fatal(err)
+			}
+			var snap budgetSnapshot
+			if json.Unmarshal(raw, &snap) != nil || rev != revision {
+				t.Fatal(string(raw), rev)
+			}
+			if step.tool == "suggest_spending_budget" {
+				if len(snap.Bills) != 1 || snap.Bills[0] != 2e6 {
+					t.Fatal(string(raw), res.Body)
+				}
+			} else if rows, ok := snap.Scenario["unlistedBills"].([]any); !ok || len(rows) != 1 || rows[0] != 2e6 {
+				t.Fatal(string(raw), res.Body)
+			}
+		}
 	})
 	for _, tc := range []struct {
 		name     string

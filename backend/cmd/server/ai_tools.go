@@ -91,8 +91,15 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			props["cardMinimums"].(map[string]any)["items"].(map[string]any)["required"] = []string{"card", "month"}
 			tool["description"] = "Use continueSavings=true only to revise previousSavingsTrial. Send only changed assumptions. Match cards by card and month; omit amount only when correcting the due date of a previously supplied minimum. For a new plan omit continueSavings. " + tool["description"].(string)
 		}
-		if extended && name == "analyze_spending_behavior" {
+		if extended && (name == "analyze_spending_behavior" || name == "suggest_spending_budget") {
+			props := schema["properties"].(map[string]any)
+			if name == "analyze_spending_behavior" && slices.Contains(lookedUp, "budgetTrial") || name == "suggest_spending_budget" && slices.Contains(lookedUp, "scenario") {
+				props["reuseCurrentBills"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "When switching between monthly budget and spending analysis for the same situation, carry forward only the previous current-month unrecorded bills. Never combine with unlistedBills or a correction. Do not copy bills into other fields."}
+			}
 			for _, key := range []string{"unlistedBills", "futureUnlistedBills"} {
+				if props[key] == nil {
+					continue
+				}
 				schema["properties"].(map[string]any)[key+"Evidence"] = map[string]any{"type": "string", "description": "For an empty " + key + " only, quote the complete exact clause from the latest user message explicitly confirming no other obligations for this time window, including duration for future bills. Never quote a question or infer from silence. Omit if continuing unchanged."}
 			}
 		}

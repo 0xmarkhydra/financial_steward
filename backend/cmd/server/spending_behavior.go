@@ -2473,17 +2473,19 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 		return nil, false
 	}
 	next := maps.Clone(prior)
-	goals := []string{"trialSaving", "savingPercent", "savingTarget"}
-	changedGoal := false
-	for _, key := range goals {
-		if _, set := changes[key]; set {
-			if changedGoal {
+	for _, group := range [][]string{{"trialSaving", "savingPercent", "savingTarget"}, {"noIncomeMonths", "incomeOverrides"}} {
+		changed := false
+		for _, key := range group {
+			if _, set := changes[key]; !set {
+				continue
+			}
+			if changed {
 				return nil, false
 			}
-			changedGoal = true
-			delete(next, "trialSaving")
-			delete(next, "savingPercent")
-			delete(next, "savingTarget")
+			changed = true
+			for _, old := range group {
+				delete(next, old)
+			}
 		}
 	}
 	for k, v := range changes {
@@ -2493,7 +2495,7 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 			if v != "household" {
 				return nil, false
 			}
-		case "trialIncome", "trialSaving", "savingPercent", "savingTarget", "planMonths", "noIncomeMonths":
+		case "noIncomeMonths", "incomeOverrides", "trialIncome", "trialSaving", "savingPercent", "savingTarget", "planMonths":
 			next[k] = v
 		case "monthlyCosts":
 			rows, _ := prior[k].([]any)
@@ -2535,14 +2537,14 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		return aiProposal{}, false
 	}
 	base := maps.Clone(args)
-	for _, k := range []string{"planMonths", "noIncomeMonths", "savingTarget"} {
+	for _, k := range []string{"planMonths", "noIncomeMonths", "incomeOverrides", "savingTarget"} {
 		delete(base, k)
 	}
 	costs, _ := args["monthlyCosts"].([]any)
 	if len(costs) > 15 {
 		return aiProposal{}, false
 	}
-	expires := make([]float64, len(costs))
+	starts, expires := make([]float64, len(costs)), make([]float64, len(costs))
 	flat := make([]any, len(costs))
 	for i, item := range costs {
 		row, _ := item.(map[string]any)
@@ -2556,6 +2558,14 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 			expires[i] = end
 			delete(copyRow, "throughMonth")
 		}
+		if raw, exists := row["fromMonth"]; exists {
+			start, _ := raw.(float64)
+			if start < 1 || start > expires[i] || math.Trunc(start) != start {
+				return aiProposal{}, false
+			}
+			starts[i] = start
+			delete(copyRow, "fromMonth")
+		}
 		flat[i] = copyRow
 	}
 	base["monthlyCosts"] = flat
@@ -2563,18 +2573,36 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 	if !ok {
 		return aiProposal{}, false
 	}
-	skipped := map[float64]bool{}
-	if raw, exists := args["noIncomeMonths"]; exists {
+	if _, zero := args["noIncomeMonths"]; zero {
+		if _, other := args["incomeOverrides"]; other {
+			return aiProposal{}, false
+		}
+	}
+	overrides := map[float64]float64{}
+	for _, field := range []string{"noIncomeMonths", "incomeOverrides"} {
+		raw, exists := args[field]
+		if !exists {
+			continue
+		}
 		list, ok := raw.([]any)
 		if !ok || len(list) > int(months) {
 			return aiProposal{}, false
 		}
 		for _, v := range list {
+			amount := 0.0
+			if field == "incomeOverrides" {
+				row, _ := v.(map[string]any)
+				amount, ok = row["amount"].(float64)
+				if !ok || len(row) != 2 || amount < 0 || amount > 9e15 || math.Trunc(amount) != amount {
+					return aiProposal{}, false
+				}
+				v = row["month"]
+			}
 			m, _ := v.(float64)
-			if m < 1 || m > months || math.Trunc(m) != m || skipped[m] {
+			if _, duplicate := overrides[m]; duplicate || m < 1 || m > months || math.Trunc(m) != m {
 				return aiProposal{}, false
 			}
-			skipped[m] = true
+			overrides[m] = amount
 		}
 	}
 	target, hasTarget := args["savingTarget"].(float64)
@@ -2582,15 +2610,15 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		return aiProposal{}, false
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
-	var available, goals, buffer float64
+	var available, goals, buffer, firstGap float64
 	for m := 1.0; m <= months; m++ {
 		income := checked.report.Rows[0].Amount
-		if skipped[m] {
-			income = 0
+		if replacement, exists := overrides[m]; exists {
+			income = replacement
 		}
 		expense := 0.0
 		for i, end := range expires {
-			if m <= end {
+			if m >= starts[i] && m <= end {
 				expense += checked.report.Rows[i+1].Amount
 			}
 		}
@@ -2612,6 +2640,9 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		if available-goals < -9e15 {
 			return aiProposal{}, false
 		}
+		if firstGap == 0 && income-expense-save < 0 {
+			firstGap = m
+		}
 		buffer = max(buffer, goals-available)
 		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Tháng %.0f", m), income - expense - save, fmt.Sprintf("Thu %s · Chi %s · Để dành %s", vnd(income), vnd(expense), vnd(save))})
 	}
@@ -2624,6 +2655,9 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		c.Title = "Thiếu cuối kỳ"
 	}
 	c.Detail = fmt.Sprintf("Nếu giữ lại toàn bộ phần dư, thu trừ chi cả kỳ là %s. Mục tiêu để dành: %s.", vnd(available), vnd(goals))
+	if firstGap > 0 && buffer == 0 {
+		c.Detail += fmt.Sprintf(" Từ tháng %.0f cần dùng phần dư trước đó. Đừng coi toàn bộ tiền dư từng tháng là tiền có thể tiêu.", firstGap)
+	}
 	if buffer > 0 {
 		c.Detail += " Để góp đúng từng tháng, cần có sẵn " + vnd(buffer) + " từ đầu kỳ nếu không điều chỉnh chi. Không cộng khoản này vào phần thiếu cuối kỳ."
 	}

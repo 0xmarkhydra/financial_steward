@@ -2143,3 +2143,36 @@ func TestHouseholdProjection(t *testing.T) {
 	args["savingTarget"] = 36000001.0
 	check(11999999, "36.000.001", -1, 0, 3e6, 3e6, 3e6, 3e6)
 }
+
+func TestHouseholdIncomeOverrideAndTuition(t *testing.T) {
+	prior := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 25e6, "savingPercent": 20.0, "noIncomeMonths": []any{2.0}, "monthlyCosts": []any{
+		map[string]any{"label": "Sinh hoạt", "amount": 12e6}, map[string]any{"label": "Học phí", "amount": 4e6, "fromMonth": 2.0, "throughMonth": 2.0}}}
+	reduced := map[string]any{"month": 2.0, "amount": 10e6}
+	args, ok := reviseHousehold(prior, map[string]any{"continueHousehold": true, "incomeOverrides": []any{reduced}})
+	if !ok || args["noIncomeMonths"] != nil || prior["noIncomeMonths"] == nil {
+		t.Fatal(args)
+	}
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || *reply.report.HouseholdNet != 8e6 || reply.report.Rows[0].Amount != 8e6 || reply.report.Rows[1].Amount != -8e6 || reply.report.Rows[2].Amount != 8e6 || !strings.Contains(reply.report.Rows[1].Detail, "2.000.000 ₫") {
+		t.Fatal(reply.Message)
+	}
+	if !strings.Contains(reply.report.Detail, "tháng 2 cần dùng phần dư") {
+		t.Fatal(reply.report.Detail)
+	}
+	for _, bad := range []any{[]any{reduced, reduced}, []any{map[string]any{"month": 1.0}}, []any{map[string]any{"month": 4.0, "amount": 2e6}}, nil} {
+		args["incomeOverrides"] = bad
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+			t.Fatal(bad)
+		}
+	}
+	args["incomeOverrides"] = []any{reduced}
+	args["noIncomeMonths"] = []any{1.0}
+	if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+		t.Fatal("conflicting income lists")
+	}
+	delete(args, "noIncomeMonths")
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Học phí", "fromMonth": 3.0}}})
+	if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+		t.Fatal("invalid tuition period")
+	}
+}

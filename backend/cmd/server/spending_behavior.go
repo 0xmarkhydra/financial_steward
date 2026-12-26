@@ -587,6 +587,24 @@ func carryCurrentBills(tool string, params, scenario map[string]any, trial map[s
 	return true
 }
 
+// Verify the whole sentence, including exceptions and question punctuation.
+var uncertainBills = regexp.MustCompile(`(?i)(chưa (rõ|biết|chắc|nhớ)|không (rõ|biết|chắc|nhớ)|ngoại trừ|trừ (tiền|khoản|hóa đơn))`)
+
+var billSentences = regexp.MustCompile(`[^.!?。！？\n]+[.!?。！？]*`)
+
+func billStatement(last, quote string) bool {
+	quote = strings.TrimRight(strings.TrimSpace(quote), ".!。！")
+	if quote == "" || strings.ContainsAny(quote, "?？") || uncertainBills.MatchString(quote) {
+		return false
+	}
+	for _, sentence := range billSentences.FindAllString(last, -1) {
+		if strings.TrimSpace(strings.TrimRight(sentence, ".!。！")) == quote {
+			return true
+		}
+	}
+	return false
+}
+
 // A model-generated empty array is not evidence of zero obligations.
 // Only the current user turn can override an existing scenario.
 func checkBillEvidence(params map[string]any, last string) {
@@ -597,9 +615,13 @@ func checkBillEvidence(params map[string]any, last string) {
 		if !ok || slices.ContainsFunc(rows, func(v any) bool { return v != float64(0) }) {
 			continue
 		}
-		quote = strings.TrimSpace(quote)
-		if quote == "" || strings.ContainsAny(quote, "?？") || !strings.Contains(last, quote) {
-			delete(params, key)
+		if !billStatement(last, quote) {
+			// Clear stale assumptions when merging a correction into an earlier trial.
+			if params["continueScenario"] == true || params["continueTrial"] == true {
+				params[key] = nil
+			} else {
+				delete(params, key)
+			}
 		}
 	}
 }
@@ -2412,8 +2434,12 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 		}
 		values := []any{raw}
 		if key == "unlistedBills" {
-			values, ok = raw.([]any)
 			bills = nil
+			if raw == nil && args["continueTrial"] == true {
+				answers[planUnlisted] = -1
+				continue
+			}
+			values, ok = raw.([]any)
 			if !ok || len(values) > 50 {
 				return aiProposal{}, false
 			}

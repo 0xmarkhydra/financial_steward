@@ -100,7 +100,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				if props[key] == nil {
 					continue
 				}
-				schema["properties"].(map[string]any)[key+"Evidence"] = map[string]any{"type": "string", "description": "For an empty " + key + " only, quote the complete exact clause from the latest user message explicitly confirming no other obligations for this time window, including duration for future bills. Never quote a question or infer from silence. Omit if continuing unchanged."}
+				schema["properties"].(map[string]any)[key+"Evidence"] = map[string]any{"type": "string", "description": "For an empty " + key + " only, quote the complete exact sentence from the latest user message explicitly confirming no other obligations for this time window, including duration for future bills. Never quote a question or infer from silence. Omit if continuing unchanged."}
 			}
 		}
 		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {

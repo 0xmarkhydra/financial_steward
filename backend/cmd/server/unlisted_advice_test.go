@@ -24,6 +24,22 @@ func TestEmptyBillsNeedCurrentUserEvidence(t *testing.T) {
 	}
 }
 
+func TestBillEvidenceCannotCherryPick(t *testing.T) {
+	for _, tc := range []struct{ text, quote string }{
+		{"Chưa rõ", "Chưa rõ"},
+		{"Không chắc là không còn khoản nào ngoài sổ.", "không còn khoản nào ngoài sổ."},
+		{"Không còn hóa đơn nào?", "Không còn hóa đơn nào"},
+		{"Không còn hóa đơn nào, trừ tiền nhà.", "Không còn hóa đơn nào"},
+		{"Chưa biết còn hóa đơn nào không.", "Chưa biết còn hóa đơn nào không."},
+	} {
+		args := map[string]any{"unlistedBills": []any{}, "unlistedBillsEvidence": tc.quote}
+		checkBillEvidence(args, tc.text)
+		if args["unlistedBills"] != nil {
+			t.Errorf("accepted %q from %q", tc.quote, tc.text)
+		}
+	}
+}
+
 func TestSpendingAssumptionsAreExplicitAndReadOnly(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
@@ -291,5 +307,15 @@ func TestExtraDebtBudgetBills(t *testing.T) {
 	rows := args["unlistedBills"].([]any)
 	if len(rows) != 2 || rows[0] != 5e5 || rows[1] != 2.5e5 {
 		t.Fatal(rows)
+	}
+}
+
+func TestUncertainCorrectionClearsZeroBills(t *testing.T) {
+	args := map[string]any{"continueTrial": true, "unlistedBills": []any{}, "unlistedBillsEvidence": "Chưa rõ"}
+	checkBillEvidence(args, "Chưa rõ")
+	prior := map[string]float64{planIncome: 10e6, planLiving: 4e6, planReserve: 1e6, planCash: 9e6, planUnlisted: 0}
+	reply, ok := budgetTrialWithPrior(finance.Empty(), time.Now(), args, prior, nil)
+	if !ok || reply.trial[planUnlisted] != -1 || prior[planUnlisted] != 0 || reply.trial[planCash] != 9e6 {
+		t.Fatal(reply.trial, prior)
 	}
 }

@@ -337,6 +337,10 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if err != nil || withReserve["card"].(map[string]any)["amount"] != float64(4e6) {
 			t.Fatal(withReserve, err)
 		}
+		history, err := call(token, "analyze_spending_behavior", map[string]any{"view": "recorded"})
+		if err != nil || history["card"].(map[string]any)["type"] != "spending" || history["purchaseAdvice"] != nil {
+			t.Fatal(history, err)
+		}
 		unknown, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6})
 		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {
 			t.Fatal(unknown, err)

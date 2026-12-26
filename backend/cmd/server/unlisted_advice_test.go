@@ -352,3 +352,20 @@ func TestRecordedBudgetKeepsHistoryWithoutGivingPermissionToSpend(t *testing.T) 
 		}
 	}
 }
+
+func TestAgentRecordedViewsWithoutBillAssumptions(t *testing.T) {
+	d := finance.Empty()
+	for _, id := range []string{"a", "b"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{ID: id, Type: "expense", Category: "Cafe", Amount: 50000, Need: "flexible", Date: time.Now().In(spendZone).Format(time.DateOnly)})
+	}
+	for _, args := range []string{`{"view":"recorded"}`, `{"view":"repeated"}`, `{"view":"recorded","purchasePrice":500000}`} {
+		reply, err := (&server{}).runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, nil, []string{"", "agent"}, aiCall{Name: "analyze_spending_behavior", Arguments: args}, nil, "")
+		if strings.Contains(args, "purchasePrice") {
+			if err == nil {
+				t.Fatal("mixed purchase accepted")
+			}
+		} else if err != nil || !reply.historyOnly || reply.report == nil || len(reply.report.Rows) != 1 || reply.report.Rows[0].Amount != 100000 || reply.snapshot.Scenario != nil {
+			t.Fatal(args, reply, err)
+		}
+	}
+}

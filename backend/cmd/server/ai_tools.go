@@ -1446,6 +1446,14 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 	}
 	var spendingScenario map[string]any
 	if call.Name == "analyze_spending_behavior" {
+		if _, present := args["view"]; present {
+			reply, ok := spendingHistoryView(d, now, args)
+			if !ok {
+				return aiProposal{}, invalid
+			}
+			reply.historyOnly = true
+			return reply, nil
+		}
 		spendingScenario = maps.Clone(args)
 		trial, clean, known, valid := spendingAssumptions(d, now, args)
 		if !valid {

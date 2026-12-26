@@ -38,6 +38,18 @@ type flexibleRepeat struct {
 	Total    float64 `json:"net30d"`
 }
 
+func spendingHistoryView(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	if len(args) == 1 {
+		switch args["view"] {
+		case "recorded":
+			return reportReply(reportCard("analyze_spending_behavior", map[string]any{"asOf": now.In(spendZone).Format(time.DateOnly)}, d)), true
+		case "repeated":
+			return cutReply(d, now), true
+		}
+	}
+	return aiProposal{}, false
+}
+
 func cutReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	rows := r["repeatedFlexible30d"].([]flexibleRepeat)

@@ -55,7 +55,8 @@ func mcpReadTools() []any {
 		if t["name"] == "analyze_spending_behavior" {
 			t["description"] = t["description"].(string) + " For affordability or purchase advice, unlistedBills is the explicit list of unpaid obligations through this month outside the ledger and living costs. Use [] only if the user explicitly confirms none; omit when unknown. Never count a paid, already recorded or subtotal amount. This is a read-only assumption, not a ledger change."
 			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["unlistedBills"] = trialFields["unlistedBills"]
-			t["description"] = t["description"].(string) + " For a request limited to recorded spending history, use query_spending instead."
+			t["description"] = t["description"].(string) + " For filtered spending history use query_spending. For a current month category breakdown use view=recorded. For repeated discretionary costs to cut over the last 30 days use view=repeated. Pass view alone, never for affordability."
+			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["view"] = map[string]any{"type": "string", "enum": []string{"recorded", "repeated"}}
 			t["description"] = t["description"].(string) + " For multi-month or salary-delay scenarios crossing a month, futureUnlistedBills is the complete explicitly confirmed list of unrecorded obligations after this month within the scenario's forecast window, each with amount and dueDate YYYY-MM-DD within the next 12 months. Salary-delay forecasts cover only the next seven days. Use [] only if the user confirms none within that window. Repeat recurring obligations as dated items only when the user provides their dates; never infer or save them."
 			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["futureUnlistedBills"] = map[string]any{"type": "array", "maxItems": 50, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"amount", "dueDate"}, "properties": map[string]any{"amount": vndAmount, "dueDate": map[string]any{"type": "string", "format": "date"}}}}
 			t["description"] = t["description"].(string) + " For salary delay when unlistedBills has a positive total, currentUnlistedBills must list each amount and its user-provided dueDate in the current month. Their sum must equal unlistedBills. Do not invent dates."
@@ -321,6 +322,19 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 			break
 		}
 		if p.Name == "analyze_spending_behavior" {
+			if _, present := p.Arguments["view"]; present {
+				reply, ok := spendingHistoryView(data, time.Now(), p.Arguments)
+				if !ok {
+					result = mcpToolResult(map[string]any{"error": "invalid spending view"}, true)
+				} else {
+					out := map[string]any{"message": reply.Message}
+					if reply.report != nil {
+						out["card"] = reply.report
+					}
+					result = cardResult(p.Name, out, nil)
+				}
+				break
+			}
 			before := data
 			trial, args, known, valid := spendingAssumptions(data, time.Now(), p.Arguments)
 			if !valid {

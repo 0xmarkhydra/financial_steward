@@ -34,6 +34,7 @@ type aiProposal struct {
 	Monthly         bool              `json:"monthly,omitempty"`
 	call            *aiCall
 	report          *financeCard
+	historyOnly     bool
 	Action          *aiAction `json:"action,omitempty"`
 	Message         string    `json:"message"`
 	Title           string    `json:"title"`
@@ -2362,7 +2363,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.Message = reportReply(*report).Message
 	}
 	// The agent explains the calculated plan without access to any further tools.
-	if err == nil && modelUsed && report != nil && !report.ShowAdvice && (proposal.trial != nil || slices.Contains(financeContext, "analyze_spending_behavior") && report.Type != "purchase") {
+	if err == nil && modelUsed && report != nil && !proposal.historyOnly && !report.ShowAdvice && (proposal.trial != nil || slices.Contains(financeContext, "analyze_spending_behavior") && report.Type != "purchase") {
 		raw, _ := json.Marshal(report)
 		advice, adviceErr := a.converse(r.Context(), input.Messages, emit, "", nil, string(raw), "budgetAdvice")
 		if adviceErr == nil && advice.Title == "" && advice.call == nil && strings.TrimSpace(advice.Message) != "" {

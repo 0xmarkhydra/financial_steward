@@ -2610,7 +2610,7 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		return aiProposal{}, false
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
-	var available, goals, buffer, firstGap float64
+	var available, goals, firstGap float64
 	for m := 1.0; m <= months; m++ {
 		income := checked.report.Rows[0].Amount
 		if replacement, exists := overrides[m]; exists {
@@ -2643,8 +2643,21 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		if firstGap == 0 && income-expense-save < 0 {
 			firstGap = m
 		}
-		buffer = max(buffer, goals-available)
 		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Tháng %.0f", m), income - expense - save, fmt.Sprintf("Thu %s · Chi %s · Để dành %s", vnd(income), vnd(expense), vnd(save))})
+	}
+	// Work backwards so each deficit uses the nearest prior surplus only once.
+	c.HouseholdHold = make([]float64, len(c.Rows))
+	for i := len(c.Rows) - 1; i >= 0; i-- {
+		row := &c.Rows[i]
+		hold := min(max(0, row.Amount), c.OpeningBuffer)
+		if hold > 0 {
+			c.HouseholdHold[i] = hold
+			row.Detail += " · Giữ lại " + vnd(hold) + " từ phần dư để bù kỳ sau"
+		}
+		c.OpeningBuffer = max(0, c.OpeningBuffer-row.Amount)
+		if c.OpeningBuffer > 9e15 {
+			return aiProposal{}, false
+		}
 	}
 	net := available - goals
 	c.HouseholdNet = &net
@@ -2655,11 +2668,11 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		c.Title = "Thiếu cuối kỳ"
 	}
 	c.Detail = fmt.Sprintf("Nếu giữ lại toàn bộ phần dư, thu trừ chi cả kỳ là %s. Mục tiêu để dành: %s.", vnd(available), vnd(goals))
-	if firstGap > 0 && buffer == 0 {
+	if firstGap > 0 && c.OpeningBuffer == 0 {
 		c.Detail += fmt.Sprintf(" Từ tháng %.0f cần dùng phần dư trước đó. Đừng coi toàn bộ tiền dư từng tháng là tiền có thể tiêu.", firstGap)
 	}
-	if buffer > 0 {
-		c.Detail += " Để góp đúng từng tháng, cần có sẵn " + vnd(buffer) + " từ đầu kỳ nếu không điều chỉnh chi. Không cộng khoản này vào phần thiếu cuối kỳ."
+	if c.OpeningBuffer > 0 {
+		c.Detail += " Để góp đúng từng tháng, cần có sẵn " + vnd(c.OpeningBuffer) + " từ đầu kỳ nếu không điều chỉnh chi. Không cộng khoản này vào phần thiếu cuối kỳ."
 	}
 	c.Detail += " Chỉ tính các khoản đã nêu, chưa thay đổi sổ."
 	reply := reportReply(c)

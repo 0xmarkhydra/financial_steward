@@ -20,25 +20,27 @@ type financeCard struct {
 	ShowAdvice     bool `json:"showAdvice,omitempty"`
 	ReservePercent int  `json:"reservePercent,omitempty"`
 
-	From         string    `json:"from,omitempty"`
-	Category     string    `json:"category,omitempty"`
-	Detail       string    `json:"detail,omitempty"`
-	Version      int       `json:"version"`
-	Type         string    `json:"type"`
-	Currency     string    `json:"currency"`
-	Title        string    `json:"title"`
-	Status       string    `json:"status"`
-	Date         string    `json:"date"`
-	Amount       *float64  `json:"amount,omitempty"`
-	HouseholdNet *float64  `json:"householdNet,omitempty"`
-	ID           string    `json:"id,omitempty"`
-	Revision     int64     `json:"revision,omitempty"`
-	SpendNext    int       `json:"spendNext,omitempty"`
-	SpendPeriod  string    `json:"spendPeriod,omitempty"`
-	DueNext      int       `json:"dueNext,omitempty"`
-	DueToday     []cardRow `json:"dueToday,omitempty"`
-	Rows         []cardRow `json:"rows,omitempty"`
-	More         int       `json:"more,omitempty"`
+	From          string    `json:"from,omitempty"`
+	Category      string    `json:"category,omitempty"`
+	Detail        string    `json:"detail,omitempty"`
+	Version       int       `json:"version"`
+	Type          string    `json:"type"`
+	Currency      string    `json:"currency"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	Date          string    `json:"date"`
+	Amount        *float64  `json:"amount,omitempty"`
+	HouseholdNet  *float64  `json:"householdNet,omitempty"`
+	HouseholdHold []float64 `json:"householdHold,omitempty"`
+	OpeningBuffer float64   `json:"openingBuffer,omitempty"`
+	ID            string    `json:"id,omitempty"`
+	Revision      int64     `json:"revision,omitempty"`
+	SpendNext     int       `json:"spendNext,omitempty"`
+	SpendPeriod   string    `json:"spendPeriod,omitempty"`
+	DueNext       int       `json:"dueNext,omitempty"`
+	DueToday      []cardRow `json:"dueToday,omitempty"`
+	Rows          []cardRow `json:"rows,omitempty"`
+	More          int       `json:"more,omitempty"`
 }
 type cardRow struct {
 	Label  string  `json:"label"`

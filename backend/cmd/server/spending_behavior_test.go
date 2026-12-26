@@ -2176,3 +2176,16 @@ func TestHouseholdIncomeOverrideAndTuition(t *testing.T) {
 		t.Fatal("invalid tuition period")
 	}
 }
+
+func TestHouseholdCarryDoesNotSpendTheSameSurplusTwice(t *testing.T) {
+	// Monthly net after savings: -2, +5, +3, -6, +2, -1 million.
+	var overrides []any
+	for i, income := range []float64{8e6, 15e6, 13e6, 4e6, 12e6, 9e6} {
+		overrides = append(overrides, map[string]any{"month": float64(i + 1), "amount": income})
+	}
+	args := map[string]any{"view": "household", "planMonths": 6.0, "trialIncome": 10e6, "trialSaving": 1e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 9e6}}, "incomeOverrides": overrides}
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || reply.report.OpeningBuffer != 2e6 || *reply.report.HouseholdNet != 1e6 || !slices.Equal(reply.report.HouseholdHold, []float64{0, 3e6, 3e6, 0, 1e6, 0}) {
+		t.Fatal(reply.Message)
+	}
+}

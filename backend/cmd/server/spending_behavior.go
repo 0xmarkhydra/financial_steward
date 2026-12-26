@@ -2468,7 +2468,55 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 	return budgetTrialWithPrior(d, now, args, nil, nil)
 }
 
+// Deliberately has no ledger input: the quoted costs may already exist in the book.
+func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
+	income, ok := args["trialIncome"].(float64)
+	costs, _ := args["monthlyCosts"].([]any)
+	_, saving := args["trialSaving"]
+	if !ok || income < 0 || income > 9e15 || math.Trunc(income) != income || len(costs) == 0 || len(costs) > 15 || len(args) != 3 && !(saving && len(args) == 4) {
+		return aiProposal{}, false
+	}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: now.In(spendZone).Format(time.DateOnly), Status: "Tính thử mỗi tháng", Detail: "Chỉ tính các khoản bạn nêu, chưa đối chiếu số dư hay thay đổi sổ."}
+	c.Rows = []cardRow{{"Thu nhập", income, ""}}
+	seen := map[string]bool{}
+	total := 0.0
+	if saving {
+		costs = append(slices.Clip(costs), map[string]any{"label": "Tiết kiệm", "amount": args["trialSaving"]})
+	}
+	for _, item := range costs {
+		row, _ := item.(map[string]any)
+		if len(row) != 2 {
+			return aiProposal{}, false
+		}
+		label, _ := row["label"].(string)
+		label = strings.Join(strings.Fields(label), " ")
+		key := strings.ToLower(label)
+		n, ok := row["amount"].(float64)
+		if !ok || n < 0 || n > 9e15-total || math.Trunc(n) != n || label == "" || len([]rune(label)) > 60 || secretChat.MatchString(label) || seen[key] {
+			return aiProposal{}, false
+		}
+		seen[key] = true
+		total += n
+		c.Rows = append(c.Rows, cardRow{label, n, ""})
+	}
+	left := income - total
+	c.Title = "Còn lại mỗi tháng"
+	if left < 0 {
+		c.Title = "Thiếu mỗi tháng"
+		left = -left
+		c.Detail = "Cần giảm chi hoặc tăng thu ít nhất " + vnd(left) + " mỗi tháng để cân đối. " + c.Detail
+		if goal, ok := args["trialSaving"].(float64); ok && goal > 0 {
+			c.Detail = "Nếu giữ nguyên các khoản chi đã nêu, mức có thể dành ra là " + vnd(max(0, goal-left)) + "/tháng. " + c.Detail
+		}
+	}
+	c.Amount = &left
+	return reportReply(c), true
+}
+
 func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64, bills []float64) (aiProposal, bool) {
+	if args["view"] == "household" {
+		return householdTrial(now, args)
+	}
 	if args["view"] == "extraDebt" {
 		return extraDebtTrial(d, now, args)
 	}

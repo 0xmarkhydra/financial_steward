@@ -345,6 +345,28 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {
 			t.Fatal(unknown, err)
 		}
+		living := map[string]any{"label": "Sinh hoạt", "amount": 9e6}
+		family := map[string]any{"view": "household", "trialIncome": 24e6, "trialSaving": 5e6, "monthlyCosts": []any{
+			map[string]any{"label": "Thuê nhà", "amount": 7e6}, living, map[string]any{"label": "Trả nợ", "amount": 4e6},
+		}}
+		for _, title := range []string{"Thiếu mỗi tháng", "Còn lại mỗi tháng"} {
+			out, err := call(token, "suggest_spending_budget", family)
+			if err != nil {
+				t.Fatal(err)
+			}
+			card := out["card"].(map[string]any)
+			if card["title"] != title || card["amount"] != 1e6 {
+				t.Fatal(card)
+			}
+			if title == "Thiếu mỗi tháng" && !strings.Contains(card["detail"].(string), "4.000.000") {
+				t.Fatal(card)
+			}
+			living["amount"] = 7e6
+		}
+		family["trialCash"] = 50e6
+		if _, err := call(token, "suggest_spending_budget", family); err == nil {
+			t.Fatal("mixed household and ledger inputs")
+		}
 		known, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6, "unlistedBills": []float64{2e6}})
 		if err != nil {
 			t.Fatal(err)

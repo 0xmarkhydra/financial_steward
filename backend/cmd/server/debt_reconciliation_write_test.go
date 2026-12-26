@@ -223,3 +223,34 @@ func TestStatementOnContractSchedule(t *testing.T) {
 
 	}
 }
+
+func TestSettledPeriodCannotBeChargedAgain(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", Original: 3e6, Balance: 2e6, Minimum: 1e6, DueDay: 1, CreatedAt: "2026-11-01", RepaymentType: "installment"}}
+	d.DebtReconciliations = []finance.DebtReconciliation{{ID: "first", DebtID: "loan", Source: "statement", AsOf: "2026-12-23", Before: 3e6, After: 2e6, PaidPeriods: 1, TotalPeriods: 3, NextDueDate: "2027-01-01", NextAmount: 1e6}}
+	args := map[string]any{"debtId": "loan", "confirmed": true, "source": "statement", "requestKey": "regression", "asOf": "2026-12-24", "balance": 2e6, "paidPeriods": 0.0, "totalPeriods": 3.0, "nextDueDate": "2027-01-01", "nextAmount": 1e6}
+	if _, err := applyMCPWrite(&d, "reconcile_debt_balance", args, "second", "2026-12-24"); err == nil || len(d.DebtReconciliations) != 1 {
+		t.Fatal("lost progress", d)
+	}
+	payment := map[string]any{"debtId": "loan", "requestKey": "early-pay", "principal": 500000.0, "interest": 0.0, "fee": 0.0, "date": "2026-12-25"}
+	if _, err := applyMCPWrite(&d, "record_debt_payment", payment, "p", "2026-12-25"); err == nil || d.Debts[0].Balance != 2e6 || len(d.Payments) != 0 {
+		t.Fatal("accepted old period", d)
+	}
+	previous := d
+	payment["period"] = "2027-01"
+	if _, err := applyMCPWrite(&d, "record_debt_payment", payment, "p", "2026-12-25"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CheckPaymentChanges(previous, "2026-12-25"); err != nil {
+		t.Fatal(err)
+	}
+	changed := d
+	changed.Payments = []finance.Payment{d.Payments[0]}
+	changed.Payments[0].Period = "2026-12"
+	if changed.CheckPaymentChanges(d, "2026-12-25") == nil {
+		t.Fatal("sync changed period to settled month")
+	}
+	if err := changed.CheckPaymentChanges(changed, "2026-12-25"); err != nil {
+		t.Fatal("unrelated sync blocked", err)
+	}
+}

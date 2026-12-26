@@ -803,6 +803,18 @@ func (d Data) validateDebtReconciliations(totals map[string]float64) error {
 	return nil
 }
 
+// InstallmentStatements returns the latest confirmed progress per loan.
+// Balance-only adjustments do not replace the last known schedule.
+func (d Data) InstallmentStatements(cutoff string) map[string]*DebtReconciliation {
+	latest := make(map[string]*DebtReconciliation)
+	for i, row := range d.DebtReconciliations {
+		if row.AsOf <= cutoff && row.NextDueDate != "" {
+			latest[row.DebtID] = &d.DebtReconciliations[i]
+		}
+	}
+	return latest
+}
+
 // Check new payments without invalidating old statements when terms change.
 func (d Data) CheckPaymentChanges(previous Data, today string) error {
 	// Preserve old receipts on unrelated syncs, but do not create future income or charge interest on a split bill.
@@ -842,13 +854,16 @@ func (d Data) CheckPaymentChanges(previous Data, today string) error {
 	}
 	var old map[string]*Payment
 	var starts map[string]string
+	statements := previous.InstallmentStatements(today)
 	for _, p := range d.Payments {
 		debt := debts[p.DebtID]
 		if debt == nil {
 			return errors.New("Không tìm thấy khoản nợ.")
 		}
 		badDate := p.Date < debt.CreatedAt || p.Date > today
-		if !badDate && !(debt.InterestFree && p.Interest > 0) {
+		statement := statements[p.DebtID]
+		settled := statement != nil && p.BeforePeriod(statement.NextDueDate)
+		if !settled && !badDate && !(debt.InterestFree && p.Interest > 0) {
 			continue
 		}
 		if old == nil {
@@ -862,10 +877,13 @@ func (d Data) CheckPaymentChanges(previous Data, today string) error {
 			}
 		}
 		prior := old[p.ID]
-		if prior != nil && prior.DebtID == p.DebtID && prior.Date == p.Date && prior.Interest == p.Interest && prior.Principal == p.Principal && prior.Fee == p.Fee {
+		if prior != nil && (!settled || prior.Period == p.Period) && prior.DebtID == p.DebtID && prior.Date == p.Date && prior.Interest == p.Interest && prior.Principal == p.Principal && prior.Fee == p.Fee {
 			if !badDate || starts[p.DebtID] == debt.CreatedAt {
 				continue
 			}
+		}
+		if settled {
+			return errors.New("Kỳ này đã được đối soát. Nếu trả trước, hãy chọn kỳ chưa trả.")
 		}
 		if badDate {
 			return errors.New("Ngày trả phải từ ngày bắt đầu khoản nợ đến hôm nay. Nếu chưa trả, hãy lập kế hoạch.")

@@ -723,6 +723,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				}
 				row.PaidPeriods, row.TotalPeriods = int(n("paidPeriods")), int(n("totalPeriods"))
 				row.NextDueDate, row.NextAmount = s("nextDueDate"), n("nextAmount")
+				if prior := d.InstallmentStatements(today)[v.ID]; prior != nil && row.TotalPeriods == prior.TotalPeriods && row.PaidPeriods < prior.PaidPeriods {
+					return nil, fmt.Errorf("installment: Sao kê trước đã xác nhận %d/%d kỳ. Bạn kiểm tra lại số kỳ đã trả nhé.", prior.PaidPeriods, prior.TotalPeriods)
+				}
 				next, err := time.Parse(time.DateOnly, row.NextDueDate)
 				day := v.DueDayForMonth(next)
 				if args["dueDay"] != nil {
@@ -1022,6 +1025,9 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			if d.Debts[i].ID == v.DebtID {
 				if date < d.Debts[i].CreatedAt {
 					return nil, fmt.Errorf("payment predates debt")
+				}
+				if statement := d.InstallmentStatements(today)[v.DebtID]; statement != nil && v.BeforePeriod(statement.NextDueDate) {
+					return nil, fmt.Errorf("payment: Kỳ này đã được đối soát. Bạn trả trước cho kỳ %s hay kỳ nào khác?", statement.NextDueDate[:7])
 				}
 				if question := resolvePayment(d.Debts[i], args, &v); question != "" {
 					return nil, fmt.Errorf("payment: %s", question)

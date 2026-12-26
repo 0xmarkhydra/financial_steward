@@ -721,12 +721,7 @@ func withStatements(d finance.Data, cutoff string) finance.Data {
 	if len(d.DebtReconciliations) == 0 {
 		return d
 	}
-	latest := make(map[string]*finance.DebtReconciliation)
-	for i, row := range d.DebtReconciliations {
-		if row.AsOf <= cutoff && row.NextDueDate != "" {
-			latest[row.DebtID] = &d.DebtReconciliations[i]
-		}
-	}
+	latest := d.InstallmentStatements(cutoff)
 	paid := map[string]finance.PriorPaid{}
 	for _, payment := range d.Payments {
 		if r := latest[payment.DebtID]; r != nil && payment.Date <= r.AsOf {

@@ -94,7 +94,8 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 		if extended && (name == "analyze_spending_behavior" || name == "suggest_spending_budget") {
 			props := schema["properties"].(map[string]any)
 			if name == "suggest_spending_budget" && slices.Contains(lookedUp, "household") {
-				props["continueHousehold"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "For a correction to previousHousehold only. Send only changed amounts; monthlyCosts must match previous labels. For a new plan omit this flag and send all inputs."}
+				props["monthlyCosts"].(map[string]any)["items"].(map[string]any)["required"] = []string{"label"}
+				props["continueHousehold"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "For a correction to previousHousehold only. Send only changed fields; monthlyCosts must match previous labels. Omit amount only to change throughMonth. For a new plan omit this flag and send all inputs."}
 			}
 			if name == "analyze_spending_behavior" && slices.Contains(lookedUp, "budgetTrial") || name == "suggest_spending_budget" && slices.Contains(lookedUp, "scenario") {
 				props["reuseCurrentBills"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "When switching between monthly budget and spending analysis for the same situation, carry forward only the previous current-month unrecorded bills. Never combine with unlistedBills or a correction. Do not copy bills into other fields."}

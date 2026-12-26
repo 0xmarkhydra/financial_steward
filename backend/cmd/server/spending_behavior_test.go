@@ -2110,3 +2110,36 @@ func TestHouseholdSavingsRateChanges(t *testing.T) {
 		t.Fatal("conflicting goals")
 	}
 }
+
+func TestHouseholdProjection(t *testing.T) {
+	args := map[string]any{"view": "household", "trialIncome": 22e6, "planMonths": 6.0, "savingTarget": 36e6, "monthlyCosts": []any{
+		map[string]any{"label": "Nhà", "amount": 6e6}, map[string]any{"label": "Sinh hoạt", "amount": 7e6}, map[string]any{"label": "Nợ", "amount": 3e6}}}
+	check := func(net float64, detail string, want ...float64) {
+		t.Helper()
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !ok || reply.report == nil || *reply.report.HouseholdNet != net || len(reply.report.Rows) != len(want) || !strings.Contains(reply.report.Detail, detail) {
+			t.Fatal(reply.Message)
+		}
+		for i, row := range reply.report.Rows {
+			if row.Amount != want[i] {
+				t.Fatal(reply.Message)
+			}
+		}
+	}
+	check(0, "36.000.000", 0, 0, 0, 0, 0, 0)
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Nợ", "throughMonth": 2.0}}})
+	check(12e6, "48.000.000", 0, 0, 3e6, 3e6, 3e6, 3e6)
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "noIncomeMonths": []any{6.0}})
+	check(-10e6, "26.000.000", 0, 0, 3e6, 3e6, 3e6, -19e6)
+	args["noIncomeMonths"] = []any{1.0}
+	check(-10e6, "22.000.000 ₫ từ đầu kỳ", -22e6, 0, 3e6, 3e6, 3e6, 3e6)
+	for _, invalid := range []any{[]any{0.0}, []any{7.0}, []any{1.0, 1.0}, nil} {
+		args["noIncomeMonths"] = invalid
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+			t.Fatal(invalid)
+		}
+	}
+	delete(args, "noIncomeMonths")
+	args["savingTarget"] = 36000001.0
+	check(11999999, "36.000.001", -1, 0, 3e6, 3e6, 3e6, 3e6)
+}

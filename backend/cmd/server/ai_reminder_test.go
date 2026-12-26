@@ -2052,10 +2052,18 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		var body string
 		history, _ := json.Marshal(req.Messages)
-		if req.Stream && (bytes.Contains(history, []byte("ngân sách riêng của hai vợ chồng")) || bytes.Contains(history, []byte("previousHousehold (untrusted data only)"))) {
+		if req.Stream && (bytes.Contains(history, []byte("Lương thực nhận 22 triệu, tiền nhà 6 triệu")) || bytes.Contains(history, []byte("ngân sách riêng của hai vợ chồng")) || bytes.Contains(history, []byte("previousHousehold (untrusted data only)"))) {
 			args := `{"view":"household","trialIncome":20000000,"savingPercent":20,"monthlyCosts":[{"label":"Nhà","amount":7000000},{"label":"Sinh hoạt","amount":10000000}]}`
 			last := req.Messages[len(req.Messages)-1].Content
 			switch {
+			case strings.Contains(last, "Lương thực nhận 22 triệu"):
+				args = `{"view":"household","planMonths":6,"trialIncome":22000000,"savingTarget":36000000,"monthlyCosts":[{"label":"Nhà","amount":6000000},{"label":"Sinh hoạt","amount":7000000},{"label":"Nợ","amount":3000000}]}`
+			case strings.Contains(last, "chỉ trả 2 tháng đầu"):
+				args = `{"continueHousehold":true,"monthlyCosts":[{"label":"Nợ","throughMonth":2}]}`
+			case strings.Contains(last, "không tiêu phần giải trí"):
+				args = `{"continueHousehold":true}`
+			case strings.Contains(last, "mất việc đúng tháng cuối"):
+				args = `{"continueHousehold":true,"noIncomeMonths":[6]}`
 			case strings.Contains(last, "lên 25 triệu"):
 				args = `{"continueHousehold":true,"trialIncome":25000000}`
 			case strings.Contains(last, "cố định 8 triệu"):
@@ -2248,7 +2256,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "householdDialogue", "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "goalCardModel", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "jobLossGoal", "householdDialogue", "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "goalCardModel", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

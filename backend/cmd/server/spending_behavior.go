@@ -472,7 +472,21 @@ func dailyBillEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving boo
 		c.Detail += " " + cutPrompt
 	}
 	if bill != nil {
-		c.Detail += " Đã tính thêm " + vnd(*bill) + " ngoài sổ vào dự trù, chưa ghi giao dịch."
+		if *bill > 0 {
+			c.Detail += " Đã tính thêm " + vnd(*bill) + " ngoài sổ vào dự trù, chưa ghi giao dịch."
+		}
+		caps := r["purchaseAdvice"].(map[string]any)
+		total := caps["overallCapIfStatementsPaid"].(*float64)
+		if total == nil {
+			total = caps["overallCap"].(*float64)
+		}
+		if total == nil && zeroIncome {
+			cash := room.flexibleCash()
+			total = &cash
+		}
+		if total != nil {
+			c.Rows = append(c.Rows, cardRow{"Còn linh hoạt đến cuối tháng", *total, "Tổng trước khi chia theo ngày"})
+		}
 	} else if *daily > 0 && (d.Preferences.Essentials > 0 || zeroLiving) && room.overdueGoals+room.undated == 0 {
 		c.Detail += " " + dailyBillPrompt
 	} else {

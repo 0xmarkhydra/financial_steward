@@ -1197,10 +1197,34 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var dailyIncome, dailyLiving, trialCash, dailyBill *float64
 	if extended && input.Photo == nil && (latest.Report == nil || latest.Report.Type != "purchase") {
 		turns := input.Messages
-		if n := len(turns); n >= 3 && latest.Report != nil && latest.Report.Type == "spendable" && latest.Report.Date == sentAt.In(spendZone).Format(time.DateOnly) && strings.HasSuffix(latest.Report.Detail, dailyBillPrompt) && strings.HasSuffix(turns[n-2].Content, dailyBillPrompt) && !strings.ContainsAny(last, "?？") {
-			if amount, ok := chatVND(question, true); ok {
+		prior := latest.Report
+		pendingBill := prior != nil && prior.Type == "spendable" && strings.HasSuffix(prior.Detail, dailyBillPrompt)
+		if n := len(turns); pendingBill && n >= 3 && strings.HasSuffix(turns[n-2].Content, dailyBillPrompt) &&
+			!strings.ContainsAny(last, "?？") && !document && input.Batch == nil && input.CheckIn == "" && len(input.Images) == 0 {
+			unknown := question == "chưa rõ" || question == "chưa biết" || question == "không rõ"
+			none := question == "không" || question == "không có" || question == "không còn"
+			if unknown || none || bare {
+				if !loadBook() {
+					return
+				}
+				if prior.Revision != revision || prior.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+					finish(aiProposal{Message: "Sổ hoặc ngày tính đã thay đổi. Bạn hỏi lại mức chi mỗi ngày để Cú tính theo số mới nhé."}, false)
+					return
+				}
+			}
+			if unknown {
+				card := *latest.Report
+				card.Title = "Tạm tính trước các khoản chưa ghi"
+				card.Detail = "Chưa đủ thông tin để chốt mức chi an toàn. " + dailyBillPrompt
+				finish(reportReply(card), false)
+				return
+			}
+			if bare || none {
 				dailyBill = &amount
 				turns = turns[:n-2]
+				for len(turns) >= 3 && strings.HasSuffix(turns[len(turns)-2].Content, dailyBillPrompt) {
+					turns = turns[:len(turns)-2]
+				}
 			}
 		}
 		dailyIncome, dailyLiving, trialCash = dailyAnswers(turns)
@@ -2081,10 +2105,6 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears, dailyInputs)
 			report = proposal.report
 		} else if direct && daily {
-			if dailyBill != nil && latest.Report.Revision != revision {
-				proposal = aiProposal{Message: "Sổ đã thay đổi. Bạn kiểm tra lại khoản nào còn chưa ghi để Cú tránh trừ hai lần nhé."}
-				break
-			}
 			scenario := withTrialCash(d, sentAt, trialCash)
 			if dailyIncome != nil {
 				scenario.Preferences.SetMonthlyIncome(*dailyIncome)

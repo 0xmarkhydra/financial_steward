@@ -24,7 +24,7 @@ func TestDailyBillTrialReservesOnceWithoutWriting(t *testing.T) {
 	}
 	bill := float64(3e6)
 	reply := dailyBillEstimate(d, now, false, false, &bill)
-	if reply.report == nil || *reply.report.Amount != 500000 || len(d.CashPlans) != 0 || strings.HasSuffix(reply.Message, dailyBillPrompt) {
+	if reply.report == nil || *reply.report.Amount != 500000 || len(reply.report.Rows) == 0 || reply.report.Rows[len(reply.report.Rows)-1].Amount != 3e6 || len(d.CashPlans) != 0 || strings.HasSuffix(reply.Message, dailyBillPrompt) {
 		t.Fatal(reply.Message)
 	}
 }
@@ -86,6 +86,24 @@ func TestDirectDailyAdviceDisclosesUnknownUnlistedBills(t *testing.T) {
 	}
 	if result.ConversationID == "" {
 		t.Fatal("missing saved chat")
+	}
+	for _, answer := range []string{"Chưa rõ", "Không còn"} {
+		body, _ = json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner.ID, "conversationId": result.ConversationID, "messages": []aiMessage{{"user", answer}}})
+		req = httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		out = httptest.NewRecorder()
+		a.withAuth(a.aiReminderProposal)(out, req)
+		var next struct{ Report financeCard }
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &next) != nil || next.Report.Amount == nil || *next.Report.Amount != *result.Report.Amount || strings.HasSuffix(next.Report.Detail, dailyBillPrompt) != (answer == "Chưa rõ") {
+			t.Fatal(answer, out.Body)
+		}
+		if answer == "Không còn" && (len(next.Report.Rows) == 0 || next.Report.Rows[len(next.Report.Rows)-1].Amount != 6e6) {
+			t.Fatal(next.Report)
+		}
+	}
+	result.ConversationID, err = a.saveChat(req.Context(), owner.ID, "", "", "Mỗi ngày tôi nên chi bao nhiêu?", aiProposal{Message: result.Proposal.Message, report: &result.Report}, time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
 	body, _ = json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner.ID, "conversationId": result.ConversationID, "messages": []aiMessage{{"user", "3 triệu"}}})
 	req = httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))

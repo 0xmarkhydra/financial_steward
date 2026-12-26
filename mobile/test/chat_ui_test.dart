@@ -1805,7 +1805,7 @@ void main() {
     expect(find.textContaining('Vượt ngân sách'), findsNothing);
     expect(find.textContaining('Đã nhập'), findsNothing);
   });
-  testWidgets('Thẻ ngân sách không lộ chi ròng và hạn mức khi ẩn tiền', (t) async {
+  testWidgets('Thẻ ngân sách lọc chi và hoàn theo ngày, không lộ số khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
     await t.pumpWidget(AIChatApp(book));
@@ -1816,9 +1816,16 @@ void main() {
       home.tab = 2;
       book.token = 'test';
       book.userId = 'test-user';
+      book.data['transactions'] = [
+        {'id':'a','type':'expense','category':'Cà phê','amount':200000,'date':'2024-12-05'},
+        {'id':'b','type':'income','category':'Cà phê','amount':30000,'date':'2024-12-09','refundOf':'a'},
+        {'id':'c','type':'expense','category':'Cà phê','amount':50000,'date':'2024-12-20'},
+        {'id':'d','type':'expense','category':'Cà phê','amount':60000,'date':'2024-11-30'},
+        {'id':'e','type':'expense','category':'Taxi','amount':70000,'date':'2024-12-07'},
+      ];
       home.linkReport({'report': {
         'version':1, 'type':'budgets','currency':'VND','title':'Ngân sách tháng này',
-        'status':'Còn lại theo nhóm','date':'2026-12-19',
+        'status':'Còn lại theo nhóm','date':'2024-12-19',
         'rows':[{'label':'Cà phê','amount':-20000,'detail':'Chi ròng 170.000 ₫ / 150.000 ₫'}],
       }});
       home.chat.add('Vượt 20.000 ₫');
@@ -1826,6 +1833,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Vượt 20.000 ₫'),findsOneWidget);
     expect(find.textContaining('170.000'),findsOneWidget);
+    await t.tap(find.text('Cà phê'));
+    await t.pumpAndSettle();
+    expect(find.text('2 khoản · 2 ngày'), findsOneWidget);
+    expect(find.text('170.000 ₫'), findsOneWidget);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
     expect(find.textContaining('.000 ₫'), findsNothing);

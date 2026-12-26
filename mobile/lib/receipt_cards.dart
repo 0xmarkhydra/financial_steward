@@ -289,6 +289,7 @@ extension ReceiptConversation on Home {
     if ((reference || report['householdNet'] != null) && hide) return txt('Đang ẩn chi tiết tài chính', 13, muted);
     final worth = report['type'] == 'net_worth';
     final budgets = report['type'] == 'budgets';
+    final budgetDate = budgets && !hide ? DateTime.tryParse(report['date'] ?? '') : null;
     final rows = (report['rows'] as List?)?.whereType<J>() ?? const <J>[];
     final monthly = report['title'] == 'Ngân sách linh hoạt cả tháng';
     final deficit = monthly
@@ -392,7 +393,17 @@ extension ReceiptConversation on Home {
                 spacing: 8,
                 runSpacing: 2,
                 children: [
-                  if (adjust && const {'Thu nhập dự kiến', 'Sinh hoạt thiết yếu', 'Dự phòng'}.contains(row['label']))
+                  if (budgetDate != null && row['label'] is String)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      icon: const Icon(LucideIcons.calendarDays, size: 16),
+                      label: Text(row['label']),
+                      onPressed: () => openSpending({
+                        'from': iso(DateTime(budgetDate.year, budgetDate.month)),
+                        'date': report['date'], 'title': row['label'], 'category': row['label'],
+                      }),
+                    )
+                  else if (adjust && const {'Thu nhập dự kiến', 'Sinh hoạt thiết yếu', 'Dự phòng'}.contains(row['label']))
                     TextButton.icon(
                       style: TextButton.styleFrom(padding: EdgeInsets.zero),
                       icon: const Icon(LucideIcons.pencil, size: 16),

@@ -167,3 +167,59 @@ func TestMCPReconcileDebtRejectsUnreconciledSchedule(t *testing.T) {
 		})
 	}
 }
+
+func TestStatementOnContractSchedule(t *testing.T) {
+	for _, fixed := range []bool{true, false} {
+		v := finance.Debt{ID: "loan", Name: "Loan", Kind: "bank", Original: 3e6, Balance: 2750000, Minimum: 1110000, DueDay: 21, CreatedAt: "2026-11-01", RepaymentType: "installment"}
+		if fixed {
+			v.FixedPlan = &finance.FixedPlan{FirstDueDate: "2026-12-21", Months: 3, LastPayment: 1110000, Fees: 30000, PeriodicFee: 10000}
+		} else {
+			for _, date := range []string{"2026-12-21", "2027-01-21", "2027-02-21"} {
+				v.Installments = append(v.Installments, finance.Installment{Date: date, Principal: 1e6, Interest: 1e5, Fee: 1e4})
+			}
+		}
+		d := finance.Empty()
+		d.Debts = []finance.Debt{v}
+		d.Payments = []finance.Payment{{ID: "previous", DebtID: "loan", Date: "2026-12-21", Principal: 250000, Interest: 30000, Fee: 5000}}
+		args := map[string]any{"debtId": "loan", "confirmed": true, "source": "statement", "requestKey": "contract-snapshot", "asOf": "2026-12-23", "balance": 2e6, "paidPeriods": 1.0, "totalPeriods": 3.0, "nextDueDate": "2027-01-01", "nextAmount": 1110000.0, "dueDay": 1.0}
+		for key, bad := range map[string]any{"balance": 1e6, "nextAmount": 1e6, "totalPeriods": 4.0, "paidPeriods": 2.0} {
+			good := args[key]
+			args[key] = bad
+			if _, err := applyMCPWrite(&d, "reconcile_debt_balance", args, "s", "2026-12-23"); err == nil || d.Debts[0].DueDay != 21 || d.Debts[0].Balance != 2750000 {
+				t.Fatal(key, d)
+			}
+			args[key] = good
+		}
+		if _, err := applyMCPWrite(&d, "reconcile_debt_balance", args, "s", "2026-12-23"); err != nil {
+			t.Fatal(fixed, err)
+		}
+		view := currentDebts(d, "2026-12-23")
+		loan := view.Debts[0]
+		left := remainingPlan(loan, paymentsByDebt(view.Payments)["loan"])
+		if left == nil || left.Interest != 2e5 || left.Fees != 2e4 || left.Total != 2220000 || len(view.Payments) != 1 || loan.Balance != 2e6 {
+			t.Fatal(loan, left)
+		}
+		for i, want := range []int{0, 1, 1, 0} {
+			month := time.Date(2026, 12+time.Month(i), 23, 0, 0, 0, 0, time.UTC)
+			rows := scheduleAsOf(view, month, true, "2026-12-23")
+			if len(rows) != want || want > 0 && (rows[0].Amount != 1110000 || rows[0].Date != month.Format("2006-01")+"-01") {
+				t.Fatal(fixed, month, rows)
+			}
+		}
+		d.Payments = append(d.Payments, finance.Payment{ID: "part", DebtID: "loan", Date: "2027-01-01", Principal: 500000, Interest: 50000, Fee: 10000})
+		d.Debts[0].Balance -= 500000
+		if err := d.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		view = currentDebts(d, "2027-01-01")
+		left = remainingPlan(view.Debts[0], paymentsByDebt(view.Payments)["loan"])
+		if left == nil || left.Interest != 150000 || left.Fees != 10000 || left.Total != 1660000 {
+			t.Fatal(left)
+		}
+		pre := currentDebts(d, "2026-12-20")
+		if pre.Debts[0].Balance != 3e6 || pre.Debts[0].Statement != nil {
+			t.Fatal(pre)
+		}
+
+	}
+}

@@ -251,6 +251,9 @@ func InstallmentRemaining(d Debt, r Installment, payments []Payment) float64 {
 }
 
 func InstallmentRemainingParts(d Debt, r Installment, payments []Payment) Installment {
+	if d.Statement != nil && r.Date[:7] < d.Statement.NextDueDate[:7] {
+		return Installment{Date: r.Date}
+	}
 	p, i, f := 0.0, 0.0, 0.0
 	for _, v := range payments {
 		if v.DebtID != d.ID {
@@ -314,4 +317,47 @@ func EstimatePayoff(d Debt, args map[string]any) map[string]any {
 	}
 	out["note"] = "Estimate only. Unknown accrued interest and other fees must not be treated as zero; verify lender quote and applicable fee rules."
 	return out
+}
+
+// ContractRemainder checks a statement against the existing monthly contract.
+// It does not infer a principal split for individual fixed payments.
+func (d Debt) ContractRemainder(r DebtReconciliation) (PriorPaid, bool) {
+	var left PriorPaid
+	first, err := time.Parse(time.DateOnly, r.NextDueDate)
+	if err != nil || r.PaidPeriods < 0 || r.PaidPeriods >= r.TotalPeriods {
+		return left, false
+	}
+	if p := d.FixedPlan; p != nil {
+		if p.PriorPaid != nil || p.Months != r.TotalPeriods || d.FixedMonth(first) != r.PaidPeriods || p.Fees > 0 && p.PeriodicFee == 0 {
+			return left, false
+		}
+		n := p.Months - r.PaidPeriods
+		next := d.Minimum
+		if n == 1 {
+			next = p.LastPayment
+		}
+		left.Principal = r.After
+		left.Fee = float64(n) * p.PeriodicFee
+		left.Interest = float64(n-1)*d.Minimum + p.LastPayment - left.Fee - r.After
+		return left, next == r.NextAmount && left.Interest >= 0 && left.Interest <= p.Total(d.Minimum)-p.Fees-d.Original && d.Original-r.After <= float64(r.PaidPeriods)*(d.Minimum-p.PeriodicFee)
+	}
+	if len(d.Installments) != r.TotalPeriods {
+		return left, false
+	}
+	month := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i, row := range d.Installments {
+		if len(row.Date) < 7 || row.Date[:7] != month.AddDate(0, i-r.PaidPeriods, 0).Format("2006-01") {
+			return left, false
+		}
+		if i < r.PaidPeriods {
+			continue
+		}
+		if i == r.PaidPeriods && (row.Principal+row.Interest+row.Fee != r.NextAmount || row.Date != DueInMonth(first, d.DueDayForMonth(first))) {
+			return left, false
+		}
+		left.Principal += row.Principal
+		left.Interest += row.Interest
+		left.Fee += row.Fee
+	}
+	return left, left.Principal == r.After
 }

@@ -202,6 +202,29 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
+	t.Run("contract statement remaining costs", func(t *testing.T) {
+		owner, token := seed("contract-statement@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, spendZone)
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", Original: 3e6, Balance: 3e6, Minimum: 1110000, DueDay: 1, CreatedAt: first.AddDate(0, -1, 0).Format(time.DateOnly), RepaymentType: "installment", FixedPlan: &finance.FixedPlan{FirstDueDate: first.Format(time.DateOnly), Months: 3, LastPayment: 1110000, Fees: 30000, PeriodicFee: 10000}}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"debtId": "loan", "confirmed": true, "source": "statement", "requestKey": "contract-snapshot", "asOf": now.Format(time.DateOnly), "balance": 2e6, "paidPeriods": 1, "totalPeriods": 3, "nextDueDate": first.AddDate(0, 1, 0).Format(time.DateOnly), "nextAmount": 1110000}
+		if _, err := call(token, "reconcile_debt_balance", args); err != nil {
+			t.Fatal(err)
+		}
+		list, err := call(token, "list_financial_records", map[string]any{"kind": "debt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loan := list["records"].([]any)[0].(map[string]any)
+		if loan["plannedTotalRemaining"] != float64(2220000) || loan["financingCostPaid"] != float64(0) || loan["nonCashPrincipalReduction"] != 1e6 {
+			t.Fatal(loan)
+		}
+	})
 	t.Run("installment statement retry and schedule readback", func(t *testing.T) {
 		owner, token := seed("loan-schedule@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		now := time.Now().In(spendZone)

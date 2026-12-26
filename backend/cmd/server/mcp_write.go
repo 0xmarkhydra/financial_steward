@@ -102,7 +102,7 @@ func mcpExtraTools() []any {
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total or flat monthly fees. For a full-term quote use initial principal and full monthly term without asking for confirmation. For a flat monthly fee pass quoted payments unchanged and periodicFee, never includedFees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
 	add("record_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Ask about missing interest unless the user asks to save without it. Never infer zero from missing interest. For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "dueDate": date, "minimumDue": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind"}, true)
 	add("update_debt", "For an installment debt without payments, add fixedPayment, remainingPayments and either includedFees or includedPeriodicFee together; reuse principal. To replace an expired schedule only on explicit request, also pass replaceExpiredPlan=true and firstDueDate. Prior payments are preserved; the first new period must follow all recorded payment periods. Use remaining balance, not original principal. Never replace an active schedule. apr is the explicit contractual annual percentage, never an estimate. Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Never infer zero from missing interest. For fixed monthly interest only supply interestExpected (VND) and dueDay together. Update confirmed name, lender, classification or repayment metadata of an existing debt by ID. Preserves original principal, balance, cash disbursement, date, and payment history. Never creates a new debt or payment. Origin changes only between non-cash origins; new cash disbursements cannot be reclassified here. Supply only confirmed fields.", map[string]any{"debtId": str, "replaceExpiredPlan": map[string]any{"type": "boolean"}, "apr": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000}, "interestExpected": money, "dueDay": integer, "name": str, "lender": str, "origin": enum("opening_spent", "opening_remaining", "non_cash"), "repaymentType": enum("interest_only", "installment", "flexible"), "note": str, "reason": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "reason", "confirmed"}, true)
-	add("reconcile_debt_balance", "Reconcile confirmed current principal, today in Vietnam. No cash movement. For recurring estimates only, optionally provide paidPeriods, totalPeriods, nextDueDate (earliest outstanding installment), nextAmount (that period only) together, and dueDay if changed. Only when statement confirms no earlier arrears. Never infer progress from principal. Fixed or detailed schedules require separate review. Reuse requestKey on retry.", map[string]any{"debtId": str, "asOf": date, "balance": money, "source": str, "paidPeriods": money, "totalPeriods": integer, "nextDueDate": date, "nextAmount": money, "dueDay": integer, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "asOf", "balance", "source", "confirmed"}, true)
+	add("reconcile_debt_balance", "Reconcile confirmed current principal, today in Vietnam. No cash movement. For recurring estimates optionally provide paidPeriods, totalPeriods, nextDueDate (earliest outstanding installment), nextAmount (that period only) together, and dueDay if changed. Only when statement confirms no earlier arrears. Never infer progress from principal. For fixed or detailed monthly contracts require all progress fields, matching existing term and next payment; do not replace the contract. Reuse requestKey on retry.", map[string]any{"debtId": str, "asOf": date, "balance": money, "source": str, "paidPeriods": money, "totalPeriods": integer, "nextDueDate": date, "nextAmount": money, "dueDay": integer, "confirmed": map[string]any{"type": "boolean"}}, []string{"debtId", "asOf", "balance", "source", "confirmed"}, true)
 	add("set_card_statement", "Save confirmed card statement and chosen method for one due month. No cash movement; does not change live principal. For rollover, supply estimated service fee separately; bank minimum remains independently tracked.", map[string]any{"debtId": str, "period": str, "dueDate": date, "overdueDate": date, "statementBalance": money, "minimumDue": money, "method": enum("minimum", "rollover"), "rolloverFee": money}, []string{"debtId", "period", "dueDate", "statementBalance", "minimumDue", "method"}, true)
 	add("set_wallet_balance", "Set CURRENT balance of ONE explicitly named wallet or bank. Not income. Does not change total cash. Never infer a wallet or sum wallets.", map[string]any{"amount": money, "date": date}, []string{"wallet", "amount"}, true)
 	add("set_cash_opening", "Never use for one wallet or account. Set the user-confirmed total cash, bank and wallet balance at the START of a specified day, before any transactions on that day. Never guess. Replaces the previous snapshot, not an income transaction.", map[string]any{"amount": money, "date": date}, []string{"amount", "date"}, true)
@@ -704,8 +704,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			if v.ID != s("debtId") {
 				continue
 			}
-			if v.Kind == "card" || v.FixedPlan != nil || len(v.Installments) > 0 {
-				return nil, fmt.Errorf("debt schedule requires separate reconciliation")
+			if v.Kind == "card" {
+				return nil, fmt.Errorf("card requires separate reconciliation")
 			}
 			for _, p := range d.Payments {
 				if p.DebtID == v.ID && p.Date > today {
@@ -716,6 +716,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				return nil, fmt.Errorf("statement principal exceeds original principal")
 			}
 			row := finance.DebtReconciliation{ID: recordID, DebtID: v.ID, AsOf: today, Before: v.Balance, After: n("balance"), Source: s("source")}
+			updated := *v
 			if args["paidPeriods"] != nil || args["totalPeriods"] != nil || args["nextDueDate"] != nil || args["nextAmount"] != nil || args["dueDay"] != nil {
 				if args["paidPeriods"] == nil || n("paidPeriods") != math.Trunc(n("paidPeriods")) || n("paidPeriods") >= n("totalPeriods") || n("totalPeriods") > 600 || n("nextAmount") <= 0 || s("nextDueDate") < today || v.RepaymentType != "installment" || v.InterestExpected > 0 {
 					return nil, fmt.Errorf("incomplete installment statement")
@@ -736,19 +737,30 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 					}
 				}
 				if args["dueDay"] != nil && day != v.DueDayForMonth(next) {
-					tmp := finance.Empty()
-					tmp.Debts = []finance.Debt{*v}
+					tmp := *d
+					tmp.Debts = slices.Clone(d.Debts)
 					_, err := applyMCPWrite(&tmp, "update_debt", map[string]any{"debtId": v.ID, "confirmed": true, "dueDay": n("dueDay"), "firstDueDate": row.NextDueDate, "reason": row.Source, "requestKey": s("requestKey")}, recordID, today)
 					if err != nil {
 						return nil, err
 					}
-					*v = tmp.Debts[0]
+					updated = tmp.Debts[i]
 				}
 			}
-			v.Balance = row.After
-			d.DebtReconciliations = append(d.DebtReconciliations, row)
-			output = row
-			break
+			if updated.FixedPlan != nil || len(updated.Installments) > 0 {
+				if _, ok := updated.ContractRemainder(row); !ok || row.After > row.Before {
+					return nil, fmt.Errorf("installment: Sao kê chưa khớp lịch trả. Bạn kiểm tra dư gốc, số kỳ và tiền kỳ tới nhé.")
+				}
+			}
+			updated.Balance = row.After
+			candidate := *d
+			candidate.Debts = slices.Clone(d.Debts)
+			candidate.Debts[i] = updated
+			candidate.DebtReconciliations = append(slices.Clip(d.DebtReconciliations), row)
+			if err := candidate.Validate(); err != nil {
+				return nil, err
+			}
+			*d = candidate
+			return row, nil
 		}
 	case "update_debt":
 		if args["confirmed"] != true {

@@ -727,8 +727,17 @@ func withStatements(d finance.Data, cutoff string) finance.Data {
 			latest[row.DebtID] = &d.DebtReconciliations[i]
 		}
 	}
+	paid := map[string]finance.PriorPaid{}
+	for _, payment := range d.Payments {
+		if r := latest[payment.DebtID]; r != nil && payment.Date <= r.AsOf {
+			sum := paid[payment.DebtID]
+			sum.Add(payment)
+			paid[payment.DebtID] = sum
+		}
+	}
 	d.Debts = slices.Clone(d.Debts)
 	for i := range d.Debts {
+		d.Debts[i].AtStatement = paid[d.Debts[i].ID]
 		d.Debts[i].Statement = latest[d.Debts[i].ID]
 	}
 	return d

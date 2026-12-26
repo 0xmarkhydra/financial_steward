@@ -29,6 +29,7 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
+	AtStatement      PriorPaid           `json:"-"`
 	Statement        *DebtReconciliation `json:"-"`
 	DueDayHistory    []DueDayChange      `json:"dueDayHistory,omitempty"`
 	Wallet           string              `json:"wallet,omitempty"`
@@ -771,8 +772,16 @@ func (d Data) validateDebtReconciliations(totals map[string]float64) error {
 					rescheduled = true
 				}
 			}
-			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || debt.FixedPlan != nil || len(debt.Installments) != 0 || !rescheduled && DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
+			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || !rescheduled && DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
 				return errors.New("invalid installment statement")
+			}
+		}
+		if r.NextDueDate != "" && (debt.FixedPlan != nil || len(debt.Installments) > 0) {
+			if _, ok := debt.ContractRemainder(r); !ok {
+				return errors.New("statement conflicts with contract schedule")
+			}
+			if r.After > r.Before {
+				return errors.New("statement would restore settled principal")
 			}
 		}
 		balance := debt.Original

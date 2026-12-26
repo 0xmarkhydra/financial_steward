@@ -430,7 +430,15 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 		return nil
 	}
 	var left planBalance
-	if p != nil {
+	if d.Statement != nil {
+		rest, ok := d.ContractRemainder(*d.Statement)
+		if !ok {
+			return nil
+		}
+		left.Interest, left.Fees = rest.Interest, rest.Fee
+		paid.Interest -= d.AtStatement.Interest
+		paid.Fees -= d.AtStatement.Fee
+	} else if p != nil {
 		left.Interest, left.Fees = p.Total(d.Minimum)-p.Principal(d.Original)-p.Fees, p.Fees
 		if prior := p.PriorPaid; prior != nil {
 			paid.Interest -= prior.Interest

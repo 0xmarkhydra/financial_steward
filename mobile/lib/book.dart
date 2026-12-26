@@ -1756,6 +1756,9 @@ class Book {
           (e) => numOf(e['principal']) + numOf(e['interest']) + numOf(e['fee']),
         ),
       );
+      final statement = loanStatements[x['id']];
+      final next = statement?['nextDueDate']?.toString().substring(0, 7);
+      if (statement != null && (prefix.compareTo(next!) < 0 || statementEnded(statement, month))) continue;
       final schedule = list(x, 'installments');
       if (schedule.isNotEmpty) {
         final credit = {
@@ -1777,9 +1780,6 @@ class Book {
       }
       final minimum = numOf(x['minimum']);
       final int remaining;
-      final statement = loanStatements[x['id']];
-      final next = statement?['nextDueDate']?.toString().substring(0, 7);
-      if (statement != null && (prefix.compareTo(next!) < 0 || statementEnded(statement, month))) continue;
       if (next == prefix) {
         remaining = numOf(statement!['nextAmount']) - paidTotal;
       } else if (x['fixedPlan'] case final J plan) {

@@ -3364,11 +3364,17 @@ extension Panels on Home {
     final rows = list(x, 'installments');
     final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
     if (hasPlan && !expired) {
-      final payments = throughToday.where((p) => p['debtId'] == x['id']);
+      final payments = throughToday.where((p) => p['debtId'] == x['id'] &&
+          (statement == null || p['date'].compareTo(statement['asOf']) > 0));
       final prior = plan?['priorPaid'] as J?;
-      final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
-      final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
-          (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - (original - numOf(prior?['principal'])) - fees;
+      final settled = numOf(statement?['paidPeriods']);
+      final remaining = rows.skip(settled);
+      final months = numOf(plan?['months']) - settled;
+      final fees = plan == null ? total(remaining.map((r) => numOf(r['fee']))) :
+          numOf(plan['fees']) - settled * numOf(plan['periodicFee']);
+      final principal = statement == null ? original - numOf(prior?['principal']) : numOf(statement['after']);
+      final interest = plan == null ? total(remaining.map((r) => numOf(r['interest']))) :
+          (months - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - principal - fees;
       int paid(String key) => total(payments.map((p) => numOf(p[key]))) - numOf(prior?[key]);
       final paidInterest = paid('interest'), paidFees = paid('fee');
       if (paidInterest >= 0 && paidInterest <= interest && paidFees >= 0 && paidFees <= fees) {

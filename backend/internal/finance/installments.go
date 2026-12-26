@@ -16,6 +16,7 @@ type PriorPaid struct {
 
 // DueDayChange applies to a contractual monthly period, not the payment date.
 type DueDayChange struct {
+	ChangedOn string `json:"changedOn,omitempty"`
 	FromMonth string `json:"fromMonth"`
 	Day       int    `json:"day"`
 }
@@ -188,6 +189,9 @@ func ValidateInstallmentTerms(d Debt) error {
 		month, err := time.Parse("2006-01", change.FromMonth)
 		if err != nil || month.Format("2006-01") != change.FromMonth || change.FromMonth <= prevMonth || change.Day < 1 || change.Day > 31 || d.RepaymentType != "installment" {
 			return fmt.Errorf("invalid due day history")
+		}
+		if change.ChangedOn != "" && (!validDate(change.ChangedOn) || change.ChangedOn < d.CreatedAt || change.ChangedOn > DueInMonth(month, change.Day)) {
+			return fmt.Errorf("invalid schedule change date")
 		}
 		prevMonth = change.FromMonth
 	}

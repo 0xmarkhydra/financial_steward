@@ -717,12 +717,20 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				}
 				row.PaidPeriods, row.TotalPeriods = int(n("paidPeriods")), int(n("totalPeriods"))
 				row.NextDueDate, row.NextAmount = s("nextDueDate"), n("nextAmount")
+				next, err := time.Parse(time.DateOnly, row.NextDueDate)
+				day := v.DueDayForMonth(next)
+				if args["dueDay"] != nil {
+					day = int(n("dueDay"))
+				}
+				if err != nil || day < 1 || day > 31 || finance.DueInMonth(next, day) != row.NextDueDate {
+					return nil, fmt.Errorf("installment: ngày kỳ tiếp theo không khớp ngày trả hàng tháng")
+				}
 				for _, p := range d.Payments {
 					if p.DebtID == v.ID && !p.BeforePeriod(row.NextDueDate) {
 						return nil, fmt.Errorf("statement overlaps recorded payment")
 					}
 				}
-				if args["dueDay"] != nil && int(n("dueDay")) != v.DueDay {
+				if args["dueDay"] != nil && day != v.DueDayForMonth(next) {
 					tmp := finance.Empty()
 					tmp.Debts = []finance.Debt{*v}
 					_, err := applyMCPWrite(&tmp, "update_debt", map[string]any{"debtId": v.ID, "confirmed": true, "dueDay": n("dueDay"), "firstDueDate": row.NextDueDate, "reason": row.Source, "requestKey": s("requestKey")}, recordID, today)
@@ -853,11 +861,22 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 					history = append(history, finance.DueDayChange{FromMonth: v.CreatedAt[:7], Day: v.DueDay})
 				}
 				last := history[len(history)-1]
-				if month < last.FromMonth || (month == last.FromMonth && int(day) != last.Day) {
+				if month < last.FromMonth {
 					return nil, fmt.Errorf("installment: kỳ này đã có lịch thay đổi")
 				}
-				if month > last.FromMonth && int(day) != last.Day {
-					history = append(history, finance.DueDayChange{FromMonth: month, Day: int(day)})
+				if int(day) != last.Day {
+					change := finance.DueDayChange{FromMonth: month, Day: int(day), ChangedOn: today}
+					if month == last.FromMonth {
+						history[len(history)-1] = change
+					} else {
+						history = append(history, change)
+					}
+					if v.FixedPlan != nil && len(v.FixedPlan.FirstDueDate) >= 7 && v.FixedPlan.FirstDueDate[:7] >= month {
+						plan := *v.FixedPlan
+						start, _ := time.Parse(time.DateOnly, plan.FirstDueDate)
+						plan.FirstDueDate = finance.DueInMonth(start, int(day))
+						v.FixedPlan = &plan
+					}
 				}
 				v.DueDayHistory, v.DueDay, changed, rescheduled = history, int(day), true, true
 			}
@@ -2273,9 +2292,9 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 		asOf := time.Now().In(spendZone)
 		d = currentDebts(d, asOf.Format(time.DateOnly))
 		type listedDebt struct {
-			Progress   *finance.DebtReconciliation `json:"installmentStatement,omitempty"`
-			Reconcile  bool                        `json:"requiresReconciliation,omitempty"`
-			CanReplace bool                        `json:"canReplaceExpiredPlan,omitempty"`
+			Progress   *statementView `json:"installmentStatement,omitempty"`
+			Reconcile  bool           `json:"requiresReconciliation,omitempty"`
+			CanReplace bool           `json:"canReplaceExpiredPlan,omitempty"`
 			finance.Debt
 			paymentTotals
 			*planBalance
@@ -2290,7 +2309,7 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 				continue
 			}
 			i := len(rows)
-			rows = append(rows, listedDebt{Debt: v, Progress: v.Statement})
+			rows = append(rows, listedDebt{Debt: v, Progress: installmentStatement(v)})
 			rows[i].paymentTotals = paid[v.ID]
 			if !expiredPlan(v, asOf) {
 				rows[i].planBalance = remainingPlan(v, paid[v.ID])

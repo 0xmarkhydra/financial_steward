@@ -23,7 +23,7 @@ func TestInstallmentDueDayPartialUpdatePreservesDebtAndPayments(t *testing.T) {
 				t.Fatalf("withType=%v: %v", withType, err)
 			}
 			before.DueDay = 1
-			before.DueDayHistory = []finance.DueDayChange{{FromMonth: "2026-11", Day: 21}, {FromMonth: "2027-01", Day: 1}}
+			before.DueDayHistory = []finance.DueDayChange{{FromMonth: "2026-11", Day: 21}, {FromMonth: "2027-01", Day: 1, ChangedOn: "2026-12-23"}}
 			if !reflect.DeepEqual(d.Debts[0], before) || len(d.Debts) != 1 || len(d.Payments) != 1 || d.Payments[0].Principal != 498730 || len(d.Transactions) != 0 {
 				t.Fatalf("update altered other data: %+v", d)
 			}

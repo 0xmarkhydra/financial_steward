@@ -691,8 +691,27 @@ func currentDebts(d finance.Data, cutoff string) finance.Data {
 	return d
 }
 
-// Reverse future cash and card activity once. A payment made early for a
-// later period still counts on the date the money moved.
+// The bank statement remains immutable. Show the current date for that
+// period to agents without presenting it as a new statement or payment.
+type statementView struct {
+	finance.DebtReconciliation
+	OriginalDate string `json:"originalNextDueDate,omitempty"`
+}
+
+func installmentStatement(v finance.Debt) *statementView {
+	if v.Statement == nil {
+		return nil
+	}
+	view := statementView{DebtReconciliation: *v.Statement}
+	month, err := time.Parse(time.DateOnly, view.NextDueDate)
+	if err == nil {
+		if effective := finance.DueInMonth(month, v.DueDayForMonth(month)); effective != view.NextDueDate {
+			view.OriginalDate, view.NextDueDate = view.NextDueDate, effective
+		}
+	}
+	return &view
+}
+
 func withStatements(d finance.Data, cutoff string) finance.Data {
 	if len(d.DebtReconciliations) == 0 {
 		return d
@@ -710,6 +729,8 @@ func withStatements(d finance.Data, cutoff string) finance.Data {
 	return d
 }
 
+// Reverse future cash and card activity once. A payment made early for a
+// later period still counts on the date the money moved.
 func paymentsThrough(d finance.Data, cutoff string) finance.Data {
 	d = withStatements(d, cutoff)
 	adjust := futureAdjustments(d, cutoff)

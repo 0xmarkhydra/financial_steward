@@ -253,6 +253,19 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if schedule["plannedOutflow"] != float64(1823731) {
 			t.Fatal(schedule)
 		}
+		revised := next[:8] + "15"
+		send("update_debt", map[string]any{"debtId": "loan", "confirmed": true, "reason": "revised statement date", "requestKey": "loan-schedule-revised", "dueDay": 15, "firstDueDate": revised})
+		readback := send("list_financial_records", map[string]any{"kind": "debt"})
+		record := readback["records"].([]any)[0].(map[string]any)
+		statement := record["installmentStatement"].(map[string]any)
+		if statement["nextDueDate"] != revised || statement["originalNextDueDate"] != next || record["balance"] != float64(29501270) {
+			t.Fatal(record)
+		}
+		updated := send("list_upcoming_payments", map[string]any{"period": "next_month"})
+		dates := updated["deadlines"].([]any)
+		if len(dates) != 1 || dates[0].(map[string]any)["date"] != revised || updated["plannedOutflow"] != float64(1823731) {
+			t.Fatal(updated)
+		}
 	})
 	t.Run("spending assumptions are explicit and never saved", func(t *testing.T) {
 		owner, token := seed("unlisted-mcp@example.invalid", oauthReadScope)

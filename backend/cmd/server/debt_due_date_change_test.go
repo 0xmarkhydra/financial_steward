@@ -6,6 +6,49 @@ import (
 	"time"
 )
 
+func TestRescheduleFirstUnpaidPeriodAfterStatementOrFixedPlan(t *testing.T) {
+	for _, fixed := range []bool{false, true} {
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", RepaymentType: "installment", CreatedAt: "2026-11-20", Original: 3000000, Balance: 3000000, Minimum: 1100000, DueDay: 21}}
+		if fixed {
+			d.Debts[0].FixedPlan = &finance.FixedPlan{FirstDueDate: "2027-01-21", Months: 3, LastPayment: 1100000}
+		} else {
+			d.DebtReconciliations = []finance.DebtReconciliation{{ID: "statement", DebtID: "loan", Source: "bank", Before: 3000000, After: 3000000, AsOf: "2026-12-23", NextDueDate: "2027-01-21", NextAmount: 1150000, TotalPeriods: 3}}
+		}
+		before := d.Debts[0]
+		for _, day := range []int{1, 15} {
+			args := map[string]any{"debtId": "loan", "confirmed": true, "requestKey": "revised-date", "reason": "revised date", "dueDay": float64(day)}
+			if _, err := applyMCPWrite(&d, "update_debt", args, "change", "2026-12-24"); err != nil {
+				t.Fatal(fixed, day, err)
+			}
+			if err := d.Validate(); err != nil {
+				t.Fatal(fixed, day, err)
+			}
+			rows := paymentSchedule(d, time.Date(2027, 1, 1, 0, 0, 0, 0, spendZone), true)
+			want := 1100000.0
+			if !fixed {
+				want = 1150000
+			}
+			if len(rows) != 1 || rows[0].Date != time.Date(2027, 1, day, 0, 0, 0, 0, spendZone).Format(time.DateOnly) || rows[0].Amount != want {
+				t.Fatal(rows)
+			}
+		}
+		if !fixed {
+			view := installmentStatement(currentDebts(d, "2026-12-24").Debts[0])
+			if view == nil || view.NextDueDate != "2027-01-15" || view.OriginalDate != "2027-01-21" {
+				t.Fatal(view)
+			}
+			bad := map[string]any{"debtId": "loan", "confirmed": true, "asOf": "2026-12-25", "source": "statement", "requestKey": "new-statement", "balance": float64(3000000), "paidPeriods": float64(0), "totalPeriods": float64(3), "nextDueDate": "2027-01-21", "nextAmount": float64(1150000)}
+			if _, err := applyMCPWrite(&d, "reconcile_debt_balance", bad, "bad", "2026-12-25"); err == nil {
+				t.Fatal("accepted inconsistent new statement")
+			}
+		}
+		if fixed && before.FixedPlan.FirstDueDate != "2027-01-21" || !fixed && d.DebtReconciliations[0].NextDueDate != "2027-01-21" || len(d.Payments)+len(d.Transactions) != 0 {
+			t.Fatal("changed source or cash")
+		}
+	}
+}
+
 func TestIrregularScheduleRejectsEntireDateChange(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", RepaymentType: "installment", Original: 2000000, Balance: 2000000, DueDay: 21, CreatedAt: "2026-12-10", Installments: []finance.Installment{{Date: "2027-01-21", Principal: 1000000}, {Date: "2027-02-19", Principal: 1000000}}}}

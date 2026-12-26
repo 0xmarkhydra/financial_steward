@@ -764,7 +764,14 @@ func (d Data) validateDebtReconciliations(totals map[string]float64) error {
 		}
 		if r.NextDueDate != "" || r.NextAmount != 0 || r.PaidPeriods != 0 || r.TotalPeriods != 0 {
 			next, err := time.Parse(time.DateOnly, r.NextDueDate)
-			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || debt.FixedPlan != nil || len(debt.Installments) != 0 || DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
+			// A later schedule change supersedes the date, not the statement evidence.
+			rescheduled := false
+			for _, change := range debt.DueDayHistory {
+				if change.FromMonth <= next.Format("2006-01") && change.ChangedOn >= r.AsOf && change.ChangedOn <= r.NextDueDate {
+					rescheduled = true
+				}
+			}
+			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || debt.FixedPlan != nil || len(debt.Installments) != 0 || !rescheduled && DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
 				return errors.New("invalid installment statement")
 			}
 		}

@@ -309,7 +309,13 @@ async function run(id, owner, provider, login) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:{}}});
       assert(result && !result.isError,'MCP daily estimate unavailable');
-      const analysis = JSON.parse(result.content[0].text);
+      const unknown = JSON.parse(result.content[0].text);
+      assert.equal(unknown.assumptionsRequired,'unlistedBills');
+      assert.equal(unknown.recommendedDailyLimit,undefined);
+      // Compare ledger-only projections in a separate scenario with no external bills.
+      const confirmed = await request('mcp',{jsonrpc:'2.0',id:2,method:'tools/call',
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[]}}});
+      const analysis = JSON.parse(confirmed.result.content[0].text);
       const daily = await request('state?view=daily-check-in&owner='+owner);
       assert.deepEqual(daily,{date:analysis.asOf,revision:before.revision,limit:analysis.recommendedDailyLimit,...(t.dailyReason ? {reason:t.dailyReason} : {})});
       assert.equal(analysis.recommendedDailyLimit,t.dailyRoom == null ? null : Math.floor(t.dailyRoom/analysis.daysLeft));
@@ -325,7 +331,7 @@ async function run(id, owner, provider, login) {
     if (t.purchaseCheck) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'analyze_spending_behavior',arguments:{category,purchasePrice:expected.purchasePrice,
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[],category,purchasePrice:expected.purchasePrice,
           trialCash:expected.trialCash,trialIncome:expected.trialIncome,trialEssentials:expected.trialEssentials,trialReserve:expected.trialReserve}}});
       assert(result && !result.isError,'MCP spending analysis unavailable');
       const analysis = JSON.parse(result.content[0].text);
@@ -494,7 +500,7 @@ async function run(id, owner, provider, login) {
     }
     if (t.stressArgs) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'analyze_spending_behavior',arguments:t.stressArgs}});
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[],futureUnlistedBills:[],...t.stressArgs}}});
       assert(result && !result.isError,'MCP stress simulation unavailable');
       const {card} = JSON.parse(result.content[0].text);
       assert(card && r.report,'missing simulation card');
@@ -708,7 +714,7 @@ async function run(id, owner, provider, login) {
       const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
       const cap = Math.floor(Math.max(0,t.dailyRoom)/days);
       if (t.dailyRow) assert.equal(r.report?.rows?.find(row=>row.label===t.dailyRow)?.amount,cap,t.dailyRow);
-      if (r.report?.title === "Chi linh hoạt tối đa mỗi ngày") assert.equal(r.report.amount,cap);
+      if (/^(Chi linh hoạt mỗi ngày|Tạm tính mỗi ngày)/u.test(r.report?.title)) assert.equal(r.report.amount,cap);
       const amount = cap.toLocaleString('vi-VN').replaceAll('.', '[., ]?');
       assert.match(message,new RegExp('(?<!\\d)'+amount+'\\s*(?:₫|đ|VND)','iu'));
     }

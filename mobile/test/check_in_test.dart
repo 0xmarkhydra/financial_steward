@@ -82,7 +82,7 @@ void main() {
     final daily = await b.dailyCheckIn(now);
     expect(b.checkIn(now,trial:150000,dailyLimit:daily?.limit,dailyReason:daily?.reason), contains('thiếu 200.000 ₫'));
     expect(b.checkIn(now,trial:150000,dailyLimit:limit?.limit),contains('Nên hoãn'));
-    expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains(money(30000)));
+    expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains('chưa trừ hóa đơn chưa ghi: còn ${money(30000)}'));
     expect(b.checkIn(now,trial:150000,dailyLimit:10000),contains(money(10000)));
     expect(b.checkIn(now,trial:100000,dailyLimit:10000),contains('đã vượt'));
     expect(await b.dailyCheckIn(now.add(const Duration(days:1))),isNull);

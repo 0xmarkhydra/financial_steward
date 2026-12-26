@@ -409,7 +409,7 @@ func TestMorningTargetUsesSmallerLimit(t *testing.T) {
 	for remaining, want := range map[float64]float64{3e5: 2e5, 1e5: 1e5} {
 		card := financeCard{Title: morningTitle, Amount: &remaining, Rows: []cardRow{{"Mức bạn chọn", remaining + 2e5, ""}, {"Chi ròng hôm nay", 2e5, ""}}}
 		compareMorningTarget(d, now, &card)
-		if card.Title != morningSafeTitle || *card.Amount != want {
+		if card.Title != morningSafeTitle || *card.Amount != want || !strings.Contains(card.Detail, "chưa trừ hóa đơn ngoài sổ") {
 			t.Fatal(card)
 		}
 	}

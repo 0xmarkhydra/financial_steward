@@ -52,7 +52,7 @@ func compareMorningTarget(d finance.Data, now time.Time, card *financeCard) stri
 			if allowed == 0 {
 				card.Detail += "Dù chưa chạm mức bạn chọn, nên hoãn khoản chưa cần thiết. " + dailyLimitReason(analysis)
 			} else {
-				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Vẫn cần xét hạn mức từng danh mục."
+				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Mức tạm tính chưa trừ hóa đơn ngoài sổ. Vẫn cần xét hạn mức từng danh mục."
 			}
 			if card.Rows[1].Amount < 0 {
 				card.Detail += " Tiền hoàn vượt chi không làm tăng mức bạn chọn."

@@ -2025,7 +2025,7 @@ class Book {
     }
     if (left > 0 && dailyLimit != null) {
       final advice = dailyLimit == 0 ? [if (dailyReason != null) dailyReason, 'Nên hoãn chi chưa cần thiết.'].join(' ')
-          : 'Hôm nay có thể chi linh hoạt thêm tối đa ${money(left < dailyLimit ? left : dailyLimit)}.';
+          : 'Tạm tính theo sổ, chưa trừ hóa đơn chưa ghi: còn ${money(left < dailyLimit ? left : dailyLimit)}.';
       return '$summary $advice Còn khoản nào chưa vào sổ không?';
     }
     final status = left < 0 ? 'đã vượt ${money(-left)}'

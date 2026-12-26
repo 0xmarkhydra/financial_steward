@@ -71,7 +71,7 @@ func TestSpendFollowup(t *testing.T) {
 		t.Fatal(got, ok)
 	}
 	items[4].Content = "Còn ăn uống?"
-	if got, ok := spendThread(items); !ok || got != (spendCommand{"query", "yesterday", "ăn uống", 0}) {
+	if got, ok := spendThread(items); !ok || got != (spendCommand{"items", "yesterday", "ăn uống", 0}) {
 		t.Fatal(got, ok)
 	}
 	drinks := []aiMessage{{"user", "Tháng này ca cao ở quán bao nhiêu?"}, {"assistant", "40k"}, {"user", "Còn ở nhà?"}, {"assistant", "0đ"}, {"user", "Hôm qua thì sao?"}}
@@ -203,6 +203,13 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if over["spendingAlerts"] == nil {
 		t.Fatal(over)
 	}
+	// Re-enabling the same rule when already over shows today's warning immediately.
+	if _, err := a.db.Exec("UPDATE spend_rules SET last_alert=last_alert-1 WHERE user_id=$1", owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.spendReply(ctx, owner, rule, now); err != nil {
+		t.Fatal(err)
+	}
 	id := over["record"].(map[string]any)["id"]
 	send(token, "correct_transaction", previewChange(t, call, token, "correct_transaction", map[string]any{"requestKey": "change-category", "transactionId": id, "category": "Taxi", "confirmed": true, "reason": "sửa nhóm"}))
 	ask(token, 150000)
@@ -268,6 +275,11 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	buy("market-food", "Đi chợ", 90000)
 	buy("unknown-drink", "Cacao", 20000)
 	send(token, "record_refund", map[string]any{"transactionId": meal, "requestKey": "meal-return", "amount": 10000})
+	details := send(token, "query_spending", map[string]any{"view": "items", "period": "month", "category": "Ăn ngoài > Phở"})
+	rows := details["card"].(map[string]any)["rows"].([]any)
+	if details["expense"] != 70000.0 || len(rows) != 2 || rows[0].(map[string]any)["amount"] != 80000.0 || rows[1].(map[string]any)["amount"] != -10000.0 {
+		t.Fatal(details)
+	}
 	if _, err := a.db.Exec("UPDATE spend_index SET path_version=2 WHERE user_id=$1", owner); err != nil {
 		t.Fatal(err)
 	}

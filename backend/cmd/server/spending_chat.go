@@ -286,9 +286,6 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		if i != last {
 			c, ok := parseSpend(messages[i].Content)
 			if ok {
-				if c.op == "items" && key != "" {
-					c.op = "query"
-				}
 				if c.op != "query" && c.op != "items" && (c.op != "budgets" || period != "" && period != "month") {
 					break
 				}
@@ -474,7 +471,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		_, err = tx.ExecContext(ctx, `INSERT INTO spend_rules(user_id,period,group_key,limit_vnd,last_alert)
   VALUES($1,$2,$3,$4,CASE WHEN $5 THEN $6::date END)
   ON CONFLICT(user_id,period,group_key) DO UPDATE SET limit_vnd=excluded.limit_vnd,
-  last_alert=CASE WHEN spend_rules.limit_vnd=excluded.limit_vnd THEN coalesce(spend_rules.last_alert,excluded.last_alert) ELSE excluded.last_alert END`, owner, c.period, c.key, limit, sum > limit, start)
+  last_alert=CASE WHEN spend_rules.limit_vnd=excluded.limit_vnd THEN coalesce(excluded.last_alert,spend_rules.last_alert) ELSE excluded.last_alert END`, owner, c.period, c.key, limit, sum > limit, start)
 		if err != nil {
 			return "", nil, err
 		}
@@ -483,15 +480,18 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	amount := float64(sum)
 	card := &financeCard{Version: 1, Type: "spending_limit", Currency: "VND", Date: end, Amount: &amount, Title: label, Status: status}
 	if c.op == "items" {
-		card.From = start
+		card.From, card.Category = start, c.key
 		if count == 0 && refunded == 0 {
 			card.Title = spendPeriod[c.period] + " chưa có khoản chi nào được lưu"
+			if c.key != "" {
+				card.Title += " cho " + spendLabel(c.key)
+			}
 			card.Detail = "Khoản đang chờ xác nhận chưa được tính vào sổ."
 			return card.Title + ". " + card.Detail, card, nil
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT category,amount,is_refund,to_char(spent_on,'DD/MM'),count(*) OVER()
- FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3
- ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8`, owner, start, end)
+ FROM spend_items `+spendFilter+`
+ ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8`, owner, start, end, categoryKey(c.key), spendBranch(c.key))
 		if err != nil {
 			return "", nil, err
 		}
@@ -505,6 +505,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 				return "", nil, err
 			}
 			category = spendLabel(category)
+			if secretChat.MatchString(category) {
+				category = "Danh mục đã ẩn"
+			}
 			if refund {
 				category = "Hoàn " + category
 				value = -value

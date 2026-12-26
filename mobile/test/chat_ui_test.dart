@@ -1571,7 +1571,20 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsNothing);
     expect(find.textContaining('Kế hoạch cũ.'), findsOneWidget);
-    home.update(() => home.reportCards[home.chat.length - 1]!['date'] = iso(book.today));
+    home.update(() {
+      final report = home.reportCards[home.chat.length - 1]!;
+      report['date'] = iso(book.today);
+      report['title'] = 'Tạm tính trước các khoản chưa ghi';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    final beforeDraft = sent.length;
+    await t.tap(find.text('Dự phòng'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Tính thử dự phòng ');
+    expect(sent, hasLength(beforeDraft));
+    home.message.clear();
+    home.update(() => home.reportCards[home.chat.length - 1]!['title'] = 'Ngân sách linh hoạt cả tháng');
     await t.pumpAndSettle();
     expect(find.text('Dùng hằng tháng'), findsOneWidget);
     expect(find.textContaining('Chỉ lưu thu nhập'), findsOneWidget);

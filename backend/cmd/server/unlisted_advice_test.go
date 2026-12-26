@@ -393,3 +393,22 @@ func TestCategoryPaceSeparatesActualAndProjectedOverspend(t *testing.T) {
 		t.Fatal("mixed scenario")
 	}
 }
+
+func TestBudgetScopeAndHiddenLimit(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 200000}}
+	reply, ok := spendingHistoryView(d, now, map[string]any{"view": "pace", "category": "Ăn uống > Cafe"})
+	if !ok || !strings.Contains(reply.Message, "chưa có hạn mức riêng") || reply.report.Rows[0].Label != "Ăn uống" {
+		t.Fatal(reply.Message)
+	}
+	args := map[string]any{"trialCash": 5000000.0, "trialIncome": 0.0, "purchasePrice": 150000.0}
+	d.Budgets = []finance.Budget{{Category: "OTP > Cafe", Limit: 100000}}
+	trial := purchaseScenario(d, now, args)
+	out := spendingBehaviorMCP(trial, now, 0, budgetKey("Cafe")).(map[string]any)
+	priceComparison(out, args, d.Preferences)
+	advice := out["purchaseAdvice"].(map[string]any)
+	if len(out["recurringCategoryBudgets"].([]budgetStatus)) != 0 || advice["roomAfterPurchase"] != -50000.0 {
+		t.Fatal(advice)
+	}
+}

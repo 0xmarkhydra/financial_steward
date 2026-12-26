@@ -347,6 +347,11 @@ func TestPurchaseFocusOutsideTopTen(t *testing.T) {
 	if advice["ambiguous"] != true || advice["oneTimeFlexibleCap"].(*float64) != nil {
 		t.Fatal(advice)
 	}
+	advice["purchasePrice"] = 75000.0
+	card := reportCard("analyze_spending_behavior", r, d)
+	if !strings.Contains(card.Detail, "Ăn uống > Cafe") || !strings.Contains(card.Detail, "Công tác > Cafe") || len(card.Rows) != 0 {
+		t.Fatal(card)
+	}
 }
 
 func TestIrregularIncome(t *testing.T) {

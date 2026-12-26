@@ -186,6 +186,15 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 	switch {
 	case advice["ambiguous"] == true:
 		c.Detail = "Có nhiều danh mục trùng tên. Bạn muốn tính theo nhánh nào?"
+		var branches []string
+		for _, row := range out["recurringCategoryBudgets"].([]budgetStatus) {
+			if row.focused {
+				branches = append(branches, row.Category)
+			}
+		}
+		if len(branches) > 1 {
+			c.Detail = "Bạn muốn tính theo nhánh nào: " + strings.Join(branches, "; ") + "?"
+		}
 	case room.Incomplete:
 		c.Detail = room.question
 	case room.EarlyQuestion != "":

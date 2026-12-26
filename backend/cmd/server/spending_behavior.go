@@ -52,6 +52,8 @@ func spendingHistoryView(d finance.Data, now time.Time, args map[string]any) (ai
 		card := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: out["asOf"].(string), Title: "Nhịp chi tháng này", Status: "Còn lại theo hạn mức", Detail: "Không cộng hạn mức cha và con. Đây không phải số dư. Dự báo giả định bạn giữ nguyên nhịp chi ròng."}
 		if key == "" {
 			card.More = out["moreBudgets"].(int)
+		} else if out["purchaseAdvice"].(map[string]any)["sharedOnly"] == true {
+			card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Số liệu và dự báo dưới đây tính cho cả nhóm dùng chung. " + card.Detail
 		}
 		for _, b := range out["recurringCategoryBudgets"].([]budgetStatus) {
 			if key != "" && !b.focused {
@@ -907,10 +909,8 @@ func priceComparison(result, args map[string]any, original finance.Preferences) 
 		if room.Spendable != nil && !room.StatementCheck {
 			overall := max(0, *room.Spendable-room.GoalPlan)
 			limit := overall
-			for _, row := range result["recurringCategoryBudgets"].([]budgetStatus) {
-				if row.focused {
-					limit = min(limit, row.Shared)
-				}
+			if categoryRoom, ok := advice["categoryRoom"].(float64); ok {
+				limit = min(limit, categoryRoom)
 			}
 			advice["overallCap"], advice["oneTimeFlexibleCap"] = &overall, &limit
 			if room.StatementRoom != nil {
@@ -1964,12 +1964,14 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			n := *flexible
 			cap = &n
 		}
+		categoryRoom := math.Inf(1)
 		for _, b := range matches {
 			k := budgetKey(b.Category)
 			selected[k] = true
-			if cap != nil {
-				*cap = min(*cap, caps[k])
-			}
+			categoryRoom = min(categoryRoom, caps[k])
+		}
+		if cap != nil {
+			*cap = min(*cap, categoryRoom)
 		}
 		var fullCap *float64
 		if cap != nil && fullFlexible != nil {
@@ -1977,6 +1979,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			fullCap = &n
 		}
 		purchase = map[string]any{"capIfStatementsPaid": fullCap, "oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
+		if len(matches) > 0 && !ambiguous {
+			purchase["categoryRoom"] = categoryRoom
+		}
 	}
 	purchase["overallCap"] = flexible
 	purchase["overallCapIfStatementsPaid"] = fullFlexible

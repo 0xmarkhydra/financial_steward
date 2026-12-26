@@ -3109,8 +3109,9 @@ extension Panels on Home {
       ? numOf(x['interestExpected'])
       : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
 
-  bool needsReconciliation(J x) {
+  bool needsReconciliation(J x, {J? statement}) {
     if (numOf(x['balance']) <= 0) return false;
+    if (statement != null) return b.statementEnded(statement, b.today);
     if (x['fixedPlan'] case final J plan) {
       return b.fixedMonth(x, b.today) >= numOf(plan['months']);
     }
@@ -3118,7 +3119,7 @@ extension Panels on Home {
     return last != null && last['date'].toString().compareTo(iso(DateTime(b.today.year, b.today.month))) < 0;
   }
 
-  bool missingSchedule(J x) => needsReconciliation(x) || x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
+  bool missingSchedule(J x, {J? statement}) => needsReconciliation(x, statement: statement) || statement == null && x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
       (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
 
@@ -3250,7 +3251,8 @@ extension Panels on Home {
         next.putIfAbsent(e.raw['id'], () => e);
       }
     }
-    final missing = rows.where(missingSchedule).length;
+    final statements = b.installmentStatements(iso(b.today));
+    final missing = rows.where((x) => missingSchedule(x, statement: statements[x['id']])).length;
     final ordered =
         rows.toList()..sort((a, z) {
           final active = numOf(
@@ -3281,7 +3283,7 @@ extension Panels on Home {
         gap(10),
       ],
       for (final x in ordered) ...[
-        tap(debtTile(x, next[x['id']], payments.paid), () {
+        tap(debtTile(x, next[x['id']], payments.paid, statement: statements[x['id']]), () {
           final debt = source[x['id']]!;
           close();
           if (x['kind'] == 'card') {
@@ -3290,7 +3292,7 @@ extension Panels on Home {
           }
           sheet('Chi tiết khoản nợ', [
             ...debtCosts(x, payments.paid, detail: true),
-            debtTile(x, next[x['id']], payments.paid, detail: true),
+            debtTile(x, next[x['id']], payments.paid, statement: statements[x['id']], detail: true),
             if (!b.demo && needsRate(x))
               action('Tính lãi và %/năm', LucideIcons.messageCircle,
                   () => askRate(x),
@@ -3348,7 +3350,8 @@ extension Panels on Home {
     ];
   }
 
-  Widget debtTile(J x, Event? due, List<J> throughToday, {bool detail = false}) {
+  Widget debtTile(J x, Event? due, List<J> throughToday, {J? statement, bool detail = false}) {
+    final expired = needsReconciliation(x, statement: statement);
     final isCard = x['kind'] == 'card';
     final balance = numOf(x['balance']), original = numOf(x['original']);
     final plan = x['fixedPlan'] as J?;
@@ -3356,7 +3359,7 @@ extension Panels on Home {
     var feesLeft = 0;
     final rows = list(x, 'installments');
     final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
-    if (hasPlan && !needsReconciliation(x)) {
+    if (hasPlan && !expired) {
       final payments = throughToday.where((p) => p['debtId'] == x['id']);
       final prior = plan?['priorPaid'] as J?;
       final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
@@ -3481,6 +3484,10 @@ extension Panels on Home {
               muted,
             ),
           ],
+          if (statement != null && !hide && balance > 0) ...[
+            gap(5),
+            txt('Sao kê ${localDate(statement["asOf"])} · Đã trả ${numOf(statement["paidPeriods"])}/${numOf(statement["totalPeriods"])} kỳ', 12, muted),
+          ],
           gap(10),
           if (due != null)
             row(
@@ -3505,10 +3512,10 @@ extension Panels on Home {
             txt(
               balance == 0
                   ? 'Không còn dư nợ'
-                  : needsReconciliation(x) ? 'Đã hết kỳ · Cần đối chiếu dư gốc'
-                  : missingSchedule(x) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
+                  : expired ? 'Đã hết kỳ · Cần đối chiếu dư gốc'
+                  : missingSchedule(x, statement: statement) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
               13,
-              muted,
+              expired ? red : muted,
             ),
         ],
       ),

@@ -1473,6 +1473,18 @@ class Book {
     return day;
   }
 
+  Map<String, J> installmentStatements(String cutoff) => {
+    for (final row in items('debtReconciliations'))
+      if (row['nextDueDate'] != null && (row['asOf'] as String).compareTo(cutoff) <= 0)
+        row['debtId'] as String: row,
+  };
+
+  bool statementEnded(J statement, DateTime month) {
+    final first = DateTime.parse(statement['nextDueDate']);
+    final index = (month.year - first.year) * 12 + month.month - first.month;
+    return index >= numOf(statement['totalPeriods']) - numOf(statement['paidPeriods']);
+  }
+
   int fixedMonth(J debt, DateTime month) {
     final firstDueDate = debt['fixedPlan']['firstDueDate'];
     final start = DateTime.parse(firstDueDate ?? debt['createdAt']);
@@ -1599,11 +1611,7 @@ class Book {
       }
     }
     final prefix = iso(month).substring(0, 7);
-    final installmentStatements = {
-      for (final row in list(data, 'debtReconciliations'))
-        if (row['nextDueDate'] != null && (row['asOf'] as String).compareTo(cutoff) <= 0)
-          row['debtId']: row,
-    };
+    final loanStatements = installmentStatements(cutoff);
 
     for (final g in items(
       'phuongGroups',
@@ -1769,14 +1777,9 @@ class Book {
       }
       final minimum = numOf(x['minimum']);
       final int remaining;
-      final statement = installmentStatements[x['id']];
+      final statement = loanStatements[x['id']];
       final next = statement?['nextDueDate']?.toString().substring(0, 7);
-      if (next != null) {
-        final first = DateTime.parse('$next-01');
-        final index = (month.year - first.year) * 12 + month.month - first.month;
-        final count = numOf(statement!['totalPeriods']) - numOf(statement['paidPeriods']);
-        if (index < 0 || index >= count) continue;
-      }
+      if (statement != null && (prefix.compareTo(next!) < 0 || statementEnded(statement, month))) continue;
       if (next == prefix) {
         remaining = numOf(statement!['nextAmount']) - paidTotal;
       } else if (x['fixedPlan'] case final J plan) {

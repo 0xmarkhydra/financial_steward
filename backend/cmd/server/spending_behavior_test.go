@@ -2220,3 +2220,23 @@ func TestHouseholdMonthlyAdjustmentCoversEarlyShortfall(t *testing.T) {
 		t.Fatal(result.Message)
 	}
 }
+
+func TestHouseholdOpeningCashIsNotIncome(t *testing.T) {
+	base := map[string]any{"view": "household", "planMonths": 2.0, "trialIncome": 10e6, "savingPercent": 20.0, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 7e6}}, "noIncomeMonths": []any{1.0}}
+	for _, cash := range []float64{0, 2e6, 7e6, 9e6} {
+		args, revised := reviseHousehold(base, map[string]any{"continueHousehold": true, "openingCash": cash})
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !revised || !ok || reply.report.OpeningBuffer != max(0, 7e6-cash) || *reply.report.HouseholdNet != cash-6e6 || reply.report.Rows[0].Amount != -7e6 || reply.report.Rows[1].Amount != 1e6 {
+			t.Fatal(cash, reply.Message)
+		}
+		if cash >= 7e6 && strings.Contains(reply.report.Detail, "sẽ thiếu tiền") {
+			t.Fatal(reply.Message)
+		}
+	}
+	for _, invalid := range []any{nil, -1.0, 1.5, "0", 1e16} {
+		base["openingCash"] = invalid
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), base); ok {
+			t.Fatal(invalid)
+		}
+	}
+}

@@ -363,6 +363,16 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			}
 			living["amount"] = 7e6
 		}
+		family["planMonths"], family["openingCash"] = 2.0, 3e6
+		projected, err := call(token, "suggest_spending_budget", family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if card := projected["card"].(map[string]any); card["householdNet"] != 5e6 || card["amount"] != 5e6 {
+			t.Fatal(card)
+		}
+		delete(family, "planMonths")
+		delete(family, "openingCash")
 		family["trialCash"] = 50e6
 		if _, err := call(token, "suggest_spending_budget", family); err == nil {
 			t.Fatal("mixed household and ledger inputs")

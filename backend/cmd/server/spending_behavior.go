@@ -2495,7 +2495,7 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 			if v != "household" {
 				return nil, false
 			}
-		case "noIncomeMonths", "incomeOverrides", "trialIncome", "trialSaving", "savingPercent", "savingTarget", "planMonths":
+		case "openingCash", "noIncomeMonths", "incomeOverrides", "trialIncome", "trialSaving", "savingPercent", "savingTarget", "planMonths":
 			next[k] = v
 		case "monthlyCosts":
 			rows, _ := prior[k].([]any)
@@ -2545,8 +2545,12 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 	if months < 1 || months > 12 || math.Trunc(months) != months {
 		return aiProposal{}, false
 	}
+	opening, valid := args["openingCash"].(float64)
+	if _, set := args["openingCash"]; set && (!valid || opening < 0 || opening > 9e15 || math.Trunc(opening) != opening) {
+		return aiProposal{}, false
+	}
 	base := maps.Clone(args)
-	for _, k := range []string{"planMonths", "noIncomeMonths", "incomeOverrides", "savingTarget"} {
+	for _, k := range []string{"openingCash", "planMonths", "noIncomeMonths", "incomeOverrides", "savingTarget"} {
 		delete(base, k)
 	}
 	costs, _ := args["monthlyCosts"].([]any)
@@ -2649,15 +2653,19 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		if available-goals < -9e15 {
 			return aiProposal{}, false
 		}
-		if available < goals {
+		balance := opening + (available - goals)
+		if balance > 9e15 {
+			return aiProposal{}, false
+		}
+		if balance < 0 {
 			if firstUnfunded == 0 {
 				firstUnfunded = m
 			}
-			if goals-available > peakGap {
-				peakGap, peakMonth = goals-available, m
+			if -balance > peakGap {
+				peakGap, peakMonth = -balance, m
 			}
 			// A fixed net adjustment must cover every prefix, not just the final balance.
-			monthlyAdjustment = max(monthlyAdjustment, math.Ceil((goals-available)/m))
+			monthlyAdjustment = max(monthlyAdjustment, math.Ceil(-balance/m))
 		}
 		if firstGap == 0 && income-expense-save < 0 {
 			firstGap = m
@@ -2678,7 +2686,9 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 			return aiProposal{}, false
 		}
 	}
-	net := available - goals
+	used := min(opening, c.OpeningBuffer)
+	c.OpeningBuffer -= used
+	net := opening + (available - goals)
 	c.HouseholdNet = &net
 	amount := math.Abs(net)
 	c.Amount = &amount
@@ -2687,11 +2697,14 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		c.Title = "Thiếu cuối kỳ"
 	}
 	c.Detail = fmt.Sprintf("Nếu giữ lại toàn bộ phần dư, thu trừ chi cả kỳ là %s. Mục tiêu để dành: %s.", vnd(available), vnd(goals))
-	if firstGap > 0 && c.OpeningBuffer == 0 {
+	if opening > 0 {
+		c.Detail += fmt.Sprintf(" Tiền đầu kỳ %s đã tính vào số cuối kỳ, cần dùng %s để bù các tháng thiếu.", vnd(opening), vnd(used))
+	}
+	if firstGap > 0 && c.OpeningBuffer == 0 && used == 0 {
 		c.Detail += fmt.Sprintf(" Từ tháng %.0f cần dùng phần dư trước đó. Đừng coi toàn bộ tiền dư từng tháng là tiền có thể tiêu.", firstGap)
 	}
 	if c.OpeningBuffer > 0 {
-		c.Detail += fmt.Sprintf(" Nếu bắt đầu từ 0, đến tháng %.0f sẽ thiếu tiền. Cần có sẵn %s từ đầu kỳ. Không cộng khoản này vào phần thiếu cuối kỳ.", firstUnfunded, vnd(c.OpeningBuffer))
+		c.Detail += fmt.Sprintf(" Với %s đầu kỳ, đến tháng %.0f sẽ thiếu tiền. Cần bổ sung %s từ đầu kỳ. Không cộng khoản này vào phần thiếu cuối kỳ.", vnd(opening), firstUnfunded, vnd(c.OpeningBuffer))
 		if peakMonth > 1 && monthlyAdjustment < c.OpeningBuffer {
 			c.Detail += fmt.Sprintf(" Hoặc tăng phần dư sau tiết kiệm ít nhất %s mỗi tháng từ tháng 1 đến hết tháng %.0f và giữ lại để bù thiếu.", vnd(monthlyAdjustment), peakMonth)
 		}

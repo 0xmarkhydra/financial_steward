@@ -132,6 +132,9 @@ func priorShortfalls(v finance.Debt, payments []finance.Payment, now time.Time) 
 		if v.FixedPlan == nil {
 			// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
 			date := finance.DueInMonth(prior, v.DueDayForMonth(prior))
+			if principalOnlyPeriod(v, period) {
+				paid[period] = principal
+			}
 			if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
 				yield(date[8:]+"/"+date[5:7]+"/"+date[:4], left)
 			}

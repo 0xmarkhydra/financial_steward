@@ -1790,8 +1790,10 @@ class Book {
       } else if (x['repaymentType'] == 'interest_only') {
         remaining = minimum - total(paid.map((p) => numOf(p['interest'])));
       } else {
-        final initial = balance + total(paid.map((p) => numOf(p['principal'])));
-        remaining = min(minimum, initial) - paidTotal;
+        final principal = total(paid.map((p) => numOf(p['principal'])));
+        final principalOnly = x['interestFree'] == true && x['kind'] != 'card';
+        remaining = min(minimum, balance + principal) -
+            (principalOnly ? principal : paidTotal);
       }
       final date = due(debtDueDay(x, month));
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {

@@ -502,7 +502,17 @@ func TestInterestFreePayoffProjection(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, spendZone)
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Kind: "personal", Balance: 25e5, Original: 3e6, InterestFree: true, Minimum: 2e6, DueDay: 31, CreatedAt: "2026-12-01"}}
-	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-12", Principal: 5e5}}
+	d.Debts[0].RepaymentType = "installment"
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-12", Principal: 5e5, Fee: 50000}}
+	if due := paymentSchedule(d, now, true); len(due) != 1 || due[0].Amount != 15e5 {
+		t.Fatal(due)
+	}
+	if _, overdue := priorShortfall(d.Debts[0], d.Payments, now.AddDate(0, 1, 0)); overdue != 15e5 {
+		t.Fatal(overdue)
+	}
+	if plan := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any); plan["monthlyDebtAllocation"] != 2050000.0 {
+		t.Fatal(plan["monthlyDebtAllocation"])
+	}
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 65e5}
 	d.Preferences.Essentials = 1e6
 	if due := nextMonthPayments(d, now)["plannedOutflow"]; due != 1e6 {

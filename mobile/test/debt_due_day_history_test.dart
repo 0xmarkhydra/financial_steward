@@ -2,6 +2,26 @@ import 'package:app/book.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Phí ngoài lịch không trừ vào gốc kỳ vay không lãi', () {
+    final book = Book();
+    addTearDown(book.dispose);
+    book.data['debts'] = [
+      {
+        'id': 'loan', 'name': 'Vay', 'kind': 'personal',
+        'original': 3000000, 'balance': 2500000, 'minimum': 2000000,
+        'createdAt': '2026-12-01', 'dueDay': 31, 'interestFree': true,
+        'repaymentType': 'installment',
+      },
+    ];
+    book.data['payments'] = [
+      {
+        'id': 'p', 'debtId': 'loan', 'date': '2026-12-12',
+        'principal': 500000, 'fee': 50000, 'interest': 0,
+      },
+    ];
+    final rows = book.debtWindow(DateTime(2026, 12, 29), days: 3);
+    expect(rows.single.value, -1500000);
+  });
   test('Sao kê thay kỳ dự phòng, không nhắc lại kỳ đã hoàn tất', () {
     final book = Book();
     addTearDown(book.dispose);

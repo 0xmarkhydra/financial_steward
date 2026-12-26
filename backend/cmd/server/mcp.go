@@ -538,6 +538,8 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			covered = min(paid.Principal, contract.Principal) + min(paid.Interest, contract.Interest) + min(paid.Fee, contract.Fee)
 		} else if v.RepaymentType == "interest_only" {
 			covered = paid.Interest
+		} else if principalOnlyPeriod(v, today[:7]) {
+			covered = paid.Principal
 		}
 		debtPlan += max(0, due-covered)
 	}
@@ -680,6 +682,11 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 
 func projectsPrincipal(v finance.Debt) bool {
 	return v.InterestFree && v.FixedPlan == nil && len(v.Installments) == 0 && v.Kind != "card" && v.Balance > 0 && v.Minimum > 0
+}
+
+// A quoted statement amount can include fees; an estimated principal target cannot.
+func principalOnlyPeriod(v finance.Debt, period string) bool {
+	return projectsPrincipal(v) && (v.Statement == nil || !strings.HasPrefix(v.Statement.NextDueDate, period))
 }
 
 func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
@@ -936,6 +943,8 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			minimum := v.MonthlyDue(first, paidPrincipal[key])
 			if v.RepaymentType == "interest_only" {
 				minimum -= paidInterest[key]
+			} else if principalOnlyPeriod(v, key.period) {
+				minimum -= paidPrincipal[key]
 			} else {
 				minimum -= paid[key]
 			}

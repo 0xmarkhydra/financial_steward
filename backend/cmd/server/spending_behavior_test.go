@@ -2189,3 +2189,25 @@ func TestHouseholdCarryDoesNotSpendTheSameSurplusTwice(t *testing.T) {
 		t.Fatal(reply.Message)
 	}
 }
+
+func TestHouseholdAddOneOffAndRevise(t *testing.T) {
+	prior := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 10e6, "trialSaving": 1e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 5e6}}}
+	change := map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 6e6}}, "addCosts": []any{map[string]any{"label": "Học phí", "amount": 4e6, "fromMonth": 2.0, "throughMonth": 2.0}}}
+	next, ok := reviseHousehold(prior, change)
+	if !ok {
+		t.Fatal("rejected addition")
+	}
+	result, ok := budgetTrial(finance.Empty(), time.Now(), next)
+	if !ok || *result.report.HouseholdNet != 5e6 || result.report.Rows[1].Amount != -1e6 {
+		t.Fatal(result.Message)
+	}
+	old, ok := budgetTrial(finance.Empty(), time.Now(), prior)
+	if !ok || *old.report.HouseholdNet != 12e6 {
+		t.Fatal("prior changed")
+	}
+	if repeated, ok := reviseHousehold(next, change); ok {
+		if _, valid := budgetTrial(finance.Empty(), time.Now(), repeated); valid {
+			t.Fatal("duplicate tuition")
+		}
+	}
+}

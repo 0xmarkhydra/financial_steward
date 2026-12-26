@@ -2490,7 +2490,7 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 	}
 	for k, v := range changes {
 		switch k {
-		case "continueHousehold":
+		case "continueHousehold", "addCosts":
 		case "view":
 			if v != "household" {
 				return nil, false
@@ -2527,6 +2527,15 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 		default:
 			return nil, false
 		}
+	}
+	if raw, exists := changes["addCosts"]; exists {
+		additions, _ := raw.([]any)
+		rows, _ := next["monthlyCosts"].([]any)
+		if len(additions) == 0 || len(rows)+len(additions) > 15 {
+			return nil, false
+		}
+		// The combined plan goes through householdTrial, including duplicate label checks.
+		next["monthlyCosts"] = append(slices.Clip(rows), additions...)
 	}
 	return next, true
 }

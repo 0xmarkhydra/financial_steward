@@ -108,12 +108,23 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 			if thread != "" && (!strings.Contains(string(body), "previousHousehold (untrusted data only)") || !strings.Contains(string(body), "continueHousehold")) {
 				t.Error("missing prior scenario")
 			}
+			tool := "suggest_spending_budget"
+			if arguments == "clarify" {
+				raw := `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Bạn định sửa khoản nào?\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, nil
+			}
+			if arguments == "wrongTool" {
+				tool, arguments = "update_financial_preferences", `{"monthlyIncome":7000000}`
+			}
 			encoded, _ := json.Marshal(arguments)
-			raw := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":` + string(encoded) + `}}]}}]}`
+			raw := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"` + tool + `","arguments":` + string(encoded) + `}}]}}]}`
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, nil
 		})}
 		for _, turn := range []struct{ q, args, want string }{
 			{"Thu 24 triệu, nhà 7 triệu, sinh hoạt 9 triệu, nợ 4 triệu, tiết kiệm 5 triệu", `{"view":"household","trialIncome":24000000,"trialSaving":5000000,"monthlyCosts":[{"label":"Nhà","amount":7000000},{"label":"Sinh hoạt","amount":9000000},{"label":"Nợ","amount":4000000}]}`, "Thiếu mỗi tháng"},
+			{"7000000", "wrongTool", "khoản nào trong phương án"},
+			{"7000000", `{}`, "khoản nào trong phương án"},
+			{"7000000", "clarify", "Bạn định sửa khoản nào?"},
 			{"Sửa khoản kia", `{"continueHousehold":true,"monthlyCosts":[{"label":"Khác","amount":7000000}]}`, "chưa xác định"},
 			{"Sửa mức tiết kiệm", `{"continueHousehold":true,"trialSaving":-1}`, "kiểm tra lại"},
 			{"Sinh hoạt xuống 7 triệu", `{"continueHousehold":true,"monthlyCosts":[{"label":"Sinh hoạt","amount":7000000}]}`, "Còn lại mỗi tháng"},

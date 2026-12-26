@@ -1605,7 +1605,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		err = errors.New("unexpected document action")
 	}
 	retryRead := ""
+	if household != nil && bare && proposal.call == nil && proposal.Title == "" && proposal.Action == nil {
+		proposal.snapshot.Household = household
+	}
 	for step := 0; err == nil && proposal.call != nil; step++ {
+		if household != nil && bare {
+			var edit struct{ ContinueHousehold bool }
+			if proposal.call.Name != "suggest_spending_budget" || json.Unmarshal([]byte(proposal.call.Arguments), &edit) != nil || !edit.ContinueHousehold {
+				proposal = aiProposal{Message: "Bạn muốn dùng số tiền này cho khoản nào trong phương án tính thử? Cú chưa thay đổi sổ.", snapshot: *latest.Snapshot}
+				break
+			}
+		}
 		if previousScenario != nil && bare && proposal.call.Name != "analyze_spending_behavior" {
 			proposal = aiProposal{Message: "Bạn muốn dùng số tiền này cho phần nào của kịch bản tính thử?", snapshot: *latest.Snapshot}
 			break

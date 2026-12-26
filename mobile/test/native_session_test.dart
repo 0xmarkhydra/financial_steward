@@ -87,6 +87,28 @@ void main() {
       expect(calls.where((c)=>c.method=='deleteOwner').map((c)=>c.arguments['owner']),[old]);
     });
   }
+  test('bản chưa có bộ nhớ ảnh vẫn khôi phục phiên và đăng nhập lại', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(defaultPhotoChannel, null);
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:FakeDevice()..saved='token',
+        client:MockClient((req) async => http.Response(jsonEncode({
+          'token':'new-token', 'user':{'id':'owner','email':'test@example.invalid'},
+          'data':{'version':1}, 'revision':1,
+        }),200)));
+    await book.restoreSession();
+    expect(book.userId, 'owner');
+    expect(book.supportsChatPhotos, isFalse);
+    await book.signIn('test@example.invalid','test',false);
+    expect(book.token,'new-token');
+  });
+  test('không bỏ qua lỗi mất kênh ảnh sau khi đã dùng', () async {
+    final photos = Book(web:false).chatPhotos;
+    await photos.recoverOwner('owner');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(defaultPhotoChannel, null);
+    await expectLater(photos.recoverOwner('owner'), throwsA(isA<MissingPluginException>()));
+    expect(photos.supported, isTrue);
+  });
   test('lỗi phục hồi ảnh sau khi tải sổ không giữ dữ liệu tài khoản', () async {
     const owner='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const channel=MethodChannel('cloud.financialsteward.app/chat_photos');

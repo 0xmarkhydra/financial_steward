@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 // Serializes lifecycle operations; native storage enforces protection and limits.
 class ChatPhotoCache {
   static const _channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  bool? _available;
+  bool get supported => _available != false;
   Future<void> _tail = Future.value();
   final _owners = <String,int>{}, _threads = <String,int>{};
   final _blocked = <String>{};
@@ -55,7 +57,16 @@ class ChatPhotoCache {
   Future<void> commitDeleteAccount(String owner) =>
       _run(() => _channel.invokeMethod<void>('commitDeleteAccount', {'owner':owner}));
   Future<void> recoverOwner(String owner) async {
-    final pending = await pendingDeletes(owner);
+    List<String>? pending;
+    try {
+      pending = await pendingDeletes(owner);
+      _available = true;
+    } on MissingPluginException {
+      // Older native releases have no photo channel. Never mask a failed cleanup.
+      if (_available == true) rethrow;
+      _available = false;
+      return;
+    }
     if (pending?.contains('owner') == true) await deleteOwner(owner);
   }
   Future<List<String>?> pendingDeletes(String owner) =>

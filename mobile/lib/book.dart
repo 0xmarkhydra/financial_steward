@@ -254,7 +254,8 @@ class Book {
   final DeviceSession device;
   final chatPhotos = ChatPhotoCache();
   final _pendingPhotoOwners = <String>{};
-  bool get supportsChatPhotos => !web && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+  bool get supportsChatPhotos => !web && chatPhotos.supported &&
+      (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
   bool remembered = false;
   bool lockEnabled = false;
   bool get nativeSession =>

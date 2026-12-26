@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'package:app/book.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'native_session_test.dart' show FakeDevice;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null));
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
   test(
     'Hai lỗi 401 chỉ đổi token một lần, mở lại app gia hạn trước khi tải',
     () async {

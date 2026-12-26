@@ -5,6 +5,7 @@ import 'package:app/book.dart';
 import 'package:app/device_session.dart';
 import 'package:app/main.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -39,6 +40,10 @@ class PendingHome extends Home {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null));
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
   const pending = {
     'requestKey': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     'title': 'Nhắc tiền điện',

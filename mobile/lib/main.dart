@@ -2,6 +2,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'google_button.dart' if (dart.library.js_interop) 'package:google_sign_in_web/web_only.dart' as googleWeb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
+import 'dart:collection';
 import 'language.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:file_selector/file_selector.dart';
@@ -46,6 +47,40 @@ part 'voice.dart';
 part 'receipts.dart';
 part 'receipt_cards.dart';
 part 'category_spending.dart';
+
+class _QueuedMessage {
+  _QueuedMessage(this.text);
+  final String text;
+  int? bubble;
+  bool uncertain = false;
+  List<ChatFile> files = [];
+  List<J> fileHistory = [];
+  ({String tool, String? id, String? name, int? paymentRevision})? scope;
+  DateTime? day;
+  J? photo;
+  ({List<J> known, J missing, bool inferred})? pending;
+}
+
+class QueuedMessages extends ListBase<String> {
+  final _items = <_QueuedMessage>[];
+  @override
+  int get length => _items.length;
+  @override
+  set length(int value) {
+    if (value > _items.length) throw UnsupportedError('Cannot expand queue');
+    _items.length = value;
+  }
+  @override
+  String operator [](int index) => _items[index].text;
+  @override
+  void operator []=(int index, String value) => _items[index] = _QueuedMessage(value);
+  @override
+  void add(String value) => _items.add(_QueuedMessage(value));
+  @override
+  void insert(int index, String value) => _items.insert(index, _QueuedMessage(value));
+  @override
+  String removeAt(int index) => _items.removeAt(index).text;
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -112,8 +147,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       message = TextEditingController();
   final chat = <String>[];
   bool aiBusy = false;
-  final queuedMessages = <String>[];
+  final queuedMessages = QueuedMessages();
   bool queuePaused = false;
+  bool queueNeedsReview = false;
+  bool uncertainDraft = false;
 
   bool get canQueueText => chatFiles.isEmpty && entryPhoto == null &&
       entryDay == null && entryScope == null && !showPendingPhotos &&
@@ -135,8 +172,37 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void sendNextText() {
-    if (mounted && active && !aiBusy && !busy && canQueueText &&
+    if (mounted && active && !aiBusy && !busy &&
         queuedMessages.isNotEmpty && aiGeneration == b.sessionGeneration) {
+      if (queueNeedsReview) {
+        if (!canQueueText || message.text.isNotEmpty || pendingExpenses != null) {
+          ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+            content: Text('Hãy xử lý nội dung, tệp hoặc ngữ cảnh đang soạn trước khi xem tin chờ.')));
+          return;
+        }
+        update(() {
+          final item = queuedMessages._items.first;
+          final uncertain = item.uncertain;
+          final draft = queuedMessages.removeAt(0);
+          message.value = TextEditingValue(text: draft, selection: TextSelection.collapsed(offset: draft.length));
+          chatFiles.addAll(item.files);
+          fileMessages
+            ..clear()
+            ..addAll(item.fileHistory);
+          entryScope = item.scope;
+          entryDay = item.day;
+          entryPhoto = item.photo;
+          pendingExpenses = item.pending;
+          if (uncertain) {
+            uncertainDraft = true;
+            chat.add('Chưa rõ yêu cầu này đã được xử lý đến đâu. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+          }
+          if (queuedMessages.isEmpty) queueNeedsReview = false;
+        });
+        composerFocus.requestFocus();
+        return;
+      }
+      if (!canQueueText) return;
       queuePaused = false;
       ask(queuedMessages.first, queued: true);
     }
@@ -262,11 +328,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     midnight?.cancel();
     if (!mounted || !active || b.demo) return;
     final today = b.today;
+    if (chatDay == null && aiGeneration == null) aiGeneration = b.sessionGeneration;
     if (chatDay != null && today != chatDay && !aiBusy) {
       update(() {
+        final sameSession = aiGeneration == b.sessionGeneration;
+        final pending = sameSession ? List<_QueuedMessage>.of(queuedMessages._items) : <_QueuedMessage>[];
+        final pendingDraft = sameSession && uncertainDraft;
         chat.clear();
-        if (!photosOnly) clearEntry();
+        if (!sameSession) clearEntry();
         resetAiConversation();
+        uncertainDraft = pendingDraft;
+        for (final item in pending) {
+          item.bubble = null;
+        }
+        queuedMessages._items.addAll(pending);
+        aiGeneration = b.sessionGeneration;
+        if (pending.isNotEmpty) {
+          queuePaused = true;
+          queueNeedsReview = true;
+          chat.add('Tin đang chờ thuộc ngày trước. Hãy xem lại ngữ cảnh và nội dung trước khi gửi.');
+          if (pending.any((item) => item.uncertain)) {
+            chat.add('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+          }
+        }
+        if (pendingDraft) chat.add('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
       });
     }
     if (!aiBusy) chatDay = today;
@@ -304,6 +389,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     stopVoice();
     aiEpoch++;
     queuedMessages.clear();
+    queueNeedsReview = false;
+    uncertainDraft = false;
     resolveSharing(false);
     if (decision?.isCompleted == false) decision!.complete(false);
     decision = null;
@@ -361,11 +448,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         unawaited(refreshPatch());
       });
     }
-    b.sample();
     day = b.today;
-    if (!active && b.canRestore) {
-      restoring = true;
-      restoreSession();
+    restoring = !active && b.canRestore;
+    unawaited(initializeSession());
+  }
+
+  Future<void> initializeSession() async {
+    try {
+      await b.sample();
+      if (mounted && !active && b.canRestore) await restoreSession();
+    } catch (_) {
+      if (mounted) update(() { restoring = false; error = 'Chưa thể dọn ảnh trên thiết bị. Vui lòng thử lại.'; });
     }
   }
 
@@ -832,11 +925,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String? notificationLease,
   }) async {
     final owner = notificationOwner ?? b.userId;
+    final lease = notificationLease ?? (b.supportsNotifications ? b.notificationLease : null);
+    update(() => active = false);
+    final exit = exitAccount();
     final generation = b.sessionGeneration;
-    var notificationFailed = false, exited = false;
+    var notificationFailed = false;
     Object? sessionFailure;
     try {
-      await b.clearNotifications(owner, lease: notificationLease);
+      await exit;
+    } catch (error) {
+      sessionFailure = error;
+    }
+    if (b.sessionGeneration != generation) return false;
+    try {
+      await b.clearNotifications(owner, lease: lease);
     } catch (_) {
       notificationFailed = true;
     }
@@ -844,14 +946,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     try {
       await b.clearDeviceSession();
     } catch (error) {
-      sessionFailure = error;
-    } finally {
-      if (b.sessionGeneration == generation) {
-        exitAccount();
-        exited = true;
-      }
+      sessionFailure ??= error;
     }
-    if (!exited) return false;
+    if (b.sessionGeneration != generation) return false;
     if (notificationFailed && sessionFailure != null) {
       throw 'Không thể xóa lịch thông báo và phiên đăng nhập trên thiết bị.';
     }
@@ -1626,8 +1723,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ...a.map(transaction),
                 gap(6),
                 row(
-                  txt('Dự kiến cuối ngày', 12, muted),
-                  fit(cash(b.cash(day, events, forecast: true))),
+                  txt(
+                    pending.isEmpty
+                        ? tr('Dòng tiền trong ngày', 'Daily cash flow', '当日现金流', 'Денежный поток за день')
+                        : tr('Dự kiến trong ngày', 'Projected daily cash flow', '当日预计现金流', 'Прогноз потока за день'),
+                    12,
+                    muted,
+                  ),
+                  fit(cash(total(a.where((e) => !e.marker).map((e) => e.cashValue)))),
                 ),
               ],
             ],
@@ -3084,6 +3187,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   });
 
   Future<void> openChat(String id) async {
+    if (aiGeneration != null && aiGeneration != b.sessionGeneration) {
+      update(() {
+        chat.clear();
+        message.clear();
+        clearEntry();
+        resetAiConversation();
+      });
+    }
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
     final data = await b.api('ai/chats/$id?owner=$owner');
     if (!mounted ||
@@ -3092,11 +3203,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         data.isEmpty)
       return;
     final messages = (data['messages'] as List).cast<J>();
+    final cached = <({int index, String id})>[];
     update(() {
+      final pending = List<_QueuedMessage>.of(queuedMessages._items);
+      final pendingDraft = uncertainDraft;
       chat.clear();
       resetAiConversation();
+      for (final item in pending) {
+        item.bubble = null;
+      }
+      queuedMessages._items.addAll(pending);
+      uncertainDraft = pendingDraft;
+      if (pending.isNotEmpty) {
+        queuePaused = true;
+        queueNeedsReview = true;
+      }
       viewingHistory = id != 'latest';
-      if (viewingHistory) clearEntry();
       conversationId = data['conversationId'] as String;
       aiGeneration = generation;
       for (final item in messages) {
@@ -3106,7 +3228,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         final content = item['content'] as String;
         if (item['role'] == 'user') {
-          if (item['deviceEvent'] != true) chat.add('Bạn · $content');
+          if (item['deviceEvent'] != true) {
+            if (item['messageId'] is String) cached.add((index: chat.length, id: item['messageId'] as String));
+            chat.add('Bạn · $content');
+          }
         } else {
           linkTransactions(item);
           linkReport(item);
@@ -3124,12 +3249,28 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         });
       }
+      if (pendingDraft || pending.any((item) => item.uncertain)) {
+        chat.add('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+      }
     });
+    final selected = conversationId, loadEpoch = aiEpoch;
+    final loadedChat = List<String>.of(chat);
+    if (b.supportsChatPhotos) {
+      for (final entry in cached) {
+        try {
+          final images = await b.chatPhotos.read(owner, selected, entry.id);
+          if (!mounted || !b.isReminderSession(generation, owner) || aiEpoch != loadEpoch || conversationId != selected || !listEquals(chat, loadedChat)) return;
+          if (images.isNotEmpty) update(() => sentPhotos[entry.index] = images);
+        } catch (_) { /* Missing, legacy, or unavailable cache is shown as unavailable. */ }
+      }
+    }
   }
 
   void history() => run(() async {
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() => mounted && b.isReminderSession(generation, owner);
+    if (b.supportsChatPhotos) await b.reconcileChatPhotoDeletes(owner, generation);
+    if (!current()) return;
     final result = await b.api('ai/chats?owner=$owner');
     if (!current()) return;
     final chats = (result['chats'] as List).cast<J>();
@@ -3228,8 +3369,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
     );
     if (confirmed != true || !current()) return;
+    if (b.supportsChatPhotos) await b.chatPhotos.prepareDeleteThread(owner, choice.id);
+    if (!current()) return;
     await b.api('ai/chats/${choice.id}?owner=$owner', method: 'DELETE');
-    if (current() && conversationId == choice.id) newChat();
+    try {
+      if (b.supportsChatPhotos) await b.chatPhotos.deleteThread(owner, choice.id);
+    } finally {
+      if (current() && conversationId == choice.id) newChat();
+    }
   });
 
   Widget savedBatch(List<String> ids) {
@@ -3596,7 +3743,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: Text(queuedMessages[i], maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                     onPressed: !aiBusy && i == 0 ? sendNextText : null,
-                    onDeleted: () => update(() => queuedMessages.removeAt(i)),
+                    onDeleted: () => update(() {
+                      queuedMessages.removeAt(i);
+                      if (queuedMessages.isEmpty) queueNeedsReview = false;
+                    }),
                   ),
                 ),
               ),
@@ -4611,6 +4761,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (loadingFile) return;
     if (bankEmail != null && !canSendBankEmail) return;
     final file = bankEmail ?? (chatFiles.isEmpty ? null : documentText(chatFiles));
+    // ponytail: Keep at most one failed attachment set in memory; a durable
+    // encrypted draft store would allow multiple recoverable attachment sets.
+    if (file != null && queuedMessages._items.any((item) => item.files.isNotEmpty)) {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+        content: Text('Hãy xem lại hoặc bỏ tệp đang chờ trước khi gửi thêm tệp.')));
+      return;
+    }
     final turns = bankEmail != null ? <J>[] : file == null ? aiMessages : fileMessages;
     if (file != null && b.demo) {
       ScaffoldMessenger.of(page).showSnackBar(
@@ -4619,6 +4776,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final scope = entryScope;
+    bool paymentChanged() => scope?.paymentRevision != null && scope!.paymentRevision != b.revision;
+    void warnPaymentChanged() {
+      ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+        content: Text('Sổ đã thay đổi. Hãy kiểm tra khoản nợ và chọn lại trước khi gửi; nội dung vẫn được giữ.')));
+    }
+    if (paymentChanged()) {
+      warnPaymentChanged();
+      return;
+    }
     final typed = !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
     final numbered = typed && file == null && pendingPhotos.isNotEmpty
@@ -4702,6 +4868,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         : input.trim();
     final s = input.trim().toLowerCase();
     if (s.isEmpty || aiBusy) return;
+    final queuedItem = queued && queuedMessages.isNotEmpty ? queuedMessages._items.first : null;
+    if (queued && (queuedItem == null || queuedItem.text != raw)) return;
     aiGeneration = b.sessionGeneration;
 
     void consume() {
@@ -4893,23 +5061,36 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final draftPhoto = photo ?? upload;
         update(() { aiBusy = true; error = ''; });
         final files = chatFiles.toList();
+        final fileHistory = fileMessages.map((row) => Map<String, dynamic>.of(row)).toList();
         final images = bankEmail == null
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
             : <Uint8List>[];
         var awaitingPhotos = false;
         var answered = false;
         var dequeued = false;
+        var consumed = false;
+        List<ChatFile>? composerFiles;
+        var composerScope = entryScope;
+        var composerDay = entryDay;
+        var composerPhoto = entryPhoto;
+        var composerPending = pendingExpenses;
+        int? submittedBubble;
         try {
           final provider = await aiSharing();
+          if (mounted && paymentChanged()) {
+            warnPaymentChanged();
+            return;
+          }
           if (replying && prompt != checkInPrompt) return;
           if (provider == null || !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
           if (queued) {
-            if (queuedMessages.firstOrNull != raw || !canQueueText) return;
-            queuedMessages.removeAt(0);
+            if (queuedMessages.isEmpty || !identical(queuedMessages._items.first, queuedItem) || !canQueueText) return;
+            queuedMessages._items.removeAt(0);
             dequeued = true;
           }
           consume();
+          consumed = true;
           update(() {
             activeTools.clear();
             streaming = partial;
@@ -4920,8 +5101,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (sentPhotos.length >= 8) sentPhotos.remove(sentPhotos.keys.first);
               sentPhotos[chat.length] = images;
             }
-            chat.add('Bạn · ${file == null ? raw.trim() : input}');
+            final line = 'Bạn · ${file == null ? raw.trim() : input}';
+            final bubble = queuedItem?.bubble;
+            if (bubble == null || bubble >= chat.length || chat[bubble] != line) {
+              if (queuedItem != null) queuedItem.bubble = chat.length;
+              submittedBubble = chat.length;
+              chat.add(line);
+            } else {
+              submittedBubble = bubble;
+            }
           });
+          composerFiles = chatFiles.toList();
+          composerScope = entryScope;
+          composerDay = entryDay;
+          composerPhoto = entryPhoto;
+          composerPending = pendingExpenses;
           while (turns.length > 10 ||
               (turns.isNotEmpty &&
                   turns.fold<int>(
@@ -5010,6 +5204,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               }
             }
           }
+          var photoSaveFailed = images.isNotEmpty &&
+              (!b.supportsChatPhotos || result['messageId'] is! String || result['conversationId'] is! String);
+          if (b.supportsChatPhotos && images.isNotEmpty && result['historySaved'] != false &&
+              result['conversationId'] is String && result['messageId'] is String &&
+              b.isReminderSession(generation, owner)) {
+            try {
+              final saved = await b.chatPhotos.save(owner, result['conversationId'] as String,
+                  result['messageId'] as String, images,
+                  current: () => b.isReminderSession(generation, owner));
+              photoSaveFailed = !saved;
+            } catch (_) {
+              photoSaveFailed = true;
+            }
+          }
           if (!mounted ||
               !b.isReminderSession(generation, owner) ||
               epoch != aiEpoch)
@@ -5029,9 +5237,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           answered = true;
           if (result['historySaved'] == false) {
             update(() => error = 'Chưa lưu được tin nhắn vào lịch sử.');
-          } else if (result['conversationId'] is String) {
+          } else if (photoSaveFailed) {
+            update(() => error = 'Ảnh đã gửi nhưng chưa lưu được trên thiết bị; ảnh có thể không hiện khi mở lại chat.');
+          }
+          if (result['historySaved'] != false && result['conversationId'] is String) {
             if (conversationId.isNotEmpty && conversationId != result['conversationId']) {
               // Yesterday's conversation stays in history. Only today's turn belongs to this thread.
+              for (final item in queuedMessages._items) {
+                item.bubble = null;
+              }
+              queuedItem?.bubble = null;
               chat
                 ..clear()
                 ..add('Bạn · ${file == null ? raw.trim() : input}');
@@ -5225,7 +5440,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (mounted &&
               b.isReminderSession(generation, owner) &&
               epoch == aiEpoch) {
-            if (dequeued) queuedMessages.insert(0, raw);
+            if (dequeued && queuedItem != null) {
+              queuedItem.uncertain = queuedItem.uncertain || e is! SessionApiError || !const {400, 401, 403, 413, 422, 428, 429}.contains(e.status);
+              queuedMessages._items.insert(0, queuedItem);
+            }
             if (e is SessionApiError && e.status == 401) {
               Object cause = e;
               try {
@@ -5240,11 +5458,36 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           cause is SessionApiError ? cause.message : '$cause',
                 );
             } else {
-              if (awaitingPhotos && chatFiles.isEmpty) {
+              if (!consumed) {
+                ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
+                  content: Text('Chưa gửi được tin vì không kết nối được dịch vụ AI. Nội dung và tệp vẫn được giữ.')));
+                return;
+              }
+              if (typed && (e is! SessionApiError || !const {400, 401, 403, 413, 422, 428, 429}.contains(e.status))) uncertainDraft = true;
+              final changedComposer = message.text.isNotEmpty ||
+                  (composerFiles != null && !listEquals(composerFiles, chatFiles)) ||
+                  entryScope != composerScope || entryDay != composerDay ||
+                  entryPhoto != composerPhoto || pendingExpenses != composerPending;
+              final preserveSeparate = typed && changedComposer && bankEmail == null;
+              if (preserveSeparate) {
+                final old = _QueuedMessage(raw)
+                  ..bubble = submittedBubble
+                  ..uncertain = true
+                  ..files = List.of(files)
+                  ..fileHistory = fileHistory
+                  ..scope = scope
+                  ..day = date
+                  ..photo = selectedPhoto
+                  ..pending = pending;
+                queuedMessages._items.insert(0, old);
+                queueNeedsReview = true;
+              }
+              if (awaitingPhotos && chatFiles.isEmpty && !preserveSeparate) {
                 chatFiles.addAll(files);
                 sentPhotos.remove(chat.length - 1);
               }
-              if (typed && message.text.isEmpty) {
+              if (preserveSeparate && files.isNotEmpty && listEquals(files, chatFiles)) chatFiles.clear();
+              if (typed && message.text.isEmpty && !preserveSeparate) {
                 entryScope = scope;
                 entryDay = selectedPhoto == null ? date : DateTime.parse(selectedPhoto['date']);
                 entryPhoto = selectedPhoto;
@@ -5255,7 +5498,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
               if (e is SessionApiError && e.status == 429) {
-                if ((!typed || message.text.isEmpty || message.text == raw) && chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
+                if (!queued && (!typed || message.text.isEmpty || message.text == raw) && chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
                   update(() => chat.removeLast());
                 } else if (typed && message.text.isNotEmpty && message.text != raw) {
                   update(() => chat.add('Tin nhắn trên chưa được gửi. Bạn có thể sao chép và gửi lại sau.'));

@@ -80,6 +80,8 @@ func checkPaymentMarkers(rows []mcpDeadline) string {
 		switch row.Kind {
 		case "card_bank_minimum_check":
 			return "Ngân hàng đã ghi nhận đủ khoản tối thiểu của thẻ đáo hạn chưa?"
+		case "installment_reconciliation":
+			return "Sau khi trả hết gốc khoản " + strings.TrimPrefix(row.Name, "Đối soát lãi, phí theo lịch: ") + ", bạn còn phải trả lãi hoặc phí theo lịch này không?"
 		case "rollover":
 			return "Bạn cần tự trả bao nhiêu tiền cho kỳ đáo hạn?"
 		}
@@ -129,7 +131,7 @@ func priorShortfalls(v finance.Debt, payments []finance.Payment, now time.Time) 
 		}
 		if v.FixedPlan == nil {
 			// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
-			date := finance.DueInMonth(prior, v.DueDay)
+			date := finance.DueInMonth(prior, v.DueDayForMonth(prior))
 			if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
 				yield(date[8:]+"/"+date[5:7]+"/"+date[:4], left)
 			}
@@ -314,7 +316,7 @@ func reconcileArrears(d finance.Data, now time.Time, prompts []string) (finance.
 		case v.FixedPlan != nil:
 			plan := *v.FixedPlan
 			plan.Months -= v.FixedMonth(now)
-			plan.FirstDueDate = finance.DueInMonth(now, v.DueDay)
+			plan.FirstDueDate = finance.DueInMonth(now, v.DueDayForMonth(now))
 			snapshot.Debts[i].FixedPlan = &plan
 		case len(v.Installments) > 0:
 			for len(v.Installments) > 0 && v.Installments[0].Date < now.Format("2006-01")+"-01" {

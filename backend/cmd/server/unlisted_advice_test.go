@@ -1,0 +1,205 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"financialsteward/backend/internal/finance"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSpendingAssumptionsAreExplicitAndReadOnly(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	before, _ := json.Marshal(d)
+	if _, _, known, valid := spendingAssumptions(d, now, map[string]any{}); known || !valid {
+		t.Fatal("missing must mean unknown")
+	}
+	if _, _, known, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": nil}); known || !valid {
+		t.Fatal("null must remain unknown")
+	}
+	trial, clean, known, valid := spendingAssumptions(d, now, map[string]any{"purchasePrice": float64(5e6), "unlistedBills": []any{float64(2e6), float64(2e6)}})
+	if !known || !valid || clean["unlistedBills"] != nil || len(trial.CashPlans) != 1 || trial.CashPlans[0].Amount != 4e6 {
+		t.Fatal(trial.CashPlans, clean, known, valid)
+	}
+	after, _ := json.Marshal(d)
+	if string(before) != string(after) {
+		t.Fatal("simulation changed ledger")
+	}
+	if _, _, known, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": []any{}}); !known || !valid {
+		t.Fatal("empty list must mean explicitly none")
+	}
+}
+
+func TestUnlistedObligationsReducePurchaseCashOnce(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-12", Amount: 10e6}
+	d.Preferences.PlanConfigured = true
+	d.Preferences.Reserve = 1e6
+	d.CashPlans = []finance.CashPlan{{ID: "bill", Direction: "out", Amount: 1e6, DueDate: "2026-12-15", Status: "planned"}}
+	trial, _, known, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": []any{float64(2e6)}})
+	if !known || !valid {
+		t.Fatal("assumptions")
+	}
+	room := mcpFinanceOutputAt(trial, "analyze_spending_behavior", now).(map[string]any)["cashRoom"].(cashRoom)
+	if room.Due != 3e6 || room.Spendable == nil || *room.Spendable != 6e6 {
+		t.Fatalf("due=%v spendable=%v", room.Due, room.Spendable)
+	}
+	if len(d.CashPlans) != 1 || d.CashPlans[0].Amount != 1e6 {
+		t.Fatal("ledger mutated")
+	}
+}
+
+func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, registration := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"unlisted-scenario@example.invalid","password":"test-only-password-123!"}`)
+	var owner user
+	if err := json.Unmarshal(registration["user"], &owner); err != nil || owner.ID == "" {
+		t.Fatal("register", err)
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var revision int64
+	if err := db.QueryRow("SELECT revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	a := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid/chat/completions"}
+	first := aiProposal{Message: unlistedGuardQuestion, snapshot: budgetSnapshot{Revision: revision, Date: now.In(spendZone).Format(time.DateOnly), Scenario: map[string]any{"purchasePrice": float64(5e6), "unlistedBills": nil}}}
+	thread, err := a.saveChat(context.Background(), owner.ID, "", "", "Mua điện thoại 5 triệu được không?", first, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawPrior, sawCalculation bool
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "previousScenario:") {
+			sawPrior = true
+		}
+		response := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"continueScenario\":true,\"unlistedBills\":[]}"}}]}}]}`
+		if strings.Contains(string(body), "Kết quả analyze_spending_behavior") {
+			sawCalculation = true
+			response = `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Đã tính theo các khoản đã biết.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+	})}
+	body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": thread, "messages": []aiMessage{{"user", "Không còn khoản nào chưa ghi"}}})
+	out := httptest.NewRecorder()
+	a.aiReminderProposal(out, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body))), session{user: owner})
+	if out.Code != 200 || !sawPrior || !sawCalculation || strings.Contains(out.Body.String(), unlistedGuardQuestion) {
+		t.Fatalf("status %d prior=%v calculation=%v body=%s", out.Code, sawPrior, sawCalculation, out.Body.String())
+	}
+	for _, tc := range []struct {
+		name     string
+		date     string
+		revision int64
+	}{
+		{"old-day", now.In(spendZone).AddDate(0, 0, -1).Format(time.DateOnly), revision},
+		{"old-revision", now.In(spendZone).Format(time.DateOnly), revision + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stale := first
+			stale.snapshot.Date, stale.snapshot.Revision = tc.date, tc.revision
+			oldThread, err := a.saveChat(context.Background(), owner.ID, "", "", "Mua điện thoại?", stale, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": oldThread, "messages": []aiMessage{{"user", "0"}}})
+			response := httptest.NewRecorder()
+			a.aiReminderProposal(response, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(payload))), session{user: owner})
+			if response.Code != 200 || !strings.Contains(response.Body.String(), "đã thay đổi") {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestAgentAffordabilityNeedsUnlistedObligations(t *testing.T) {
+	a := &server{}
+	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":5000000}`}
+	reply, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, finance.Empty(), nil, []string{"", "agent"}, call, nil, "")
+	if err != nil || !strings.Contains(reply.Message, "chưa ghi") || reply.report != nil || reply.snapshot.Scenario["purchasePrice"] != float64(5e6) {
+		t.Fatal(reply, err)
+	}
+}
+
+func TestFutureAndDatedUnlistedObligations(t *testing.T) {
+	d := finance.Empty()
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	trial, clean, known, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": []any{float64(2e6)}, "salaryDelayDays": float64(7)})
+	if !known || !valid {
+		t.Fatal("current total")
+	}
+	if _, _, known, valid := futureSpendingAssumptions(trial, now, clean); known || !valid {
+		t.Fatal("future dates must not be inferred")
+	}
+	clean["futureUnlistedBills"] = []any{map[string]any{"amount": float64(3e6), "dueDate": "2027-01-05"}}
+	trial, clean, known, valid = futureSpendingAssumptions(trial, now, clean)
+	if !known || !valid || len(trial.CashPlans) != 2 || trial.CashPlans[1].DueDate != "2027-01-05" {
+		t.Fatal(trial.CashPlans, known, valid)
+	}
+	if _, _, known, valid := currentDatedSpending(d, trial, now, clean); known || !valid {
+		t.Fatal("salary forecast requires actual current dates")
+	}
+	clean["currentUnlistedBills"] = []any{map[string]any{"amount": float64(2e6), "dueDate": "2026-12-20"}}
+	trial, _, known, valid = currentDatedSpending(d, trial, now, clean)
+	if !known || !valid || len(trial.CashPlans) != 2 || trial.CashPlans[0].DueDate != "2027-01-05" || trial.CashPlans[1].DueDate != "2026-12-20" {
+		t.Fatal(trial.CashPlans, known, valid)
+	}
+	clean["currentUnlistedBills"] = []any{map[string]any{"amount": float64(1e6), "dueDate": "2026-12-20"}}
+	if _, _, _, valid := currentDatedSpending(d, trial, now, clean); valid {
+		t.Fatal("dated values must match confirmed total")
+	}
+}
+
+func TestSalaryFutureQuestionOnlyCrossesMonth(t *testing.T) {
+	args := map[string]any{"salaryDelayDays": float64(3)}
+	within := time.Date(2027, 1, 20, 10, 0, 0, 0, spendZone)
+	cross := time.Date(2027, 1, 28, 10, 0, 0, 0, spendZone)
+	if multiPeriodSpending(args, within) || !multiPeriodSpending(args, cross) {
+		t.Fatal("7-day window crossed month incorrectly")
+	}
+	question := futureObligationsQuestion(args, cross)
+	if !strings.Contains(question, "04/02/2027") || strings.Contains(question, "12 tháng") {
+		t.Fatal(question)
+	}
+}
+
+func TestEmergencyFundIncludesDatedFutureBillOnce(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.Essentials = 4e6
+	args := map[string]any{"emergencyMonths": float64(2), "futureUnlistedBills": []any{map[string]any{"amount": float64(2e6), "dueDate": "2027-01-05"}}}
+	trial, clean, known, valid := futureSpendingAssumptions(d, now, args)
+	if !known || !valid {
+		t.Fatal("future assumptions")
+	}
+	reply, ok := emergencyTool(trial, now, clean)
+	if !ok || reply.report == nil || reply.report.Amount == nil || *reply.report.Amount != 10e6 {
+		t.Fatalf("future bill not counted once: %+v", reply.report)
+	}
+	if len(d.CashPlans) != 0 {
+		t.Fatal("ledger mutated")
+	}
+}
+
+func TestRecordedSpendingOnlyOmitsAffordability(t *testing.T) {
+	out := recordedSpendingOnly(finance.Empty(), time.Now())
+	for _, field := range []string{"cashRoom", "recommendedDailyLimit", "purchaseAdvice", "estimatedFlexibleRemaining"} {
+		if _, exists := out[field]; exists {
+			t.Fatalf("unsafe field %s", field)
+		}
+	}
+	if out["assumptionsRequired"] != "unlistedBills" || out["monthComparison"] == nil {
+		t.Fatal(out)
+	}
+}

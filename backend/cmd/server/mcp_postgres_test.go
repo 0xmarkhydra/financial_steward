@@ -197,6 +197,38 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
+	t.Run("spending assumptions are explicit and never saved", func(t *testing.T) {
+		owner, token := seed("unlisted-mcp@example.invalid", oauthReadScope)
+		now := time.Now().In(spendZone)
+		d := finance.Empty()
+		d.CashOpening = &finance.CashOpening{Date: now.Format(time.DateOnly), Amount: 10e6}
+		d.Preferences.PlanConfigured, d.Preferences.Reserve = true, 1e6
+		d.CashPlans = []finance.CashPlan{{ID: "bill", Title: "Hóa đơn", Direction: "out", Amount: 1e6, DueDate: now.Format(time.DateOnly), Status: "planned"}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		unknown, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6})
+		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {
+			t.Fatal(unknown, err)
+		}
+		known, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6, "unlistedBills": []float64{2e6}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		room, ok := known["cashRoom"].(map[string]any)
+		if !ok || room["unpaidThroughMonthEnd"] != float64(3e6) {
+			t.Fatal(known)
+		}
+		var after []byte
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&after); err != nil {
+			t.Fatal(err)
+		}
+		var actual finance.Data
+		if err := json.Unmarshal(after, &actual); err != nil || len(actual.CashPlans) != 1 {
+			t.Fatal(actual.CashPlans, err)
+		}
+	})
 	t.Run("financing reports respect scope and match monthly chat", func(t *testing.T) {
 		owner, token := seed("costs@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		now := time.Now().In(spendZone)

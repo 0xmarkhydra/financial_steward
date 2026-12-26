@@ -14,6 +14,27 @@ type PriorPaid struct {
 	Fee       float64 `json:"fee"`
 }
 
+// DueDayChange applies to a contractual monthly period, not the payment date.
+type DueDayChange struct {
+	FromMonth string `json:"fromMonth"`
+	Day       int    `json:"day"`
+}
+
+func (d Debt) DueDayForMonth(month time.Time) int {
+	if len(d.DueDayHistory) == 0 {
+		return d.DueDay
+	}
+	day := d.DueDayHistory[0].Day
+	key := month.Format("2006-01")
+	for _, change := range d.DueDayHistory {
+		if change.FromMonth > key {
+			break
+		}
+		day = change.Day
+	}
+	return day
+}
+
 func (v Payment) BeforePeriod(first string) bool {
 	period := v.Period
 	if period == "" {
@@ -101,7 +122,8 @@ func (d Debt) FixedMonth(month time.Time) int {
 	}
 	first := d.FixedPlan.FirstDueDate
 	if first == "" {
-		first = FirstDueDate(d.CreatedAt, d.DueDay)
+		created, _ := time.Parse(time.DateOnly, d.CreatedAt)
+		first = FirstDueDate(d.CreatedAt, d.DueDayForMonth(created))
 	}
 	t, err := time.Parse(time.DateOnly, first)
 	if err != nil {
@@ -139,8 +161,20 @@ func (d Debt) MonthlyDue(month time.Time, paidPrincipal float64) float64 {
 }
 
 func ValidateInstallmentTerms(d Debt) error {
+	prevMonth := ""
+	for _, change := range d.DueDayHistory {
+		month, err := time.Parse("2006-01", change.FromMonth)
+		if err != nil || month.Format("2006-01") != change.FromMonth || change.FromMonth <= prevMonth || change.Day < 1 || change.Day > 31 || d.RepaymentType != "installment" || len(d.Installments) > 0 {
+			return fmt.Errorf("invalid due day history")
+		}
+		prevMonth = change.FromMonth
+	}
+	if len(d.DueDayHistory) > 0 && (len(d.CreatedAt) < 7 || d.DueDayHistory[0].FromMonth != d.CreatedAt[:7] || d.DueDayHistory[len(d.DueDayHistory)-1].Day != d.DueDay) {
+		return fmt.Errorf("invalid due day history")
+	}
 	if p := d.FixedPlan; p != nil {
-		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDay) != first) {
+		firstDate, _ := time.Parse(time.DateOnly, p.FirstDueDate)
+		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDayForMonth(firstDate)) != first) {
 			return fmt.Errorf("invalid first installment date")
 		}
 		principal := p.Principal(d.Original)

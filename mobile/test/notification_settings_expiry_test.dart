@@ -33,6 +33,10 @@ class NotificationTestHome extends Home {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null));
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
   const channel = MethodChannel('cloud.financialsteward.app/notifications');
 
   for (final screen in ['reminders', 'settings']) {

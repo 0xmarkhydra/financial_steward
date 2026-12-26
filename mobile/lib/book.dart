@@ -3,6 +3,7 @@ import 'language.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'chat_photo_cache.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'device_session.dart';
@@ -251,6 +252,9 @@ class Book {
        apiUrl = apiUrl ?? url;
   final http.Client _client;
   final DeviceSession device;
+  final chatPhotos = ChatPhotoCache();
+  final _pendingPhotoOwners = <String>{};
+  bool get supportsChatPhotos => !web && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
   bool remembered = false;
   bool lockEnabled = false;
   bool get nativeSession =>
@@ -699,12 +703,18 @@ class Book {
             iso(DateTime.now().toUtc().add(const Duration(hours: 7))),
           );
   List<J> items(String k) => list(data, k);
-  void sample() {
-    _sessionGeneration++;
+  Future<void> sample() async {
+    final previousOwner = userId;
+    final generation = ++_sessionGeneration;
     userId = '';
     _resetTokens();
     _webSignedIn = false;
     remembered = false;
+    data = {};
+    if (supportsChatPhotos && previousOwner.isNotEmpty) {
+      await chatPhotos.deleteOwner(previousOwner);
+    }
+    if (generation != _sessionGeneration || userId.isNotEmpty || token.isNotEmpty) return;
     revision = 0;
     email = 'Bản trải nghiệm';
     data = {
@@ -1089,19 +1099,43 @@ class Book {
         // Deletion still has to clear a possibly partial secure-storage write.
       }
     }
+    Object? cleanupError;
     if (nativeSession && owner.isNotEmpty) {
       try {
         await device.clearReminder(apiUrl, owner);
       } catch (_) {
-        throw 'Không thể xóa bản nháp lời nhắc trên thiết bị.';
+        cleanupError = 'Không thể xóa bản nháp lời nhắc trên thiết bị.';
       }
+    }
+    if (supportsChatPhotos && owner.isNotEmpty) {
+      try { await chatPhotos.deleteOwner(owner); } catch (error) { cleanupError ??= error; }
+    }
+    if (cleanupError != null) throw cleanupError;
+  }
+
+  Future<void> reconcileChatPhotoDeletes(String owner, int generation) async {
+    if (!supportsChatPhotos || owner.isEmpty) return;
+    final pending = await chatPhotos.pendingDeletes(owner) ?? [];
+    for (final thread in pending.where((entry) => entry != 'owner' && entry != 'account')) {
+      if (!isReminderSession(generation, owner)) return;
+      try {
+        await api('ai/chats/$thread?owner=$owner', method: 'DELETE');
+        if (isReminderSession(generation, owner)) await chatPhotos.deleteThread(owner, thread);
+      } on SessionApiError catch (error) {
+        if (error.status == 404 && isReminderSession(generation, owner)) {
+          await chatPhotos.deleteThread(owner, thread);
+        }
+      } catch (_) { /* Keep the marker until the outcome is known. */ }
     }
   }
 
   Future<void> signIn(String mail, String password, bool create, {J? social}) async {
+    final previousOwner = userId;
+    if (supportsChatPhotos && previousOwner.isNotEmpty) _pendingPhotoOwners.add(previousOwner);
     final generation = ++_sessionGeneration;
     _resetTokens();
     userId = '';
+    data = {};
     final response = await api(
       social != null ? 'auth/social' : create ? 'auth/register' : 'auth/login',
       method: 'POST',
@@ -1113,6 +1147,21 @@ class Book {
       },
     );
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    final nextUser = response['user'];
+    final nextOwner = nextUser is Map && nextUser['id'] is String ? nextUser['id'] as String : '';
+    if (supportsChatPhotos && _pendingPhotoOwners.isNotEmpty && nextOwner.isEmpty) {
+      throw 'Không xác định được tài khoản đăng nhập.';
+    }
+    if (supportsChatPhotos) {
+      for (final owner in _pendingPhotoOwners.toList()) {
+        if (owner == nextOwner) continue;
+        await chatPhotos.deleteOwner(owner);
+        _pendingPhotoOwners.remove(owner);
+        if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      }
+    }
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    userId = '';
     if (nativeSession) {
       await _withSessionStorage(() async {
         if (generation == _sessionGeneration) await device.clear(apiUrl);
@@ -1132,6 +1181,11 @@ class Book {
       provider = social?['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
+      if (supportsChatPhotos && userId.isNotEmpty) await chatPhotos.recoverOwner(userId);
+      if (supportsChatPhotos) await chatPhotos.barrier();
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      chatPhotos.allowOwner(userId);
+      _pendingPhotoOwners.remove(userId);
       _webSignedIn = web;
       if (_refreshToken != null) {
         try {
@@ -1145,6 +1199,7 @@ class Book {
       if (generation == _sessionGeneration) {
         _resetTokens();
         userId = '';
+        data = {};
         _webSignedIn = false;
       }
       rethrow;
@@ -1195,7 +1250,7 @@ class Book {
       final me = await api('me');
       if (generation != _sessionGeneration) return null;
       if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
-        if (generation == _sessionGeneration) sample();
+        if (generation == _sessionGeneration) await sample();
         return null;
       }
       if (generation != _sessionGeneration) return null;
@@ -1209,7 +1264,7 @@ class Book {
       await reload();
       if (generation != _sessionGeneration) return null;
       if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
-        if (generation == _sessionGeneration) sample();
+        if (generation == _sessionGeneration) await sample();
         return null;
       }
       if (generation != _sessionGeneration) return null;
@@ -1226,13 +1281,28 @@ class Book {
           return true;
         });
         if (!migrated) {
-          if (generation == _sessionGeneration) sample();
+          if (generation == _sessionGeneration) await sample();
           return null;
         }
       }
       provider = me['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
+      try {
+        if (supportsChatPhotos && userId.isNotEmpty) await chatPhotos.recoverOwner(userId);
+        if (supportsChatPhotos) await chatPhotos.barrier();
+      } catch (_) {
+        if (generation == _sessionGeneration) {
+          _resetTokens();
+          userId = '';
+          data = {};
+          remembered = false;
+          _webSignedIn = false;
+        }
+        rethrow;
+      }
+      if (generation != _sessionGeneration) return null;
+      chatPhotos.allowOwner(userId);
       if (savedLease != null) {
         _notificationLeaseGeneration = generation;
         _notificationLease = savedLease;
@@ -1254,21 +1324,25 @@ class Book {
                     await clearNotifications(savedOwner, lease: savedLease);
                   }
                   if (generation != _sessionGeneration) return false;
+                  if (supportsChatPhotos && savedOwner != null) {
+                    await chatPhotos.deleteOwner(savedOwner);
+                  }
+                  if (generation != _sessionGeneration) return false;
                   await device.clear(apiUrl);
                   return true;
                 })
               : true;
           if (!cleared) {
-            if (generation == _sessionGeneration) sample();
+            if (generation == _sessionGeneration) await sample();
             return null;
           }
         } catch (_) {
           if (generation != _sessionGeneration) return null;
-          sample();
+          await sample();
           rethrow;
         }
         if (generation != _sessionGeneration) return null;
-        sample();
+        await sample();
         return false;
       }
       rethrow;
@@ -1377,11 +1451,24 @@ class Book {
     data = copy;
   }
 
+  int debtDueDay(J debt, DateTime month) {
+    final history = list(debt, 'dueDayHistory');
+    if (history.isEmpty) return numOf(debt['dueDay']);
+    final period = iso(month).substring(0, 7);
+    var day = numOf(history.first['day']);
+    for (final change in history) {
+      if ((change['fromMonth'] as String).compareTo(period) > 0) break;
+      day = numOf(change['day']);
+    }
+    return day;
+  }
+
   int fixedMonth(J debt, DateTime month) {
-    final start = DateTime.parse(debt['fixedPlan']['firstDueDate'] ?? debt['createdAt']);
-    final firstDay = min(debt['dueDay'] as int, DateTime(start.year, start.month + 1, 0).day);
+    final firstDueDate = debt['fixedPlan']['firstDueDate'];
+    final start = DateTime.parse(firstDueDate ?? debt['createdAt']);
+    final firstDay = min(debtDueDay(debt, start), DateTime(start.year, start.month + 1, 0).day);
     return (month.year - start.year) * 12 + month.month - start.month -
-        (start.day > firstDay ? 1 : 0);
+        (firstDueDate == null && start.day > firstDay ? 1 : 0);
   }
 
   // Imported books may already deduct principal for payments dated in the future.
@@ -1390,6 +1477,12 @@ class Book {
       for (final d in items('debts')) d['id']: numOf(d['balance']),
     };
     final paid = <J>[];
+    for (final r in items('debtReconciliations')) {
+      final id = r['debtId'];
+      if (balances.containsKey(id) && r['asOf'].compareTo(cutoff) > 0) {
+        balances[id] = balances[id]! + numOf(r['before']) - numOf(r['after']);
+      }
+    }
     for (final p in items('payments')) {
       if (p['date'].compareTo(cutoff) <= 0) {
         paid.add(p);
@@ -1672,7 +1765,7 @@ class Book {
         final initial = balance + total(paid.map((p) => numOf(p['principal'])));
         remaining = min(minimum, initial) - paidTotal;
       }
-      final date = due(x['dueDay']);
+      final date = due(debtDueDay(x, month));
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {
         add(x, 'debts', x['name'], date, -remaining, false);
       }

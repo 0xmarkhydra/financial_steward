@@ -530,13 +530,13 @@ func TestPurchaseAdviceRetainsChat(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Nên hoãn.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`))}, nil
 	})}
-	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":650000,"category":"Ăn uống"}`}
-	p, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Ăn ngoài 650k có được không?"}}, []string{"", "agent"}, call, nil, "")
+	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":650000,"category":"Ăn uống","unlistedBills":[]}`}
+	p, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Ăn ngoài 650k có được không? Không còn khoản phải trả nào chưa ghi."}}, []string{"", "agent"}, call, nil, "")
 	if err != nil || p.Message != "Nên hoãn." || p.Action != nil || p.report == nil || p.report.Type != "purchase" || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 150000 {
 		t.Fatal(err, p, p.report)
 	}
-	call.Arguments = `{"purchasePrice":650000,"category":"Ăn uống","trialCash":1300000,"trialIncome":0,"trialEssentials":1000000}`
-	p, err = a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Nếu tháng này không có thu nhập, trong ví còn 1tr3?"}}, []string{"", "agent"}, call, nil, "")
+	call.Arguments = `{"purchasePrice":650000,"category":"Ăn uống","trialCash":1300000,"trialIncome":0,"trialEssentials":1000000,"unlistedBills":[]}`
+	p, err = a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Nếu tháng này không có thu nhập, trong ví còn 1tr3 và không còn khoản chưa ghi?"}}, []string{"", "agent"}, call, nil, "")
 	if err != nil || p.report == nil || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 350000 ||
 		d.CashOpening.Amount != 2e6 || d.Preferences.MonthlyIncome != 12e6 || p.Action != nil {
 		t.Fatal(err, p.report)
@@ -2081,12 +2081,12 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_spending","arguments":"{\"view\":\"budgets\",\"period\":\"month\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Lập ngân sách tháng này")) {
 			if !bytes.Contains(history, []byte("Kết quả analyze_spending_behavior")) {
-				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"unlistedBills\":[]}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 			} else {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("Lương mình không đều")) && !bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
-			args := `{"irregularIncome":true,"incomeLastMonth":10000000,"extraSavingPercent":10}`
+			args := `{"irregularIncome":true,"incomeLastMonth":10000000,"extraSavingPercent":10,"unlistedBills":[],"futureUnlistedBills":[]}`
 			if bytes.Contains(history, []byte("đổi thành 500k")) {
 				if !bytes.Contains(history, []byte("previousScenario:")) || !bytes.Contains(req.Tools, []byte("continueScenario")) {
 					t.Error("missing variable-income context")
@@ -2110,9 +2110,9 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Quỹ phòng thân hai tháng")) {
-			args := `{"emergencyMonths":2}`
+			args := `{"emergencyMonths":2,"unlistedBills":[],"futureUnlistedBills":[]}`
 			last := req.Messages[len(req.Messages)-1].Content
-			if last != "Quỹ phòng thân hai tháng cần bao nhiêu?" {
+			if !strings.HasPrefix(last, "Quỹ phòng thân hai tháng cần bao nhiêu?") {
 				if !bytes.Contains(req.Tools, []byte("cardMinimums")) {
 					t.Error("missing card minimum schema")
 				}
@@ -2128,7 +2128,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Nếu mình nghỉ việc")) {
-			args := `{"jobLoss":true}`
+			args := `{"jobLoss":true,"unlistedBills":[],"futureUnlistedBills":[]}`
 			switch req.Messages[len(req.Messages)-1].Content {
 			case "20 triệu":
 				args = `{"continueScenario":true,"trialCash":20000000}`
@@ -2137,7 +2137,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Công ty báo sẽ chuyển lương")) {
-			args := `{"salaryDelayDays":3}`
+			args := `{"salaryDelayDays":3,"unlistedBills":[],"futureUnlistedBills":[]}`
 			if bytes.Contains(history, []byte("chỉ còn 1 triệu")) {
 				if !bytes.Contains(req.Tools, []byte("continueScenario")) || !bytes.Contains(history, []byte("previousScenario:")) {
 					t.Error("missing prior scenario after reopening")
@@ -2174,7 +2174,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			raw, _ := json.Marshal(args)
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", string(raw))
 		} else if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {
-			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
+			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống", "unlistedBills": []int{}}
 			answer := "Vượt 150.000 ₫."
 			if bytes.Contains(history, []byte("trong ví chỉ còn 1tr3")) {
 				args = map[string]any{"continueScenario": true, "trialCash": 1300000, "trialIncome": 0}

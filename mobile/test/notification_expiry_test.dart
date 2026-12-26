@@ -83,6 +83,10 @@ class ExpiryHome extends Home {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null));
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
   testWidgets('Chuyển nguồn nhắc: giữ lịch đến khi có bằng chứng, xử lý mất phản hồi và đổi phiên', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {

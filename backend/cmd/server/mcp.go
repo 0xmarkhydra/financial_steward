@@ -41,7 +41,7 @@ func mcpReadTools() []any {
 		return map[string]any{"type": "array", "minItems": 1, "maxItems": 60, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"card", "month", "amount"}, "properties": fields}}
 	}
 	trialFields := map[string]any{"reservePercent": map[string]any{"type": "integer", "minimum": 0, "maximum": 100}, "trialIncome": vndAmount, "trialEssentials": vndAmount, "trialReserve": vndAmount, "trialCash": vndAmount, "unlistedBills": map[string]any{"type": "array", "maxItems": 50, "items": vndAmount}}
-	return []any{
+	tools := []any{
 		map[string]any{"name": "reconcile_ledger", "description": "Read-only internal consistency check of recorded financial events, wallet movements, outstanding debts and receivables. Does not access bank records or detect duplicate real-world payments.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
 		map[string]any{"name": "query_savings_goals", "description": "Read progress and remaining amounts of all recorded savings goals. Use view=monthly for the monthly contribution card; optional firstContribution, trialCash (including earmarked cash) trialEssentials (full month outside scheduled bills), trialReserve (outside goals) and trialIncome (next month net income excluding borrowing; only use zero if explicit) are hypothetical VND amounts. For missing statements in the next calendar month only, pass cardMinimums as explicitly supplied card name, month YYYY-MM and minimum VND, not payments. Include dueDate YYYY-MM-DD only if provided; otherwise the simulation conservatively sets cash aside from day one. Carry previous assumptions across follow-ups, ask for missing amounts, never save them. monthlyPlan gives a level monthly contribution starting today, prioritizing early deadlines. Savings are earmarked within cash, not spending or additional assets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"view": map[string]any{"type": "string", "enum": []string{"monthly"}}, "cardMinimums": cardMinimums(true), "firstContribution": vndAmount, "trialCash": vndAmount, "trialEssentials": vndAmount, "trialReserve": vndAmount, "trialIncome": vndAmount}, "additionalProperties": false}},
 		map[string]any{"name": "query_net_worth", "description": "Current recorded net worth in VND. Use netWorthRecorded, not spendable money. Null means ask for total cash, never sum wallets. No historical or projected valuations.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
@@ -50,6 +50,19 @@ func mcpReadTools() []any {
 		map[string]any{"name": "suggest_spending_budget", "description": "For a read-only monthly simulation, pass explicit VND assumptions from the conversation. Include prior answers only when starting a scenario from scratch. For percentage reserves pass reservePercent (integer 0-100), never alongside trialReserve; preserve the percentage when income changes. unlistedBills is an array of individual outstanding amounts this month not already in the ledger or essentials. Never include a subtotal, paid amount or duplicate. Use [] only if explicitly none; omit unknown values. With arguments use the returned message/card, not a write tool. Without arguments: if monthlyPlanQuestion is nonempty, monthly figures are provisional. Ask that question before recommending a spending amount; unconfigured fields are unknown, not zero. For extra debt payments use extraDebtRoom as surplus only, never a payoff quote. Null means verify obligations, cash, overdue items and essential spending first. Use list_financial_records for debt details. Before ranking extra payments, exclude card balances already covered by the full current statement and next-month statements due within seven days, net of actual payments. Also exclude unpaid installment principal reserved this month and early next month within seven days. Interest and fees do not reduce principal. Do not deduct reserved payments from extraDebtRoom again. Use cashRoom for spendable money now and month-end forecast. spendableNow already reserves nextMonthDueWithinWeek. Ask nextMonthPaymentQuestion if present before quoting spending room. Never spend expected income. Null spendableNow means missing cash or incomplete obligations. discretionaryMonthlyBudget is a full-month plan after scheduled bills (paid net of refunds and outstanding including overdue) and dated savings. Do not subtract these again. It is not remaining cash. Use monthlyNetAfterSpendingAndGoals for the signed monthly plan after actual flexible spending and essential overruns. A negative value is the total deficit; never add other shortfalls to it. If incompleteObligations is true, ask before quoting a surplus.", "inputSchema": map[string]any{"type": "object", "properties": trialFields, "additionalProperties": false}},
 		map[string]any{"name": "analyze_spending_behavior", "description": "For a variable-income budget use irregularIncome=true. Compare the three completed months and simulate the lowest. Only override explicitly supplied monthly totals via incomeLastMonth, incomeTwoMonthsAgo or incomeThreeMonthsAgo (VND, zero only if confirmed). Optional trialEssentials outside bills, extraSaving (fixed VND) OR extraSavingPercent (whole percent) beyond reserve and goals. No writes. For irregularIncome, jobLoss or emergencyMonths: cardMinimums is the full list of explicitly provided future minimums for missing statements, one per card and YYYY-MM month. Only the next two months for irregularIncome, up to 12 future months for emergencyMonths or jobLoss. Never infer or record a payment. For an emergency fund target over 1-12 full months starting next month, pass emergencyMonths, optionally with jobLossEssentials. Pass emergencySaved only for explicitly earmarked VND, never total cash. contributionMonths (1-120) requires emergencySaved and is the time to build the fund, distinct from coverage. Optional fundMonthlyIncome is a trial net income for contributionMonths only, including explicit zero. For a what-if delay of a scheduled salary within the next 7 days, pass salaryDelayDays. Optionally supply salaryDate (original YYYY-MM-DD before delay), salaryAmount (net VND) and trialCash (current total cash including reserves) as explicitly provided. Carry them forward across replies. Returns a 7-day bill forecast, without editing the schedule. Prior-month refunds reduce net spending but do not reset this month’s living plan. Use estimatedFlexibleRemaining for planning. For a one-off purchase pass purchasePrice in VND and category if known. Optional trialReserve is the total cash to protect in VND, replacing the saved reserve for this simulation only. If categoryUnchecked, state overall estimate only and ask which category if budgets exist. overallDailyAfterPurchase is across categories including today; prefer overallDailyAfterPurchaseIfStatementsPaid. Prefer roomAfterPurchaseIfStatementsPaid over roomAfterPurchase; negative means over cap, not total cash deficit. Missing room means unknown. For loss of income or a runway estimate pass jobLoss=true, even with no amounts known. Optionally pass trialCash (total cash now including reserves and earmarked savings) and monthlySupport (hypothetical income at the start of each future month) in VND. Job-loss simulations only: jobLossEssentials is total monthly living costs outside scheduled bills including this month, futureEssentials overrides from next month. Do not combine a job loss scenario with a purchase, salary delay or emergency fund target. Zero requires explicit user input. categoryLimitOverlaps reports child limits above their closest shared cap, not actual overspending. Never add nested excesses. suggestedRemaining splits unused shared room proportionally after net spending, not saved limits or cash. Pass category for advice about a specific budget to put it first in the 10 returned rows; use the full path for a subcategory. Use for total category limits (categoryLimitTotal excludes nested caps), comparison to income and budget advice, including questions combining an overspend check with next steps. Compare cashRoom.spendableIfStatementsPaid with spendableNow when present; minimum payments may incur interest. For loss of income use noIncomeScenario (null if cash, obligations or essentials unknown). State assumptions and current month deficit and firstShortMonth. After 3 fully covered months use runway.coveredMonths and runway.firstShortMonth up to 12 months. Ask runway.question if present. If incompleteFrom is present ask question instead of estimating coverage. Use monthComparison for net spending across equal elapsed days in this month and last. incomeReplay repeats those three incomes in order at month starts, subtracting essentials and replayCostsByMonth (includes bills, goals, reserve, scheduled group contributions and debt payments). If replayQuestion is nonempty, monthly arrays are incomplete: ask it, never assume missing amounts are zero. cumulativeNetByMonth excludes opening cash. minimumOpening covers the largest cumulative shortfall. Alternatively minimumMonthlyTopUp is deposited at the start of each of the three months; never add both; netWithoutOpening excludes that buffer. Not a forecast. For irregular income use recordedIncomeByMonth (last three completed months, zero may mean missing data). lowestRecordedMonthlyIncome is a planning scenario only, null if any month has no income recorded. Ask nextMonthPaymentQuestion if nonempty. Daily cash limits and purchase caps already reserve nextMonthDueWithinWeek; never subtract it twice. Only with purchasePrice, repeat any user-specified trialCash (current balance), trialIncome (monthly income), trialEssentials (monthly living costs outside scheduled bills) in VND across follow-ups. Never invent missing amounts or save these simulations. For a discretionary purchase pass category and use purchaseAdvice.oneTimeFlexibleCap. If purchaseAdvice.needsEssentials is true, all caps and daily amounts are provisional: ask for living costs before recommending a purchase. Prefer capIfStatementsPaid when available to preserve full statement payment and goals; dailyLimitAfterStatementsAndGoals is the corresponding overall daily limit. If ambiguous ask for a full category path. sharedOnly means a shared cap, matchedBudgets=0 means cash and monthly plan only. remainingWithinParents includes parent constraints; oneTimeFlexibleCap also respects cash, monthly plan and dated savings (null if unknown). For category pace use projectedMonthSpend and projectedOverBy (linear estimate at current net pace, not actual overspending). Null means no projection. Read-only personal monthly budget planning, spending habits, category suggestions and daily allowance. Use recommendedDailyLimit for daily spending including today. It protects full statements and dated goals; confirmed zero income uses existing cash only. If null, resolve missing data (configuredEssentials=false means unknown living costs) or statement discrepancies first. Do not substitute a monthly projection. savingsNeededThroughMonthEnd excludes already allocated cash, overdue and undated goals. Never count expected income. Null means insufficient data. Suggestions are not saved budgets.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"irregularIncome": map[string]any{"type": "boolean", "enum": []bool{true}}, "incomeLastMonth": vndAmount, "incomeTwoMonthsAgo": vndAmount, "incomeThreeMonthsAgo": vndAmount, "extraSaving": vndAmount, "extraSavingPercent": trialFields["reservePercent"], "cardMinimums": cardMinimums(false), "emergencySaved": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "fundMonthlyIncome": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "contributionMonths": map[string]any{"type": "integer", "minimum": 1, "maximum": 120}, "emergencyMonths": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}, "salaryDate": map[string]any{"type": "string", "format": "date"}, "salaryAmount": map[string]any{"type": "integer", "minimum": 1, "maximum": 9e15}, "salaryDelayDays": map[string]any{"type": "integer", "minimum": 1, "maximum": 30}, "jobLoss": map[string]any{"type": "boolean", "enum": []bool{true}}, "jobLossEssentials": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "futureEssentials": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "trialCash": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "trialIncome": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "trialEssentials": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "trialReserve": vndAmount, "purchasePrice": map[string]any{"type": "integer", "minimum": 1, "maximum": 9000000000000000}, "monthlySupport": map[string]any{"type": "integer", "minimum": 0, "maximum": 9000000000000000}, "category": map[string]any{"type": "string", "minLength": 1, "maxLength": 100}}, "additionalProperties": false}},
 	}
+	for _, raw := range tools {
+		t := raw.(map[string]any)
+		if t["name"] == "analyze_spending_behavior" {
+			t["description"] = t["description"].(string) + " For affordability or purchase advice, unlistedBills is the explicit list of unpaid obligations through this month outside the ledger and living costs. Use [] only if the user explicitly confirms none; omit when unknown. Never count a paid, already recorded or subtotal amount. This is a read-only assumption, not a ledger change."
+			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["unlistedBills"] = trialFields["unlistedBills"]
+			t["description"] = t["description"].(string) + " For a request limited to recorded spending history, use query_spending instead."
+			t["description"] = t["description"].(string) + " For multi-month or salary-delay scenarios crossing a month, futureUnlistedBills is the complete explicitly confirmed list of unrecorded obligations after this month within the scenario's forecast window, each with amount and dueDate YYYY-MM-DD within the next 12 months. Salary-delay forecasts cover only the next seven days. Use [] only if the user confirms none within that window. Repeat recurring obligations as dated items only when the user provides their dates; never infer or save them."
+			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["futureUnlistedBills"] = map[string]any{"type": "array", "maxItems": 50, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"amount", "dueDate"}, "properties": map[string]any{"amount": vndAmount, "dueDate": map[string]any{"type": "string", "format": "date"}}}}
+			t["description"] = t["description"].(string) + " For salary delay when unlistedBills has a positive total, currentUnlistedBills must list each amount and its user-provided dueDate in the current month. Their sum must equal unlistedBills. Do not invent dates."
+			t["inputSchema"].(map[string]any)["properties"].(map[string]any)["currentUnlistedBills"] = t["inputSchema"].(map[string]any)["properties"].(map[string]any)["futureUnlistedBills"]
+		}
+	}
+	return tools
 }
 
 var mcpTitles = map[string]string{
@@ -72,6 +85,7 @@ var mcpTitles = map[string]string{
 	"estimate_installment_interest": "Tính lãi trả góp",
 	"record_debt":                   "Thêm khoản nợ",
 	"update_debt":                   "Sửa khoản nợ",
+	"reconcile_debt_balance":        "Đối chiếu dư nợ",
 	"set_card_statement":            "Sao kê thẻ",
 	"set_wallet_balance":            "Số dư từng ví",
 	"set_cash_opening":              "Số dư đầu ngày",
@@ -305,6 +319,44 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 				result = cardResult(p.Name, nextMonthPayments(data, time.Now()), &data)
 			}
 			break
+		}
+		if p.Name == "analyze_spending_behavior" {
+			before := data
+			trial, args, known, valid := spendingAssumptions(data, time.Now(), p.Arguments)
+			if !valid {
+				result = mcpToolResult(map[string]any{"error": "invalid unrecorded obligations"}, true)
+				break
+			}
+			if !known {
+				result = mcpToolResult(recordedSpendingOnly(before, time.Now()), false)
+				break
+			}
+			futureRequired := multiPeriodSpending(args, time.Now())
+			if _, supplied := args["futureUnlistedBills"]; futureRequired || supplied {
+				var futureKnown, futureValid bool
+				trial, args, futureKnown, futureValid = futureSpendingAssumptions(trial, time.Now(), args)
+				if !futureValid {
+					result = mcpToolResult(map[string]any{"error": "invalid future obligations"}, true)
+					break
+				}
+				if !futureKnown && futureRequired {
+					result = mcpToolResult(map[string]any{"assumptionsRequired": "futureUnlistedBills", "message": futureObligationsQuestion(args, time.Now())}, false)
+					break
+				}
+			}
+			if args["salaryDelayDays"] != nil {
+				var datesKnown, datesValid bool
+				trial, args, datesKnown, datesValid = currentDatedSpending(before, trial, time.Now(), args)
+				if !datesValid {
+					result = mcpToolResult(map[string]any{"error": "invalid current obligation dates"}, true)
+					break
+				}
+				if !datesKnown {
+					result = mcpToolResult(map[string]any{"assumptionsRequired": "currentUnlistedBills", "message": "Cần số tiền và ngày đến hạn từng khoản tháng này để tính dòng tiền theo ngày."}, false)
+					break
+				}
+			}
+			data, p.Arguments = trial, args
 		}
 		if p.Name == "analyze_spending_behavior" && len(p.Arguments) > 0 {
 			if reply, ok := irregularTool(data, time.Now(), p.Arguments); ok {
@@ -591,7 +643,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	upcoming := paymentSchedule(d, now, false)
 	return map[string]any{
 		"asOf": today, "currency": "VND", "deadlines": upcoming,
-		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits; card_bank_minimum_check is a non-additive bank verification obligation, not planned cash.", "missingStatementCount": missingStatementCount,
+		"note": "Recurring dates are estimates. Card statements use recorded payments, not bank-verified credits. card_bank_minimum_check and installment_reconciliation are non-additive verification markers, not confirmed payments or planned cash; after principal reaches zero, confirm whether remaining scheduled interest and fees still apply.", "missingStatementCount": missingStatementCount,
 	}
 }
 
@@ -619,7 +671,7 @@ func nextMonthPayments(d finance.Data, now time.Time) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingStatementCount": missing, "plannedOutflow": upcomingOutflows(due)[month], "assumesInterestFreePaymentsOnTime": slices.ContainsFunc(d.Debts, projectsPrincipal), "note": "Estimates only. Assumes scheduled interest-free principal payments are made on time. Exclude receivables, rollover markers and bank checks from planned outflow."}
+	return map[string]any{"asOf": now.Format(time.DateOnly), "currency": "VND", "calendarMonth": month, "deadlines": due, "missingStatementCount": missing, "plannedOutflow": upcomingOutflows(due)[month], "assumesInterestFreePaymentsOnTime": slices.ContainsFunc(d.Debts, projectsPrincipal), "note": "Estimates only. Assumes scheduled interest-free principal payments are made on time. Exclude receivables, rollover markers and verification markers from planned outflow; confirm whether installment interest and fees still apply after principal reaches zero."}
 }
 
 // The calendar includes unpaid items earlier this month. Upcoming queries
@@ -647,6 +699,7 @@ func paymentsThrough(d finance.Data, cutoff string) finance.Data {
 		return d
 	}
 	d.Payments = slices.DeleteFunc(slices.Clone(d.Payments), func(p finance.Payment) bool { return p.Date > cutoff })
+	d.DebtReconciliations = slices.DeleteFunc(slices.Clone(d.DebtReconciliations), func(r finance.DebtReconciliation) bool { return r.AsOf > cutoff })
 	d.Transactions = slices.DeleteFunc(slices.Clone(d.Transactions), func(t finance.Transaction) bool { return t.CardID != "" && t.Date > cutoff })
 	d.Receivables = slices.DeleteFunc(slices.Clone(d.Receivables), func(l finance.Receivable) bool { return l.CardID != "" && l.Date > cutoff })
 	d.Debts = slices.Clone(d.Debts)
@@ -767,12 +820,16 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			}
 			continue
 		}
-		if v.Balance <= 0 {
-			continue
-		}
 		if len(v.Installments) > 0 {
 			for _, row := range v.Installments {
 				if row.Date > end || (calendar && row.Date < start) {
+					continue
+				}
+				if v.Balance <= 0 {
+					left := finance.InstallmentRemainingParts(v, row, d.Payments)
+					if left.Interest+left.Fee > 0 {
+						upcoming = append(upcoming, mcpDeadline{Name: "Đối soát lãi, phí theo lịch: " + v.Name, Date: row.Date, Amount: left.Interest + left.Fee, Kind: "installment_reconciliation"})
+					}
 					continue
 				}
 				left := finance.InstallmentRemaining(v, row, d.Payments)
@@ -780,6 +837,9 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 					upcoming = append(upcoming, mcpDeadline{Name: v.Name, Date: row.Date, Amount: left, Kind: "contractual_installment"})
 				}
 			}
+			continue
+		}
+		if v.Balance <= 0 {
 			continue
 		}
 		// Only explicitly interest-free payments can be projected entirely as principal.
@@ -792,7 +852,7 @@ func scheduleAsOf(d finance.Data, now time.Time, calendar bool, cutoff string) [
 			if first.Format("2006-01-02") > end {
 				break
 			}
-			date := finance.DueInMonth(first, v.DueDay)
+			date := finance.DueInMonth(first, v.DueDayForMonth(first))
 			key := paymentKey{v.ID, date[:7]}
 			minimum := v.MonthlyDue(first, paidPrincipal[key])
 			if v.RepaymentType == "interest_only" {

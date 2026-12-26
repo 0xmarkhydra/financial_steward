@@ -15,6 +15,11 @@ const askWorthCash = "Để tính tài sản ròng, bạn muốn lưu tổng s�
 
 func futureAdjustments(d finance.Data, today string) map[string]float64 {
 	future := map[string]float64{}
+	for _, r := range d.DebtReconciliations {
+		if r.AsOf > today {
+			future[r.DebtID] += r.Before - r.After
+		}
+	}
 	for _, l := range d.Receivables {
 		if l.Date > today && l.CardID != "" {
 			future[l.CardID] -= l.Amount

@@ -332,10 +332,16 @@ extension Panels on Home {
               TextButton(onPressed: () => emailRecovery(reset: true), child: Text(tr('Quên mật khẩu?', 'Forgot password?', '忘记密码？', 'Забыли пароль?'))),
             gap(6),
             TextButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 password.clear();
+                try {
+                  await b.sample();
+                } catch (_) {
+                  if (mounted) update(() => error = 'Chưa thể dọn ảnh của tài khoản trên thiết bị. Vui lòng thử lại.');
+                  return;
+                }
+                if (!mounted) return;
                 update(() {
-                  b.sample();
                   active = true;
                   tab = 2;
                   error = '';
@@ -415,7 +421,8 @@ extension Panels on Home {
     if (!create) await openChat('latest');
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(offerCheckIn()); });
   });
-  void exitAccount() {
+  Future<void> exitAccount() async {
+    active = false;
     idleLock?.cancel();
     _aiProvider = null;
     lockAt = null;
@@ -434,8 +441,7 @@ extension Panels on Home {
     checkInTimer = null;
     midnight?.cancel();
     chatDay = null;
-    b.sample();
-    active = false;
+    await b.sample();
     restoreFailed = false;
     deviceLocked = false;
     authenticating = false;
@@ -1070,12 +1076,35 @@ extension Panels on Home {
         if (!b.isReminderSession(generation, owner)) {
           throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
         }
-        final result = await b.api('account', method: 'DELETE', body: v);
+        if (b.supportsChatPhotos && owner.isNotEmpty) {
+          final pending = await b.chatPhotos.pendingDeletes(owner);
+          if (pending?.contains('account') == true) {
+            throw 'Yêu cầu xóa tài khoản trước chưa rõ kết quả. Vui lòng liên hệ hỗ trợ trước khi thử lại.';
+          }
+          await b.chatPhotos.prepareDeleteAccount(owner);
+        }
+        if (!b.isReminderSession(generation, owner)) throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
+        J result;
+        try {
+          result = await b.api('account', method: 'DELETE', body: v);
+        } on SessionApiError catch (error) {
+          // These statuses are returned before the server's DELETE statement.
+          if (b.supportsChatPhotos && owner.isNotEmpty && {400, 403, 429}.contains(error.status)) {
+            await b.chatPhotos.cancelDeleteAccount(owner);
+            rethrow;
+          }
+          throw 'Chưa rõ tài khoản đã được xóa hay chưa. Ảnh được khóa trên thiết bị; vui lòng liên hệ hỗ trợ trước khi thử lại.';
+        } catch (_) {
+          throw 'Chưa rõ tài khoản đã được xóa hay chưa. Ảnh được khóa trên thiết bị; vui lòng liên hệ hỗ trợ trước khi thử lại.';
+        }
         if (result['deleted'] != true) {
           throw 'Không thể xác nhận tài khoản đã được xóa. Hãy kiểm tra lại trước khi tiếp tục.';
         }
         final sameSession = b.isReminderSession(generation, owner);
         final failures = <String>[];
+        if (b.supportsChatPhotos && owner.isNotEmpty) {
+          try { await b.chatPhotos.commitDeleteAccount(owner); } catch (error) { failures.add(error.toString()); }
+        }
         try {
           await b.clearDeletedReminder(owner, generation);
         } catch (error) {

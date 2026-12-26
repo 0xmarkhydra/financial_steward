@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,6 +29,7 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
+	DueDayHistory    []DueDayChange  `json:"dueDayHistory,omitempty"`
 	Wallet           string          `json:"wallet,omitempty"`
 	FixedPlan        *FixedPlan      `json:"fixedPlan,omitempty"`
 	InterestFree     bool            `json:"interestFree,omitempty"`
@@ -50,6 +52,16 @@ type Debt struct {
 	InterestExpected float64         `json:"interestExpected,omitempty"`
 	CreatedAt        string          `json:"createdAt"`
 	Note             string          `json:"note"`
+}
+
+// DebtReconciliation is a statement adjustment, not a payment or cash flow.
+type DebtReconciliation struct {
+	ID     string  `json:"id"`
+	DebtID string  `json:"debtId"`
+	AsOf   string  `json:"asOf"`
+	Before float64 `json:"before"`
+	After  float64 `json:"after"`
+	Source string  `json:"source"`
 }
 type Transaction struct {
 	OriginalCurrency string  `json:"originalCurrency,omitempty"`
@@ -245,22 +257,23 @@ type Transfer struct {
 	Date   string `json:"date"`
 }
 type Data struct {
-	SavingsGoals   []SavingsGoal   `json:"savingsGoals,omitempty"`
-	WalletOpenings []WalletOpening `json:"walletOpenings,omitempty"`
-	Transfers      []Transfer      `json:"transfers,omitempty"`
-	CashOpening    *CashOpening    `json:"cashOpening,omitempty"`
-	Receivables    []Receivable    `json:"receivables,omitempty"`
-	Version        int             `json:"version"`
-	Debts          []Debt          `json:"debts"`
-	Transactions   []Transaction   `json:"transactions"`
-	Payments       []Payment       `json:"payments"`
-	Budgets        []Budget        `json:"budgets"`
-	Rollovers      []Rollover      `json:"rollovers,omitempty"`
-	PhuongGroups   []PhuongGroup   `json:"phuongGroups,omitempty"`
-	PhuongEntries  []PhuongEntry   `json:"phuongEntries,omitempty"`
-	AgentChat      []AgentMessage  `json:"agentChat,omitempty"`
-	CashPlans      []CashPlan      `json:"cashPlans,omitempty"`
-	Preferences    Preferences     `json:"preferences"`
+	DebtReconciliations []DebtReconciliation `json:"debtReconciliations,omitempty"`
+	SavingsGoals        []SavingsGoal        `json:"savingsGoals,omitempty"`
+	WalletOpenings      []WalletOpening      `json:"walletOpenings,omitempty"`
+	Transfers           []Transfer           `json:"transfers,omitempty"`
+	CashOpening         *CashOpening         `json:"cashOpening,omitempty"`
+	Receivables         []Receivable         `json:"receivables,omitempty"`
+	Version             int                  `json:"version"`
+	Debts               []Debt               `json:"debts"`
+	Transactions        []Transaction        `json:"transactions"`
+	Payments            []Payment            `json:"payments"`
+	Budgets             []Budget             `json:"budgets"`
+	Rollovers           []Rollover           `json:"rollovers,omitempty"`
+	PhuongGroups        []PhuongGroup        `json:"phuongGroups,omitempty"`
+	PhuongEntries       []PhuongEntry        `json:"phuongEntries,omitempty"`
+	AgentChat           []AgentMessage       `json:"agentChat,omitempty"`
+	CashPlans           []CashPlan           `json:"cashPlans,omitempty"`
+	Preferences         Preferences          `json:"preferences"`
 }
 
 func Empty() Data {
@@ -533,6 +546,9 @@ func (d Data) Validate() error {
 			totals[l.CardID] -= l.Amount
 		}
 	}
+	if err := d.validateDebtReconciliations(totals); err != nil {
+		return err
+	}
 	for _, v := range d.Debts {
 		if plan := renewed[v.ID]; plan != nil && prior[v.ID] != *plan.PriorPaid {
 			return errors.New("prior payments do not match replacement schedule")
@@ -708,6 +724,54 @@ func (d Data) Validate() error {
 		if v.Category == "" || len(v.Category) > 100 || !unique(ids, v.Category) || !amount(v.Limit) {
 			return errors.New("invalid budget record")
 		}
+	}
+	return nil
+}
+
+// validateDebtReconciliations rejects changes to payment history which would
+// silently count a statement adjustment twice. Such changes need a new review.
+func (d Data) validateDebtReconciliations(totals map[string]float64) error {
+	if len(d.DebtReconciliations) > MaxRecords {
+		return errors.New("too many debt reconciliations")
+	}
+	if len(d.DebtReconciliations) == 0 {
+		return nil
+	}
+	debts := make(map[string]Debt, len(d.Debts))
+	for _, debt := range d.Debts {
+		debts[debt.ID] = debt
+	}
+	payments := make(map[string][]Payment)
+	for _, payment := range d.Payments {
+		payments[payment.DebtID] = append(payments[payment.DebtID], payment)
+	}
+	for id := range payments {
+		sort.Slice(payments[id], func(i, j int) bool { return payments[id][i].Date < payments[id][j].Date })
+	}
+	ids := map[string]bool{}
+	last := map[string]string{}
+	indexes := map[string]int{}
+	balances := map[string]float64{}
+	for _, r := range d.DebtReconciliations {
+		debt, found := debts[r.DebtID]
+		if !unique(ids, r.ID) || !found || debt.Kind == "card" || !validDate(r.AsOf) || r.AsOf < debt.CreatedAt || r.AsOf <= last[r.DebtID] || !amount(r.Before) || !amount(r.After) || r.After > debt.Original || strings.TrimSpace(r.Source) == "" || len(r.Source) > 2000 {
+			return errors.New("invalid debt reconciliation")
+		}
+		balance := debt.Original
+		if last[r.DebtID] != "" {
+			balance = balances[r.DebtID]
+		}
+		rows := payments[r.DebtID]
+		idx := indexes[r.DebtID]
+		for idx < len(rows) && rows[idx].Date <= r.AsOf {
+			balance -= rows[idx].Principal
+			idx++
+		}
+		if balance != r.Before {
+			return errors.New("debt reconciliation conflicts with payment history")
+		}
+		totals[r.DebtID] += r.Before - r.After
+		balances[r.DebtID], indexes[r.DebtID], last[r.DebtID] = r.After, idx, r.AsOf
 	}
 	return nil
 }

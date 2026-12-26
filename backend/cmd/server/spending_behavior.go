@@ -523,6 +523,139 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 	return reportReply(card)
 }
 
+const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nhà, hóa đơn hoặc nợ nào chưa ghi và chưa tính trong sinh hoạt không? Nếu có, tổng bao nhiêu; nếu không có hoặc chưa rõ, bạn cứ nói Cú nhé."
+
+// spendingAssumptions keeps explicitly supplied, unrecorded amounts in a copy.
+// An absent list means unknown; an empty list means the user confirmed none.
+func spendingAssumptions(d finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["unlistedBills"]
+	delete(clean, "unlistedBills")
+	if !supplied || raw == nil {
+		return d, clean, false, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return d, nil, false, false
+	}
+	var total float64
+	for _, v := range items {
+		n, ok := v.(float64)
+		if !ok || n < 0 || n != math.Trunc(n) || n > 9e15-total {
+			return d, nil, false, false
+		}
+		total += n
+	}
+	if total > 0 {
+		d.CashPlans = append(slices.Clone(d.CashPlans), finance.CashPlan{ID: "trial-unlisted", Title: "Khoản cần giữ lại", Direction: "out", Amount: total, DueDate: now.In(spendZone).Format(time.DateOnly), Status: "planned"})
+	}
+	return d, clean, true, true
+}
+
+func multiPeriodSpending(args map[string]any, now time.Time) bool {
+	local := now.In(spendZone)
+	return args["irregularIncome"] != nil || args["emergencyMonths"] != nil || args["jobLoss"] != nil ||
+		args["salaryDelayDays"] != nil && local.AddDate(0, 0, 7).Month() != local.Month()
+}
+
+func futureObligationsQuestion(args map[string]any, now time.Time) string {
+	if args["salaryDelayDays"] != nil && args["irregularIncome"] == nil && args["emergencyMonths"] == nil && args["jobLoss"] == nil {
+		local := now.In(spendZone)
+		return "Từ đầu tháng tới đến " + local.AddDate(0, 0, 7).Format("02/01/2006") + ", bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+	}
+	return "Trong thời gian tính thử, bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+}
+
+// Future costs need actual dates; no cost is implicitly repeated across months.
+func futureSpendingAssumptions(d finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["futureUnlistedBills"]
+	delete(clean, "futureUnlistedBills")
+	if !supplied || raw == nil {
+		return d, clean, false, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return d, nil, false, false
+	}
+	local := now.In(spendZone)
+	firstNext := time.Date(local.Year(), local.Month()+1, 1, 0, 0, 0, 0, spendZone)
+	end := firstNext.AddDate(1, 0, 0)
+	var total float64
+	plans := slices.Clone(d.CashPlans)
+	for i, item := range items {
+		row, ok := item.(map[string]any)
+		if !ok || len(row) != 2 {
+			return d, nil, false, false
+		}
+		amount, ok := row["amount"].(float64)
+		date, dateOK := row["dueDate"].(string)
+		due, err := time.ParseInLocation(time.DateOnly, date, spendZone)
+		if !ok || !dateOK || err != nil || due.Before(firstNext) || !due.Before(end) || amount <= 0 || amount != math.Trunc(amount) || amount > 9e15-total {
+			return d, nil, false, false
+		}
+		total += amount
+		plans = append(plans, finance.CashPlan{ID: fmt.Sprintf("trial-future-unlisted-%d", i), Title: "Khoản cần giữ lại", Direction: "out", Amount: amount, DueDate: date, Status: "planned"})
+	}
+	d.CashPlans = plans
+	return d, clean, true, true
+}
+
+// Salary-delay projections need the actual dates, not a monthly total due today.
+func currentDatedSpending(original, trial finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["currentUnlistedBills"]
+	delete(clean, "currentUnlistedBills")
+	index := len(original.CashPlans)
+	var expected float64
+	if index < len(trial.CashPlans) && trial.CashPlans[index].ID == "trial-unlisted" {
+		expected = trial.CashPlans[index].Amount
+	}
+	if !supplied || raw == nil {
+		return trial, clean, expected == 0, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return trial, nil, false, false
+	}
+	local := now.In(spendZone)
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, spendZone)
+	end := first.AddDate(0, 1, 0)
+	var total float64
+	var plans []finance.CashPlan
+	for i, item := range items {
+		row, ok := item.(map[string]any)
+		if !ok || len(row) != 2 {
+			return trial, nil, false, false
+		}
+		amount, ok := row["amount"].(float64)
+		date, dateOK := row["dueDate"].(string)
+		due, err := time.ParseInLocation(time.DateOnly, date, spendZone)
+		if !ok || !dateOK || err != nil || due.Before(first) || !due.Before(end) || amount <= 0 || amount != math.Trunc(amount) || amount > 9e15-total {
+			return trial, nil, false, false
+		}
+		total += amount
+		plans = append(plans, finance.CashPlan{ID: fmt.Sprintf("trial-current-unlisted-%d", i), Title: "Khoản cần giữ lại", Direction: "out", Amount: amount, DueDate: date, Status: "planned"})
+	}
+	if total != expected {
+		return trial, nil, false, false
+	}
+	if expected > 0 {
+		trial.CashPlans = slices.Delete(slices.Clone(trial.CashPlans), index, index+1)
+	}
+	trial.CashPlans = append(trial.CashPlans, plans...)
+	return trial, clean, true, true
+}
+
+func recordedSpendingOnly(d finance.Data, now time.Time) map[string]any {
+	all := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
+	result := map[string]any{"assumptionsRequired": "unlistedBills", "message": "Chưa xác nhận các khoản phải trả ngoài sổ và ngoài sinh hoạt; chưa thể kết luận mức chi hoặc mua an toàn."}
+	for _, key := range []string{"asOf", "currency", "month", "monthComparison", "essentialSpentRecorded", "flexibleOrUnclassifiedSpent", "impulsiveOrEmotionDrivenSpent", "labeledTransactions", "expenseTransactions", "completeMonthsWithHistory", "recordedIncomeByMonth"} {
+		result[key] = all[key]
+	}
+	return result
+}
+
 func budgetFocus(args map[string]any) (string, bool) {
 	if len(args) == 0 {
 		return "", true

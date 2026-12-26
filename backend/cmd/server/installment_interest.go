@@ -244,7 +244,7 @@ func scheduleRate(d finance.Debt) (float64, bool) {
 	balance := d.Original
 	var exposure, interest float64
 	for _, r := range d.Installments {
-		if balance <= 0 || r.Date != finance.DueInMonth(month, d.DueDay) {
+		if balance <= 0 || r.Date != finance.DueInMonth(month, d.DueDayForMonth(month)) {
 			return 0, false
 		}
 		exposure += balance

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/mail"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -742,6 +743,126 @@ func (a *server) getState(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	response(w, 200, stateResponse{Revision: rev, Data: d, Defaults: defaultGroups})
 }
+
+// Schedule history is maintained by debt operations, not by whole-book sync.
+func preserveDebtScheduleHistory(incoming, stored map[string]json.RawMessage) error {
+	field := func(row map[string]json.RawMessage, name string) (string, json.RawMessage, error) {
+		var found string
+		for k := range row {
+			if strings.EqualFold(k, name) {
+				if found != "" {
+					return "", nil, errors.New("duplicate field")
+				}
+				found = k
+			}
+		}
+		return found, row[found], nil
+	}
+	key, raw, err := field(incoming, "debts")
+	if err != nil || key == "" || string(raw) == "null" {
+		return err
+	}
+	_, oldRaw, err := field(stored, "debts")
+	if err != nil {
+		return err
+	}
+	var rows, oldRows []map[string]json.RawMessage
+	if json.Unmarshal(raw, &rows) != nil || (len(oldRaw) > 0 && json.Unmarshal(oldRaw, &oldRows) != nil) {
+		return errors.New("invalid debts")
+	}
+	old := map[string]map[string]json.RawMessage{}
+	for _, row := range oldRows {
+		_, idRaw, e := field(row, "id")
+		if e != nil {
+			return e
+		}
+		var id string
+		if json.Unmarshal(idRaw, &id) != nil || id == "" || old[id] != nil {
+			return errors.New("invalid debt id")
+		}
+		old[id] = row
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		_, idRaw, e := field(row, "id")
+		if e != nil {
+			return e
+		}
+		var id string
+		if json.Unmarshal(idRaw, &id) != nil || id == "" || seen[id] {
+			return errors.New("invalid debt id")
+		}
+		seen[id] = true
+		historyKey, supplied, e := field(row, "dueDayHistory")
+		if e != nil {
+			return e
+		}
+		_, prior, e := field(old[id], "dueDayHistory")
+		if e != nil {
+			return e
+		}
+		present := len(prior) > 0 && strings.TrimSpace(string(prior)) != "null"
+		if historyKey != "" && strings.TrimSpace(string(supplied)) != "null" {
+			var a, b any
+			if !present || json.Unmarshal(supplied, &a) != nil || json.Unmarshal(prior, &b) != nil || !reflect.DeepEqual(a, b) {
+				return errors.New("schedule history is server managed")
+			}
+		}
+		if historyKey != "" {
+			delete(row, historyKey)
+		}
+		if present {
+			_, day, e := field(row, "dueDay")
+			if e != nil {
+				return e
+			}
+			_, oldDay, e := field(old[id], "dueDay")
+			if e != nil {
+				return e
+			}
+			var a, b any
+			if json.Unmarshal(day, &a) != nil || json.Unmarshal(oldDay, &b) != nil || !reflect.DeepEqual(a, b) {
+				return errors.New("schedule day is server managed")
+			}
+			row["dueDayHistory"] = prior
+		}
+	}
+	merged, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	incoming[key] = merged
+	return nil
+}
+
+// Statement reconciliations are append-only financial evidence managed by debt operations.
+func preserveDebtReconciliations(incoming, stored map[string]json.RawMessage) error {
+	var found string
+	for k := range incoming {
+		if strings.EqualFold(k, "debtReconciliations") {
+			if found != "" {
+				return errors.New("duplicate reconciliations")
+			}
+			found = k
+		}
+	}
+	prior := stored["debtReconciliations"]
+	if found != "" {
+		var a, b any
+		if len(prior) == 0 {
+			prior = json.RawMessage("null")
+		}
+		if json.Unmarshal(incoming[found], &a) != nil || json.Unmarshal(prior, &b) != nil || !reflect.DeepEqual(a, b) {
+			return errors.New("reconciliations are server managed")
+		}
+		delete(incoming, found)
+	}
+	if len(prior) > 0 {
+		incoming["debtReconciliations"] = prior
+	}
+	return nil
+}
+
 func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 	var in stateInput
 	if !decode(w, r, &in) {
@@ -812,6 +933,14 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 					incoming[key] = existing
 				}
 			}
+		}
+		if err := preserveDebtScheduleHistory(incoming, stored); err != nil {
+			fail(w, 400, "Không thể thay đổi lịch trả nợ bằng đồng bộ sổ. Hãy cập nhật lịch trả nợ.")
+			return
+		}
+		if err := preserveDebtReconciliations(incoming, stored); err != nil {
+			fail(w, 400, "Không thể thay đổi lịch sử đối soát bằng đồng bộ sổ.")
+			return
 		}
 		merged, err := json.Marshal(incoming)
 		if err != nil {

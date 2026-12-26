@@ -626,7 +626,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 }
 
 var verificationLabels = map[string]string{
-	"rollover": "Mốc đáo hạn", "card_bank_minimum_check": "Đối soát tối thiểu thẻ",
+	"rollover": "Mốc đáo hạn", "card_bank_minimum_check": "Đối soát tối thiểu thẻ", "installment_reconciliation": "Đối soát lãi, phí theo lịch",
 }
 
 var outflowLabels = map[string]string{
@@ -681,6 +681,9 @@ func upcomingReply(rows []mcpDeadline, missing int, period string) string {
 		label := verificationLabels[row.Kind]
 		if label == "" {
 			continue
+		}
+		if row.Kind == "installment_reconciliation" {
+			label = row.Name
 		}
 		if checks == 0 {
 			answer.WriteString("\n\n**Cần kiểm tra · Không cộng vào chi**\n")
@@ -1414,17 +1417,57 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		return reply, nil
 	}
+	var spendingScenario map[string]any
 	if call.Name == "analyze_spending_behavior" {
+		spendingScenario = maps.Clone(args)
+		trial, clean, known, valid := spendingAssumptions(d, now, args)
+		if !valid {
+			return aiProposal{}, invalid
+		}
+		if !known {
+			// Safety fallback: the model may otherwise issue an affordability verdict
+			// even after receiving only recorded history and an uncertainty warning.
+			if spendingScenario == nil {
+				spendingScenario = map[string]any{}
+			}
+			// Keep an explicit unknown marker so an otherwise empty scenario survives JSON omitempty.
+			spendingScenario["unlistedBills"] = nil
+			return aiProposal{Message: unlistedGuardQuestion, snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+		}
+		futureRequired := multiPeriodSpending(clean, now)
+		if _, supplied := clean["futureUnlistedBills"]; futureRequired || supplied {
+			var futureKnown, futureValid bool
+			trial, clean, futureKnown, futureValid = futureSpendingAssumptions(trial, now, clean)
+			if !futureValid {
+				return aiProposal{}, invalid
+			}
+			if !futureKnown && futureRequired {
+				spendingScenario["futureUnlistedBills"] = nil
+				return aiProposal{Message: futureObligationsQuestion(clean, now), snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+			}
+		}
+		if clean["salaryDelayDays"] != nil {
+			var datesKnown, datesValid bool
+			trial, clean, datesKnown, datesValid = currentDatedSpending(d, trial, now, clean)
+			if !datesValid {
+				return aiProposal{}, invalid
+			}
+			if !datesKnown {
+				spendingScenario["currentUnlistedBills"] = nil
+				return aiProposal{Message: "Bạn cho Cú số tiền và ngày đến hạn từng khoản chưa ghi trong tháng này nhé; Cú cần các mốc đó để tính tiền theo ngày.", snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+			}
+		}
+		d, args = trial, clean
 		if reply, ok := irregularTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 		if reply, ok := emergencyTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 		if reply, ok := salaryTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			if reply.report == nil {
 				reply.Message = "Nếu lương trễ " + strconv.Itoa(int(args["salaryDelayDays"].(float64))) + " ngày: " + reply.Message
 			}
@@ -1432,7 +1475,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		if trial, ok := stressArgs(d, now, args); ok {
 			reply := stressProjection(d, now, trial, false)
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 	}
@@ -1513,11 +1556,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			card.ShowAdvice = true
 			reply.report = &card
 		}
+		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" {
+			reply.snapshot.Scenario = spendingScenario
+		}
 		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
 			card := reportCard(call.Name, result, d)
 			// Older clients ignore unknown cards and retain the model's answer.
 			card.Type = "purchase"
-			reply.snapshot.Scenario = args
 			reply.report = &card
 		}
 		return reply, err
@@ -1803,7 +1848,19 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 	today := now.Format(time.DateOnly)
 	snapshot := currentDebts(d, today)
 	for _, v := range snapshot.Debts {
-		if v.Balance <= 0 || v.CreatedAt > today {
+		if v.CreatedAt > today {
+			continue
+		}
+		if v.Balance <= 0 {
+			for _, row := range v.Installments {
+				if row.Date >= now.Format("2006-01")+"-01" {
+					break
+				}
+				left := finance.InstallmentRemainingParts(v, row, snapshot.Payments)
+				if left.Interest+left.Fee > 0 {
+					return fmt.Sprintf("Sau khi trả hết gốc khoản %s, bạn còn phải trả lãi hoặc phí kỳ %s theo lịch này không?", v.Name, row.Date[5:7]+"/"+row.Date[:4])
+				}
+			}
 			continue
 		}
 		question := ""

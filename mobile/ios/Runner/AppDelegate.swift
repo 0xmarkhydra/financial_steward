@@ -6,6 +6,7 @@ import CryptoKit
 import Vision
 import FoundationModels
 import UserNotifications
+import Darwin
 
 protocol ReminderNotificationCenter {
   func permission(_ completion: @escaping (String) -> Void)
@@ -15,6 +16,177 @@ protocol ReminderNotificationCenter {
   func add(_ request: UNNotificationRequest, _ completion: @escaping (Error?) -> Void)
   func removePending(_ identifiers: [String])
   func removeDelivered(_ identifiers: [String])
+}
+
+// Serializes local photo operations. Dart invalidates pending writes before deletion.
+private final class ChatPhotos {
+  private static let queue = DispatchQueue(label: "cloud.financialsteward.chat-photos")
+  private let fm = FileManager.default
+  private let limit: Int64 = 80 * 1024 * 1024
+
+  private func id(_ value: Any?) throws -> String {
+    guard let value = value as? String, let uuid = UUID(uuidString: value),
+          uuid.uuidString.lowercased() == value else { throw CocoaError(.fileReadInvalidFileName) }
+    return value
+  }
+  private func prepare(_ root: URL) throws {
+    try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+    var excluded = root
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try excluded.setResourceValues(values)
+  }
+  private func recover(_ root: URL) throws {
+    let journal = root.appendingPathComponent(".cleanup", isDirectory: true)
+    guard fm.fileExists(atPath: journal.path) else { return }
+    for marker in try fm.contentsOfDirectory(at: journal, includingPropertiesForKeys: nil) {
+      let parts = marker.lastPathComponent.split(separator: "_").map(String.init)
+      guard (1...2).contains(parts.count) else { throw CocoaError(.fileReadCorruptFile) }
+      var target = root.appendingPathComponent(try id(parts[0]), isDirectory: true)
+      if parts.count == 2 { target.appendPathComponent(try id(parts[1]), isDirectory: true) }
+      if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+      try fm.removeItem(at: marker)
+    }
+  }
+  private func remove(_ root: URL, owner: String, thread: String? = nil) throws {
+    try prepare(root)
+    let journal = root.appendingPathComponent(".cleanup", isDirectory: true)
+    try fm.createDirectory(at: journal, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+    let name = thread.map { owner + "_" + $0 } ?? owner
+    // ponytail: atomic journal survives process death; power-loss durability
+    // needs a native directory fsync and device-level validation.
+    try Data([1]).write(to: journal.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
+    try recover(root)
+  }
+  private func marker(_ root: URL, owner: String, thread: String? = nil) -> URL {
+    root.appendingPathComponent(".pending", isDirectory: true)
+      .appendingPathComponent(thread.map { owner + "_" + $0 } ?? owner)
+  }
+  private func prepareDelete(_ root: URL, owner: String, thread: String? = nil) throws {
+    try prepare(root)
+    let file = marker(root, owner: owner, thread: thread)
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+    try Data([1]).write(to: file, options: [.atomic, .completeFileProtection])
+  }
+  private func cancelDelete(_ root: URL, owner: String, thread: String? = nil) throws {
+    let file = marker(root, owner: owner, thread: thread)
+    if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+  }
+  private func recoverOwners(_ root: URL) throws {
+    let pending = root.appendingPathComponent(".pending", isDirectory: true)
+    guard fm.fileExists(atPath: pending.path) else { return }
+    for entry in try fm.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) where !entry.lastPathComponent.contains("_") {
+      let owner = try id(entry.lastPathComponent)
+      try remove(root, owner: owner)
+      for candidate in try fm.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+        where candidate.lastPathComponent == owner || candidate.lastPathComponent.hasPrefix(owner + "_") {
+        try fm.removeItem(at: candidate)
+      }
+    }
+  }
+  private func clearTemps(_ root: URL) throws {
+    guard fm.fileExists(atPath: root.path) else { return }
+    let owners = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    for owner in owners where !owner.lastPathComponent.hasPrefix(".") {
+      guard try owner.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+      for thread in try fm.contentsOfDirectory(at: owner, includingPropertiesForKeys: [.isDirectoryKey]) {
+        guard try thread.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+        for temp in try fm.contentsOfDirectory(at: thread, includingPropertiesForKeys: [.isDirectoryKey]) where temp.lastPathComponent.hasPrefix(".") {
+          guard UUID(uuidString: String(temp.lastPathComponent.dropFirst())) != nil,
+                (try temp.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { continue }
+          try fm.removeItem(at: temp)
+        }
+      }
+    }
+  }
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    Self.queue.async {
+      do {
+        let args = call.arguments as? [String: Any] ?? [:]
+        let support = try self.fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let fd = open(support.appendingPathComponent(".chat-photos.lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { flock(fd, LOCK_UN) }
+        let root = support.appendingPathComponent("chat-photos", isDirectory: true)
+        try self.recover(root)
+        try self.recoverOwners(root)
+        try self.clearTemps(root)
+        let owner = try self.id(args["owner"])
+        let base = root.appendingPathComponent(owner, isDirectory: true)
+        if call.method == "pendingDeletes" {
+          let directory = root.appendingPathComponent(".pending", isDirectory: true)
+          let entries = self.fm.fileExists(atPath: directory.path) ? try self.fm.contentsOfDirectory(atPath: directory.path) : []
+          let pending = try entries.compactMap { entry -> String? in
+            if entry == owner { return "owner" }
+            if entry == owner + "_account" { return "account" }
+            if entry.hasPrefix(owner + "_") { return try self.id(String(entry.dropFirst(owner.count + 1))) }
+            return nil
+          }
+          DispatchQueue.main.async { result(pending) }; return
+        }
+        if call.method == "prepareDeleteOwner" { try self.prepareDelete(root, owner: owner); DispatchQueue.main.async { result(nil) }; return }
+        if call.method == "cancelDeleteOwner" { try self.cancelDelete(root, owner: owner); DispatchQueue.main.async { result(nil) }; return }
+        // Unlike logout, an account-deletion request is uncertain until the
+        // server confirms it; never automatically consume its marker.
+        if call.method == "prepareDeleteAccount" { try self.prepareDelete(root, owner: owner, thread: "account"); DispatchQueue.main.async { result(nil) }; return }
+        if call.method == "cancelDeleteAccount" { try self.cancelDelete(root, owner: owner, thread: "account"); DispatchQueue.main.async { result(nil) }; return }
+        if call.method == "deleteOwner" || call.method == "commitDeleteOwner" || call.method == "commitDeleteAccount" {
+          try self.remove(root, owner: owner)
+          let pending = root.appendingPathComponent(".pending", isDirectory: true)
+          if self.fm.fileExists(atPath: pending.path) {
+            for entry in try self.fm.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) where entry.lastPathComponent == owner || entry.lastPathComponent.hasPrefix(owner + "_") {
+              try self.fm.removeItem(at: entry)
+            }
+          }
+          DispatchQueue.main.async { result(nil) }; return
+        }
+        let threadID = try self.id(args["thread"])
+        let thread = base.appendingPathComponent(threadID, isDirectory: true)
+        if call.method == "prepareDeleteThread" { try self.prepareDelete(root, owner: owner, thread: threadID); DispatchQueue.main.async { result(nil) }; return }
+        if call.method == "cancelDeleteThread" { try self.cancelDelete(root, owner: owner, thread: threadID); DispatchQueue.main.async { result(nil) }; return }
+        if call.method == "deleteThread" || call.method == "commitDeleteThread" {
+          try self.remove(root, owner: owner, thread: threadID)
+          try self.cancelDelete(root, owner: owner, thread: threadID)
+          DispatchQueue.main.async { result(nil) }; return
+        }
+        guard !self.fm.fileExists(atPath: self.marker(root, owner: owner).path),
+              !self.fm.fileExists(atPath: self.marker(root, owner: owner, thread: "account").path),
+              !self.fm.fileExists(atPath: self.marker(root, owner: owner, thread: threadID).path) else { throw CocoaError(.fileReadNoPermission) }
+        let message = thread.appendingPathComponent(try self.id(args["message"]), isDirectory: true)
+        if call.method == "read" {
+          let files = self.fm.fileExists(atPath: message.path) ? try self.fm.contentsOfDirectory(at: message, includingPropertiesForKeys: nil) : []
+          let images = try files.sorted { $0.lastPathComponent < $1.lastPathComponent }.map { FlutterStandardTypedData(bytes: try Data(contentsOf: $0)) }
+          DispatchQueue.main.async { result(images) }; return
+        }
+        guard call.method == "save", let images = args["images"] as? [FlutterStandardTypedData],
+              !images.isEmpty, images.count <= 8,
+              images.allSatisfy({ !$0.data.isEmpty && $0.data.count <= 10 * 1024 * 1024 }),
+              !self.fm.fileExists(atPath: message.path) else { throw CocoaError(.fileWriteUnknown) }
+        var size: Int64 = 0
+        if let enumerator = self.fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) {
+          for case let url as URL in enumerator {
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if values.isRegularFile == true { size += Int64(values.fileSize ?? 0) }
+          }
+        }
+        guard size + images.reduce(0, { $0 + Int64($1.data.count) }) <= self.limit else { throw CocoaError(.fileWriteOutOfSpace) }
+        try self.prepare(root)
+        try self.fm.createDirectory(at: thread, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        let temp = thread.appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+        try self.fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.protectionKey: FileProtectionType.complete])
+        defer { try? self.fm.removeItem(at: temp) }
+        for (index, image) in images.enumerated() {
+          try image.data.write(to: temp.appendingPathComponent(String(format: "%02d", index)), options: [.completeFileProtection])
+        }
+        try self.fm.moveItem(at: temp, to: message)
+        DispatchQueue.main.async { result(nil) }
+      } catch {
+        DispatchQueue.main.async { result(FlutterError(code: "chat_photos", message: "Không thể truy cập ảnh lưu trên máy.", details: nil)) }
+      }
+    }
+  }
 }
 
 struct SystemReminderNotificationCenter: ReminderNotificationCenter {
@@ -278,6 +450,12 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     let notificationCenter = UNUserNotificationCenter.current()
     if notificationCenter.delegate == nil { notificationCenter.delegate = self }
     recoverAllReminders()
+    let chatPhotos = ChatPhotos()
+    FlutterMethodChannel(name: "cloud.financialsteward.app/chat_photos",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      chatPhotos.handle(call, result: result)
+    }
     FlutterMethodChannel(name: "cloud.financialsteward.app/receipts",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setMethodCallHandler { call, result in

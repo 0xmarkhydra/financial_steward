@@ -58,6 +58,9 @@ Book signedIn(ReminderDevice device, http.Client client, String userId) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null));
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
 
   test('snapshot cũ không thay lịch sau khi server đã tạo lời nhắc', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -261,7 +264,7 @@ void main() {
       }), userA);
       final sync = book.syncNotifications();
       await started.future;
-      book.sample();
+      await book.sample();
       book.token = 'token-b';
       book.userId = userB;
       response.complete(http.Response('{"reminders":[],"total":0}', 200));
@@ -313,7 +316,7 @@ void main() {
       final old = book.notificationStatus(enable: true)
           .then<Object?>((_) => null, onError: (Object error) => error);
       await started.future;
-      book.sample();
+      await book.sample();
       book.token = 'token-new';
       book.userId = userA;
       await book.notificationStatus(enable: true);
@@ -431,7 +434,7 @@ void main() {
       first.createReminder('Nhắc đóng tiền', DateTime.utc(2099, 1, 2, 9, 30)),
       throwsA(anything),
     );
-    first.sample();
+    await first.sample();
     first.dispose();
     final second = signedIn(device, client(), userA);
     final result = await second.retryReminder();
@@ -475,10 +478,10 @@ void main() {
         );
       }),
     );
-    book.sample();
+    await book.sample();
     await book.signIn('test@example.invalid', 'test', false);
     expect(book.userId, userA);
-    book.sample();
+    await book.sample();
     expect(book.userId, isEmpty);
     book.dispose();
   });
@@ -503,7 +506,7 @@ void main() {
           .createReminder('Nhắc riêng A', DateTime.utc(2099, 1, 2, 9, 30))
           .then<Object?>((_) => null, onError: (Object error) => error);
       await device.writeStarted!.future;
-      book.sample();
+      await book.sample();
       book.token = 'token-b';
       book.userId = userB;
       device.allowWrite!.complete();
@@ -605,7 +608,7 @@ void main() {
     );
     expect(await b.pendingReminder(), isNull);
     expect((await a.pendingReminder())?['title'], 'Nội dung riêng A');
-    a.sample();
+    await a.sample();
     await expectLater(a.pendingReminder(), throwsA(anything));
     a.dispose();
     b.dispose();

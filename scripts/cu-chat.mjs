@@ -773,7 +773,7 @@ async function run(id, owner, provider, login) {
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {
-      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(suggestionTones ? {suggestionTones} : {}),...(r.report ? {report:r.report} : {})});
+      expectedHistory.push({role:'user',content:t.q,messageId:r.messageId},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(suggestionTones ? {suggestionTones} : {}),...(r.report ? {report:r.report} : {})});
     }
     activeTurn.stage='history';
     if (t.reopen) {

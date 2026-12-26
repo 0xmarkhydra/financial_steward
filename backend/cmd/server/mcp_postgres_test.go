@@ -148,7 +148,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				AuthorizedConnections, WriteConnections int
 				Catalog                                 map[string][]string
 			}
-			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 40 || len(status.Catalog[oauthReminderScope]) != 4 {
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 41 || len(status.Catalog[oauthReminderScope]) != 4 {
 				t.Fatal(rec.Body.String())
 			}
 		}
@@ -197,6 +197,45 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
+	t.Run("installment statement retry and schedule readback", func(t *testing.T) {
+		owner, token := seed("loan-schedule@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone).Format(time.DateOnly)
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", RepaymentType: "installment", Original: 30000000, Balance: 30000000, Minimum: 1900000, DueDay: 21, CreatedAt: now.AddDate(-1, 0, 0).Format(time.DateOnly)}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			out, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return out
+		}
+		send("update_debt", map[string]any{"debtId": "loan", "requestKey": "loan-schedule-day", "confirmed": true, "reason": "new schedule", "dueDay": 1})
+		args := map[string]any{"debtId": "loan", "requestKey": "loan-schedule-confirm", "confirmed": true, "source": "statement", "asOf": now.Format(time.DateOnly), "balance": 29501270, "paidPeriods": 1, "totalPeriods": 30, "nextDueDate": next, "nextAmount": 1823731}
+		first := send("reconcile_debt_balance", args)
+		second := send("reconcile_debt_balance", args)
+		if first["saved"] != true || first["revision"] != second["revision"] {
+			t.Fatal(first, second)
+		}
+		list := send("list_financial_records", map[string]any{"kind": "debt"})
+		rows := list["records"].([]any)
+		if len(rows) != 1 {
+			t.Fatal(list)
+		}
+		loan := rows[0].(map[string]any)
+		if loan["balance"] != float64(29501270) || loan["dueDay"] != float64(1) || loan["installmentStatement"] == nil {
+			t.Fatal(loan)
+		}
+		schedule := send("list_upcoming_payments", map[string]any{"period": "next_month"})
+		if schedule["plannedOutflow"] != float64(1823731) {
+			t.Fatal(schedule)
+		}
+	})
 	t.Run("spending assumptions are explicit and never saved", func(t *testing.T) {
 		owner, token := seed("unlisted-mcp@example.invalid", oauthReadScope)
 		now := time.Now().In(spendZone)

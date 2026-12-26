@@ -202,7 +202,7 @@ func run(host string) error {
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql", "030_session_ids.sql", "031_chat_shares.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql", "030_session_ids.sql", "031_chat_shares.sql", "032_chat_turn.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err

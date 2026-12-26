@@ -1501,7 +1501,7 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("salaryDelayDays")) {
 			t.Fatal("missing tool schema", err)
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3}"}]}`))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3,\"unlistedBills\":[],\"futureUnlistedBills\":[]}"}]}`))}, nil
 	})}
 	now := time.Now().In(spendZone)
 	today := now.Format(time.DateOnly)
@@ -1518,7 +1518,7 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Công ty báo sẽ chuyển lương muộn ba hôm, liệu mình có đủ trả tiền nhà?"}]}`))
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Công ty báo sẽ chuyển lương muộn ba hôm, liệu mình có đủ trả tiền nhà? Không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới."}]}`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Cu-Evaluation", "1")
 	out := httptest.NewRecorder()
@@ -1787,7 +1787,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	}
 	thread = ""
 	const apply = "Áp dụng kế hoạch này cho các tháng"
-	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "Không có", "12 triệu"} {
 		if got := chat(text); got.Action != nil {
 			t.Fatal(got)
 		}
@@ -1799,7 +1799,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
 		t.Fatal("stale plan accepted", got)
 	}
-	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "Không có", "12 triệu"} {
 		if got := chat(text); got.Action != nil {
 			t.Fatal(got)
 		}

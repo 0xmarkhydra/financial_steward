@@ -1814,6 +1814,12 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	if err = tx.QueryRowContext(ctx, "SELECT revision FROM financial_states WHERE user_id=$1 FOR UPDATE", userID).Scan(&revision); err != nil {
 		return nil, fmt.Errorf("cannot load financial state")
 	}
+	if claim, ok := ctx.Value(activeTurn{}).(activeTurn); ok {
+		var valid bool
+		if err := tx.QueryRowContext(ctx, "SELECT true FROM ai_chats WHERE id=$1 AND user_id=$2 AND turn_id=$3 AND turn_until>clock_timestamp() FOR UPDATE", claim.thread, userID, claim.token).Scan(&valid); err != nil {
+			return nil, fmt.Errorf("chat turn expired")
+		}
+	}
 	var storedFingerprint string
 	var stored []byte
 	err = tx.QueryRowContext(ctx, "SELECT fingerprint,result FROM mcp_write_receipts WHERE user_id=$1 AND request_key=$2", userID, key).Scan(&storedFingerprint, &stored)

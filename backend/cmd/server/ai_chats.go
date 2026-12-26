@@ -181,6 +181,51 @@ func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance
 }
 
 // Append only the new turn. Never persist client-supplied history or executable actions.
+type activeTurn struct {
+	thread, token string
+}
+
+// Don't hold a pool connection while waiting for the model. A crashed worker
+// loses its claim after the request deadline, and cannot release its successor.
+func (a *server) claimTurn(ctx context.Context, owner, thread string) (context.Context, func(), error) {
+	token, err := id()
+	if err != nil {
+		return ctx, nil, err
+	}
+	wait, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		res, err := a.db.ExecContext(wait, `UPDATE ai_chats SET turn_id=$3,turn_until=clock_timestamp()+interval '55 seconds'
+			WHERE user_id=$1 AND id=$2 AND (turn_id IS NULL OR turn_until<=clock_timestamp())`, owner, thread, token)
+		if err != nil {
+			return ctx, nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			limited, cancel := context.WithTimeout(ctx, 45*time.Second)
+			return context.WithValue(limited, activeTurn{}, activeTurn{thread, token}), func() {
+				cancel()
+				cleanup, done := context.WithTimeout(context.Background(), 2*time.Second)
+				defer done()
+				_, _ = a.db.ExecContext(cleanup, "UPDATE ai_chats SET turn_id=NULL,turn_until=NULL WHERE user_id=$1 AND id=$2 AND turn_id=$3", owner, thread, token)
+			}, nil
+		}
+		var exists bool
+		if err := a.db.QueryRowContext(wait, "SELECT EXISTS(SELECT 1 FROM ai_chats WHERE user_id=$1 AND id=$2)", owner, thread).Scan(&exists); err != nil {
+			return ctx, nil, err
+		}
+		if !exists {
+			return ctx, nil, sql.ErrNoRows
+		}
+		select {
+		case <-wait.Done():
+			return ctx, nil, wait.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 func (a *server) saveChat(ctx context.Context, owner, thread, reference, question string, proposal aiProposal, sentAt time.Time) (string, error) {
 	thread, _, err := a.saveChatWithID(ctx, owner, thread, reference, question, proposal, sentAt)
 	return thread, err
@@ -231,7 +276,9 @@ func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, q
 		}
 		_, err = a.db.ExecContext(ctx, "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,$4)", thread, owner, turn, sentAt)
 	} else {
-		err = a.db.QueryRowContext(ctx, "UPDATE ai_chats SET messages=messages || $3::jsonb, updated_at=greatest(updated_at,$4) WHERE id=$1 AND user_id=$2 RETURNING id", thread, owner, turn, sentAt).Scan(&thread)
+		claim, _ := ctx.Value(activeTurn{}).(activeTurn)
+		err = a.db.QueryRowContext(ctx, `UPDATE ai_chats SET messages=messages || $3::jsonb, updated_at=greatest(updated_at,$4)
+			WHERE id=$1 AND user_id=$2 AND (($5='' AND turn_id IS NULL) OR (turn_id::text=$5 AND turn_until>clock_timestamp())) RETURNING id`, thread, owner, turn, sentAt, claim.token).Scan(&thread)
 	}
 	if err != nil {
 		return "", "", err

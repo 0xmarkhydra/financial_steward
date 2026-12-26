@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -27,7 +28,7 @@ func TestConcurrentChatTurnsPreserveConversationContext(t *testing.T) {
 	}
 	defer db.Close()
 	a := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid/chat/completions"}
-	thread, err := a.saveChat(t.Context(), owner.ID, "", "", "Bắt đầu cuộc trò chuyện", aiProposal{Message: "Xin chào"}, time.Now())
+	thread, err := a.saveChat(context.Background(), owner.ID, "", "", "Bắt đầu cuộc trò chuyện", aiProposal{Message: "Xin chào"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,11 +41,11 @@ func TestConcurrentChatTurnsPreserveConversationContext(t *testing.T) {
 			return nil, err
 		}
 		s := string(body)
-		if strings.Contains(s, "Tin nhắn đầu tiên về chuyến du lịch") {
+		if strings.Contains(s, "Tin nhắn tiếp theo về chuyến du lịch") {
+			secondRequest <- s
+		} else if strings.Contains(s, "Tin nhắn đầu tiên về chuyến du lịch") {
 			close(firstEntered)
 			<-releaseFirst
-		} else if strings.Contains(s, "Tin nhắn tiếp theo về chuyến du lịch") {
-			secondRequest <- s
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Đã hiểu\",\"title\":\"\",\"dueAt\":\"\",\"timeZone\":\"\"}"}}]}`))}, nil
 	})}
@@ -92,12 +93,44 @@ func TestConcurrentChatTurnsPreserveConversationContext(t *testing.T) {
 			t.Fatal("turn did not finish")
 		}
 	}
-	if premature != "" && !strings.Contains(premature, "Tin nhắn đầu tiên về chuyến du lịch") {
-		var history []byte
-		if err := db.QueryRow("SELECT messages FROM ai_chats WHERE id=$1 AND user_id=$2", thread, owner.ID).Scan(&history); err != nil {
-			t.Fatal(err)
+	if premature == "" {
+		select {
+		case premature = <-secondRequest:
+		default:
+			t.Fatal("second turn did not reach the model")
 		}
-		first, second := strings.Index(string(history), "Tin nhắn đầu tiên về chuyến du lịch"), strings.Index(string(history), "Tin nhắn tiếp theo về chuyến du lịch")
-		t.Fatalf("second request omitted first turn; stored second-before-first=%t", second >= 0 && first > second)
+	}
+	if !strings.Contains(premature, "Tin nhắn đầu tiên về chuyến du lịch") {
+		t.Fatal("second request omitted first turn")
+	}
+	var history []byte
+	if err := db.QueryRow("SELECT messages FROM ai_chats WHERE id=$1 AND user_id=$2", thread, owner.ID).Scan(&history); err != nil {
+		t.Fatal(err)
+	}
+	first, second := strings.Index(string(history), "Tin nhắn đầu tiên về chuyến du lịch"), strings.Index(string(history), "Tin nhắn tiếp theo về chuyến du lịch")
+	if first < 0 || second <= first {
+		t.Fatal("wrong stored turn order")
+	}
+	old, release, err := a.claimTurn(context.Background(), owner.ID, thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE ai_chats SET turn_until=now() WHERE id=$1", thread); err != nil {
+		t.Fatal(err)
+	}
+	next, done, err := a.claimTurn(context.Background(), owner.ID, thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if _, err = a.saveChat(old, owner.ID, thread, "", "stale", aiProposal{}, time.Now()); err != sql.ErrNoRows {
+		t.Fatal("stale save", err)
+	}
+	if _, err = a.writeWithTurn(old, owner.ID, "record_transaction", map[string]any{"requestKey": "stale-request"}, nil, nil, nil); err == nil || err.Error() != "chat turn expired" {
+		t.Fatal("stale write", err)
+	}
+	release()
+	if _, err = a.saveChat(next, owner.ID, thread, "", "next", aiProposal{}, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

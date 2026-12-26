@@ -374,6 +374,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var latest chatReceipt
 	var reference string
 	if input.Conversation != nil && *input.Conversation != "" {
+		ctx, release, claimErr := a.claimTurn(r.Context(), s.user.ID, *input.Conversation)
+		if errors.Is(claimErr, sql.ErrNoRows) {
+			fail(w, 404, "Không tìm thấy cuộc trò chuyện.")
+			return
+		}
+		if claimErr != nil {
+			fail(w, 503, "Chưa thể tiếp tục cuộc trò chuyện. Bạn thử lại sau nhé.")
+			return
+		}
+		defer release()
+		r = r.WithContext(ctx)
 		turns, today, err := a.chatTurns(r.Context(), s.user.ID, *input.Conversation, input.Messages, document, &latest)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "Không tìm thấy cuộc trò chuyện.")

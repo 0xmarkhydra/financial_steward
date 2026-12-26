@@ -20,7 +20,8 @@ type financeCard struct {
 	ShowAdvice     bool `json:"showAdvice,omitempty"`
 	ReservePercent int  `json:"reservePercent,omitempty"`
 
-	FlexibleSaving []float64 `json:"flexibleSaving,omitempty"`
+	FlexibleBalance []float64 `json:"flexibleBalance,omitempty"`
+	FlexibleSaving  []float64 `json:"flexibleSaving,omitempty"`
 
 	From          string    `json:"from,omitempty"`
 	Category      string    `json:"category,omitempty"`

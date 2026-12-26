@@ -211,6 +211,12 @@ extension ReceiptConversation on Home {
     return StatefulBuilder(builder: (context, select) {
       final value = balance(selected);
       final change = numOf(selected['amount']);
+      final index = months.indexOf(selected);
+      final savings = report['flexibleSaving'], remaining = report['flexibleBalance'];
+      final compare = savings is List && remaining is List &&
+          savings.length == months.length && remaining.length == months.length &&
+          savings[index] is num && remaining[index] is num;
+      final detail = selected['detail'];
       final movement = change < 0 ? tr('Giảm trong tháng', 'Monthly decrease', '本月减少', 'Уменьшение за месяц')
           : tr('Tăng trong tháng', 'Monthly increase', '本月增加', 'Рост за месяц');
       final status = value < 0 ? tr('Thiếu cuối tháng', 'Month-end shortfall', '月末缺口', 'Дефицит на конец месяца')
@@ -238,8 +244,16 @@ extension ReceiptConversation on Home {
         Text('${selected["label"]} · $status', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
         Text(cash(value.abs()), style: TextStyle(color: tone(selected), fontSize: 20, fontWeight: FontWeight.w700)),
         if (change != 0) txt('$movement: ${cash(change.abs())}', 13, muted),
-        if (selected['detail'] is String)
-          Text(selected['detail'], style: TextStyle(color: muted, fontSize: 14, height: 1.5)),
+        if (detail is String)
+          Text(compare ? detail.split(' · Phương án khác:').first : detail,
+              style: TextStyle(color: muted, fontSize: 14, height: 1.5)),
+        if (compare) ...[
+          Divider(color: line),
+          txt(tr('Lịch góp linh hoạt', 'Flexible savings', '灵活储蓄', 'Гибкие взносы'), 13, muted),
+          txt(tr('Góp', 'Save', '存入', 'Взнос') + ' ${cash(numOf(savings[index]))} · ' +
+              tr('Còn cuối tháng', 'Month-end balance', '月末余额', 'Остаток на конец месяца') +
+              ' ${cash(numOf(remaining[index]))}', 15, ink, FontWeight.w600),
+        ],
       ]);
     });
   }

@@ -2247,7 +2247,7 @@ func TestHouseholdFlexibleSavingProtectsFutureExpenses(t *testing.T) {
 	for _, target := range []float64{6e6, 12e6} {
 		args["savingTarget"] = target
 		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
-		if !ok || !slices.Equal(reply.report.FlexibleSaving, []float64{1e6, 0, min(target, 9e6) - 1e6}) || *reply.report.HouseholdNet != 9e6-target {
+		if !ok || !slices.Equal(reply.report.FlexibleBalance, []float64{5e6, 0, max(0, 9e6-target)}) || !slices.Equal(reply.report.FlexibleSaving, []float64{1e6, 0, min(target, 9e6) - 1e6}) || *reply.report.HouseholdNet != 9e6-target {
 			t.Fatal(reply.Message)
 		}
 	}

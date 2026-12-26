@@ -2624,7 +2624,7 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
 	var available, goals, firstGap, firstUnfunded, monthlyAdjustment, peakGap, peakMonth float64
-	var flexible []float64
+	var flexible, beforeSaving []float64
 	for m := 1.0; m <= months; m++ {
 		income := checked.report.Rows[0].Amount
 		if replacement, exists := overrides[m]; exists {
@@ -2655,11 +2655,12 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 			return aiProposal{}, false
 		}
 		balance := opening + (available - goals)
-		if balance > 9e15 {
+		if opening+available > 9e15 {
 			return aiProposal{}, false
 		}
 		// Cap cumulative contributions at the planned amount and cash before saving.
 		flexible = append(flexible, goals+min(0, balance))
+		beforeSaving = append(beforeSaving, opening+available)
 		if balance < 0 {
 			if firstUnfunded == 0 {
 				firstUnfunded = m
@@ -2722,16 +2723,20 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 			} else if total == 0 {
 				c.Detail += " Nếu tạm ngừng tiết kiệm, bạn vừa đủ trang trải các khoản đã nêu."
 			} else {
-				for i := len(flexible) - 1; i > 0; i-- {
-					flexible[i] -= flexible[i-1]
+				for i := len(flexible) - 1; i >= 0; i-- {
+					beforeSaving[i] -= flexible[i]
+					if i > 0 {
+						flexible[i] -= flexible[i-1]
+					}
 				}
+				c.FlexibleBalance = beforeSaving
 				c.FlexibleSaving = flexible
 				c.Detail += " Nếu được đổi lịch, giữ phần dư cho các tháng sau và góp tổng " + vnd(total) + " mà không cần thêm tiền."
 				if total < goals {
 					c.Detail += " Còn cách mục tiêu " + vnd(goals-total) + "."
 				}
 				for i, n := range flexible {
-					c.Rows[i].Detail += " · Phương án khác: góp " + vnd(n)
+					c.Rows[i].Detail += " · Phương án khác: góp " + vnd(n) + ", còn cuối tháng " + vnd(c.FlexibleBalance[i])
 				}
 			}
 		}

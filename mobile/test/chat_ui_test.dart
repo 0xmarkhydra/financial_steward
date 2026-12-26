@@ -1565,12 +1565,14 @@ void main() {
         'status':'Tính thử 2 tháng', 'date':iso(book.today),
         'amount':1000000, 'householdNet':-1000000,
         'householdHold':[2000000,0],
-        'rows':[{'label':'Tháng 1','amount':2000000,'detail':'Giữ lại cho tháng sau'}, {'label':'Tháng 2','amount':-3000000}],
+        'flexibleSaving':[1000000,0], 'flexibleBalance':[2500000,0],
+        'rows':[{'label':'Tháng 1','amount':2000000,'detail':'Giữ lại cho tháng sau · Phương án khác: góp 1.000.000 ₫'}, {'label':'Tháng 2','amount':-3000000}],
       };
     });
     await t.pumpAndSettle();
     expect(t.widget<Text>(find.text('1.000.000 ₫').last).style?.color, home.red);
     expect(find.text('Tháng 2 · Thiếu cuối tháng'), findsOneWidget);
+    expect(find.text('Góp 0 ₫ · Còn cuối tháng 0 ₫'), findsOneWidget);
     expect(find.text('Giảm trong tháng: 3.000.000 ₫'), findsOneWidget);
     expect(find.text('Dùng hằng tháng'), findsNothing);
     final firstMonth = find.widgetWithText(ChoiceChip, '1');
@@ -1581,6 +1583,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Tháng 1 · Còn cuối tháng'), findsOneWidget);
     expect(find.text('Giữ lại cho tháng sau'), findsOneWidget);
+    expect(find.text('Góp 1.000.000 ₫ · Còn cuối tháng 2.500.000 ₫'), findsOneWidget);
     home.update(() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Còn lại cuối kỳ',
@@ -1592,6 +1595,7 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(find.text('Tháng 1 · Còn cuối tháng'), findsOneWidget);
+    expect(find.text('Lịch góp linh hoạt'), findsNothing);
     expect(t.widget<Text>(find.text('1.000.000 ₫')).style?.color, home.incomeColor);
     expect(find.text('Giảm trong tháng: 3.000.000 ₫'), findsOneWidget);
     home.update(() {

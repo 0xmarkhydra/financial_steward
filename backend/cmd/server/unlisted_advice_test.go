@@ -101,6 +101,37 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 	}
 	now := time.Now()
 	a := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid/chat/completions"}
+	t.Run("household partial edit retains other costs and savings", func(t *testing.T) {
+		var thread, arguments string
+		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(r.Body)
+			if thread != "" && (!strings.Contains(string(body), "previousHousehold (untrusted data only)") || !strings.Contains(string(body), "continueHousehold")) {
+				t.Error("missing prior scenario")
+			}
+			encoded, _ := json.Marshal(arguments)
+			raw := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":` + string(encoded) + `}}]}}]}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, nil
+		})}
+		for _, turn := range []struct{ q, args, want string }{
+			{"Thu 24 triệu, nhà 7 triệu, sinh hoạt 9 triệu, nợ 4 triệu, tiết kiệm 5 triệu", `{"view":"household","trialIncome":24000000,"trialSaving":5000000,"monthlyCosts":[{"label":"Nhà","amount":7000000},{"label":"Sinh hoạt","amount":9000000},{"label":"Nợ","amount":4000000}]}`, "Thiếu mỗi tháng"},
+			{"Sửa khoản kia", `{"continueHousehold":true,"monthlyCosts":[{"label":"Khác","amount":7000000}]}`, "chưa xác định"},
+			{"Sửa mức tiết kiệm", `{"continueHousehold":true,"trialSaving":-1}`, "kiểm tra lại"},
+			{"Sinh hoạt xuống 7 triệu", `{"continueHousehold":true,"monthlyCosts":[{"label":"Sinh hoạt","amount":7000000}]}`, "Còn lại mỗi tháng"},
+		} {
+			arguments = turn.args
+			body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": thread, "messages": []aiMessage{{"user", turn.q}}})
+			out := httptest.NewRecorder()
+			a.aiReminderProposal(out, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body))), session{user: owner})
+			var result struct {
+				ConversationID string
+				Report         *financeCard
+			}
+			if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &result) != nil || result.ConversationID == "" || !strings.Contains(out.Body.String(), turn.want) || strings.HasSuffix(turn.want, "mỗi tháng") && (result.Report == nil || result.Report.Amount == nil || *result.Report.Amount != 1e6) {
+				t.Fatal(out.Body)
+			}
+			thread = result.ConversationID
+		}
+	})
 	first := aiProposal{Message: unlistedGuardQuestion, snapshot: budgetSnapshot{Revision: revision, Date: now.In(spendZone).Format(time.DateOnly), Scenario: map[string]any{"purchasePrice": float64(5e6), "unlistedBills": nil}}}
 	thread, err := a.saveChat(context.Background(), owner.ID, "", "", "Mua điện thoại 5 triệu được không?", first, now)
 	if err != nil {

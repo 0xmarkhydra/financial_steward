@@ -2468,6 +2468,51 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 	return budgetTrialWithPrior(d, now, args, nil, nil)
 }
 
+func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
+	if prior["view"] != "household" || changes["continueHousehold"] != true {
+		return nil, false
+	}
+	next := maps.Clone(prior)
+	for k, v := range changes {
+		switch k {
+		case "continueHousehold":
+		case "view":
+			if v != "household" {
+				return nil, false
+			}
+		case "trialIncome", "trialSaving":
+			next[k] = v
+		case "monthlyCosts":
+			rows, _ := prior[k].([]any)
+			updates, _ := v.([]any)
+			if len(updates) == 0 || len(updates) > len(rows) {
+				return nil, false
+			}
+			rows = slices.Clone(rows)
+			index := map[string]int{}
+			for i, item := range rows {
+				row, _ := item.(map[string]any)
+				label, _ := row["label"].(string)
+				index[label] = i
+			}
+			for _, item := range updates {
+				row, _ := item.(map[string]any)
+				label, _ := row["label"].(string)
+				i, ok := index[label]
+				if !ok {
+					return nil, false
+				}
+				rows[i] = item
+				delete(index, label)
+			}
+			next[k] = rows
+		default:
+			return nil, false
+		}
+	}
+	return next, true
+}
+
 // Deliberately has no ledger input: the quoted costs may already exist in the book.
 func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
 	income, ok := args["trialIncome"].(float64)
@@ -2510,7 +2555,9 @@ func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
 		}
 	}
 	c.Amount = &left
-	return reportReply(c), true
+	reply := reportReply(c)
+	reply.snapshot.Household = args
+	return reply, true
 }
 
 func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64, bills []float64) (aiProposal, bool) {

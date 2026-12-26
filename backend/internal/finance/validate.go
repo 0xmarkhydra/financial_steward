@@ -29,39 +29,44 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
-	DueDayHistory    []DueDayChange  `json:"dueDayHistory,omitempty"`
-	Wallet           string          `json:"wallet,omitempty"`
-	FixedPlan        *FixedPlan      `json:"fixedPlan,omitempty"`
-	InterestFree     bool            `json:"interestFree,omitempty"`
-	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
-	Origin           string          `json:"origin,omitempty"`
-	CashReceived     float64         `json:"cashReceived,omitempty"`
-	RepaymentType    string          `json:"repaymentType,omitempty"`
-	Installments     []Installment   `json:"installments,omitempty"`
-	PayoffTerms      *PayoffTerms    `json:"payoffTerms,omitempty"`
-	ID               string          `json:"id"`
-	Name             string          `json:"name"`
-	Lender           string          `json:"lender"`
-	Kind             string          `json:"kind"`
-	Original         float64         `json:"original"`
-	Balance          float64         `json:"balance"`
-	APR              float64         `json:"apr"`
-	Minimum          float64         `json:"minimum"`
-	DueDay           int             `json:"dueDay"`
-	InterestDueDay   int             `json:"interestDueDay,omitempty"`
-	InterestExpected float64         `json:"interestExpected,omitempty"`
-	CreatedAt        string          `json:"createdAt"`
-	Note             string          `json:"note"`
+	Statement        *DebtReconciliation `json:"-"`
+	DueDayHistory    []DueDayChange      `json:"dueDayHistory,omitempty"`
+	Wallet           string              `json:"wallet,omitempty"`
+	FixedPlan        *FixedPlan          `json:"fixedPlan,omitempty"`
+	InterestFree     bool                `json:"interestFree,omitempty"`
+	CardStatements   []CardStatement     `json:"cardStatements,omitempty"`
+	Origin           string              `json:"origin,omitempty"`
+	CashReceived     float64             `json:"cashReceived,omitempty"`
+	RepaymentType    string              `json:"repaymentType,omitempty"`
+	Installments     []Installment       `json:"installments,omitempty"`
+	PayoffTerms      *PayoffTerms        `json:"payoffTerms,omitempty"`
+	ID               string              `json:"id"`
+	Name             string              `json:"name"`
+	Lender           string              `json:"lender"`
+	Kind             string              `json:"kind"`
+	Original         float64             `json:"original"`
+	Balance          float64             `json:"balance"`
+	APR              float64             `json:"apr"`
+	Minimum          float64             `json:"minimum"`
+	DueDay           int                 `json:"dueDay"`
+	InterestDueDay   int                 `json:"interestDueDay,omitempty"`
+	InterestExpected float64             `json:"interestExpected,omitempty"`
+	CreatedAt        string              `json:"createdAt"`
+	Note             string              `json:"note"`
 }
 
 // DebtReconciliation is a statement adjustment, not a payment or cash flow.
 type DebtReconciliation struct {
-	ID     string  `json:"id"`
-	DebtID string  `json:"debtId"`
-	AsOf   string  `json:"asOf"`
-	Before float64 `json:"before"`
-	After  float64 `json:"after"`
-	Source string  `json:"source"`
+	PaidPeriods  int     `json:"paidPeriods,omitempty"`
+	TotalPeriods int     `json:"totalPeriods,omitempty"`
+	NextDueDate  string  `json:"nextDueDate,omitempty"`
+	NextAmount   float64 `json:"nextAmount,omitempty"`
+	ID           string  `json:"id"`
+	DebtID       string  `json:"debtId"`
+	AsOf         string  `json:"asOf"`
+	Before       float64 `json:"before"`
+	After        float64 `json:"after"`
+	Source       string  `json:"source"`
 }
 type Transaction struct {
 	OriginalCurrency string  `json:"originalCurrency,omitempty"`
@@ -756,6 +761,12 @@ func (d Data) validateDebtReconciliations(totals map[string]float64) error {
 		debt, found := debts[r.DebtID]
 		if !unique(ids, r.ID) || !found || debt.Kind == "card" || !validDate(r.AsOf) || r.AsOf < debt.CreatedAt || r.AsOf <= last[r.DebtID] || !amount(r.Before) || !amount(r.After) || r.After > debt.Original || strings.TrimSpace(r.Source) == "" || len(r.Source) > 2000 {
 			return errors.New("invalid debt reconciliation")
+		}
+		if r.NextDueDate != "" || r.NextAmount != 0 || r.PaidPeriods != 0 || r.TotalPeriods != 0 {
+			next, err := time.Parse(time.DateOnly, r.NextDueDate)
+			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || debt.FixedPlan != nil || len(debt.Installments) != 0 || DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
+				return errors.New("invalid installment statement")
+			}
 		}
 		balance := debt.Original
 		if last[r.DebtID] != "" {

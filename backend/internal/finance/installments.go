@@ -135,6 +135,15 @@ func (d Debt) FixedMonth(month time.Time) int {
 // MonthlyDue is before payments for the selected period. Balance is already
 // net of principal payments, so add this period's principal back before capping.
 func (d Debt) MonthlyDue(month time.Time, paidPrincipal float64) float64 {
+	if s := d.Statement; s != nil {
+		period := month.Format("2006-01")
+		if period < s.NextDueDate[:7] {
+			return 0
+		}
+		if period == s.NextDueDate[:7] {
+			return s.NextAmount
+		}
+	}
 	if p := d.FixedPlan; p != nil {
 		index := d.FixedMonth(month)
 		if index < 0 || index >= p.Months {

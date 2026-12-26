@@ -1589,6 +1589,11 @@ class Book {
       }
     }
     final prefix = iso(month).substring(0, 7);
+    final installmentStatements = {
+      for (final row in list(data, 'debtReconciliations'))
+        if (row['nextDueDate'] != null && (row['asOf'] as String).compareTo(cutoff) <= 0)
+          row['debtId']: row,
+    };
 
     for (final g in items(
       'phuongGroups',
@@ -1754,7 +1759,12 @@ class Book {
       }
       final minimum = numOf(x['minimum']);
       final int remaining;
-      if (x['fixedPlan'] case final J plan) {
+      final statement = installmentStatements[x['id']];
+      final next = statement?['nextDueDate']?.toString().substring(0, 7);
+      if (next != null && prefix.compareTo(next) < 0) continue;
+      if (next == prefix) {
+        remaining = numOf(statement!['nextAmount']) - paidTotal;
+      } else if (x['fixedPlan'] case final J plan) {
         final index = fixedMonth(x, month);
         final months = numOf(plan['months']);
         if (index < 0 || index >= months) continue;

@@ -2325,6 +2325,9 @@ func verifiedDebtMemory(d finance.Data, asOf time.Time) string {
 			if len(v.DueDayHistory) > 0 {
 				debt["dueDayHistory"] = v.DueDayHistory
 			}
+			if v.Statement != nil {
+				debt["installmentStatement"] = v.Statement
+			}
 			if v.Origin == "new_cash" {
 				debt["original"], debt["cashReceived"], debt["disbursementDifference"] = v.Original, v.CashReceived, v.Original-v.CashReceived
 			}

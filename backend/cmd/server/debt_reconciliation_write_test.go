@@ -9,6 +9,26 @@ import (
 	"time"
 )
 
+func TestStatementProgressUpdatesUpcomingWithoutCash(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", Original: 30000000, Balance: 30000000, CreatedAt: "2026-11-20", RepaymentType: "installment", DueDay: 21, Minimum: 1900000}}
+	args := map[string]any{"debtId": "loan", "asOf": "2026-12-23", "balance": float64(29501270), "source": "statement", "confirmed": true, "requestKey": "schedule-key", "paidPeriods": float64(1), "totalPeriods": float64(30), "nextDueDate": "2027-01-01", "nextAmount": float64(1823731), "dueDay": float64(1)}
+	if _, err := applyMCPWrite(&d, "reconcile_debt_balance", args, "rec", "2026-12-23"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, spendZone)
+	rows := paymentSchedule(d, now, false)
+	if len(rows) != 1 || rows[0].Date != "2027-01-01" || rows[0].Amount != 1823731 || len(d.Payments)+len(d.Transactions) != 0 || len(d.Debts) != 1 || d.Debts[0].Balance != 29501270 {
+		t.Fatal(rows, d)
+	}
+	if len(paymentSchedule(d, now, true)) != 0 || len(paymentSchedule(d, now.AddDate(0, 0, -1), true)) != 1 {
+		t.Fatal("statement applied to wrong period")
+	}
+}
+
 func TestMCPReconcileDebtDoesNotInventPayment(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", Original: 30000000, Balance: 30000000, CreatedAt: "2026-11-20", RepaymentType: "installment", DueDay: 21}}
@@ -43,6 +63,10 @@ func TestMCPReconcileDebtRetryUsesSameReceipt(t *testing.T) {
 	}
 	a := server{db: db}
 	args := map[string]any{"debtId": "loan", "asOf": today, "balance": float64(29501270), "source": "bank statement", "confirmed": true, "requestKey": "statement-retry-key"}
+	date, _ := time.Parse(time.DateOnly, today)
+	next := time.Date(date.Year(), date.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	args["nextDueDate"], args["dueDay"], args["nextAmount"] = next, float64(1), float64(1823731)
+	args["paidPeriods"], args["totalPeriods"] = float64(1), float64(30)
 	for i := 0; i < 2; i++ {
 		if _, err := a.writeMCP(context.Background(), u.ID, "reconcile_debt_balance", args, nil); err != nil {
 			t.Fatal(err)
@@ -60,8 +84,12 @@ func TestMCPReconcileDebtRetryUsesSameReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Debts[0].Balance != 29501270 || len(got.DebtReconciliations) != 1 || len(got.Payments) != 0 || len(got.Transactions) != 0 {
+	if len(got.Debts) != 1 || got.Debts[0].Balance != 29501270 || len(got.DebtReconciliations) != 1 || len(got.Payments) != 0 || len(got.Transactions) != 0 {
 		t.Fatalf("unexpected retry state: %+v", got)
+	}
+	r := got.DebtReconciliations[0]
+	if r.NextDueDate != next || r.NextAmount != 1823731 || r.PaidPeriods != 1 || r.TotalPeriods != 30 || got.Debts[0].DueDay != 1 {
+		t.Fatal("statement progress lost", r)
 	}
 }
 

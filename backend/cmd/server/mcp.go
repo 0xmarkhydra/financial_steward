@@ -464,7 +464,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	minTotal, debtPlan := 0.0, 0.0
 	cardBankMinimumRemaining, cardPlannedCash := 0.0, 0.0
 	missingStatementCount := 0
-	for _, v := range d.Debts {
+	for _, v := range withStatements(d, today).Debts {
 		v.Balance += future[v.ID]
 		// Loan cash left on the payment date, including closed loans and payments
 		// for another period. Card purchases already enter spending separately.
@@ -693,7 +693,25 @@ func currentDebts(d finance.Data, cutoff string) finance.Data {
 
 // Reverse future cash and card activity once. A payment made early for a
 // later period still counts on the date the money moved.
+func withStatements(d finance.Data, cutoff string) finance.Data {
+	if len(d.DebtReconciliations) == 0 {
+		return d
+	}
+	latest := make(map[string]*finance.DebtReconciliation)
+	for i, row := range d.DebtReconciliations {
+		if row.AsOf <= cutoff && row.NextDueDate != "" {
+			latest[row.DebtID] = &d.DebtReconciliations[i]
+		}
+	}
+	d.Debts = slices.Clone(d.Debts)
+	for i := range d.Debts {
+		d.Debts[i].Statement = latest[d.Debts[i].ID]
+	}
+	return d
+}
+
 func paymentsThrough(d finance.Data, cutoff string) finance.Data {
+	d = withStatements(d, cutoff)
 	adjust := futureAdjustments(d, cutoff)
 	if len(adjust) == 0 {
 		return d

@@ -2,6 +2,15 @@ import 'package:app/book.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Sao kê thay kỳ dự phòng, không nhắc lại kỳ đã hoàn tất', () {
+    final book = Book();
+    addTearDown(book.dispose);
+    book.data['debts'] = [{'id':'loan','name':'Vay','kind':'installment','original':30000000,'balance':29501270,'minimum':1900000,'createdAt':'2026-11-20','dueDay':1,'repaymentType':'installment'}];
+    book.data['debtReconciliations'] = [{'debtId':'loan','asOf':'2026-12-23','before':30000000,'after':29501270,'nextDueDate':'2027-01-01','nextAmount':1823731,'paidPeriods':1,'totalPeriods':30}];
+    final rows = book.debtWindow(DateTime(2026,12,29), days:3, lookback:30);
+    expect(rows.single.day, '2027-01-01');
+    expect(rows.single.value, -1823731);
+  });
   test('Đổi ngày kỳ sau không thay đổi hạn cũ hoặc bỏ kỳ đầu', () {
     final book = Book();
     addTearDown(book.dispose);

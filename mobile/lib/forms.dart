@@ -3130,7 +3130,7 @@ extension Panels on Home {
     var balance = numOf(x['original']), exposure = 0, interest = 0;
     for (final (i, row) in rows.indexed) {
       final month = start.month + i + 1;
-      final day = math.min(numOf(x['dueDay']), DateTime.utc(start.year, month + 1, 0).day);
+      final day = math.min(b.debtDueDay(x, DateTime.utc(start.year, month)), DateTime.utc(start.year, month + 1, 0).day);
       if (balance <= 0 || row['date'] != iso(DateTime.utc(start.year, month, day))) return null;
       exposure += balance;
       interest += numOf(row['interest']);

@@ -173,7 +173,7 @@ func ValidateInstallmentTerms(d Debt) error {
 	prevMonth := ""
 	for _, change := range d.DueDayHistory {
 		month, err := time.Parse("2006-01", change.FromMonth)
-		if err != nil || month.Format("2006-01") != change.FromMonth || change.FromMonth <= prevMonth || change.Day < 1 || change.Day > 31 || d.RepaymentType != "installment" || len(d.Installments) > 0 {
+		if err != nil || month.Format("2006-01") != change.FromMonth || change.FromMonth <= prevMonth || change.Day < 1 || change.Day > 31 || d.RepaymentType != "installment" {
 			return fmt.Errorf("invalid due day history")
 		}
 		prevMonth = change.FromMonth
@@ -207,6 +207,12 @@ func ValidateInstallmentTerms(d Debt) error {
 	for _, r := range d.Installments {
 		if (d.InterestFree && r.Interest > 0) || !validDate(r.Date) || r.Date <= prev || !amount(r.Principal) || !amount(r.Interest) || !amount(r.Fee) || r.Principal+r.Interest+r.Fee <= 0 {
 			return fmt.Errorf("invalid installment schedule")
+		}
+		if len(d.DueDayHistory) > 1 && r.Date[:7] >= d.DueDayHistory[1].FromMonth {
+			month, _ := time.Parse(time.DateOnly, r.Date)
+			if DueInMonth(month, d.DueDayForMonth(month)) != r.Date {
+				return fmt.Errorf("installment conflicts with due day history")
+			}
 		}
 		prev = r.Date
 		sum += r.Principal

@@ -6,6 +6,48 @@ import (
 	"time"
 )
 
+func TestIrregularScheduleRejectsEntireDateChange(t *testing.T) {
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", RepaymentType: "installment", Original: 2000000, Balance: 2000000, DueDay: 21, CreatedAt: "2026-12-10", Installments: []finance.Installment{{Date: "2027-01-21", Principal: 1000000}, {Date: "2027-02-19", Principal: 1000000}}}}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"debtId": "loan", "dueDay": float64(1), "confirmed": true, "requestKey": "change-rows", "reason": "bank schedule"}
+	_, err := applyMCPWrite(&d, "update_debt", args, "unused", "2026-12-23")
+	v := d.Debts[0]
+	if err == nil || v.DueDay != 21 || v.Installments[0].Date != "2027-01-21" || v.Installments[1].Date != "2027-02-19" || len(v.DueDayHistory) != 0 {
+		t.Fatal(err, v)
+	}
+}
+
+func TestDetailedScheduleMovesOnlyFutureDates(t *testing.T) {
+	rows := []finance.Installment{
+		{Date: "2026-12-21", Principal: 1000000, Interest: 30000, Fee: 5000},
+		{Date: "2027-01-21", Principal: 1000000, Interest: 20000, Fee: 5000},
+		{Date: "2027-02-21", Principal: 1000000, Interest: 10000, Fee: 5000},
+	}
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", RepaymentType: "installment", Original: 3000000, Balance: 2000000, DueDay: 21, CreatedAt: "2026-11-21", Installments: rows}}
+	d.Payments = []finance.Payment{{ID: "paid", DebtID: "loan", Date: "2026-12-20", Period: "2026-12", Principal: 1000000, Interest: 30000, Fee: 5000}}
+	args := map[string]any{"debtId": "loan", "dueDay": float64(31), "confirmed": true, "requestKey": "change-rows", "reason": "bank schedule"}
+	if _, err := applyMCPWrite(&d, "update_debt", args, "unused", "2026-12-23"); err != nil {
+		t.Fatal(err)
+	}
+	for i, date := range []string{"2026-12-21", "2027-01-31", "2027-02-28"} {
+		want := rows[i]
+		want.Date = date
+		if d.Debts[0].Installments[i] != want || rows[i].Date[8:] != "21" {
+			t.Fatal(d.Debts[0], rows)
+		}
+	}
+	if rate, ok := scheduleRate(d.Debts[0]); !ok || rate != 12 {
+		t.Fatal(rate, ok)
+	}
+	if len(d.Payments) != 1 || d.Payments[0].Date != "2026-12-20" || d.Debts[0].Balance != 2000000 {
+		t.Fatal(d)
+	}
+}
+
 func TestInstallmentDueDateChangePreservesPriorPeriod(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", Original: 30000000, Balance: 30000000, Minimum: 1823731, DueDay: 21, CreatedAt: "2026-11-01", RepaymentType: "installment"}}

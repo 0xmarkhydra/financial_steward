@@ -51,7 +51,7 @@ func mcpExtraTools() []any {
 		}
 		if name == "update_debt" {
 			props["firstDueDate"] = map[string]any{"type": "string", "format": "date", "description": "First date under the changed schedule if supplied by the lender, or first date of a complete fixed plan."}
-			description += " Installment dueDay alone applies from the first future cycle where neither old nor new date has arrived. Use firstDueDate when specified. Report effective month from dueDayHistory. Detailed contractual rows require reconciliation first."
+			description += " Installment dueDay alone applies from the first future cycle where neither old nor new date has arrived. Use firstDueDate when specified. Report effective month from dueDayHistory. Only regular monthly contractual rows can be shifted."
 		}
 		if name == "record_debt" || name == "update_debt" || name == "estimate_installment_interest" {
 			props["remainingPayments"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600, "description": "Remaining MONTHLY installments including the final one, not original term. First payment in one month."}
@@ -807,9 +807,6 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 				if err != nil || date < today || finance.DueInMonth(first, int(day)) != date {
 					return nil, fmt.Errorf("installment: cung cấp ngày đến hạn đầu tiên của lịch mới và ngày trả hàng tháng")
 				}
-				if len(v.Installments) > 0 {
-					return nil, fmt.Errorf("installment: lịch chi tiết cần được đối soát trước khi đổi ngày")
-				}
 				month := first.Format("2006-01")
 				if len(v.CreatedAt) < 7 || month <= v.CreatedAt[:7] || (month == today[:7] && finance.DueInMonth(first, v.DueDayForMonth(first)) < today) {
 					return nil, fmt.Errorf("installment: không thể đổi hồi tố kỳ đã đến hạn")
@@ -822,6 +819,34 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 					if payment.DebtID == v.ID && period >= month {
 						return nil, fmt.Errorf("installment: kỳ đã có thanh toán cần được đối soát trước khi đổi lịch")
 					}
+				}
+				if len(v.Installments) > 0 {
+					rows := slices.Clone(v.Installments)
+					moved := false
+					for j, row := range rows {
+						cycle, err := time.Parse(time.DateOnly, row.Date)
+						if err != nil {
+							return nil, fmt.Errorf("invalid installment date")
+						}
+						if cycle.Format("2006-01") < month {
+							continue
+						}
+						if row.Date < today || finance.DueInMonth(cycle, v.DueDayForMonth(cycle)) != row.Date {
+							return nil, fmt.Errorf("installment: lịch trả không đều, cần đối soát từng kỳ với ngân hàng")
+						}
+						rows[j].Date = finance.DueInMonth(cycle, int(day))
+						if !moved && args["firstDueDate"] != nil && rows[j].Date != date {
+							return nil, fmt.Errorf("installment: không có kỳ trả trong tháng đã chọn")
+						}
+						if !moved {
+							month = cycle.Format("2006-01")
+						}
+						moved = true
+					}
+					if !moved {
+						return nil, fmt.Errorf("installment: không còn kỳ nào để đổi ngày")
+					}
+					v.Installments = rows
 				}
 				history := slices.Clone(v.DueDayHistory)
 				if len(history) == 0 {

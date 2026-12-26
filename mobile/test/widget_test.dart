@@ -576,6 +576,13 @@ void main() {
     expect(h.expensive(loan), isFalse);
     expect(h.apr({...loan, 'apr': 18}), 18);
     expect(h.scheduleRate({...loan, 'dueDay': 15}), isNull);
+    expect(h.scheduleRate({...loan, 'dueDay': 15,
+      'dueDayHistory': [{'fromMonth':'2028-01','day':31},{'fromMonth':'2028-03','day':15}],
+      'installments': [
+        {'date':'2028-02-29','principal':1500000,'interest':30000,'fee':80000},
+        {'date':'2028-03-15','principal':1500000,'interest':15000,'fee':20000},
+      ],
+    }), 12);
     expect(find.text('Cần đối chiếu lại lãi và phí'), findsOneWidget);
     expect(find.textContaining('Lãi còn lại theo kế hoạch'), findsNothing);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);

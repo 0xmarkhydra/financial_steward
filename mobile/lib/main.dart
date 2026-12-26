@@ -3074,6 +3074,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'estimate_debt_payoff': 'Ước tính tất toán',
     'get_phuong_projection': 'Dự tính kỳ phường',
     'update_debt': 'Sửa khoản nợ',
+    'reconcile_debt_balance': 'Đối soát dư nợ',
     'set_wallet_balance': 'Số dư từng ví',
     'set_cash_opening': 'Số dư đầu ngày',
     'set_debt_installments': 'Lịch trả góp',
@@ -4438,7 +4439,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Lưu số tiền cố định đến khi bạn đổi. Không thay đổi số dư hay hạn mức từng nhóm.',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
-    ].join(action['name'] == 'update_debt' || label == 'Ngân sách hằng tháng' ? '\n' : ' · ');
+    ].join(action['name'] == 'update_debt' || action['name'] == 'reconcile_debt_balance' || label == 'Ngân sách hằng tháng' ? '\n' : ' · ');
     final amount = action['name'] == 'record_loan_repayment'
         ? numOf(args['amount']) + numOf(args['interest'])
         : action['name'] == 'record_debt_payment'
@@ -4654,7 +4655,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       celebrate();
       await b.reload();
       if (!current()) return;
-      if (const {'record_debt', 'update_debt', 'record_debt_payment', 'set_card_statement'}.contains(action['name'])) {
+      if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement'}.contains(action['name'])) {
         unawaited(refreshNotifications());
       }
       if (matchesPhoto && !uploaded) {

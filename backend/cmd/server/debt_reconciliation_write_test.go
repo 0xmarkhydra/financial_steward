@@ -5,9 +5,33 @@ import (
 	"database/sql"
 	"encoding/json"
 	"financialsteward/backend/internal/finance"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestAgentStatementPreviewPreservesBook(t *testing.T) {
+	now := time.Now().In(spendZone)
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", Original: 30000000, Balance: 30000000, Minimum: 1900000, DueDay: 21, RepaymentType: "installment", CreatedAt: now.AddDate(-1, 0, 0).Format(time.DateOnly)}}
+	next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone).Format(time.DateOnly)
+	raw, _ := json.Marshal(map[string]any{"debtId": "loan", "asOf": now.Format(time.DateOnly), "balance": 29501270, "source": "bank statement", "paidPeriods": 1, "totalPeriods": 30, "nextDueDate": next, "nextAmount": 1823731, "dueDay": 1})
+	rev := int64(1)
+	a := server{aiKey: "test"}
+	reply, err := a.runAITool(nil, session{}, d, nil, []string{"", "agent"}, aiCall{Name: "reconcile_debt_balance", Arguments: string(raw), revision: &rev}, nil, "")
+	if err != nil || reply.Action == nil || reply.Action.Signature == "" {
+		t.Fatal(err, reply.Message)
+	}
+	preview := strings.Join(reply.Action.Preview, " ")
+	for _, want := range []string{"Loan", "1/30", vnd(29501270), vnd(1823731), next} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("missing %s in %s", want, preview)
+		}
+	}
+	if d.Debts[0].Balance != 30000000 || d.Debts[0].DueDay != 21 || len(d.DebtReconciliations) != 0 {
+		t.Fatal("preview changed book")
+	}
+}
 
 func TestStatementProgressUpdatesUpcomingWithoutCash(t *testing.T) {
 	d := finance.Empty()

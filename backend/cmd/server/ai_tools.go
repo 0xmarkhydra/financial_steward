@@ -1135,7 +1135,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if args["operation"] == "delete" {
 				args["confirmed"] = true
 			}
-		case "manage_category", "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
+		case "manage_category", "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt", "reconcile_debt_balance":
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
@@ -1237,8 +1237,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "correct_transaction" || call.Name == "record_loan_repayment" {
 			d.Receivables = slices.Clone(d.Receivables)
 		}
-		if call.Name == "update_debt" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
+		if call.Name == "update_debt" || call.Name == "reconcile_debt_balance" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
 			d.Debts = slices.Clone(d.Debts)
+		}
+		if call.Name == "reconcile_debt_balance" {
+			d.DebtReconciliations = slices.Clip(d.DebtReconciliations)
 		}
 		label := deletionLabel(d, call.Name, args)
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
@@ -1271,6 +1274,18 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if row, ok := record.(finance.DebtReconciliation); ok {
+			for _, debt := range d.Debts {
+				if debt.ID == row.DebtID {
+					action.Preview = []string{debt.Name + " · Sao kê " + row.AsOf, "Dư gốc: " + vnd(row.Before) + " còn " + vnd(row.After)}
+					break
+				}
+			}
+			if row.NextDueDate != "" {
+				action.Preview = append(action.Preview, fmt.Sprintf("Đã trả %d/%d kỳ · Còn %d kỳ", row.PaidPeriods, row.TotalPeriods, row.TotalPeriods-row.PaidPeriods), "Kỳ tới "+row.NextDueDate+": "+vnd(row.NextAmount))
+			}
+			action.Preview = append(action.Preview, "Chỉ đối soát, không trừ tiền.")
+		}
 		if call.Name == "set_budget" && args["budgets"] != nil {
 			action.Preview = budgetLines(record)
 		}

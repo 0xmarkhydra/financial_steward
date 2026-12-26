@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +48,29 @@ class ReminderTestHome extends Home {
 }
 
 void main() {
+  test('Phản hồi lưu đến muộn không ghi đè lịch mới từ MCP', () async {
+    final sent = Completer<void>();
+    final saved = Completer<http.Response>();
+    final book = Book(web: false, apiUrl: 'https://api.example.test',
+      deviceSession: ReminderTestDevice(), client: MockClient((request) async {
+        if (request.method == 'PUT') {
+          sent.complete();
+          return saved.future;
+        }
+        return http.Response('{"revision":7,"data":{"debts":[{"id":"loan","dueDay":1}]}}', 200);
+      }));
+    addTearDown(book.dispose);
+    book.token = 'test';
+    book.userId = 'owner';
+    book.revision = 5;
+    final pending = book.edit((copy) => copy['debts'] = [{'id':'loan','dueDay':21}]);
+    await sent.future;
+    await book.reload(minimumRevision: 7);
+    saved.complete(http.Response('{"revision":6}', 200));
+    await pending;
+    expect(book.revision, 7);
+    expect(book.items('debts').single['dueDay'], 1);
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('Lịch ngày 31 giữ mốc sau tháng thiếu ngày và qua năm mới', () {
     final start = DateTime.utc(2023, 1, 31, 8, 15);
@@ -586,11 +610,33 @@ void main() {
     expect(find.text('Thêm lời nhắc'), findsOneWidget);
   });
 
-  testWidgets('chỉ xin quyền và lập lịch iPhone sau khi người dùng bật', (
+  testWidgets('Android 34 không có kênh đặt lịch vẫn kiểm tra phiên đăng nhập', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('cloud.financialsteward.app/notifications');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async {
+      throw MissingPluginException();
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await Book.detectNotifications();
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: ReminderTestDevice());
+    expect(book.supportsNotifications, isFalse);
+    expect(book.supportsPhotoScan, isFalse);
+    expect(book.canRestore, isTrue);
+    expect(await book.restoreSession(), isFalse);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+  testWidgets('chỉ xin quyền và lập lịch $platform sau khi người dùng bật', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    debugDefaultTargetPlatformOverride = platform;
+    addTearDown(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await Book.detectNotifications();
+      debugDefaultTargetPlatformOverride = null;
+    });
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -601,6 +647,7 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
+      if (call.method == 'supported') return true;
       calls.add(call);
       if (call.method == 'bind') return true;
       if (call.method == 'status') {
@@ -622,6 +669,7 @@ void main() {
         null,
       ),
     );
+    await Book.detectNotifications();
     final book = Book(
       web: false,
       apiUrl: 'https://api.example.test',
@@ -646,14 +694,16 @@ void main() {
     await tester.pumpAndSettle();
     final home = tester.state<ReminderTestHome>(find.byType(ReminderTestApp));
     home.update(() {
+      book.data = {};
       book.token = 'token-a';
       book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       home.active = true;
     });
+    expect(book.supportsPhotoScan, platform == TargetPlatform.iOS);
     home.personalReminders();
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.method == 'enable'), isEmpty);
-    await tester.tap(find.text('Bật thông báo iPhone'));
+    await tester.tap(find.text('Bật thông báo ${book.notificationDevice}'));
     await tester.pumpAndSettle();
     final scheduled = calls.singleWhere((call) => call.method == 'replace');
     expect(scheduled.arguments['owner'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -670,9 +720,20 @@ void main() {
           'dueAtMs': DateTime.utc(2099, 1, 2, 2, 30).millisecondsSinceEpoch,
         },
     ]);
+    final vn = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final due = vn.add(const Duration(days: 2));
+    book.data['debts'] = [{
+      'id':'test', 'name':'Bank', 'balance':5000000, 'minimum':1000000,
+      'createdAt':iso(vn), 'dueDay':due.day, 'repaymentType':'installment',
+    }];
+    await book.syncNotifications();
+    final updated = calls.lastWhere((call) => call.method == 'replace').arguments['reminders'] as List;
+    final morning = DateTime.utc(vn.year, vn.month, vn.day + 1, 2);
+    expect(updated.where((r) => r['dueAtMs'] == morning.millisecondsSinceEpoch), hasLength(1));
     expect(find.textContaining('chỉ cập nhật khi mở ứng dụng'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
+  }
 
   testWidgets('quyền bị từ chối không mời xin lại bằng nút bật', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -732,13 +793,17 @@ void main() {
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null));
       final requests = <String>[];
+      var remoteRevision = 0;
       final book = Book(
         web: false,
         apiUrl: 'https://api.example.test',
         deviceSession: ReminderTestDevice(),
         client: MockClient((request) async {
           requests.add(request.url.path);
-          return http.Response('{"reminders":[],"total":0}', 200);
+          if (request.url.path.endsWith('/state')) {
+            return http.Response('{"revision":7,"data":{"debts":[{"id":"loan","name":"Loan","dueDay":1,"balance":1000,"minimum":100,"createdAt":"2025-01-01"}]}}', 200);
+          }
+          return http.Response('{"reminders":[],"total":0,"bookRevision":$remoteRevision}', 200);
         }),
       );
       await tester.pumpWidget(ReminderTestApp(book));
@@ -754,6 +819,12 @@ void main() {
       expect(home.error, isEmpty);
       expect(requests, ['/api/v1/reminders/notification-snapshot']);
       expect(calls.where((call) => call.method == 'replace'), hasLength(1));
+      remoteRevision = 7;
+      home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(book.revision, 7);
+      expect(book.items('debts').single['dueDay'], 1);
+      expect(calls.where((call) => call.method == 'replace'), hasLength(2));
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

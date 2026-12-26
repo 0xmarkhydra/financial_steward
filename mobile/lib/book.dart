@@ -3,6 +3,7 @@ import 'language.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'chat_photo_cache.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'device_session.dart';
@@ -161,12 +162,17 @@ Iterable<J> cardPeriodPayments(J debt, J statement, Iterable<J> payments) =>
                 ? p['date'].toString().substring(0, 7)
                 : p['period']) == statement['period']);
 
-int cardMinimumRemaining(J debt, J statement, Iterable<J> payments) =>
-    max(0, numOf(statement['minimumDue']) - total(
+({int minimum, int remaining}) cardStatementDue(J debt, J statement, Iterable<J> payments) {
+  final paid = total(
       cardPeriodPayments(debt, statement, payments).map((p) =>
           p['cardMethod'] == 'rollover' ? 0 :
           numOf(p['principal']) + numOf(p['interest']) +
-          (p['cardMethod'] == 'minimum' ? numOf(p['fee']) : 0))));
+          (p['cardMethod'] == 'minimum' ? numOf(p['fee']) : 0)));
+  return (
+    minimum: max(0, numOf(statement['minimumDue']) - paid),
+    remaining: max(0, numOf(statement['statementBalance']) - paid),
+  );
+}
 
 int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
     max(0, numOf(statement['rolloverFee']) - total(
@@ -189,14 +195,18 @@ Event debtPaymentEvent(J? debt, J payment) {
       true, 'payments', payment, debt: debt);
 }
 
+final estimatedSuffix = RegExp(r' \(ngày và mức trả tạm tính\)$', caseSensitive: false);
+
 class Event {
   final J? loan, debt;
   final String day, name, kind;
   final int value;
   final bool done;
   final J raw;
+  bool get estimated => !done && value < 0 && estimatedSuffix.hasMatch(name);
   bool get transfer => kind == 'transfers';
   final int? reference;
+  final int? statementRemaining;
   bool get marker => reference != null;
   bool get onCard => done && (kind == 'transactions' || kind == 'receivables') && raw['cardId'] != null;
   int get cashValue => onCard ? 0 : value;
@@ -219,7 +229,7 @@ class Event {
     if (numOf(raw['fee']) == 0) return 'Ngân hàng > Lãi vay và thẻ';
     return 'Ngân hàng > Lãi và phí vay';
   }
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference, this.statementRemaining});
 }
 
 class SessionApiError implements Exception {
@@ -242,6 +252,10 @@ class Book {
        apiUrl = apiUrl ?? url;
   final http.Client _client;
   final DeviceSession device;
+  final chatPhotos = ChatPhotoCache();
+  final _pendingPhotoOwners = <String>{};
+  bool get supportsChatPhotos => !web && chatPhotos.supported &&
+      (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
   bool remembered = false;
   bool lockEnabled = false;
   bool get nativeSession =>
@@ -284,7 +298,36 @@ class Book {
       generation == _sessionGeneration && userId == owner && !demo;
   bool get canRestore =>
       (web || nativeSession) && apiUrl.startsWith('https://');
-  bool get supportsNotifications =>
+  static bool _androidReminders = false;
+  static bool _androidPhotos = false;
+  bool get androidPhotos => _androidPhotos && !kIsWeb && defaultTargetPlatform == TargetPlatform.android && nativeSession;
+  static Future<bool> _supported(MethodChannel channel) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await channel.invokeMethod<bool>('supported')
+          .timeout(const Duration(seconds: 2)) == true;
+    } on MissingPluginException {
+      // Build 34 lacks Android scheduling and folder scanning.
+      return false;
+    } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
+  static Future<void> detectNotifications() async {
+    _androidReminders = await _supported(_notifications);
+  }
+
+  static Future<void> detectPhotos() async {
+    _androidPhotos = await _supported(const MethodChannel('cloud.financialsteward.app/receipts'));
+  }
+
+  bool get supportsNotifications => nativeSession && !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS || _androidReminders);
+  String get notificationDevice => _androidReminders ? 'Android' : 'iPhone';
+  bool get supportsPhotoScan => androidPhotos ||
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && nativeSession;
 
   String get notificationLease {
@@ -328,9 +371,87 @@ class Book {
     return Map<String, dynamic>.from(result);
   }
 
-  Future<int?> syncNotifications() => _syncNotifications(0);
+  Future<void> changeRemoteSource(bool remote, {bool renew = false, bool Function()? inForeground}) async {
+    final owner = userId, generation = sessionGeneration;
+    final args = {'owner': owner, 'session': notificationLease};
+    void check() {
+      if (!isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+    }
+    final status = await notificationStatus();
+    check();
+    if (status['remoteCapable'] != true) throw 'Cần cập nhật Cú trên iPhone.';
+    Future<void> restoreLocal() async {
+      check();
+      await disableNotifications(remote: true);
+      check();
+      if (status['permission'] == 'authorized') {
+        await notificationStatus(enable: true);
+        check();
+        await syncNotifications();
+      }
+    }
+    if (!remote) return restoreLocal();
+    if (renew && (status['remoteOnly'] != true || status['permission'] != 'authorized')) return;
+    if (!renew && (status['enabled'] != true || status['permission'] != 'authorized')) {
+      throw 'Bật thông báo iPhone trước khi chuyển nguồn.';
+    }
+    final device = await _notifications.invokeMapMethod<String, dynamic>('remoteToken', args);
+    check();
+    if (device == null || device['token'] is! String ||
+        !const ['sandbox', 'production'].contains(device['environment'])) {
+      throw 'Chưa đăng ký được với Apple. Lịch trên iPhone vẫn được giữ.';
+    }
+    if (inForeground?.call() == false) throw 'Giữ Cú mở để xác minh thông báo.';
+    if (renew) device['renew'] = true;
+    final start = await api('push/remote', method: 'POST', body: device);
+    check();
+    if (renew && start['enabled'] == true) return;
+    if (start['pending'] != true) throw 'Chưa bắt đầu xác minh thông báo.';
+    final proof = await _notifications.invokeMethod<String>('remoteProof', args);
+    check();
+    if (proof == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(proof)) {
+      throw 'Chưa nhận được xác minh. Lịch trên iPhone vẫn được giữ.';
+    }
+    if (inForeground?.call() == false) throw 'Giữ Cú mở để xác minh thông báo.';
+    if (renew) {
+      final current = await notificationStatus();
+      check();
+      if (current['remoteOnly'] != true || current['permission'] != 'authorized' ||
+          inForeground?.call() == false) return;
+      final result = await api('push/remote', method: 'POST',
+          body: {...device, 'proof': proof, 'localDisabled': true});
+      check();
+      if (result['enabled'] != true) throw 'Chưa xác minh lại được iPhone.';
+      return;
+    }
+    _notificationSequence++;
+    try {
+      final cleared = await _notifications.invokeMethod<bool>('suspendLocal', args);
+      check();
+      if (cleared != true) throw 'Chưa tắt được lịch trên iPhone.';
+      if (inForeground?.call() == false) throw 'Đã rời màn hình xác minh.';
+      final result = await api('push/remote', method: 'POST',
+          body: {...device, 'proof': proof, 'localDisabled': true});
+      check();
+      if (result['enabled'] == true) return;
+    } catch (_) {
+      check();
+    }
+    try {
+      final state = await api('push/remote');
+      check();
+      if (state['enabled'] == true) return;
+      await restoreLocal();
+    } catch (e) {
+      if (e is SessionApiError && e.status == 401) rethrow;
+      throw 'Chưa xác nhận được nguồn nhắc. Kết nối mạng và mở lại Thông báo iPhone để kiểm tra.';
+    }
+    throw 'Chưa chuyển được nguồn. Đã khôi phục lịch trên iPhone.';
+  }
 
-  Future<int?> _syncNotifications(int attempt) async {
+  Future<int?> syncNotifications({bool checkInsOnly = false}) => _syncNotifications(0, checkInsOnly);
+
+  Future<int?> _syncNotifications(int attempt, bool checkInsOnly) async {
     if (!supportsNotifications || demo || userId.isEmpty) {
       throw 'Không thể đồng bộ thông báo trên thiết bị này.';
     }
@@ -341,19 +462,27 @@ class Book {
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     Future<int?> retry() {
       if (attempt >= 2) throw 'Lời nhắc đang thay đổi. Hãy thử đồng bộ lại.';
-      return _syncNotifications(attempt + 1);
+      return _syncNotifications(attempt + 1, checkInsOnly);
     }
     final J snapshot;
     try {
       snapshot = await api('reminders/notification-snapshot');
+      if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+      if (snapshot['bookRevision'] case final int remote) {
+        if (remote > revision) {
+          await reload(minimumRevision: remote);
+          if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+          if (revision < remote) return retry();
+        }
+      }
     } on SessionApiError catch (e) {
       if (e.status != 401 || !isReminderSession(generation, owner)) rethrow;
       try {
         await clearNotifications(owner, lease: lease);
       } catch (_) {
-        throw const SessionApiError(
+        throw SessionApiError(
           401,
-          'Phiên đăng nhập hết hạn. Không thể xóa thông báo cũ; hãy tắt thông báo trong Cài đặt iPhone.',
+          'Phiên đăng nhập hết hạn. Không thể xóa thông báo cũ; hãy tắt thông báo trong Cài đặt $notificationDevice.',
         );
       }
       throw const SessionApiError(
@@ -392,16 +521,23 @@ class Book {
     }
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
-    // Never displace a personal reminder. Schedule only generic evening prompts.
+    // Never displace a personal reminder. Keep lock-screen reminders free of financial details.
     final prefs = await checkInPreferences();
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
     if (epoch != _reminderEpoch) return retry();
+    final personal = checkInsOnly ? List<J>.of(reminders) : reminders;
+    if (checkInsOnly) reminders.clear();
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
+      final dueDays = debtWindow(vn, days: 9, lookback: 0).map((e) => e.day).toSet()
+        ..addAll(statementRisks(vn, days: 9).map((e) => e.day));
       for (var i = 0; i < 7 && reminders.length < 50; i++) {
-        final at = DateTime.utc(vn.year, vn.month, vn.day + i, 13);
-        if (!at.isAfter(now) || reminders.any((r) =>
+        final early = [0, 1, 3].any((offset) =>
+            dueDays.contains(iso(DateTime.utc(vn.year, vn.month, vn.day + i + offset))));
+        final morning = DateTime.utc(vn.year, vn.month, vn.day + i, 2);
+        final at = early && morning.isAfter(now) ? morning : DateTime.utc(vn.year, vn.month, vn.day + i, 13);
+        if (!at.isAfter(now) || personal.any((r) =>
             (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
         reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
           'dueAtMs': at.millisecondsSinceEpoch});
@@ -410,10 +546,11 @@ class Book {
     final result = await _notifications.invokeMethod<dynamic>('replace', {
       'owner': owner,
       'session': lease,
+      if (checkInsOnly) 'checkInsOnly': true,
       'reminders': reminders,
     });
     if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
-    if (result != true) throw 'Chưa thể xác nhận lịch thông báo trên iPhone.';
+    if (result != true) throw 'Chưa thể xác nhận lịch thông báo trên $notificationDevice.';
     if (epoch != _reminderEpoch) return retry();
     return total;
   }
@@ -435,8 +572,13 @@ class Book {
     }
   }
 
-  Future<void> disableNotifications() async {
+  Future<void> disableNotifications({bool remote = false}) async {
     final owner = userId, generation = _sessionGeneration;
+    if (remote) {
+      final removed = await api('push/remote', method: 'DELETE');
+      if (!isReminderSession(generation, owner)) throw 'Phiên đã thay đổi.';
+      if (removed['enabled'] != false) throw 'Chưa xác nhận ngắt thông báo máy chủ.';
+    }
     _notificationSequence++;
     final lease = notificationLease;
     await bindNotifications(owner, generation, lease);
@@ -570,12 +712,27 @@ class Book {
             iso(DateTime.now().toUtc().add(const Duration(hours: 7))),
           );
   List<J> items(String k) => list(data, k);
-  void sample() {
-    _sessionGeneration++;
+  // Net spending so far today or since Monday, for a daily or weekly cap.
+  int periodSpent(J budget, DateTime now) {
+    final to = iso(now);
+    final from = budget['period'] == 'week'
+        ? iso(DateTime(now.year, now.month, now.day - now.weekday + 1)) : to;
+    return total(events(now, asOf: now).where((e) => e.spent != 0 &&
+        e.day.compareTo(from) >= 0 && e.day.compareTo(to) <= 0 &&
+        inCategory(e.spendingCategory, budget['category'])).map((e) => e.spent));
+  }
+  Future<void> sample() async {
+    final previousOwner = userId;
+    final generation = ++_sessionGeneration;
     userId = '';
     _resetTokens();
     _webSignedIn = false;
     remembered = false;
+    data = {};
+    if (supportsChatPhotos && previousOwner.isNotEmpty) {
+      await chatPhotos.deleteOwner(previousOwner);
+    }
+    if (generation != _sessionGeneration || userId.isNotEmpty || token.isNotEmpty) return;
     revision = 0;
     email = 'Bản trải nghiệm';
     data = {
@@ -696,7 +853,7 @@ class Book {
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
     if (onDelta != null) req.headers['Accept'] = 'application/x-ndjson';
     return _receive(req, onDelta, onTool).timeout(
-      Duration(seconds: onTool != null ? 48 : path == 'ai/reminder-proposal' ? 30 : 15),
+      Duration(seconds: onTool != null ? 108 : path == 'ai/reminder-proposal' ? 30 : 15),
     );
   }
 
@@ -720,6 +877,8 @@ class Book {
           onTool?.call(event['tool'] as String);
         } else if (event['delta'] is String) {
           onDelta(event['delta'] as String);
+        } else if (event['error'] == 'context_length_exceeded' && req.url.path.endsWith('/ai/chat')) {
+          throw const SessionApiError(422, 'context_length_exceeded');
         } else {
           throw const FormatException('Phản hồi AI bị gián đoạn.');
         }
@@ -749,6 +908,14 @@ class Book {
           'Повторите запрос к ИИ в $at (время Вьетнама).'));
     }
     if (response.statusCode >= 300) {
+      if (response.statusCode == 422 && req.url.path.endsWith('/ai/chat')) {
+        try {
+          final problem = jsonDecode(utf8.decode(response.bodyBytes));
+          if (problem is J && problem['code'] == 'context_length_exceeded') {
+            throw const SessionApiError(422, 'context_length_exceeded');
+          }
+        } on FormatException { /* Keep generic error for invalid responses. */ }
+      }
       if (const {'password', 'verify-email', 'reset-password'}.contains(req.url.pathSegments.last) &&
           const {400, 403, 429, 503}.contains(response.statusCode)) {
         final problem = jsonDecode(utf8.decode(response.bodyBytes));
@@ -950,19 +1117,43 @@ class Book {
         // Deletion still has to clear a possibly partial secure-storage write.
       }
     }
+    Object? cleanupError;
     if (nativeSession && owner.isNotEmpty) {
       try {
         await device.clearReminder(apiUrl, owner);
       } catch (_) {
-        throw 'Không thể xóa bản nháp lời nhắc trên thiết bị.';
+        cleanupError = 'Không thể xóa bản nháp lời nhắc trên thiết bị.';
       }
+    }
+    if (supportsChatPhotos && owner.isNotEmpty) {
+      try { await chatPhotos.deleteOwner(owner); } catch (error) { cleanupError ??= error; }
+    }
+    if (cleanupError != null) throw cleanupError;
+  }
+
+  Future<void> reconcileChatPhotoDeletes(String owner, int generation) async {
+    if (!supportsChatPhotos || owner.isEmpty) return;
+    final pending = await chatPhotos.pendingDeletes(owner) ?? [];
+    for (final thread in pending.where((entry) => entry != 'owner' && entry != 'account')) {
+      if (!isReminderSession(generation, owner)) return;
+      try {
+        await api('ai/chats/$thread?owner=$owner', method: 'DELETE');
+        if (isReminderSession(generation, owner)) await chatPhotos.deleteThread(owner, thread);
+      } on SessionApiError catch (error) {
+        if (error.status == 404 && isReminderSession(generation, owner)) {
+          await chatPhotos.deleteThread(owner, thread);
+        }
+      } catch (_) { /* Keep the marker until the outcome is known. */ }
     }
   }
 
   Future<void> signIn(String mail, String password, bool create, {J? social}) async {
+    final previousOwner = userId;
+    if (supportsChatPhotos && previousOwner.isNotEmpty) _pendingPhotoOwners.add(previousOwner);
     final generation = ++_sessionGeneration;
     _resetTokens();
     userId = '';
+    data = {};
     final response = await api(
       social != null ? 'auth/social' : create ? 'auth/register' : 'auth/login',
       method: 'POST',
@@ -974,6 +1165,21 @@ class Book {
       },
     );
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    final nextUser = response['user'];
+    final nextOwner = nextUser is Map && nextUser['id'] is String ? nextUser['id'] as String : '';
+    if (supportsChatPhotos && _pendingPhotoOwners.isNotEmpty && nextOwner.isEmpty) {
+      throw 'Không xác định được tài khoản đăng nhập.';
+    }
+    if (supportsChatPhotos) {
+      for (final owner in _pendingPhotoOwners.toList()) {
+        if (owner == nextOwner) continue;
+        await chatPhotos.deleteOwner(owner);
+        _pendingPhotoOwners.remove(owner);
+        if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      }
+    }
+    if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+    userId = '';
     if (nativeSession) {
       await _withSessionStorage(() async {
         if (generation == _sessionGeneration) await device.clear(apiUrl);
@@ -993,6 +1199,11 @@ class Book {
       provider = social?['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
+      if (supportsChatPhotos && userId.isNotEmpty) await chatPhotos.recoverOwner(userId);
+      if (supportsChatPhotos) await chatPhotos.barrier();
+      if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      chatPhotos.allowOwner(userId);
+      _pendingPhotoOwners.remove(userId);
       _webSignedIn = web;
       if (_refreshToken != null) {
         try {
@@ -1006,6 +1217,7 @@ class Book {
       if (generation == _sessionGeneration) {
         _resetTokens();
         userId = '';
+        data = {};
         _webSignedIn = false;
       }
       rethrow;
@@ -1056,7 +1268,7 @@ class Book {
       final me = await api('me');
       if (generation != _sessionGeneration) return null;
       if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
-        if (generation == _sessionGeneration) sample();
+        if (generation == _sessionGeneration) await sample();
         return null;
       }
       if (generation != _sessionGeneration) return null;
@@ -1070,7 +1282,7 @@ class Book {
       await reload();
       if (generation != _sessionGeneration) return null;
       if (nativeSession && await _withSessionStorage(() => device.read(apiUrl)) != _savedRecord) {
-        if (generation == _sessionGeneration) sample();
+        if (generation == _sessionGeneration) await sample();
         return null;
       }
       if (generation != _sessionGeneration) return null;
@@ -1087,13 +1299,28 @@ class Book {
           return true;
         });
         if (!migrated) {
-          if (generation == _sessionGeneration) sample();
+          if (generation == _sessionGeneration) await sample();
           return null;
         }
       }
       provider = me['provider'] ?? '';
       email = user['email'] as String;
       userId = user['id'] is String ? user['id'] as String : '';
+      try {
+        if (supportsChatPhotos && userId.isNotEmpty) await chatPhotos.recoverOwner(userId);
+        if (supportsChatPhotos) await chatPhotos.barrier();
+      } catch (_) {
+        if (generation == _sessionGeneration) {
+          _resetTokens();
+          userId = '';
+          data = {};
+          remembered = false;
+          _webSignedIn = false;
+        }
+        rethrow;
+      }
+      if (generation != _sessionGeneration) return null;
+      chatPhotos.allowOwner(userId);
       if (savedLease != null) {
         _notificationLeaseGeneration = generation;
         _notificationLease = savedLease;
@@ -1109,10 +1336,14 @@ class Book {
                   if (generation != _sessionGeneration ||
                       await device.read(apiUrl) != _savedRecord) return false;
                   if (supportsNotifications && savedOwner == null) {
-                    throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt iPhone trước khi đăng nhập lại.';
+                    throw 'Phiên cũ đã hết hạn; không thể xác định lịch thông báo để xóa. Hãy tắt thông báo trong Cài đặt $notificationDevice trước khi đăng nhập lại.';
                   }
                   if (savedOwner != null && savedLease != null) {
                     await clearNotifications(savedOwner, lease: savedLease);
+                  }
+                  if (generation != _sessionGeneration) return false;
+                  if (supportsChatPhotos && savedOwner != null) {
+                    await chatPhotos.deleteOwner(savedOwner);
                   }
                   if (generation != _sessionGeneration) return false;
                   await device.clear(apiUrl);
@@ -1120,16 +1351,16 @@ class Book {
                 })
               : true;
           if (!cleared) {
-            if (generation == _sessionGeneration) sample();
+            if (generation == _sessionGeneration) await sample();
             return null;
           }
         } catch (_) {
           if (generation != _sessionGeneration) return null;
-          sample();
+          await sample();
           rethrow;
         }
         if (generation != _sessionGeneration) return null;
-        sample();
+        await sample();
         return false;
       }
       rethrow;
@@ -1203,12 +1434,13 @@ class Book {
     }
   }
 
-  Future<void> reload() async {
+  Future<void> reload({int minimumRevision = 0}) async {
     final generation = _sessionGeneration, before = revision;
     final r = await api('state');
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
     if (r['data'] is! J || r['revision'] is! int) throw const FormatException();
-    if (revision != before && (r['revision'] as int) < revision) return;
+    if ((r['revision'] as int) < minimumRevision ||
+        revision != before && (r['revision'] as int) < revision) return;
     categoryDefaults = list(r, 'defaults');
     data = r['data'];
     revision = r['revision'];
@@ -1227,6 +1459,7 @@ class Book {
         body: {'data': copy, 'revision': revision, 'owner': userId},
       );
       if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      if ((r['revision'] as int) < revision) return;
       revision = r['revision'];
       if (r['spendingAlerts'] case final List alerts) {
         final rows = alerts.whereType<J>().where(
@@ -1238,11 +1471,36 @@ class Book {
     data = copy;
   }
 
+  int debtDueDay(J debt, DateTime month) {
+    final history = list(debt, 'dueDayHistory');
+    if (history.isEmpty) return numOf(debt['dueDay']);
+    final period = iso(month).substring(0, 7);
+    var day = numOf(history.first['day']);
+    for (final change in history) {
+      if ((change['fromMonth'] as String).compareTo(period) > 0) break;
+      day = numOf(change['day']);
+    }
+    return day;
+  }
+
+  Map<String, J> installmentStatements(String cutoff) => {
+    for (final row in items('debtReconciliations'))
+      if (row['nextDueDate'] != null && (row['asOf'] as String).compareTo(cutoff) <= 0)
+        row['debtId'] as String: row,
+  };
+
+  bool statementEnded(J statement, DateTime month) {
+    final first = DateTime.parse(statement['nextDueDate']);
+    final index = (month.year - first.year) * 12 + month.month - first.month;
+    return index >= numOf(statement['totalPeriods']) - numOf(statement['paidPeriods']);
+  }
+
   int fixedMonth(J debt, DateTime month) {
-    final start = DateTime.parse(debt['fixedPlan']['firstDueDate'] ?? debt['createdAt']);
-    final firstDay = min(debt['dueDay'] as int, DateTime(start.year, start.month + 1, 0).day);
+    final firstDueDate = debt['fixedPlan']['firstDueDate'];
+    final start = DateTime.parse(firstDueDate ?? debt['createdAt']);
+    final firstDay = min(debtDueDay(debt, start), DateTime(start.year, start.month + 1, 0).day);
     return (month.year - start.year) * 12 + month.month - start.month -
-        (start.day > firstDay ? 1 : 0);
+        (firstDueDate == null && start.day > firstDay ? 1 : 0);
   }
 
   // Imported books may already deduct principal for payments dated in the future.
@@ -1251,6 +1509,12 @@ class Book {
       for (final d in items('debts')) d['id']: numOf(d['balance']),
     };
     final paid = <J>[];
+    for (final r in items('debtReconciliations')) {
+      final id = r['debtId'];
+      if (balances.containsKey(id) && r['asOf'].compareTo(cutoff) > 0) {
+        balances[id] = balances[id]! + numOf(r['before']) - numOf(r['after']);
+      }
+    }
     for (final p in items('payments')) {
       if (p['date'].compareTo(cutoff) <= 0) {
         paid.add(p);
@@ -1357,6 +1621,7 @@ class Book {
       }
     }
     final prefix = iso(month).substring(0, 7);
+    final loanStatements = installmentStatements(cutoff);
 
     for (final g in items(
       'phuongGroups',
@@ -1465,7 +1730,7 @@ class Book {
       if (statements.isNotEmpty) {
         for (final s in statements.where((s) => s['period'] == prefix)) {
           final rollover = s['method'] == 'rollover';
-          final minimum = cardMinimumRemaining(x, s, payments.paid);
+          final (:minimum, :remaining) = cardStatementDue(x, s, payments.paid);
           if (rollover && minimum > 0) {
             out.add(Event(s['dueDate'], 'Đối soát tối thiểu · ${x["name"]}', 0,
                 false, 'debts', x, reference: minimum));
@@ -1473,14 +1738,14 @@ class Book {
           final left = rollover
               ? cardRolloverFeeRemaining(x, s, payments.paid) : minimum;
           if (left > 0) {
-            add(x, 'debts',
-                '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
-                s['dueDate'], -left, false);
+            out.add(Event(s['dueDate'], '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
+                -left, false, 'debts', x,
+                statementRemaining: rollover ? null : remaining));
           }
         }
         continue;
       }
-      final balance = payments.balances[x['id']]!;
+      var balance = payments.balances[x['id']]!;
       if (balance <= 0) continue;
       String due(int n) => iso(
         DateTime(
@@ -1489,18 +1754,18 @@ class Book {
           min(n, DateTime(month.year, month.month + 1, 0).day),
         ),
       );
-      final paid = payments.paid.where(
-        (p) =>
-            p['debtId'] == x['id'] &&
-            ((p['period'] ?? '') == '' ? p['date'] : p['period'])
-                .toString()
-                .startsWith(prefix),
-      );
+      String periodOf(J p) => ((p['period'] ?? '') == '' ? p['date'] : p['period'])
+          .toString().substring(0, 7);
+      final history = payments.paid.where((p) => p['debtId'] == x['id']);
+      final paid = history.where((p) => periodOf(p) == prefix).toList();
       final paidTotal = total(
         paid.map(
           (e) => numOf(e['principal']) + numOf(e['interest']) + numOf(e['fee']),
         ),
       );
+      final statement = loanStatements[x['id']];
+      final next = statement?['nextDueDate']?.toString().substring(0, 7);
+      if (statement != null && (prefix.compareTo(next!) < 0 || statementEnded(statement, month))) continue;
       final schedule = list(x, 'installments');
       if (schedule.isNotEmpty) {
         final credit = {
@@ -1521,8 +1786,35 @@ class Book {
         continue;
       }
       final minimum = numOf(x['minimum']);
+      final principalOnly = x['interestFree'] == true && x['kind'] != 'card' &&
+          x['fixedPlan'] == null && minimum > 0;
+      // Project only from this month forward. Past unpaid cycles stay unpaid.
+      if (principalOnly && prefix.compareTo(cutoff.substring(0, 7)) > 0) {
+        final credits = <String, int>{};
+        for (final p in history) {
+          final key = periodOf(p);
+          final quoted = key == next;
+          credits[key] = (credits[key] ?? 0) + numOf(p['principal']) +
+              (quoted ? numOf(p['interest']) + numOf(p['fee']) : 0);
+        }
+        final start = DateTime.parse(cutoff);
+        final target = DateTime(month.year, month.month);
+        for (var m = DateTime(start.year, start.month);
+            balance > 0 && m.isBefore(target);
+            m = DateTime(m.year, m.month + 1)) {
+          final day = min(debtDueDay(x, m), DateTime(m.year, m.month + 1, 0).day);
+          final date = iso(DateTime(m.year, m.month, day));
+          final key = date.substring(0, 7);
+          if (date.compareTo(x['createdAt']) < 0 || next != null && key.compareTo(next) < 0) continue;
+          final dueAmount = key == next ? numOf(statement!['nextAmount']) : minimum;
+          balance -= max(0, dueAmount - (credits[key] ?? 0));
+        }
+        if (balance <= 0) continue;
+      }
       final int remaining;
-      if (x['fixedPlan'] case final J plan) {
+      if (next == prefix) {
+        remaining = numOf(statement!['nextAmount']) - paidTotal;
+      } else if (x['fixedPlan'] case final J plan) {
         final index = fixedMonth(x, month);
         final months = numOf(plan['months']);
         if (index < 0 || index >= months) continue;
@@ -1530,10 +1822,11 @@ class Book {
       } else if (x['repaymentType'] == 'interest_only') {
         remaining = minimum - total(paid.map((p) => numOf(p['interest'])));
       } else {
-        final initial = balance + total(paid.map((p) => numOf(p['principal'])));
-        remaining = min(minimum, initial) - paidTotal;
+        final principal = total(paid.map((p) => numOf(p['principal'])));
+        remaining = min(minimum, balance + principal) -
+            (principalOnly ? principal : paidTotal);
       }
-      final date = due(x['dueDay']);
+      final date = due(debtDueDay(x, month));
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {
         add(x, 'debts', x['name'], date, -remaining, false);
       }
@@ -1564,6 +1857,23 @@ class Book {
     } on MissingPluginException {
       return null;
     }
+  }
+
+  Future<({int limit, String? reason})?> dailyCheckIn(DateTime now) async {
+    if (data['cashOpening'] == null) return null;
+    final owner = userId, generation = sessionGeneration, rev = revision;
+    try {
+      final response = await api('state?view=daily-check-in&owner=${Uri.encodeQueryComponent(owner)}');
+      final limit = response['limit'];
+      if (isReminderSession(generation, owner) && revision == rev && response['revision'] == rev &&
+          response['date'] == iso(now) && limit is int && limit >= 0) {
+        final reason = response['reason'];
+        return (limit: limit, reason: limit == 0 && reason is String ? reason : null);
+      }
+    } catch (_) {
+      // Keep the local spending recap without promising any allowance.
+    }
+    return null;
   }
 
   Future<String?> weekCheckIn(DateTime now) async {
@@ -1603,53 +1913,120 @@ class Book {
     return null;
   }
 
-  String? checkIn(DateTime now) {
+  List<Event> debtWindow(DateTime now, {int days = 3, int lookback = 7}) {
+    final begin = DateTime.utc(now.year, now.month, now.day - lookback);
+    final end = DateTime.utc(now.year, now.month, now.day + days);
+    final start = iso(begin), last = iso(end);
+    return [
+      for (final month in [if (begin.month != now.month) begin, now, if (end.month != now.month) end])
+        for (final e in events(month, asOf: now))
+          if (!e.done && e.value < 0 &&
+              e.day.startsWith(iso(month).substring(0, 7)) &&
+              e.day.compareTo(start) >= 0 && e.day.compareTo(last) <= 0) e,
+    ]..sort((a, b) {
+      final date = a.day.compareTo(b.day);
+      return date != 0 ? date : a.value.compareTo(b.value);
+    });
+  }
+
+  Event? debtFocus(List<Event> debts, String today) =>
+      debts.where((e) => e.day == today).firstOrNull ?? debts.firstOrNull;
+
+  String debtPrompt(Event e, DateTime now) {
+    // Chat matches the scheduled group name; the round suffix is display-only.
+    final name = e.kind == 'phuongGroups' ? e.raw['name'] : e.name;
+    final days = DateTime.parse('${e.day}T00:00:00Z')
+        .difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final verb = e.estimated ? 'dự kiến trả' : 'đến hạn';
+    if (days < 0) {
+      return 'Theo lịch, $name $verb ngày ${e.day.substring(8)}/${e.day.substring(5, 7)}/${e.day.substring(0, 4)} · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+    }
+    final when = days == 0 ? 'hôm nay' : days == 1 ? 'ngày mai' : 'sau $days ngày';
+    return 'Theo lịch, $name $verb $when · ${money(-e.value)}. Bạn đã thanh toán khoản này chưa?';
+  }
+
+  // Paying the minimum satisfies the deadline, but may still incur interest.
+  // Never add this optional payment to events or mandatory cash requirements.
+  Iterable<({String day, String name, int remaining})> statementRisks(DateTime now, {int days = 3}) sync* {
+    final start = iso(now), end = iso(DateTime.utc(now.year, now.month, now.day + days));
+    final paid = paymentsThrough(start).paid;
+    for (final debt in items('debts')) {
+      for (final statement in list(debt, 'cardStatements')) {
+        final day = statement['dueDate'] as String;
+        if (statement['method'] != 'minimum' || day.compareTo(start) < 0 || day.compareTo(end) > 0) continue;
+        final (:minimum, :remaining) = cardStatementDue(debt, statement, paid);
+        if (minimum == 0 && remaining > 0) {
+          yield (day: day, name: debt['name'] as String, remaining: remaining);
+        }
+      }
+    }
+  }
+
+  // Stable across launches without saving the text of a financial reminder.
+  String noticeId(String prompt) => prompt.codeUnits.fold<int>(
+      0, (hash, unit) => (hash * 31 + unit) & 0x7fffffff).toString();
+
+  String? checkIn(DateTime now, {bool skipDebts = false, int? trial, int? dailyLimit, String? dailyReason, String? shownBudget}) {
     if (now.hour < 8 || now.hour >= 22) return null;
     final date = iso(now);
-    final rows = events(now, asOf: now);
+    if (!skipDebts) {
+      final debt = debtFocus(debtWindow(now), date);
+      if (debt != null) return debtPrompt(debt, now);
+    }
     if (now.hour < 12) {
-      final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
-      Event? dueOn(List<Event> entries, String day) => entries.where(
-          (e) => !e.done && e.value < 0 && e.day == day).firstOrNull;
-      final due = dueOn(rows, date) ??
-          dueOn(tomorrow.month == now.month ? rows : events(tomorrow, asOf: now), iso(tomorrow));
-      if (due != null) {
-        final when = due.day == date ? 'hôm nay' : 'ngày mai';
-        return 'Theo lịch, ${due.name} đến hạn $when · ${money(-due.value)}. Bạn đã thanh toán khoản này chưa?';
+      final risks = statementRisks(now).toList()..sort((a, b) => a.day.compareTo(b.day));
+      if (risks.isNotEmpty) {
+        final risk = risks.first;
+        final when = risk.day == date ? 'hôm nay' : 'ngày ${risk.day.substring(8)}/${risk.day.substring(5, 7)}';
+        return 'Trong 7 ngày tới, sao kê ${risk.name} đến hạn $when. Bạn đã trả đủ tối thiểu. Phần còn lại ${money(risk.remaining)} có thể phát sinh lãi. Bạn muốn xem có thể trả thêm bao nhiêu không?';
       }
     }
     if (now.hour < 12 && data['cashOpening'] == null) {
       return 'Bạn đang có tổng cộng bao nhiêu tiền trong ví và tài khoản? Mình sẽ dùng số dư này để tính số tiền có thể chi.';
     }
-    final expenses = rows.where((e) => e.spent != 0 &&
+    final expenses = events(now, asOf: now).where((e) => e.spent != 0 &&
         e.day.startsWith(date.substring(0, 7)) && e.day.compareTo(date) <= 0);
-    final spent = total(expenses.where((e) => e.day == date).map((e) => e.spent));
+    final todayItems = expenses.where((e) => e.day == date).map((e) => e.spent).toList();
+    final spent = total(todayItems);
+    final refunds = -total(todayItems.where((n) => n < 0));
     if (now.hour < 18) {
       // One afternoon slot, after savings reminders. Mirror the server's net pace.
       final lastDay = DateTime.utc(now.year, now.month + 1, 0).day;
       final forecast = now.hour >= 12 && now.day >= 7 && now.day < lastDay;
       final budgets = items('budgets');
       final daily = <String, Map<String, int>>{};
+      Iterable<String> keys(List<String> path) sync* {
+        for (var i = 0; i < path.length; i++) {
+          yield path[i];
+          if (i > 0) yield path.take(i + 1).join(' > ');
+        }
+      }
       for (final e in expenses) {
         if (budgets.isEmpty) break;
         if (e.spendingCategory == null) continue;
         final path = spendingPath(e.spendingCategory!);
-        void add(String key) {
+        for (final key in keys(path)) {
           final days = daily[key] ??= {};
           days[e.day] = (days[e.day] ?? 0) + e.spent;
         }
-        for (var i = 0; i < path.length; i++) {
-          add(path[i]);
-          if (i > 0) add(path.take(i + 1).join(' > '));
-        }
+      }
+      String budgetKey(String label) {
+        final path = spendingPath(label);
+        return label.contains('>') ? path.join(' > ') : path.last;
+      }
+      final room = <String, int>{};
+      for (final budget in budgets) {
+        final key = budgetKey(budget['category']);
+        final left = numOf(budget['limit']) - total(daily[key]?.values ?? const <int>[]);
+        room[key] = min(room[key] ?? left, left);
       }
       String? warning;
+      var repeated = false;
       var priority = (0, 0);
       for (final budget in budgets) {
         final limit = numOf(budget['limit']);
         final label = budget['category'] as String;
-        final path = spendingPath(label);
-        final days = daily[label.contains('>') ? path.join(' > ') : path.last];
+        final days = daily[budgetKey(label)];
         if (limit <= 0 || days == null) continue;
         final used = total(days.values);
         final remaining = limit - used;
@@ -1658,23 +2035,51 @@ class Book {
         final rank = remaining <= 0 ? 3 : excess > 0 ? 2 : used >= limit * .8 ? 1 : 0;
         final impact = remaining <= 0 ? -remaining : excess;
         if (rank == 0 || rank < priority.$1 || rank == priority.$1 && impact <= priority.$2) continue;
-        priority = (rank, impact);
+        final String candidate;
         if (remaining < 0) {
-          warning = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
+          candidate = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
         } else if (remaining > 0 && excess > 0) {
-          warning = '$label còn ${money(remaining)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
+          var shared = remaining;
+          for (final key in keys(spendingPath(label))) {
+            shared = min(shared, room[key] ?? shared);
+          }
+          if (shared <= 0) continue;
+          candidate = '$label còn ${money(shared)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
         } else {
-          warning = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
+          candidate = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }
+        if (shownBudget != null && noticeId(candidate) == shownBudget) {
+          repeated = true;
+          continue;
+        }
+        priority = (rank, impact);
+        warning = candidate;
       }
-      if (warning != null) return warning;
-      return now.hour < 12
-          ? 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?'
-          : spent == 0 ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?' : null;
+      if (warning != null || repeated && trial == null) return warning;
+      if (now.hour < 12) return 'Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?';
+      if (trial == null && todayItems.isNotEmpty) return null;
     }
-    return spent == 0
-        ? 'Hôm nay sổ chưa có khoản chi. Có khoản nào bạn muốn ghi trước khi kết ngày không?'
-        : 'Hôm nay mình đã ghi ${money(spent)} tiền chi. Còn khoản nào chưa vào sổ không?';
+    if (todayItems.isEmpty && trial == null) {
+      return now.hour < 18
+          ? 'Từ sáng đến giờ bạn có khoản ăn uống hoặc đi lại nào chưa ghi không?'
+          : 'Hôm nay sổ chưa có khoản chi. Có khoản nào bạn muốn ghi trước khi kết ngày không?';
+    }
+    final summary = refunds == 0
+        ? 'Hôm nay mình đã ghi ${money(spent)} tiền chi.'
+        : 'Hôm nay đã chi ${money(spent + refunds)}, nhận hoàn ${money(refunds)}.';
+    if (trial == null) return '$summary Còn khoản nào chưa vào sổ không?';
+    final left = trial - (spent > 0 ? spent : 0);
+    if (left > 0 && dailyLimit == null && data['cashOpening'] != null) {
+      return '$summary Bạn chưa chạm mức tự chọn, nhưng Cú chưa xác định được ngân sách còn lại. Còn khoản nào chưa vào sổ không?';
+    }
+    if (left > 0 && dailyLimit != null) {
+      final advice = dailyLimit == 0 ? [if (dailyReason != null) dailyReason, 'Nên hoãn chi chưa cần thiết.'].join(' ')
+          : 'Tạm tính theo sổ, chưa trừ hóa đơn chưa ghi: còn ${money(left < dailyLimit ? left : dailyLimit)}.';
+      return '$summary $advice Còn khoản nào chưa vào sổ không?';
+    }
+    final status = left < 0 ? 'đã vượt ${money(-left)}'
+        : left == 0 ? 'đã chạm mức này' : 'còn ${money(left)} theo mức tự chọn, chưa xét ngân sách tháng';
+    return '$summary So với mức tính thử ${money(trial)} hôm nay, bạn $status. Còn khoản nào chưa vào sổ không?';
   }
 
   Map<String, int?> walletBalances(DateTime date, List<Event> events) {

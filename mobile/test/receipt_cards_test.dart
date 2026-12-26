@@ -9,6 +9,52 @@ import 'package:http/testing.dart';
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, NoDevice;
 
 void main() {
+  testWidgets('Thẻ tham khảo: so các kỳ theo tháng cao nhất, ẩn cả biểu đồ và nút thử', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 812);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'user';
+      h.linkReport({'report': {
+        'type':'spendable', 'title':'Thu nhập tham khảo', 'version':1, 'currency':'VND',
+        'date':'2027-01-02', 'status':'Chỉ tính thử', 'amount':12000000,
+        'rows':[
+          {'label':'11/2026', 'amount':12000000},
+          {'label':'12/2026', 'amount':24000000},
+        ],
+        'detail':'Mức thấp nhất: 12.000.000 ₫',
+      }});
+      h.chat.add('Thu nhập tham khảo');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Tháng 11/2026'), findsOneWidget);
+    expect(find.text('Thử 12.000.000 ₫'), findsOneWidget);
+    expect(t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+        .map((bar) => bar.value), [.5, 1]);
+    h.update(() {
+      h.reportCards[0]!['title'] = 'Sinh hoạt thiết yếu tham khảo';
+      h.reportCards[0]!['amount'] = 18000000;
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Thử 18.000.000 ₫'), findsOneWidget);
+    h.update(() => h.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('000 ₫'), findsNothing);
+    expect(find.textContaining('11/2026'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Đang ẩn chi tiết tài chính'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Số dư: gửi cả câu hỏi và câu trả lời theo đúng lịch sử AI', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final requests = <Map>[];

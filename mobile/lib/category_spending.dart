@@ -1,66 +1,133 @@
 part of 'main.dart';
 
 const _categorySymbols = {
-  'ăn uống':'🍲', 'cafe':'☕', 'cà phê':'☕', 'ăn tiệm':'🍽️', 'đi chợ/siêu thị':'🛒',
-  'ăn sáng':'🥐', 'ăn trưa':'🍱', 'ăn tối':'🍜', 'đồ uống':'🥤', 'ăn vặt':'🍿',
-  'dịch vụ sinh hoạt':'💡', 'internet':'🌐', 'nước':'💧', 'điện':'⚡',
-  'điện thoại di động':'📱', 'gas':'🔥', 'thuê người giúp việc':'🧹',
-  'truyền hình':'📺', 'điện thoại cố định':'☎️',
-  'đi lại':'🚗', 'xăng xe':'⛽', 'xăng':'⛽', 'bảo hiểm xe':'🛡️', 'gửi xe':'🅿️',
-  'rửa xe':'🧽', 'sửa chữa, bảo dưỡng':'🔧', 'taxi/thuê xe':'🚕', 'taxi':'🚕',
-  'trang phục':'👕', 'quần áo':'👗', 'giày dép':'👟', 'phụ kiện khác':'🕶️',
-  'hưởng thụ':'🌴', 'vui chơi giải trí':'🎮', 'du lịch':'✈️', 'làm đẹp':'💅',
-  'mỹ phẩm':'💄', 'phim ảnh ca nhạc':'🎬',
-  'con cái':'🧸', 'học phí':'🎓', 'sách vở':'📚', 'sữa':'🥛', 'tiền tiêu vặt':'🪙',
-  'đồ chơi':'🪁', 'hiếu hỉ':'💐', 'biếu tặng':'🎁', 'cưới xin':'💍',
-  'ma chay':'🕯️', 'thăm hỏi':'💌', 'ngân hàng':'🏦', 'phí chuyển khoản':'💳',
-  'phí chuyển tiền':'💳', 'thanh toán trả góp':'📅',
-  'nhà cửa':'🏠', 'nhà ở':'🏠', 'mua sắm đồ đạc':'🛋️', 'sửa chữa nhà cửa':'🛠️',
-  'thuê nhà':'🔑', 'phát triển bản thân':'🌱', 'giao lưu, quan hệ':'🤝', 'học hành':'📖',
-  'sức khỏe':'🩺', 'khám chữa bệnh':'🏥', 'thuốc men':'💊', 'thể thao':'⚽',
-  'tiền ra':'💸', 'lương':'💵', 'lãi tiết kiệm':'🐷', 'thưởng':'🏅', 'tiền lãi':'📈',
-  'tiền vào':'📥', 'được cho/tặng':'🎁', 'khác':'🧩',
-  'cho vay':'🤝', 'đi vay':'👛', 'thu nợ':'📥', 'trả nợ':'📤',
-  'công việc':'💼', 'lương nhân viên':'👥', 'công cụ ai':'🤖', 'người yêu':'💗',
-  'đầu tư':'📊', 'crypto':'🪙', 'chưa phân loại':'🏷️',
+  'ăn uống': LucideIcons.utensils,
+  'cafe': LucideIcons.coffee,
+  'cà phê': LucideIcons.coffee,
+  'ăn tiệm': LucideIcons.utensilsCrossed,
+  'đi chợ/siêu thị': LucideIcons.shoppingCart,
+  'ăn sáng': LucideIcons.croissant,
+  'ăn trưa': LucideIcons.sandwich,
+  'ăn tối': LucideIcons.soup,
+  'đồ uống': LucideIcons.cupSoda,
+  'ăn vặt': LucideIcons.popcorn,
+  'dịch vụ sinh hoạt': LucideIcons.lightbulb,
+  'internet': LucideIcons.globe,
+  'nước': LucideIcons.droplet,
+  'điện': LucideIcons.zap,
+  'điện thoại di động': LucideIcons.smartphone,
+  'gas': LucideIcons.flame,
+  'thuê người giúp việc': LucideIcons.brushCleaning,
+  'truyền hình': LucideIcons.tv,
+  'điện thoại cố định': LucideIcons.phone,
+  'đi lại': LucideIcons.car,
+  'xăng xe': LucideIcons.fuel,
+  'xăng': LucideIcons.fuel,
+  'bảo hiểm xe': LucideIcons.shieldCheck,
+  'gửi xe': LucideIcons.squareParking,
+  'rửa xe': LucideIcons.bubbles,
+  'sửa chữa, bảo dưỡng': LucideIcons.wrench,
+  'taxi/thuê xe': LucideIcons.carTaxiFront,
+  'taxi': LucideIcons.carTaxiFront,
+  'trang phục': LucideIcons.shirt,
+  'quần áo': LucideIcons.shoppingBag,
+  'giày dép': LucideIcons.footprints,
+  'phụ kiện khác': LucideIcons.glasses,
+  'hưởng thụ': LucideIcons.treePalm,
+  'vui chơi giải trí': LucideIcons.gamepad2,
+  'du lịch': LucideIcons.plane,
+  'làm đẹp': LucideIcons.sparkles,
+  'mỹ phẩm': LucideIcons.brush,
+  'phim ảnh ca nhạc': LucideIcons.clapperboard,
+  'con cái': LucideIcons.baby,
+  'học phí': LucideIcons.graduationCap,
+  'sách vở': LucideIcons.bookMarked,
+  'sữa': LucideIcons.milk,
+  'tiền tiêu vặt': LucideIcons.coins,
+  'đồ chơi': LucideIcons.toyBrick,
+  'hiếu hỉ': LucideIcons.flower2,
+  'biếu tặng': LucideIcons.gift,
+  'cưới xin': LucideIcons.gem,
+  'ma chay': LucideIcons.flower,
+  'thăm hỏi': LucideIcons.handHeart,
+  'ngân hàng': LucideIcons.landmark,
+  'phí chuyển khoản': LucideIcons.creditCard,
+  'phí chuyển tiền': LucideIcons.creditCard,
+  'thanh toán trả góp': LucideIcons.calendarClock,
+  'nhà cửa': LucideIcons.house,
+  'nhà ở': LucideIcons.house,
+  'mua sắm đồ đạc': LucideIcons.sofa,
+  'sửa chữa nhà cửa': LucideIcons.hammer,
+  'thuê nhà': LucideIcons.keyRound,
+  'phát triển bản thân': LucideIcons.sprout,
+  'giao lưu, quan hệ': LucideIcons.handshake,
+  'học hành': LucideIcons.bookOpen,
+  'sức khỏe': LucideIcons.stethoscope,
+  'khám chữa bệnh': LucideIcons.hospital,
+  'thuốc men': LucideIcons.pill,
+  'thể thao': LucideIcons.dumbbell,
+  'tiền ra': LucideIcons.arrowUpRight,
+  'lương': LucideIcons.banknote,
+  'lãi tiết kiệm': LucideIcons.piggyBank,
+  'thưởng': LucideIcons.medal,
+  'tiền lãi': LucideIcons.trendingUp,
+  'tiền vào': LucideIcons.arrowDownLeft,
+  'được cho/tặng': LucideIcons.gift,
+  'khác': LucideIcons.puzzle,
+  'cho vay': LucideIcons.handCoins,
+  'đi vay': LucideIcons.wallet,
+  'thu nợ': LucideIcons.banknoteArrowDown,
+  'trả nợ': LucideIcons.banknoteArrowUp,
+  'công việc': LucideIcons.briefcaseBusiness,
+  'lương nhân viên': LucideIcons.users,
+  'công cụ ai': LucideIcons.bot,
+  'người yêu': LucideIcons.heart,
+  'đầu tư': LucideIcons.chartColumn,
+  'crypto': LucideIcons.bitcoin,
+  'chưa phân loại': LucideIcons.tag,
 };
 
-String categorySymbol(String path) {
+IconData categorySymbol(String path) {
   for (final part in path.toLowerCase().split('>').reversed) {
-    if (part.trim().startsWith('tiền ăn ')) return '🍱';
+    if (part.trim().startsWith('tiền ăn ')) return LucideIcons.sandwich;
     final symbol = _categorySymbols[part.trim()];
     if (symbol != null) return symbol;
   }
-  return '🏷️';
+  return LucideIcons.tag;
 }
 
 extension CategorySpending on Home {
-  Widget categoryBadge(String name, {double size = 32, Color? tint}) =>
-      ExcludeSemantics(child: Container(
-        width: size, height: size, alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: (tint ?? green).withAlpha(23),
-          borderRadius: BorderRadius.circular(size * .33),
-        ),
-        child: Text(categorySymbol(name), textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: size * .58, height: 1.1)),
-      ));
+  Color categoryColor(String name) => switch (name.split('>').first.trim().toLowerCase()) {
+      'lương' || 'tiền vào' || 'thưởng' || 'lãi tiết kiệm' || 'tiền lãi' ||
+      'được cho/tặng' || 'thu nợ' || 'đầu tư' => incomeColor,
+      'tiền ra' || 'trả nợ' => red,
+      'ăn uống' || 'dịch vụ sinh hoạt' || 'đi lại' =>
+        dark ? const Color(0xffffc277) : const Color(0xffa4540b),
+      'con cái' || 'hiếu hỉ' || 'người yêu' || 'hưởng thụ' || 'trang phục' =>
+        dark ? const Color(0xffd3b2ff) : const Color(0xff7540bb),
+      'khác' || 'chưa phân loại' => muted,
+      _ => design.accent,
+    };
 
+  Widget categoryBadge(String name, {double size = 32}) {
+    final color = categoryColor(name);
+    return ExcludeSemantics(child: Container(
+      width: size, height: size, alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withAlpha(dark ? 38 : 23),
+        borderRadius: BorderRadius.circular(size * .33),
+      ),
+      child: Icon(categorySymbol(name), color: color, size: size * .56),
+    ));
+  }
 
   Widget categoryBar(
     String label,
     int amount,
     int positive,
-    int index,
     VoidCallback open,
   ) {
-    final color =
-        [
-          green,
-          const Color(0xff7384eb),
-          const Color(0xffe69b4f),
-          const Color(0xffbe79bb),
-        ][index % 4];
+    final color = categoryColor(label);
     final share =
         positive > 0 && amount > 0 ? (amount / positive).clamp(0.0, 1.0) : 0.0;
     return tap(
@@ -70,14 +137,14 @@ extension CategorySpending on Home {
           children: [
             Row(
               children: [
-                categoryBadge(label, size: 28, tint: color),
+                categoryBadge(label, size: 28),
                 const SizedBox(width: 8),
                 Expanded(child: txt(label, 14, ink, FontWeight.w600)),
                 if (share > 0) txt(share < .005 ? '<1%  ' : '${(share * 100).round()}%  ', 12, muted),
                 Flexible(
                   child: fit(cash(amount), 14, amount < 0 ? incomeColor : ink),
                 ),
-                Icon(Icons.chevron_right, size: 18, color: muted),
+                Icon(LucideIcons.chevronRight, size: 18, color: muted),
               ],
             ),
             gap(6),
@@ -130,13 +197,11 @@ extension CategorySpending on Home {
                   txt('Tháng ${day.month}/${day.year}', 12, muted),
                 ),
                 gap(6),
-                for (final (i, g)
-                    in groups.take(all ? groups.length : 3).indexed)
+                for (final g in groups.take(all ? groups.length : 3))
                   categoryBar(
                     g.name,
                     g.net,
                     positive,
-                    i,
                     () => categoryDays(g.name, g.rows),
                   ),
                 if (groups.length > 3)
@@ -189,7 +254,7 @@ extension CategorySpending on Home {
                             IconButton(
                               tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'),
                               onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.close_rounded),
+                              icon: const Icon(LucideIcons.x),
                             ),
                           ],
                         ),

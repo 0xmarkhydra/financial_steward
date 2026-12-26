@@ -1,4 +1,5 @@
 import 'package:app/main.dart';
+import 'package:app/icons_34.dart';
 import 'package:app/book.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/device_session.dart';
@@ -37,7 +38,18 @@ class NoDevice extends DeviceSession {
 class PhotoBook extends Book {
   PhotoBook(): super(web:false, apiUrl:'https://api.example.test',deviceSession:NoDevice());
   @override
-  bool get supportsNotifications => true;
+  bool get supportsPhotoScan => true;
+}
+
+class ChatPhotoBook extends Book {
+  ChatPhotoBook(http.Client client): super(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(), client:client);
+  @override
+  bool get supportsChatPhotos => true;
+}
+class NoChatPhotoBook extends Book {
+  NoChatPhotoBook(http.Client client): super(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(), client:client);
+  @override
+  bool get supportsChatPhotos => false;
 }
 
 class ChatDevice extends DeviceSession {
@@ -55,10 +67,81 @@ class ChatDevice extends DeviceSession {
 }
 
 void main() {
+  testWidgets('ảnh vẫn lưu theo tin khi đổi chat trước phản hồi', (t) async {
+    const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const thread = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const messageId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    final response = Completer<http.Response>();
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async { calls.add(call); return null; });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final book = ChatPhotoBook(MockClient((_) => response.future));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; h.tab=2; book.token='session'; book.userId=owner; });
+    h.selectFiles([(name:'anh.png',text:'',image:base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=') )]);
+    h.ask('Xem ảnh');
+    await t.pump();
+    h.newChat();
+    response.complete(http.Response(jsonEncode({'conversationId':thread,'messageId':messageId,'proposal':{'title':'','message':'OK','dueAt':'','timeZone':''}}),200));
+    await t.pumpAndSettle();
+    final save = calls.where((c) => c.method == 'save').single;
+    expect(save.arguments['owner'], owner);
+    expect(save.arguments['thread'], thread);
+    expect(save.arguments['message'], messageId);
+  });
+  testWidgets('cảnh báo khi máy chủ cũ không cấp mã tin ảnh', (t) async {
+    const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final book = ChatPhotoBook(MockClient((_) async => http.Response(jsonEncode({'conversationId':'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','proposal':{'title':'','message':'OK','dueAt':'','timeZone':''}}),200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; h.tab=2; book.token='session'; book.userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    h.selectFiles([(name:'anh.png',text:'',image:base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=') )]);
+    h.ask('Xem ảnh');
+    await t.pumpAndSettle();
+    expect(h.error, contains('chưa lưu được trên thiết bị'));
+  });
+  testWidgets('cảnh báo khi thiết bị không hỗ trợ lưu ảnh chat', (t) async {
+    final book=NoChatPhotoBook(MockClient((_) async => http.Response(jsonEncode({'conversationId':'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','messageId':'cccccccc-cccc-4ccc-8ccc-cccccccccccc','proposal':{'title':'','message':'OK','dueAt':'','timeZone':''}}),200)));
+    await t.pumpWidget(AIChatApp(book)); await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; h.tab=2; book.token='session'; book.userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    h.selectFiles([(name:'anh.png',text:'',image:base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=') )]);
+    h.ask('Xem ảnh'); await t.pumpAndSettle();
+    expect(h.error,contains('chưa lưu được trên thiết bị'));
+  });
+  testWidgets('Ảnh chat không còn trong bộ nhớ được báo rõ', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      home.chat.add('Bạn · [Ảnh] Xem giúp tôi');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh không khả dụng trong cuộc trò chuyện này'), findsOneWidget);
+    expect(find.text('Xem giúp tôi'), findsOneWidget);
+
+    home.update(() {
+      home.sentPhotos[home.chat.length - 1] = [base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')];
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh không khả dụng trong cuộc trò chuyện này'), findsNothing);
+    expect(find.byType(Image), findsWidgets);
+  });
+
   test('Category icons prefer the leaf, then the parent', () {
-    expect(categorySymbol('Công việc > Công cụ AI'), '🤖');
-    expect(categorySymbol('Người yêu > Học Phí'), '🎓');
-    expect(categorySymbol('Đầu tư > Crypto'), '🪙');
+    expect(categorySymbol('Công việc > Công cụ AI'), LucideIcons.bot);
+    expect(categorySymbol('Người yêu > Học Phí'), LucideIcons.graduationCap);
+    expect(categorySymbol('Đầu tư > Crypto'), LucideIcons.bitcoin);
     expect(categorySymbol('Ăn uống > Mục riêng'), categorySymbol('Ăn uống'));
     expect(categorySymbol('Ăn uống > Cafe'), isNot(categorySymbol('Ăn uống')));
   });
@@ -76,6 +159,39 @@ void main() {
     expect(roots['lương'], isNull);
   });
 
+  testWidgets('Gợi ý AI theo lượt: chọn để soạn, không tự gửi hay ghi đè nháp', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var requests = 0;
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        requests++;
+        expect(jsonDecode(r.body)['recommendations'], true);
+        return http.Response.bytes(utf8.encode(jsonEncode({'proposal': {
+          'message': 'Thử chia nhỏ theo tuần.', 'title': '', 'dueAt': '', 'timeZone': '',
+          'suggestionTones': {'Đổi sang kỳ lương hai tuần': 'plan', 'Nếu nghỉ việc?': 'caution'},
+          'suggestions': ['Nếu nghỉ việc?', 'Đổi sang kỳ lương hai tuần', 'Nếu nghỉ việc?'],
+        }})), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    home.message.text = 'Nên chia thế nào?';
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithIcon(OutlinedButton, LucideIcons.triangleAlert), findsOneWidget);
+    expect(find.widgetWithIcon(OutlinedButton, LucideIcons.calculator), findsOneWidget);
+    expect(find.text('Nếu nghỉ việc?'), findsOneWidget);
+    expect(find.text('Khác'), findsOneWidget);
+    await t.tap(find.text('Nếu nghỉ việc?'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu nghỉ việc?');
+    await t.tap(find.text('Đổi sang kỳ lương hai tuần'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu nghỉ việc?');
+    expect(requests, 1);
+  });
   testWidgets('Ngân sách tháng: tách nhóm, giữ cảnh báo và ẩn tiền ở màn hình hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -229,7 +345,7 @@ void main() {
       h.chat.addAll([
         'Tin quá cũ',
         'Tin 1', 'Tin 2', 'Tin 3', 'Tin 4',
-        'Bạn · abc@example.org, số 123456789',
+        'Bạn · abc@example.org, số 123456789; mã xác thực của tôi là 841237; ma xac thuc: 293746; CVC: 471; mã đăng nhập là 72 83 64; OTP: AB7CD; mat khau: secret987; mật khẩu của bạn là hidden987; API key: mysecretkey123; cu-0123456789abcdef0123456789abcdef; mã xác thực không gửi được; bình thường: cà phê 45k',
         'Cú · Đây là câu trả lời đang góp ý',
         'Tin sau không liên quan',
       ]);
@@ -253,8 +369,10 @@ void main() {
     final context = json['transcript'] as String;
     expect(context.split('\n\n'), hasLength(6));
     expect(context, contains('Đây là câu trả lời đang góp ý'));
+    expect(context, contains('bình thường: cà phê 45k'));
+    expect(context, contains('mã xác thực không gửi được'));
     expect(context, contains('[đã ẩn]'));
-    for (final text in ['example.org', '123456789', 'Tin quá cũ', 'Tin sau không liên quan']) {
+    for (final text in ['example.org', '123456789', '841237', '293746', '471', '72 83 64', 'AB7CD', 'secret987', 'hidden987', 'mysecretkey123', '0123456789abcdef0123456789abcdef', 'Tin quá cũ', 'Tin sau không liên quan']) {
       expect(context, isNot(contains(text)));
     }
     expect(find.textContaining('Đây là câu trả lời đang góp ý').hitTestable(), findsNothing);
@@ -488,7 +606,7 @@ void main() {
     expect(b.items('transactions').single['id'],'b');
   });
 
-  testWidgets('Gửi giọng nói bị giới hạn không điền lại, xóa cần xác nhận riêng', (t) async {
+  testWidgets('Gửi giọng nói bị giới hạn giữ lại nội dung, xóa cần xác nhận riêng', (t) async {
     var calls = 0;
     final book = Book(web:false,apiUrl:'https://api.example.test',deviceSession:NoDevice(),
       client:MockClient((r) async {
@@ -507,7 +625,7 @@ void main() {
     h.message.text='Xin chào';
     h.ask(h.message.text,voice:true);
     await t.pumpAndSettle();
-    expect(h.message.text,isEmpty);
+    expect(h.message.text,'Xin chào');
     expect(h.chat,isEmpty);
     expect(find.textContaining('giờ Việt Nam'), findsOneWidget);
     h.message.text='Bản nháp';
@@ -526,6 +644,85 @@ void main() {
     await t.pumpAndSettle();
     expect(book.items('transactions'),hasLength(1));
     expect(calls,1);
+  });
+
+  testWidgets('Gửi giọng nói lỗi không ghi đè bản nháp mới', (t) async {
+    final response = Completer<http.Response>();
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((_) => response.future));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; book.token='test'; book.userId='user'; });
+    h.message.text='Lời nói';
+    h.ask(h.message.text, voice:true);
+    await t.pump();
+    expect(h.message.text, isEmpty);
+    h.message.text='Bản nháp mới';
+    response.complete(http.Response('{}',503));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Bản nháp mới');
+  });
+
+  testWidgets('Gửi giọng nói bị giới hạn khi có nháp mới vẫn giữ lời nói trong chat', (t) async {
+    final response = Completer<http.Response>();
+    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
+      client:MockClient((_) => response.future));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; book.token='test'; book.userId='user'; });
+    h.message.text='Lời nói';
+    h.ask(h.message.text, voice:true);
+    await t.pump();
+    h.message.text='Bản nháp mới';
+    response.complete(http.Response('{}',429));
+    await t.pumpAndSettle();
+    expect(h.message.text,'Bản nháp mới');
+    expect(h.chat, contains('Bạn · Lời nói'));
+    expect(h.chat.last, contains('chưa được gửi'));
+  });
+
+  testWidgets('Android: quét đúng thư mục đã cấp và dừng khi mất quyền', (t) async {
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    const tree = 'content://com.android.externalstorage.documents/tree/primary%3APictures%2FScreenshots';
+    final messenger = t.binding.defaultBinaryMessenger;
+    var granted = true;
+    var scans = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'supported') return true;
+      expect(call.arguments['tree'], tree);
+      if (call.method == 'thumbnail') return null;
+      expect(call.method, 'scan');
+      scans++;
+      if (!granted) return null;
+      return {'more':false,'cursor':2.0,'scanned':1,'unavailable':[], 'texts':[
+        {'asset':'a','created':1.5,'text':'Payment successful 250,000 VND','clear':false},
+      ]};
+    });
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      await Book.detectPhotos();
+      messenger.setMockMethodCallHandler(channel,null);
+    });
+    await Book.detectPhotos();
+    final book = Book(web:false, apiUrl:'https://api.example.test',deviceSession:ChatDevice());
+    expect(book.androidPhotos, isTrue);
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {home.active=true;book.userId='owner';book.token='token';});
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):jsonEncode({'tree':tree,'cursor':1.0})});
+    await home.scanPhotos();
+    expect(home.pendingPhotos.single['amount'],250000);
+    expect(home.pendingPhotos.single.containsKey('text'),isFalse);
+    granted=false;
+    await home.scanPhotos();
+    await home.scanPhotos();
+    expect(scans,2);
+    expect(home.receipts['cursor'],isNull);
+    expect(home.receipts['tree'],isNull);
+    expect(home.pendingPhotos,hasLength(1));
   });
 
   testWidgets('một lần mở quét 50 ảnh qua ba đợt và giữ ngày chụp', (t) async {
@@ -553,14 +750,15 @@ void main() {
     expect(home.pendingPhotos,hasLength(50));
     expect(home.pendingPhotos.last['date'],'2026-12-16');
   });
-  testWidgets('chat báo nhận diện tắt và quyền ảnh giới hạn khi quét trống', (t) async {
+  testWidgets('chat không chiếm chỗ khi tắt nhận diện, báo quyền ảnh giới hạn khi chủ động quét', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
     home.update(() { home.active=true; home.tab=2; book.token='test'; book.userId='user'; });
     await t.pumpAndSettle();
-    expect(find.text('Thiết lập'), findsOneWidget);
+    expect(find.text('Thiết lập'), findsNothing);
+    expect(find.byTooltip('Dọn ảnh chụp màn hình'), findsOneWidget);
     FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -569,8 +767,123 @@ void main() {
     addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
     await home.scanPhotos(todayOnly:true);
     await t.pumpAndSettle();
-    expect(find.textContaining('Quyền Ảnh giới hạn'), findsOneWidget);
-    expect(find.text('Quét lại'), findsOneWidget);
+    expect(find.textContaining('Cú chỉ được xem một số ảnh'), findsOneWidget);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Cú chỉ được xem một số ảnh'), findsNothing);
+  });
+  testWidgets('Mở rộng quyền Ảnh: nhận ảnh cũ một lần, không dọn ảnh chưa đọc', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):
+        '{"cursor":100000.0,"enabledAt":1000.0,"limited":true}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final cursors = <double>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'thumbnail') return null;
+      if (call.method == 'cleanup') {
+        return [for (final id in ['transfer','unread','blank','other']) {'id':id,'name':id,'date':96000.0}];
+      }
+      expectSync(call.method, 'scan');
+      cursors.add(call.arguments);
+      return {'cursor':100100.0,'limited':cursors.length == 1,'texts':[
+        if (call.arguments < 96000) ...[
+          {'asset':'transfer','created':96000.0,'text':'Đã thanh toán 80.000 đồng'},
+          {'asset':'other','created':96000.0,'text':'ảnh khác'},
+          {'asset':'blank','created':96000.0,'text':' '},
+        ],
+      ]};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    await home.scanPhotos();
+    await home.scanPhotos();
+    home.photoRetry?.cancel();
+    expect(cursors,[13600.0,13700.0,100040.0]);
+    expect(home.pendingPhotos.single['asset'],'transfer');
+    final review = home.cleanScreens();
+    await t.pumpAndSettle();
+    expect(find.text('other'),findsOneWidget);
+    expect(find.text('unread'),findsNothing);
+    expect(find.text('Tất cả 1 ảnh'),findsOneWidget);
+    home.close();
+    await t.pumpAndSettle();
+    await review;
+  });
+  testWidgets('ảnh chưa có dữ liệu trên máy được thử lại mà không lùi mốc quét', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test'; book.userId = 'user'; });
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var scans = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'retryScan') {
+        if (scans == 3) {
+          expectSync(call.arguments, ['offline']);
+          return {'cursor':106.0,'texts':[
+            {'asset':'offline','created':106.0,'text':'Đã thanh toán 70.000 đồng'},
+          ]};
+        }
+        expectSync(call.arguments, ['old', 'offline']);
+        return {'cursor':105.0,'scanned':1,'limited':true,'unavailable':[],'texts':[
+          {'asset':'old','created':105.0,'text':'Đã thanh toán 80.000 đồng'},
+        ]};
+      }
+      expectSync(call.method, 'scan');
+      if (++scans == 1) return {'cursor':200.0,'scanned':2,'unavailable':['old','offline'],'texts':[]};
+      return {'cursor':300.0,'texts':[
+        {'asset':'new','created':250.0,'text':'Đã thanh toán 90.000 đồng'},
+      ]};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    expect(home.receipts['unavailable'], ['old','offline']);
+    expect(await home.confirmPhotoDeletion(['old']), isFalse);
+    await home.scanPhotos();
+    expect(home.receipts['cursor'],300.0);
+    expect(home.receipts['unavailable'],['offline']);
+    expect(home.pendingPhotos.map((e) => e['asset']),['old','new']);
+    await home.scanPhotos();
+    expect(home.receipts['unavailable'],isEmpty);
+    expect(home.pendingPhotos.map((e) => e['asset']),unorderedEquals(['old','offline','new']));
+    home.photoRetry?.cancel();
+  });
+  testWidgets('thử đủ 45 ảnh cũ, không lặp ảnh lỗi hoặc bỏ ảnh sau đợt 20', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active=true; book.token='test'; book.userId='user'; });
+    final ids = List.generate(45, (i) => 'old-$i');
+    FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):
+        jsonEncode({'cursor':100.0, 'unavailable':ids})});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final batches = <int>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'scan') return {'cursor':200.0,'unavailable':[],'texts':[]};
+      expectSync(call.method, 'retryScan');
+      final page = List<String>.from(call.arguments);
+      batches.add(page.length);
+      return {'cursor':20.0, 'scanned':page.length, 'unavailable':page.where((v)=>v==ids.first).toList(),
+        'texts':[for(final asset in page.skipWhile((v)=>v==ids.first))
+          {'asset':asset,'created':50.0,'text':'Đã thanh toán 70.000 đồng'}]};
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await home.scanPhotos();
+    home.photoRetry?.cancel();
+    expect(batches,[20,20,5]);
+    expect(home.receipts['cursor'],200.0);
+    expect(home.receipts['unavailable'],[ids.first]);
+    expect(home.pendingPhotos.map((e)=>e['asset']),unorderedEquals(ids.skip(1)));
   });
   testWidgets('bản 34 đọc bù ảnh bị thiếu ở lần mở sau, không ghi trùng', (t) async {
     final book = PhotoBook();
@@ -660,7 +973,7 @@ void main() {
         for (var i=0; i<10; i++) {
           'asset':'image-$i', 'clear':false,
           'created':DateTime.utc(2026,12,15,9,i).millisecondsSinceEpoch/1000,
-          'text':'Chuyển khoản thành công 20.000 VND',
+          'text':'Chuyển khoản thành công 20.000 VND${i < 5 ? "" : "\nMã GD ABC123/$i"}',
         },
         {'asset':'other','created':1.0,'text':'ảnh khác'},
       ]};
@@ -973,6 +1286,28 @@ void main() {
     expect(writes,1);
     expect(reads,3);
   });
+  testWidgets('Hội thoại quá dài hướng dẫn kiểm tra sổ trước khi thử lại', (t) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((req) async {
+      if (req.url.path.endsWith('/ai/chat')) {
+        return http.Response('{"code":"context_length_exceeded","error":"private secret"}', 422);
+      }
+      return http.Response('{}', 200);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; book.token = 'test-session'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Trợ lý'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'hi');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Cuộc trò chuyện quá dài'), findsOneWidget);
+    expect(find.textContaining('kiểm tra sổ'), findsOneWidget);
+    expect(find.textContaining('private secret'), findsNothing);
+  });
   testWidgets('Markdown hiện trước khi kết thúc stream, chỉ lưu một lần', (t) async {
     final chunks = StreamController<List<int>>();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient.streaming((req, _) async {
@@ -1094,6 +1429,281 @@ void main() {
     expect(jsonEncode(sent), isNot(contains('riêng tư')));
     expect(home.chat.last, 'AI 2');
   });
+  testWidgets('Thanh toán: chỉ hiện gợi ý AI, Khác mở ô nhập', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final sent = <String>[];
+    final choices = <dynamic>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/ai/chat')) {
+          choices.add(jsonDecode(utf8.decode(r.bodyBytes))['dueChoice']);
+          sent.add(jsonDecode(utf8.decode(r.bodyBytes))['messages'].last['content']);
+        }
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'proposal': {'message': 'Cú chưa ghi thanh toán.', 'title':'', 'dueAt':'', 'timeZone':''},
+        })), 200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'test-user';
+      home.aiGeneration = book.sessionGeneration;
+      home.chat.add('Tổng chi');
+      home.reportCards[home.chat.length - 1] = {
+        'type': 'spending_limit', 'date': '2026-12-21', 'title': 'Tổng chi',
+        'status': 'Hôm nay', 'amount': 670000,
+        'from': '2026-12-21',
+        'rows': [{'label': 'Ngân hàng > Phí đáo thẻ', 'amount': 670000}],
+        'dueToday': [{'label': 'FE Credit (ngày và mức trả tạm tính)', 'amount': 1900000}],
+        'dueNext': 5, 'spendNext': 2,
+        'detail': 'Dự kiến trả hôm nay (chưa tính vào chi):\nFE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Ngày và số tiền tạm tính'), findsOneWidget);
+    expect(t.getTopRight(find.text('1.900.000 ₫')).dx,
+        closeTo(t.getTopRight(find.text('670.000 ₫').last).dx, 1));
+    expect(t.getTopLeft(find.text('Phí đáo thẻ')).dy, lessThan(t.getTopLeft(find.text('FE Credit')).dy));
+    expect(find.text('Bạn đã thanh toán khoản này chưa?'), findsOneWidget);
+    expect(find.text('Đã trả'), findsNothing);
+    expect(find.text('Chưa trả'), findsNothing);
+    for (final label in ['Xem tiếp', 'Xem tiếp chi tiêu', 'Khác']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await t.tap(find.text('Khác'));
+    await t.pumpAndSettle();
+    expect(home.composerFocus.hasFocus, isTrue);
+    expect(sent, isEmpty);
+    final rent = {'label':'Tiền nhà','amount':3000000};
+    home.update(() {
+      home.conversationId = 'example';
+      home.reportCards[0]!['dueToday'] = [...home.reportCards[0]!['dueToday'], rent];
+    });
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Tiền nhà'));
+    await t.tap(find.text('Tiền nhà'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Bạn đã trả Tiền nhà'), findsOneWidget);
+    home.message.text = 'Chưa trả';
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
+    expect(sent, ['Chưa trả']);
+    expect(choices.single, rent);
+    expect(find.text('Khác'), findsNothing);
+    Future<void> chooseDraft(String label) async {
+      final count = sent.length;
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+      expect(home.message.text, label);
+      expect(sent, hasLength(count));
+      await t.tap(find.byTooltip('Gửi tin nhắn'));
+      await t.pumpAndSettle();
+      expect(sent.last, label);
+    }
+    home.update(() {
+      home.suggestions[home.chat.length - 1] = {'Mức chi mỗi ngày':'detail', 'Lập ngân sách tháng này':'plan'};
+      home.reportCards[home.chat.length - 1] = {
+        'type':'deadlines', 'title':'Cần trả trong 7 ngày tới',
+        'status':'Theo hạn trả', 'date':'2026-12-21', 'amount':1900000,
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mức chi mỗi ngày'), findsOneWidget);
+    expect(find.text('Khác'), findsOneWidget);
+    await chooseDraft('Lập ngân sách tháng này');
+    home.update(() {
+      home.suggestions[home.chat.length - 1] = {'Cân đối nhóm ăn uống':'plan'};
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spending', 'title':'Khoản chi lớn nhất tháng này',
+        'status':'Đã trừ tiền hoàn', 'date':'2026-12-21', 'from':'2026-12-01',
+        'category':'ăn uống', 'rows':[
+          {'label':'Ăn sáng','amount':90000,'detail':'02/12'},
+          {'label':'Ăn sáng','amount':50000,'detail':'01/12'},
+        ],
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('02/12'), findsOneWidget);
+    expect(find.text('01/12'), findsOneWidget);
+    await chooseDraft('Cân đối nhóm ăn uống');
+    home.update(() {
+      home.linkReport({
+        'suggestions': ['明天上午提醒我', 'Напомни завтра'],
+        'suggestionTones': {'明天上午提醒我': 'positive', 'Напомни завтра': 'detail'},
+      });
+      home.chat.add('Bạn muốn Cú nhắc trả vào ngày nào, lúc mấy giờ?');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mai 9:00'), findsNothing);
+    expect(find.text('明天上午提醒我'), findsOneWidget);
+    expect(find.widgetWithIcon(OutlinedButton, LucideIcons.circleCheck), findsOneWidget);
+    expect(find.widgetWithIcon(OutlinedButton, LucideIcons.chartColumn), findsOneWidget);
+    await chooseDraft('Напомни завтра');
+    home.update(() {
+      home.linkReport({'suggestions': ['Thử 17% thu nhập', 'Khác']});
+      home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng?');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Khác'), findsOneWidget);
+    expect(find.text('20% thu nhập'), findsNothing);
+    await chooseDraft('Thử 17% thu nhập');
+    home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Sinh hoạt thiết yếu tham khảo', 'amount':4000000,
+        'date':'2026-12-21', 'status':'Chỉ tính thử',
+      };
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Thử 4.000.000 ₫'));
+    await t.pumpAndSettle();
+    expect(sent.last, '4000000 đồng');
+    home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Thiếu cuối kỳ',
+        'status':'Tính thử 2 tháng', 'date':iso(book.today),
+        'amount':1000000, 'householdNet':-1000000,
+        'householdHold':[2000000,0],
+        'flexibleSaving':[1000000,0], 'flexibleBalance':[2500000,0],
+        'rows':[{'label':'Tháng 1','amount':2000000,'detail':'Giữ lại cho tháng sau · Phương án khác: góp 1.000.000 ₫'}, {'label':'Tháng 2','amount':-3000000}],
+      };
+    });
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.text('1.000.000 ₫').last).style?.color, home.red);
+    expect(find.text('Tháng 2 · Thiếu cuối tháng'), findsOneWidget);
+    expect(find.text('Góp 0 ₫ · Còn cuối tháng 0 ₫'), findsOneWidget);
+    expect(find.text('Giảm trong tháng: 3.000.000 ₫'), findsOneWidget);
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    final firstMonth = find.widgetWithText(ChoiceChip, '1');
+    await t.ensureVisible(firstMonth);
+    await t.tap(firstMonth);
+    await t.pumpAndSettle();
+    home.update(() {});
+    await t.pumpAndSettle();
+    expect(find.text('Tháng 1 · Còn cuối tháng'), findsOneWidget);
+    expect(find.text('Giữ lại cho tháng sau'), findsOneWidget);
+    expect(find.text('Góp 1.000.000 ₫ · Còn cuối tháng 2.500.000 ₫'), findsOneWidget);
+    home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Còn lại cuối kỳ',
+        'status':'Tính thử 2 tháng', 'date':iso(book.today),
+        'amount':2000000, 'householdNet':2000000,
+        'householdHold':[0,0],
+        'rows':[{'label':'Tháng 1','amount':-3000000}, {'label':'Tháng 2','amount':1000000}],
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Tháng 1 · Còn cuối tháng'), findsOneWidget);
+    expect(find.text('Lịch góp linh hoạt'), findsNothing);
+    expect(t.widget<Text>(find.text('1.000.000 ₫')).style?.color, home.incomeColor);
+    expect(find.text('Giảm trong tháng: 3.000.000 ₫'), findsOneWidget);
+    home.update(() {
+      home.hide = true;
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Tháng 1 · Còn cuối tháng'), findsNothing);
+    expect(find.text('Giảm trong tháng: 3.000.000 ₫'), findsNothing);
+    home.update(() {
+      home.hide = false;
+      home.conversationId = 'monthly-plan';
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',
+        'status':'Thiếu theo kế hoạch', 'date':iso(book.today.subtract(const Duration(days: 1))), 'amount':0,
+        'rows':[{'label':'Dự phòng','amount':3000000}, {'label':'Thiếu theo kế hoạch','amount':1200000}],
+        'revision':book.revision,
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    expect(find.textContaining('Kế hoạch cũ.'), findsOneWidget);
+    home.update(() {
+      final report = home.reportCards[home.chat.length - 1]!;
+      report['date'] = iso(book.today);
+      report['title'] = 'Tạm tính trước các khoản chưa ghi';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    final beforeDraft = sent.length;
+    await t.tap(find.text('Dự phòng'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Tính thử dự phòng ');
+    expect(sent, hasLength(beforeDraft));
+    home.message.clear();
+    home.update(() => home.reportCards[home.chat.length - 1]!['title'] = 'Ngân sách linh hoạt cả tháng');
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsOneWidget);
+    expect(find.textContaining('Chỉ lưu thu nhập'), findsOneWidget);
+    expect(find.text('Cần bù trong tháng'), findsOneWidget);
+    expect(find.text('1.200.000 ₫'), findsOneWidget);
+    expect(find.text('0 ₫'), findsNothing);
+    home.update(() {
+      final rows = home.reportCards[home.chat.length - 1]!['rows'] as List;
+      rows.add({'label':'Vượt trần linh hoạt','amount':300000});
+      rows.add({'label':'Thiếu so với số dư hiện có','amount':500000});
+    });
+    await t.pumpAndSettle();
+    expect(find.text('1.500.000 ₫'), findsOneWidget);
+    expect(find.text('500.000 ₫'), findsOneWidget);
+    home.update(() {
+      final report = home.reportCards[home.chat.length - 1]!;
+      report['amount'] = 7000000;
+      (report['rows'] as List).removeRange(1, 3);
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Thiếu so với số dư hiện có'), findsOneWidget);
+    expect(find.text('500.000 ₫'), findsOneWidget);
+    expect(find.textContaining('Trần linh hoạt cả tháng: 7.000.000 ₫'), findsOneWidget);
+    final beforeEdit = sent.length;
+    await t.tap(find.text('Dự phòng'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Tính thử dự phòng ');
+    expect(sent, hasLength(beforeEdit));
+    home.message.clear();
+    home.update(() => book.revision++);
+    await t.pumpAndSettle();
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    expect(find.text('Thử số khác'), findsNothing);
+    home.update(() => home.suggestions[home.chat.length - 1] = {'Nếu giảm chi linh hoạt?':'plan'});
+    await t.pumpAndSettle();
+    await t.tap(find.text('Nếu giảm chi linh hoạt?'));
+    await t.pumpAndSettle();
+    expect(home.message.text, 'Nếu giảm chi linh hoạt?');
+    expect(sent, hasLength(beforeEdit));
+  });
+  for (final kind in ['purchase', 'savings', 'spendable']) {
+  testWidgets('Mở lại tư vấn $kind: giữ lời Cú và ẩn cả lời lẫn thẻ khi ẩn tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async => http.Response.bytes(utf8.encode(jsonEncode({
+        'conversationId': 'thread',
+        'messages': [
+          {'role': 'user', 'content': 'Mua được không?'},
+          {'role': 'assistant', 'content': 'Nên hoãn.', 'report': {
+            'version': 1, 'type': kind, if (kind != 'purchase') 'showAdvice': true, 'amount': 650000,
+            'currency': 'VND', 'title': 'Giá dự kiến', 'date': '2026-12-18',
+            'status': 'Tính thử · Chưa ghi sổ',
+            'rows': [{'label': 'Vượt trần', 'amount': 150000}],
+          }},
+        ],
+      })), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() { home.active = true; home.tab = 2; book.token = 'test'; book.userId = 'test-user'; });
+    await home.openChat('latest');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Nên hoãn.', findRichText: true), findsOneWidget);
+    expect(find.text('150.000 ₫'), findsOneWidget);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Nên hoãn.', findRichText: true), findsNothing);
+    expect(find.textContaining('.000 ₫'), findsNothing);
+  });
+  }
   testWidgets('Thẻ tiền có thể chi che số dư và câu hỏi khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
@@ -1105,7 +1715,7 @@ void main() {
             'version': 1, 'type': 'spendable', 'amount': 450000,
             'currency': 'VND', 'title': 'Sau khoản đã biết', 'date': '2026-12-18',
             'status': 'Thiếu thông tin', 'detail': 'Dư gốc 900.000 ₫, trả bao nhiêu?',
-            'rows': [{'label': 'Dự phòng', 'amount': 200000}],
+            'rows': [{'label': 'Dự phòng', 'amount': 200000, 'detail':'Đã giữ 200.000 ₫'}],
           }},
         ],
       })), 200)));
@@ -1160,7 +1770,45 @@ void main() {
     expect(h.message.text,'Khôi phục danh mục chi Quà');
     expect(h.chat,isEmpty);
   });
-  testWidgets('Thẻ ngân sách không lộ chi ròng và hạn mức khi ẩn tiền', (t) async {
+  testWidgets('Biên nhận phân biệt sắp hết và vượt hạn mức, ẩn cả chi tiết khi khóa số tiền', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 780);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    const detail = 'Ngân sách tháng 100.000 ₫ · Chia đều từ hôm nay: 1.500 ₫/ngày';
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'test-user';
+      book.data['transactions'] = [
+        {'id':'a','category':'Ăn uống','date':'2026-12-16','amount':85000,'type':'expense'},
+      ];
+      home.linkTransactions({
+        'transactionIds':['a'], 'importSummary':'Đã nhập 85.000 ₫',
+        'spendingAlerts':[
+          {'label':'Ăn uống · Ngân sách tháng còn', 'amount':15000, 'detail':detail},
+          {'label':'Ăn sáng · Vượt ngân sách tháng', 'amount':5000},
+        ],
+      });
+      home.chat.add('Đã ghi sổ.');
+    });
+    await t.pumpAndSettle();
+    expect(find.text(detail), findsOneWidget);
+    expect(t.widget<Icon>(find.byIcon(LucideIcons.triangleAlert)).color, home.red);
+    expect(t.takeException(), isNull);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Ngân sách tháng'), findsNothing);
+    expect(find.textContaining('Vượt ngân sách'), findsNothing);
+    expect(find.textContaining('Đã nhập'), findsNothing);
+  });
+  testWidgets('Thẻ ngân sách lọc chi và hoàn theo ngày, không lộ số khi ẩn tiền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
     await t.pumpWidget(AIChatApp(book));
@@ -1171,9 +1819,16 @@ void main() {
       home.tab = 2;
       book.token = 'test';
       book.userId = 'test-user';
+      book.data['transactions'] = [
+        {'id':'a','type':'expense','category':'Cà phê','amount':200000,'date':'2024-12-05'},
+        {'id':'b','type':'income','category':'Cà phê','amount':30000,'date':'2024-12-09','refundOf':'a'},
+        {'id':'c','type':'expense','category':'Cà phê','amount':50000,'date':'2024-12-20'},
+        {'id':'d','type':'expense','category':'Cà phê','amount':60000,'date':'2024-11-30'},
+        {'id':'e','type':'expense','category':'Taxi','amount':70000,'date':'2024-12-07'},
+      ];
       home.linkReport({'report': {
         'version':1, 'type':'budgets','currency':'VND','title':'Ngân sách tháng này',
-        'status':'Còn lại theo nhóm','date':'2026-12-19',
+        'status':'Còn lại theo nhóm','date':'2024-12-19',
         'rows':[{'label':'Cà phê','amount':-20000,'detail':'Chi ròng 170.000 ₫ / 150.000 ₫'}],
       }});
       home.chat.add('Vượt 20.000 ₫');
@@ -1181,6 +1836,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Vượt 20.000 ₫'),findsOneWidget);
     expect(find.textContaining('170.000'),findsOneWidget);
+    await t.tap(find.text('Cà phê'));
+    await t.pumpAndSettle();
+    expect(find.text('2 khoản · 2 ngày'), findsOneWidget);
+    expect(find.text('170.000 ₫'), findsOneWidget);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
     expect(find.textContaining('.000 ₫'), findsNothing);
@@ -1383,8 +2044,15 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
+    expect(requests,hasLength(3));
+    expect(home.message.text,'Lãi 5k, không phí');
+    expect(home.entryScope?.paymentRevision,7);
+    home.startTool('record_debt_payment', {'id':'abc','name':'Shinhan · Khoản 2'});
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
+    await t.pumpAndSettle();
     expect(requests.last['targetId'],'abc');
-    expect(requests.last['revision'],7);
+    expect(requests.last['revision'],8);
     expect(requests.last['entryTool'],'record_debt_payment');
     await t.tap(find.text('Hủy'));
     await t.pumpAndSettle();
@@ -1488,6 +2156,21 @@ void main() {
     await t.pumpAndSettle();
     expect(home.entryScope?.tool, 'correct_transaction');
     expect(home.entryScope?.id, 'chosen');
+    home.update(() {
+      home.clearEntry();
+      home.linkReport({'report': {
+        'version':1, 'currency':'VND', 'type':'transaction_choice', 'revision':book.revision,
+        'category':'Ăn trưa', 'date':'2026-12-16', 'amount':-85000,
+      }});
+      home.chat.add('Chọn đúng giao dịch');
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Khoản 1'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sửa bằng AI'));
+    await t.pumpAndSettle();
+    expect(home.entryScope?.id, 'other');
+    expect(writes, 1);
     home.update(home.clearEntry);
     book.data['transactions'] = [];
     home.update(() => home.receipts = {'pending': [
@@ -1616,6 +2299,20 @@ void main() {
     action['arguments'] = {...grouped, 'category':'Ngân hàng', 'amount':670000};
     await say('Rồi');
     expect(writes, 6, reason: 'Phí đáo phải gắn với thẻ, không ghi chi rời');
+    for (final amount in [175000, 123000]) {
+      home.newChat();
+      home.aiGeneration = book.sessionGeneration;
+      home.chat.add('Bạn · [Ảnh] Ghi sổ giao dịch trong ảnh.');
+      home.linkReport({'report': {
+        'version':1, 'currency':'VND', 'type':'photo_draft', 'title':'Khoản chi từ ảnh',
+        'amount':123000, 'date':'2026-12-19', 'detail':'Khoản này cho việc gì?',
+      }, 'suggestions':['Bữa tối cùng gia đình']});
+      home.chat.add('Chưa ghi sổ. Khoản này cho việc gì?');
+      action['arguments'] = {...grouped, 'amount':amount};
+      await say('tiền ăn tối');
+      expect(bodies.last['pendingPhoto'], {'amount':123000,'date':'2026-12-19','outgoing':true});
+      expect(writes, amount == 123000 ? 7 : 6);
+    }
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {
@@ -1678,7 +2375,7 @@ void main() {
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
       if (request.url.path.endsWith('/ai/chat')) {
         expect(jsonDecode(request.body)['monthlyReminders'], true);
-        return http.Response(jsonEncode({'proposal': {if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        return http.Response(jsonEncode({'proposal': {'suggestions':['So sánh tiền điện tháng trước'], if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       final payload = jsonDecode(request.body) as Map<String, dynamic>;
       writes.add(payload);
@@ -1699,6 +2396,7 @@ void main() {
     expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
     await t.tap(find.text('Xác nhận lưu'));
     await t.pumpAndSettle();
+    expect(find.text('So sánh tiền điện tháng trước'), findsOneWidget);
     expect(writes.single['monthly'], monthly ? true : null);
     expect(writes.single['title'], 'Trả tiền điện');
     expect(writes.single['dueAt'], '2099-01-02T09:30:00+07:00');
@@ -1706,6 +2404,10 @@ void main() {
     expect(device.pending, isNull);
   });
   testWidgets('AI hết phiên đăng nhập sẽ thoát tài khoản', (t) async {
+    const photoChannel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    final photoCalls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, (call) async { photoCalls.add(call.method); return null; });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(photoChannel, null));
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async => http.Response('{}', 401)));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -1720,6 +2422,20 @@ void main() {
     await t.pumpAndSettle();
     expect(home.active, isFalse);
     expect(book.token, isEmpty);
+    if (book.supportsChatPhotos) expect(photoCalls, contains('deleteOwner'));
+  });
+  testWidgets('hết phiên vẫn ẩn tài khoản khi dọn ảnh thất bại', (t) async {
+    const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => throw PlatformException(code:'storage'));
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final book = ChatPhotoBook(MockClient((_) async => http.Response('{}',401)));
+    await t.pumpWidget(AIChatApp(book)); await t.pumpAndSettle();
+    final h=t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active=true; h.tab=2; book.token='session'; book.userId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
+    h.ask('Nhắc tôi trả tiền'); await t.pumpAndSettle();
+    expect(h.active,isFalse);
+    expect(book.token,isEmpty);
+    expect(book.userId,isEmpty);
   });
   testWidgets('Phí đáo thẻ: một số tiền, một kỳ, không lặp nội dung trả nợ', (t) async {
     t.view.devicePixelRatio = 1;
@@ -1999,7 +2715,10 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     await notify('notifyStatus','listening');
     await words(0, 'Cuối');
+    expect(home.micPress, isNotNull);
+    expect(home.dictating, isTrue);
     await owl.up();
+    expect(home.released, isTrue);
     await t.pump();
     expect(home.chat, isEmpty);
     await words(2, 'Cuối tháng');
@@ -2012,6 +2731,19 @@ void main() {
     await t.pump(const Duration(milliseconds: 80));
     await notify('notifyStatus','listening');
     await words(0, 'Số dư');
+    final menuOwl = t.getCenter(find.byKey(const ValueKey('owl-hold')));
+    final second = await t.startGesture(menuOwl);
+    await t.pump(const Duration(milliseconds: 600));
+    await second.moveBy(const Offset(0, -90));
+    await t.pump();
+    expect(home.cancelHold, isFalse);
+    await second.up();
+    await t.pump();
+    expect(home.released, isFalse);
+    final interrupted = await t.startGesture(menuOwl);
+    await interrupted.cancel();
+    await t.pump();
+    expect(home.dictating, isTrue);
     await quick.up();
     await t.pump();
     await words(2, 'Số dư hiện tại');
@@ -2147,6 +2879,45 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  testWidgets('giới hạn 5000 ký tự không tính ngày hoặc tệp', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final sent = <J>[];
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
+      client: MockClient((r) async {
+        sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response('{"proposal":{"title":"","message":"OK","dueAt":"","timeZone":""}}',200);
+      }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() { h.active = true; h.tab = 2; book.token = 'session'; book.userId = 'owner'; });
+    await t.pumpAndSettle();
+    final text = List.filled(5000, 'ắ').join();
+    h.update(() => h.startEntry(DateTime(2026, 12, 15)));
+    h.message.text = text;
+    h.ask(text);
+    await t.pumpAndSettle();
+    expect(sent.single['messageContext'], {'kind':'date','date':'2026-12-15'});
+    expect(sent.single['messages'].last['content'], 'Ghi giao dịch ngày 2026-12-15: $text');
+    h.message.text = 'Nói tiếp';
+    h.ask(h.message.text);
+    await t.pumpAndSettle();
+    final prior = sent.last['messages'].first['content'] as String;
+    expect(prior, startsWith('Ghi giao dịch ngày 2026-12-15: '));
+    expect(prior, endsWith('[nội dung đã rút gọn; không suy đoán phần thiếu]'));
+    expect(prior.runes.length, 5000);
+    h.selectFiles([(name:'file.txt',text:'nội dung',image:null)]);
+    h.message.text = text;
+    h.ask(text);
+    await t.pumpAndSettle();
+    expect(sent.last['messageContext'], {'kind':'document'});
+    expect(sent.last['messages'].last['content'], '[Tài liệu] $text');
+    h.message.text = '${text}ắ';
+    h.ask(h.message.text);
+    await t.pumpAndSettle();
+    expect(sent,hasLength(3));
+  });
+
   testWidgets('không gửi tin, tệp trước khi đồng ý; thu hồi và đổi tài khoản hỏi lại', (t) async {
     SharedPreferences.setMockInitialValues({});
     final sent = <J>[];
@@ -2176,6 +2947,7 @@ void main() {
       await t.pumpAndSettle();
     }
     await send();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.textContaining('Example AI'), findsOneWidget);
     expect(sent,isEmpty);
     await t.tap(find.text('Để sau'));

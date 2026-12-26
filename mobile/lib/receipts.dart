@@ -117,17 +117,53 @@ J? transferDraft(
   };
 }
 
+const transferBubble = 'Bạn · [Ảnh] Ảnh chuyển khoản';
+final _thumbnails = <String, Future<Uint8List?>>{};
+
 extension Receipts on Home {
+  // One native read per photo, however often the chat rebuilds.
+  Future<Uint8List?> thumbnail(String asset) {
+    final key = '${b.userId}/$asset';
+    if (_thumbnails[key] case final cached?) return cached;
+    if (_thumbnails.length >= 120) _thumbnails.remove(_thumbnails.keys.first);
+    final load = _photos.invokeMethod<Uint8List>('thumbnail', photoArgs(asset)).then<Uint8List?>((data) {
+      if (data == null) _thumbnails.remove(key);
+      return data;
+    }, onError: (Object _) { _thumbnails.remove(key); return null; });
+    return _thumbnails[key] = load;
+  }
+
+  // The transfer screenshot stays in the thread on this device, even after the
+  // original is cleaned up from the photo library.
+  Future<void> keepTransferPhoto(String asset, int? bubble, String owner, Object? thread, Object? message) async {
+    final generation = b.sessionGeneration;
+    final line = bubble != null && bubble < chat.length ? chat[bubble] : null;
+    final image = await thumbnail(asset);
+    if (image == null || !mounted || !b.isReminderSession(generation, owner)) return;
+    if (line != null && bubble! < chat.length && chat[bubble] == line) {
+      update(() => sentPhotos[bubble] = [image]);
+    }
+    if (!b.supportsChatPhotos || thread is! String || message is! String) return;
+    try {
+      await b.chatPhotos.save(owner, thread, message, [image], current: () => b.isReminderSession(generation, owner));
+    } catch (_) { /* The transaction is saved; only this device's copy is missing. */ }
+  }
+
   String receiptKey(String owner) => 'receipts.${b.apiUrl}.$owner';
+  Object? photoArgs([Object? value]) => b.androidPhotos
+      ? {'tree': receipts['tree'], 'value': value}
+      : value;
   List get pendingPhotos => receipts['pending'] ?? [];
-  Future<void> saveQueue(J state) async {
+  Future<void> saveQueue(J state, {bool quiet = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     await _vault.write(key: receiptKey(owner), value: jsonEncode(state));
-    if (b.isReminderSession(generation, owner)) update(() => receipts = state);
+    if (!b.isReminderSession(generation, owner)) return;
+    // Scan progress alone must not rebuild the whole app after every batch.
+    quiet ? receipts = state : update(() => receipts = state);
   }
 
   Future<void> scanPhotos({bool todayOnly = false, bool retry = false}) async {
-    if (!b.supportsNotifications ||
+    if (!b.supportsPhotoScan ||
         b.demo ||
         !active ||
         deviceLocked ||
@@ -141,7 +177,9 @@ extension Receipts on Home {
     scanAfterChat = aiBusy;
     if (aiBusy) return;
     photoRetry?.cancel();
-    update(() => scanning = true);
+    scanning = true;
+    // Only a scan the user asked for shows progress.
+    if (todayOnly) update(() => photoStatus = null);
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() =>
         mounted &&
@@ -153,7 +191,12 @@ extension Receipts on Home {
       final stored = await _vault.read(key: receiptKey(owner));
       if (!current() || stored == null) return;
       var state = jsonDecode(stored) as J;
-      update(() => receipts = state);
+      if (b.androidPhotos && state['reviewToday'] == true) todayOnly = true;
+      if (pendingPhotos.length != (state['pending'] as List? ?? []).length || (receipts['cursor'] == null) != (state['cursor'] == null)) {
+        update(() => receipts = state);
+      } else {
+        receipts = state;
+      }
       var scanned = 0, unreadable = 0, unmatched = 0, duplicate = 0;
       final today = b.today;
       final start =
@@ -169,7 +212,10 @@ extension Receipts on Home {
       num? cursor = todayOnly && oldCursor != null ? start : oldCursor;
       // PhotoKit may index a screenshot after the first foreground scan.
       if (!todayOnly && oldCursor != null && state['enabledAt'] is num) {
-        cursor = math.max(state['enabledAt'] as num, oldCursor - 60);
+        // A newly allowed photo keeps its original creation time. Replay one
+        // day once per foreground scan, including the transition to full access.
+        final lookback = !retry && state['limited'] == true ? 86400 : 60;
+        cursor = math.max(state['enabledAt'] as num, oldCursor - lookback);
       }
       // Build 34 reports only a count. Replay at most the last day on reopen;
       // newer PhotoKit bridges retry the exact asset IDs instead.
@@ -180,24 +226,45 @@ extension Receipts on Home {
             math.min(cursor, math.max(previousRetry, oldCursor! - 86400)));
       }
       final recordedAssets = savedPhotos.map((e) => e['asset']).whereType<String>().toSet();
+      final unavailable = Set<String>.from(state['unavailable'] ?? []);
+      final backlog = todayOnly || retry ? <String>{} : {...unavailable};
+      var recovering = false;
       while (current() && cursor != null) {
+        final ids = recovering ? backlog.take(20).toList() : const <String>[];
         final batch = await _photos.invokeMapMethod<String, dynamic>(
-          'scan',
-          cursor.toDouble(),
+          recovering ? 'retryScan' : 'scan',
+          photoArgs(recovering ? ids : cursor.toDouble()),
         );
         if (!current() || receipts != state) return;
         if (batch == null) {
-          await saveQueue({...state, 'cursor': null});
+          await saveQueue({...state, 'cursor': null, if (b.androidPhotos) 'tree': null});
           update(
-            () => error = 'Đã dừng quét. Hãy cấp lại quyền Ảnh để tiếp tục.',
+            () => error = 'Đã dừng quét. Hãy bật lại nhận diện và cấp quyền để tiếp tục.',
           );
           return;
         }
         final queue = [...pendingPhotos],
             seen = List<String>.from(state['seen'] ?? []);
         final texts = batch['texts'] as List;
+        final reviewed = Set<String>.from(state['reviewedAssets'] ?? []);
+        final limited = batch['limited'] == true || state['limited'] == true &&
+            (todayOnly || retry || recovering || batch['more'] == true);
+        final failed = List<String>.from(batch['unavailable'] ?? []);
+        if (recovering) {
+          backlog.removeAll(ids);
+          unavailable.removeAll(ids);
+          // Limited access cannot distinguish a hidden asset from a deleted one.
+          if (batch['limited'] == true) unavailable.addAll(ids);
+        } else {
+          backlog.removeAll(failed);
+        }
+        unavailable.addAll(failed);
+        for (final image in texts) {
+          unavailable.remove(image['asset']);
+          if (!recovering) backlog.remove(image['asset']);
+        }
         final count = batch['scanned'] as int? ?? texts.length;
-        if (!todayOnly && batch['unavailable'] == null && count > texts.length) {
+        if (!todayOnly && !recovering && batch['unavailable'] == null && count > texts.length) {
           retryFrom ??= cursor;
         }
         scanned += count;
@@ -214,9 +281,11 @@ extension Receipts on Home {
             asset: image['asset'],
           );
           if (draft == null) {
+            if (image['asset'] case final String asset when text.trim().isNotEmpty) reviewed.add(asset);
             unmatched++;
             continue;
           }
+          reviewed.remove(image['asset']);
           if (recordedAssets.contains(image['asset']) || seen.contains(draft['key']) ||
               queue.any(
                 (e) =>
@@ -229,6 +298,7 @@ extension Receipts on Home {
           draft['time'] =
               '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
           if (!todayOnly &&
+              (!recovering || image['created'] > (state['enabledAt'] ?? oldCursor)) &&
               image['clear'] == true &&
               draft['outgoing'] == true) {
             String? label;
@@ -255,10 +325,12 @@ extension Receipts on Home {
           seen.add(draft['key']);
           queue.add({...draft, 'id': 'photo-${id()}-${queue.length}'});
         }
-        if (batch['cursor'] <= cursor && batch['more'] == true) {
-          throw StateError('cursor');
+        if (!recovering) {
+          if (batch['cursor'] <= cursor && batch['more'] == true) {
+            throw StateError('cursor');
+          }
+          cursor = batch['cursor'] as num;
         }
-        cursor = batch['cursor'] as num;
         queue.sort((a, b) {
           final day = (a['date'] as String).compareTo(b['date'] as String);
           if (day != 0) return day;
@@ -269,11 +341,14 @@ extension Receipts on Home {
         state = {
           ...state,
           'pending': queue,
+          if (b.androidPhotos && batch['more'] != true) 'reviewToday': false,
+          'unavailable': unavailable.toList(),
           'cursor': todayOnly ? oldCursor : math.max(oldCursor!, cursor),
-          if (!todayOnly) 'retryFrom': batch['more'] == true
+          if (!todayOnly) 'retryFrom': batch['more'] == true && !recovering
               ? retryFrom ?? previousRetry : retryFrom,
           'enabledAt': state['enabledAt'] ?? oldCursor,
-          'limited': batch['limited'] == true,
+          'limited': limited,
+          if (!b.androidPhotos) 'reviewedAssets': reviewed.skip(math.max(0, reviewed.length - 500)).toList(),
           if (todayOnly || scanned > 0 && (!retry || scanned > duplicate))
             'report': [
               'Đã quét $scanned ảnh${batch['limited'] == true ? ' trong phạm vi cấp quyền giới hạn' : ''}',
@@ -284,9 +359,12 @@ extension Receipts on Home {
             ].join(' · '),
           'seen': seen.reversed.take(500).toList().reversed.toList(),
         };
-        await saveQueue(state);
+        await saveQueue(state, quiet: queue.length == pendingPhotos.length);
         if (receipts != state) return;
-        if (batch['more'] != true) break;
+        if (recovering || batch['more'] != true) {
+          if (backlog.isEmpty) break;
+          recovering = true;
+        }
       }
       if (current() && state['cursor'] != null) {
         if (!todayOnly) await recordPhotos();
@@ -295,30 +373,29 @@ extension Receipts on Home {
             if (current()) unawaited(scanPhotos(retry: true));
           });
         }
-        if (current() && (scanned > duplicate || todayOnly || state['limited'] == true)) {
-          final report =
-              state['limited'] == true && scanned == 0
-                  ? 'Quyền Ảnh giới hạn. Hãy cho phép Cú đọc ảnh vừa chụp trong Cài đặt iPhone.'
-                  : '${state['report']} · ${pendingPhotos.length} đang chờ';
-          update(() {
-            photoStatus = scanned == 0 && state['limited'] != true
-                ? 'Không tìm thấy ảnh chụp màn hình hôm nay'
-                : report;
-          });
-          if (tab != 2 && !todayOnly && scanned > duplicate) {
-            ScaffoldMessenger.of(page).showSnackBar(SnackBar(content: Text(report)));
-          }
+        final found = scanned - unmatched - unreadable - duplicate;
+        if (current() && todayOnly) {
+          update(() => photoStatus = state['limited'] == true && scanned == 0
+              ? 'Cú chỉ được xem một số ảnh. Hãy cho phép thêm ảnh trong Cài đặt máy.'
+              : found > 0 ? 'Đã thêm $found khoản từ ảnh hôm nay.'
+              : 'Không có khoản mới trong ảnh hôm nay.');
+        } else if (current() && found > 0 && pendingPhotos.isNotEmpty && tab != 2) {
+          ScaffoldMessenger.of(page).showSnackBar(SnackBar(
+            content: Text('Có ${pendingPhotos.length} ảnh chuyển khoản cần bạn cho biết mục đích.'),
+            action: SnackBarAction(label: 'Xem', onPressed: () { if (mounted && active) go(2); }),
+          ));
         }
       }
     } catch (_) {
       if (current()) {
         update(
           () =>
-              error = 'Không đọc được ảnh trên iPhone. Thử lại trong Cài đặt.',
+              error = 'Không đọc được ảnh trên máy. Thử lại trong Cài đặt.',
         );
       }
     } finally {
-      if (mounted) update(() => scanning = false);
+      scanning = false;
+      if (mounted && todayOnly) update(() {});
     }
   }
 
@@ -366,6 +443,11 @@ extension Receipts on Home {
         return;
       }
       final revision = b.revision, epoch = aiEpoch;
+      final shown = {for (final e in fresh) if (e['asset'] case final String asset) e['id']: await thumbnail(asset)};
+      if (!current() || aiBusy || revision != b.revision || epoch != aiEpoch) {
+        scanAfterChat = aiBusy;
+        return;
+      }
       try {
         final result = await b.api('state', method: 'PUT', body: {
           'owner': owner,
@@ -398,14 +480,25 @@ extension Receipts on Home {
           update(() {
             aiGeneration = generation;
             conversationId = result['conversationId'];
-            for (final turn in turns) {
+            for (final (i, turn) in turns.indexed) {
               aiMessages.add({'role':turn['role'], 'content':turn['content']});
-              if (turn['deviceEvent'] == true) continue;
+              if (turn['deviceEvent'] == true) {
+                if (shown[fresh[i ~/ 2]['id']] case final image?) {
+                  sentPhotos[chat.length] = [image];
+                  chat.add(transferBubble);
+                }
+                continue;
+              }
               linkTransactions(turn);
               chat.add(turn['content']);
             }
             if (aiMessages.length > 10) aiMessages.removeRange(0, aiMessages.length - 10);
           });
+        }
+        for (final (i, draft) in fresh.indexed) {
+          if (draft['asset'] case final String asset) {
+            await keepTransferPhoto(asset, null, owner, result['conversationId'], turns[2 * i]['messageId']);
+          }
         }
         final alerts = list(result,'spendingAlerts');
         if (alerts.isNotEmpty) b.onSpendAlerts?.call(alerts);
@@ -457,15 +550,18 @@ extension Receipts on Home {
         !obscured &&
         b.isReminderSession(generation, owner) &&
         (recorded || !scanning && receipts == reviewed && !savedPhotos.any((e) => ids.contains(e['asset']))) &&
+        !(receipts['unavailable'] as List? ?? []).any(ids.contains) &&
         !pendingPhotos.any((e) => ids.contains(e['asset']));
-    if (ids.isEmpty || !safe()) return false;
+    if (ids.isEmpty || !safe() || b.androidPhotos && receipts['tree'] == null) return false;
     final ok = await showDialog<bool>(
       context: page,
       builder:
           (context) => AlertDialog(
             title: Text('Xóa ${ids.length} ảnh khỏi thư viện?'),
             content: Text(
-              '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Ảnh sẽ chuyển vào “Đã xóa gần đây”. Nếu dùng Ảnh iCloud, ảnh cũng bị xóa trên các thiết bị đồng bộ.',
+              b.androidPhotos
+                  ? '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Android sẽ hỏi trước khi chuyển ảnh vào thùng rác. Ảnh có thể bị xóa trên các thiết bị đồng bộ.'
+                  : '${recorded ? "Giao dịch đã được ghi sổ. " : ""}Ảnh sẽ chuyển vào “Đã xóa gần đây”. Nếu dùng Ảnh iCloud, ảnh cũng bị xóa trên các thiết bị đồng bộ.',
             ),
             actions: [
               TextButton(
@@ -487,7 +583,12 @@ extension Receipts on Home {
       await b.reload();
       if (!safe()) return false;
     }
-    return await _photos.invokeMethod<bool>('delete', ids.toList()) == true;
+    requestingPhotos = true;
+    try {
+      return await _photos.invokeMethod<bool>('delete', photoArgs(ids.toList())) == true;
+    } finally {
+      requestingPhotos = false;
+    }
   }
 
   Future<void> deleteRecorded(List items) async {
@@ -523,7 +624,7 @@ extension Receipts on Home {
     final notice = [
       'Đã ghi sổ ${items.length} giao dịch.',
       if (deleted)
-        'Đã chuyển ${ids.length} ảnh vào “Đã xóa gần đây”.'
+        'Đã chuyển ${ids.length} ảnh vào ${b.androidPhotos ? 'thùng rác' : '“Đã xóa gần đây”'}.'
       else
         'Chưa xóa ${ids.length} ảnh. Ảnh vẫn trong thư viện.',
       if (pendingPhotos.isNotEmpty)
@@ -535,28 +636,24 @@ extension Receipts on Home {
     }
   }
 
+  // Shown only for something the user asked for or must act on.
   Widget photoBar() {
-    final enabled = receipts['cursor'] != null;
-    final label = scanning ? 'Đang đọc ảnh trên iPhone…'
-        : !enabled ? 'Nhận diện ảnh thanh toán đang tắt'
+    final label = scanning && reviewingPhotos ? 'Đang đọc ảnh hôm nay…'
         : pendingPhotos.isNotEmpty && hide ? '${pendingPhotos.length} ảnh chờ · Bật hiện số tiền để phân loại'
-        : pendingPhotos.isNotEmpty ? '${pendingPhotos.length} ảnh chờ phân loại'
-        : photoStatus ?? 'Ảnh thanh toán · Tự quét khi mở app';
-    return Material(
-      color: green.withAlpha(14),
+        : photoStatus;
+    if (label == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 8, 8, 0),
       child: Row(children: [
-        const SizedBox(width: 14),
-        Icon(Icons.document_scanner_outlined, size: 18, color: green),
-        Expanded(child: TextButton(
-          onPressed: scanning ? null : photoSettings,
-          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-          child: Text(label, maxLines: 3, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: chatInk, fontSize: 12)),
-        )),
-        if (!scanning) TextButton(
-          onPressed: enabled ? reviewToday : photoSettings,
-          child: Text(enabled ? 'Quét lại' : 'Thiết lập'),
-        ),
+        Icon(LucideIcons.scanText, size: 16, color: chatMuted),
+        const SizedBox(width: 8),
+        Expanded(child: Text(label, style: TextStyle(color: chatMuted, fontSize: 13, height: 1.35))),
+        if (photoStatus != null)
+          IconButton(
+            tooltip: 'Đóng',
+            onPressed: () => update(() => photoStatus = null),
+            icon: Icon(LucideIcons.x, size: 16, color: chatMuted),
+          ),
       ]),
     );
   }
@@ -566,16 +663,26 @@ extension Receipts on Home {
       throw 'Hãy hoàn tất thao tác đang mở rồi quét lại.';
     }
     final owner = b.userId, generation = b.sessionGeneration;
-    await scanPhotos(todayOnly: true);
+    go(2);
+    reviewingPhotos = true;
+    try {
+      await scanPhotos(todayOnly: true);
+    } finally {
+      reviewingPhotos = false;
+    }
     if (mounted && active && !deviceLocked && b.isReminderSession(generation, owner)) go(2);
   });
 
-  void photoSettings() => sheet('Ảnh trên iPhone', [
+  void photoSettings() => sheet(b.androidPhotos ? 'Ảnh trên Android' : 'Ảnh trên iPhone', [
     txt(
-      'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và chữ nhận diện ở trên iPhone. Khoản đã ghi đồng bộ vào sổ và lịch sử chat. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
+      b.androidPhotos
+          ? 'Chọn thư mục Screenshots trong Pictures hoặc DCIM trên máy. Cú đọc ảnh chụp hôm nay rồi quét ảnh mới khi mở app. Ảnh và chữ nhận diện ở trên máy. Khi bạn trả lời trong chat, AI nhận ngày, số tiền và lời bạn viết. Kiểm tra ngày nếu ảnh đã chỉnh sửa. Cú hỏi trước khi chuyển ảnh vào thùng rác.'
+          : 'Khi bật, Cú tìm ảnh màn hình hôm nay để bạn xem lại, không tự ghi hay xóa ảnh cũ. Khi mở ứng dụng, Cú quét tiếp từng đợt đến hết ảnh màn hình mới. Ảnh và chữ nhận diện ở trên iPhone. Khoản đã ghi đồng bộ vào sổ và lịch sử chat. Trên iPhone hỗ trợ Apple Intelligence, Cú tự phân loại khoản chi rõ ràng, chỉ yêu cầu xóa ảnh sau khi ghi sổ thành công. Cú luôn hỏi trước khi xóa. iOS có thể hỏi lại. Ảnh chưa rõ hoặc ghi lỗi được giữ lại. Xóa ảnh có thể đồng bộ qua iCloud.',
       14,
       muted,
     ),
+    if (receipts['cursor'] != null && (receipts['unavailable'] as List? ?? []).isNotEmpty)
+      txt('${receipts['unavailable'].length} ảnh chưa đọc được. Cú giữ lại và thử lại khi mở app.', 13, muted),
     if (receipts['cursor'] != null && photoStatus != null) ...[
       gap(),
       txt(photoStatus!, 13, ink),
@@ -585,24 +692,36 @@ extension Receipts on Home {
       receipts['cursor'] == null
           ? 'Bật nhận diện chuyển khoản'
           : 'Tắt nhận diện chuyển khoản',
-      Icons.document_scanner_outlined,
+      LucideIcons.scanText,
       () => run(() async {
         final generation = b.sessionGeneration, owner = b.userId;
         final enable = receipts['cursor'] == null;
+        String? tree;
         if (enable) {
           requestingPhotos = true;
           try {
-            if (await _photos.invokeMethod<bool>('enable') != true) {
+            if (b.androidPhotos) {
+              tree = await _photos.invokeMethod<String>('enable');
+              if (tree == null || !mounted || !b.isReminderSession(generation, owner)) return;
+              try {
+                await _photos.invokeMethod<bool>('grant', {'tree': tree});
+              } on PlatformException {
+                throw 'Hãy chọn thư mục Screenshots trên bộ nhớ trong của máy.';
+              }
+            } else if (await _photos.invokeMethod<bool>('enable') != true) {
               throw 'Hãy cho phép đọc ảnh trong Cài đặt iPhone.';
             }
           } finally {
             requestingPhotos = false;
           }
+        } else if (b.androidPhotos && receipts['tree'] != null) {
+          await _photos.invokeMethod<void>('disable', photoArgs());
         }
         if (!b.isReminderSession(generation, owner)) return;
         final now = DateTime.now().millisecondsSinceEpoch / 1000;
         await saveQueue({
           ...receipts,
+          if (b.androidPhotos) ...{'tree': tree, 'reviewToday': enable},
           'cursor': enable ? now : null,
           'enabledAt': enable ? now : null,
           'retryFrom': null,
@@ -626,42 +745,55 @@ extension Receipts on Home {
     if (receipts['cursor'] != null)
       action(
         'Quét lại ảnh hôm nay',
-        Icons.refresh_rounded,
+        LucideIcons.refreshCw,
         reviewToday,
         'Chỉ thêm bản nháp chưa thấy. Không tự ghi hoặc xóa ảnh.',
       ),
-    if (savedPhotos.isNotEmpty)
-      action('Dọn ${savedPhotos.length} ảnh đã ghi', Icons.delete_outline,
+    if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
+      action('Dọn ${savedPhotos.length} ảnh đã ghi', LucideIcons.trash2,
           () => run(() => cleanSavedPhotos()), 'Đối chiếu lại với sổ trước khi hỏi xóa.'),
     if (photoStatus == null && receipts['report'] is String) txt(receipts['report'], 13, muted),
-    action(
+    if (!b.androidPhotos || receipts['tree'] != null) action(
       'Dọn ảnh chụp màn hình',
-      Icons.cleaning_services_outlined,
+      LucideIcons.brushCleaning,
       () => run(cleanScreens),
       'Tất cả ảnh màn hình và tên bắt đầu bằng Screen, Chụp màn hình',
     ),
   ]);
 
   Future<void> cleanScreens() async {
-    if (scanning) throw 'Cú đang đọc ảnh. Hãy đợi quét xong rồi dọn.';
     final owner = b.userId, generation = b.sessionGeneration;
-    final items = await _photos.invokeListMethod('cleanup');
+    // Scanning runs quietly in the background; wait for it instead of failing.
+    for (var i = 0; scanning && i < 40; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!mounted || !b.isReminderSession(generation, owner) || deviceLocked) return;
+    if (scanning) throw 'Cú đang đọc nhiều ảnh. Hãy thử dọn lại sau ít phút.';
+    final items = await _photos.invokeListMethod('cleanup', photoArgs());
     if (!mounted || !b.isReminderSession(generation, owner) || deviceLocked) {
       return;
     }
-    if (items == null) throw 'Hãy cho phép dùng Ảnh trong Cài đặt iPhone.';
+    if (items == null) throw 'Hãy cấp lại quyền đọc ảnh.';
     final protected = {
+      ...?receipts['unavailable'] as List?,
       for (final e in pendingPhotos) e['asset'],
       for (final e in savedPhotos) e['asset'],
     };
     final cutoff = receipts['cursor'] == null ? null : receipts['retryFrom'] ?? receipts['cursor'];
+    // A cursor only proves that visible assets were queried, not that this
+    // asset was accessible. Do not preselect newly granted or unscanned photos.
+    final enabledAt = receipts['enabledAt'] as num?;
+    final reviewed = Set<String>.from(receipts['reviewedAssets'] ?? []);
     final rows = items.where((e) => !protected.contains(e['id']) &&
-        (cutoff == null || e['date'] is num && e['date'] > 0 && e['date'] <= cutoff)).toList();
+        (cutoff == null || e['date'] is num && e['date'] > 0 && e['date'] <= cutoff) &&
+        (b.androidPhotos || enabledAt == null || e['date'] is num && e['date'] <= enabledAt ||
+            reviewed.contains(e['id']))).toList();
     final selected = rows.map((e) => e['id'] as String).toSet();
     await sheet('Dọn ảnh', [
       txt(
         rows.isEmpty
             ? 'Không có ảnh màn hình cần dọn.'
+            : b.androidPhotos ? 'Có thể gồm ảnh yêu thích. Bỏ chọn ảnh cần giữ trước khi chuyển vào thùng rác.'
             : 'Đã chọn cả ảnh mới và ảnh yêu thích. Bỏ chọn ảnh cần giữ. Xóa sẽ đồng bộ nếu dùng Ảnh iCloud.',
         14,
         muted,
@@ -748,7 +880,7 @@ extension Receipts on Home {
                             SnackBar(
                               content: Text(
                                 ok == true
-                                    ? 'Đã chuyển ảnh vào Đã xóa gần đây.'
+                                    ? b.androidPhotos ? 'Đã chuyển ảnh vào thùng rác.' : 'Đã chuyển ảnh vào Đã xóa gần đây.'
                                     : 'Chưa xóa ảnh.',
                               ),
                             ),
@@ -790,6 +922,7 @@ extension Receipts on Home {
     bool current() => mounted && active && !deviceLocked && !obscured &&
         b.isReminderSession(generation, owner);
     if (!current()) return;
+    if (b.androidPhotos && receipts['tree'] == null) return;
     if (refresh) await b.reload();
     if (!current()) return;
     final saved = savedPhotos;
@@ -821,12 +954,12 @@ extension Receipts on Home {
   }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
-    future: _photos.invokeMethod<Uint8List>('thumbnail', asset),
+    future: thumbnail(asset),
     builder:
         (_, snapshot) =>
             snapshot.data == null
-                ? const Icon(Icons.image_outlined)
-                : Image.memory(snapshot.data!),
+                ? const Icon(LucideIcons.image)
+                : Image.memory(snapshot.data!, gaplessPlayback: true),
   );
 
   Set<(String, int)> photoMatches(Iterable photos) {
@@ -953,7 +1086,7 @@ extension Receipts on Home {
                 ),
                 IconButton(
                   tooltip: 'Bỏ qua ảnh ${index + 1}',
-                  icon: Icon(Icons.close_rounded, color: chatMuted, size: 18),
+                  icon: Icon(LucideIcons.x, color: chatMuted, size: 18),
                   onPressed: busy ? null : () => run(() => dismissPhoto(item)),
                 ),
               ],
@@ -961,7 +1094,7 @@ extension Receipts on Home {
           ),
         ),
         if (index == count - 1) ...[
-          if (savedPhotos.isNotEmpty)
+          if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
             TextButton(
               onPressed: busy || aiBusy || scanning ? null : () => run(() => cleanSavedPhotos()),
               child: Text('Dọn ${savedPhotos.length} ảnh đã ghi'),
@@ -981,7 +1114,7 @@ extension Receipts on Home {
           ]),
           txt(
             '${count > 1 ? "Nhắn “ăn trưa” cho ảnh 1 hoặc “ảnh 2 ăn trưa” cho ảnh 2." : "Trả lời ngay, ví dụ “ăn trưa”."} Cú tự ghi chi rồi hỏi tiếp. '
-            'Ảnh ở lại trên iPhone. AI nhận ngày, số tiền và lời bạn viết.',
+            'Ảnh ở lại trên máy. AI nhận ngày, số tiền và lời bạn viết.',
             12,
             chatMuted,
           ),

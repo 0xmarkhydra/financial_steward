@@ -4,6 +4,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Dự phòng khoản vay không phải tiền đã chi hoặc hạn đã xác minh', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 780);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    const name = 'FE CREDIT – FlexiMoney';
+    final debt = <String,dynamic>{
+      'id':'test', 'kind':'bank', 'name':'$name (ngày và mức trả tạm tính)',
+      'apr':53, 'original':30000000, 'balance':30000000, 'note':'Chi tiết hợp đồng mẫu',
+    };
+    h.b.token = 'test';
+    h.b.data = {'debts':[debt]};
+    h.showEvent(Event('2026-12-21', debt['name'], -1900000, false, 'debts', debt));
+    await t.pumpAndSettle();
+    expect(find.text(name), findsOneWidget);
+    expect(find.text('Dự phòng tạm tính'), findsOneWidget);
+    expect(find.text('1.900.000 ₫'), findsOneWidget);
+    expect(find.textContaining('53%/năm'), findsOneWidget);
+    expect(find.text('Chi tiết hợp đồng mẫu'), findsNothing);
+    expect(find.text('Đối chiếu với Cú'), findsOneWidget);
+    await t.tap(find.text('Ghi chú'));
+    await t.pumpAndSettle();
+    expect(find.text('Chi tiết hợp đồng mẫu'), findsOneWidget);
+    expect(h.b.items('payments'), isEmpty);
+    h.b.token = '';
+  });
   testWidgets('Tuần giao năm có hạn kỳ sau; ảnh mới và tải lại sổ không để lại số cũ', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
@@ -115,6 +146,71 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(h.b.items('budgets').single['category'],'Ăn uống');
+  });
+  testWidgets('Hạn mức tuần: tạo tay, tính từ thứ Hai, sửa và xóa không đụng ngân sách tháng', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final now = h.b.today;
+    final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    J spend(String id, DateTime day, int amount) =>
+        {'id':id,'type':'expense','amount':amount,'category':'Ăn trưa','date':iso(day)};
+    h.b.data['budgets'] = [{'category':'Ăn uống','limit':3000000}];
+    h.b.data.remove('periodBudgets');
+    h.b.data['transactions'] = [
+      spend('before', monday.subtract(const Duration(days:1)), 700000),
+      spend('today', now, 900000),
+    ];
+    h.create('budgets');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mỗi tháng'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mỗi tuần').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).first,'Ăn uống');
+    await t.enterText(find.byType(TextFormField).last,'1400000');
+    await t.tap(find.text('Lưu'));
+    await t.pumpAndSettle();
+    expect(h.b.items('periodBudgets'), [{'category':'Ăn uống','limit':1400000,'period':'week'}]);
+    expect(h.b.items('budgets').single['limit'], 3000000);
+    h.module('budgets');
+    await t.pumpAndSettle();
+    expect(find.text('Còn ${money(500000)}'), findsOneWidget);
+    expect(find.text('Tuần này ${money(900000)} / ${money(1400000)}'), findsOneWidget);
+    h.close();
+    await t.pumpAndSettle();
+    h.managePeriodBudget(h.b.items('periodBudgets').single);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa hạn mức'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xác nhận xóa'));
+    await t.pumpAndSettle();
+    expect(h.b.data['periodBudgets'], isEmpty);
+    expect(h.b.items('budgets'), hasLength(1));
+  });
+  testWidgets('Ngân sách con giữ trần chung sau chi và hoàn tiền ở nhóm anh em', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['budgets'] = [
+      {'category':'Ăn uống','limit':1000000},
+      {'category':'Cà phê','limit':500000},
+    ];
+    final today = iso(h.b.today);
+    h.month = [
+      Event(today, 'Bữa trưa', -1050000, true, 'transactions',
+        {'type':'expense','amount':1050000,'category':'Ăn trưa'}),
+      Event(today, 'Hoàn', 100000, true, 'transactions',
+        {'type':'income','refundOf':'lunch','amount':100000,'category':'Ăn trưa'}),
+    ];
+    h.module('budgets');
+    await t.pumpAndSettle();
+    expect(find.text('Còn ${money(50000)}'), findsNWidgets(2));
+    expect(find.text('Riêng nhóm còn ${money(500000)} · Giới hạn bởi Ăn uống'), findsOneWidget);
   });
   test('Ngân sách phân cấp không đoán nơi uống khi thiếu thông tin', () {
     expect(inCategory('Nhà ở', 'Nhà cửa'), isTrue);
@@ -466,6 +562,38 @@ void main() {
     expect(h.b.data['preferences']['defaultWallet'], 'VCB');
     expect(h.b.data['walletOpenings'].single['amount'], 500000);
   });
+  testWidgets('Nợ: hết kỳ trên sao kê nhưng còn dư gốc', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['debts'] = [
+      {'id': 'loan', 'name': 'Khoản vay', 'kind': 'installment',
+       'original': 30000000, 'balance': 1000000, 'minimum': 1200000,
+       'dueDay': 1, 'createdAt': '2020-01-01', 'repaymentType': 'installment'},
+    ];
+    h.b.data['payments'] = [];
+    h.b.data['debtReconciliations'] = [
+      {'debtId': 'loan', 'asOf': '2022-06-10', 'nextDueDate': '2022-07-01',
+       'before': 30000000, 'after': 1000000, 'nextAmount': 1100000, 'paidPeriods': 29, 'totalPeriods': 30},
+    ];
+    h.module('debts');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Đã trả 29/30 kỳ'), findsOneWidget);
+    expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
+    expect(find.textContaining('Không có khoản chờ trả'), findsNothing);
+    expect(find.textContaining('Đã trả 96% gốc'), findsNothing);
+    await t.tap(find.text('Khoản vay').first);
+    await t.pumpAndSettle();
+    expect(find.text('Gốc đã ghi trả'), findsOneWidget);
+    expect(find.text('Giảm do đối soát'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,
   ) async {
@@ -523,8 +651,15 @@ void main() {
     expect(h.expensive(loan), isFalse);
     expect(h.apr({...loan, 'apr': 18}), 18);
     expect(h.scheduleRate({...loan, 'dueDay': 15}), isNull);
+    expect(h.scheduleRate({...loan, 'dueDay': 15,
+      'dueDayHistory': [{'fromMonth':'2028-01','day':31},{'fromMonth':'2028-03','day':15}],
+      'installments': [
+        {'date':'2028-02-29','principal':1500000,'interest':30000,'fee':80000},
+        {'date':'2028-03-15','principal':1500000,'interest':15000,'fee':20000},
+      ],
+    }), 12);
     expect(find.text('Cần đối chiếu lại lãi và phí'), findsOneWidget);
-    expect(find.textContaining('Lãi còn lại theo kế hoạch'), findsNothing);
+    expect(find.textContaining('Lãi còn phải trả theo kế hoạch'), findsNothing);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
     expect(h.needsReconciliation({...loan, 'installments': [{'date':'2020-01-01'}]}), isTrue);
     Navigator.pop(h.page);
@@ -539,7 +674,7 @@ void main() {
     h.b.data['payments'][0]['fee'] = 25000;
     h.module('debts');
     await t.pumpAndSettle();
-    expect(find.text('Lãi còn lại theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
+    expect(find.text('Lãi còn phải trả theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
     Navigator.pop(h.page);
     await t.pumpAndSettle();
     debt['fixedPlan']['periodicFee'] = 5000;
@@ -782,7 +917,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-2026-12-31')).hitTestable(), findsOneWidget);
     final cell = find.byKey(const ValueKey('day-2026-12-12'));
-    for (final amount in ['−3,085tr', '+3tr']) {
+    for (final amount in ['−85k', '+3tr']) {
       expect(find.descendant(of: cell, matching: find.text(amount)), findsOneWidget);
     }
     await t.tap(find.byKey(const ValueKey('day-2026-12-12')));
@@ -819,6 +954,9 @@ void main() {
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);
+      expect(find.text('−3,085tr'), findsNothing);
+      expect(find.textContaining('Cần trả · 3.000.000'), findsOneWidget);
+      expect(find.textContaining('Chờ thu · 3.000.000'), findsOneWidget);
       await t.ensureVisible(find.text('Đáo thẻ'));
       await t.pumpAndSettle();
       await t.tap(find.text('Đáo thẻ'));

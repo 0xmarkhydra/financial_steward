@@ -2,7 +2,30 @@ part of 'main.dart';
 
 typedef ChatFile = ({String name, String text, Uint8List? image});
 
+Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
+  final (rgba, width, height, limit) = input;
+  final image = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer,
+      bytesOffset: rgba.offsetInBytes, numChannels: 4);
+  // JPEG has no transparency; without this, clear areas turn black.
+  for (final p in image) {
+    if (p.a == 255) continue;
+    final a = p.a / 255;
+    p.setRgb(p.r + 255 * (1 - a), p.g + 255 * (1 - a), p.b + 255 * (1 - a));
+  }
+  for (final quality in [82, 68]) {
+    final data = img.encodeJpg(image, quality: quality);
+    if (data.length <= limit) return data;
+  }
+  return null;
+}
+
 extension Attachments on Home {
+  String queueLabel(int index) {
+    final item = queuedMessages._items[index];
+    final photos = item.files.where((f) => f.image != null).length;
+    return [if (photos > 0) '$photos ảnh', if (item.text.isNotEmpty) item.text].join(' · ');
+  }
+
   void fileMenu() {
     composerFocus.unfocus();
     final generation = b.sessionGeneration, epoch = aiEpoch;
@@ -22,33 +45,33 @@ extension Attachments on Home {
     sheet(tr('Thêm vào trò chuyện', 'Add to chat', '添加到聊天', 'Добавить в чат'), [
       action(
         tr('Chọn ảnh', 'Choose photos', '选择照片', 'Выбрать фото'),
-        Icons.image_outlined,
+        LucideIcons.image,
         () => pick(() => readFile(null, true)),
       ),
       action(
         tr('Dán ảnh', 'Paste image', '粘贴图片', 'Вставить фото'),
-        Icons.content_paste_rounded,
+        LucideIcons.clipboardPaste,
         () => pick(() => readFile(clipboardImage)),
       ),
       action(
         tr('Chọn tệp', 'Choose file', '选择文件', 'Выбрать файл'),
-        Icons.attach_file,
+        LucideIcons.paperclip,
         () => pick(() => readFile()),
         'Excel, CSV, PDF, Word, TXT · 10 MB · Email ngân hàng (.eml) · 1 MB',
       ),
       if (!b.demo)
-        action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), Icons.content_paste_rounded,
+        action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), LucideIcons.clipboardPaste,
             () => pick(bankEmailSheet), tr('Đọc trên máy · Không truy cập hộp thư', 'On device · No inbox access', '本地读取 · 不访问邮箱', 'На устройстве · Без доступа к почте')),
-      if (b.supportsNotifications && !b.demo)
+      if (b.supportsPhotoScan && !b.demo)
         action(
           receipts['cursor'] == null
               ? tr('Nhận diện ảnh thanh toán', 'Scan payment photos', '识别付款截图', 'Сканировать платежи')
               : tr('Quét lại ảnh hôm nay', 'Rescan today’s photos', '重新扫描今天的照片', 'Повторить сканирование за сегодня'),
-          Icons.document_scanner_outlined,
+          LucideIcons.scanText,
           receipts['cursor'] == null ? photoSettings : reviewToday,
           tr('Đọc ảnh chụp màn hình ngay trên máy', 'Read screenshots on device', '在设备上读取截图', 'Снимки обрабатываются на устройстве'),
         ),
-      action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), Icons.add, () => startEntry(b.today)),
+      action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), LucideIcons.plus, () => startEntry(b.today)),
     ]).then((_) async {
       if (pending == null) return;
       await WidgetsBinding.instance.endOfFrame;
@@ -60,7 +83,7 @@ extension Attachments on Home {
     Future<Uint8List?> Function()? paste,
     bool imageOnly = false,
   ]) async {
-    if (loadingFile || aiBusy || dictating || deviceLocked || obscured) return;
+    if (loadingFile || dictating || deviceLocked || obscured) return;
     final generation = b.sessionGeneration, epoch = aiEpoch;
     bool current() =>
         mounted &&
@@ -93,8 +116,9 @@ extension Attachments on Home {
         'md',
       ];
       final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
-      final slots = 4 - selected.length;
-      const limitError = 'Mỗi lượt gửi tối đa 4 ảnh.';
+      const maxPhotos = 8;
+      final slots = maxPhotos - selected.length;
+      const limitError = 'Mỗi lượt gửi tối đa $maxPhotos ảnh.';
       if ((imageOnly || paste != null) && slots <= 0) throw limitError;
       final List<XFile> picked;
       if (paste != null) {
@@ -102,7 +126,11 @@ extension Attachments on Home {
         if (data == null) throw 'Không tìm thấy ảnh. Sao chép ảnh rồi thử lại.';
         picked = [XFile.fromData(data, name: 'Ảnh đã dán.png')];
       } else if (imageOnly) {
-        picked = await ImagePicker().pickMultiImage(
+        // The multi-photo picker does not accept a limit of one.
+        final single = slots == 1
+            ? await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false, maxWidth: 1600, maxHeight: 1600)
+            : null;
+        picked = slots == 1 ? [if (single != null) single] : await ImagePicker().pickMultiImage(
           limit: slots,
           requestFullMetadata: false,
           maxWidth: 1600,
@@ -151,7 +179,8 @@ extension Attachments on Home {
             2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
         final files = [...chatFiles];
         for (final file in picked) {
-          final png = await chatPng(await read(file), remaining);
+          // Every photo gets an equal share, so the last one is as readable as the first.
+          final png = await chatImage(await read(file), remaining ~/ (maxPhotos - files.where((f) => f.image != null).length));
           if (!await ready()) return;
           remaining -= png.length;
           files.add((
@@ -240,7 +269,7 @@ extension Attachments on Home {
         for (final (i, part) in parts.indexed)
           action(
             'Phần ${i + 1}/${parts.length}${ext == 'xlsx' ? ' · ${part.split('\n').first}' : ''}',
-            Icons.notes_rounded,
+            LucideIcons.stickyNote,
             () {
               if (current())
                 selectFiles([
@@ -266,10 +295,12 @@ extension Attachments on Home {
         );
     } finally {
       if (mounted) update(() => loadingFile = false);
+      if (!aiBusy) resumeQueue();
     }
   }
 
-  Future<Uint8List> chatPng(Uint8List bytes, int remaining) async {
+  // PNG keeps text sharp; larger screens become JPEG instead of losing resolution.
+  Future<Uint8List> chatImage(Uint8List bytes, int remaining) async {
     for (final edge in [1600, 1120, 800]) {
       final codec = await ui.instantiateImageCodecWithSize(
         await ui.ImmutableBuffer.fromUint8List(bytes),
@@ -290,6 +321,12 @@ extension Attachments on Home {
           );
           if (data != null && data.lengthInBytes <= remaining)
             return Uint8List.sublistView(data);
+          final raw = await frame.image.toByteData();
+          if (raw != null) {
+            final jpeg = await compute(encodeChatJpeg, (
+              Uint8List.sublistView(raw), frame.image.width, frame.image.height, remaining));
+            if (jpeg != null) return jpeg;
+          }
         } finally {
           frame.image.dispose();
         }
@@ -355,8 +392,7 @@ extension Attachments on Home {
                         generation != b.sessionGeneration ||
                         epoch != aiEpoch ||
                         deviceLocked ||
-                        obscured ||
-                        aiBusy)
+                        obscured)
                       return;
                     close();
                     selectFiles(selection());
@@ -418,8 +454,8 @@ extension Attachments on Home {
                   IconButton(
                     tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
                     constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-                    onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
-                    icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+                    onPressed: () => selectFiles(chatFiles.toList()..removeAt(i)),
+                    icon: Icon(LucideIcons.x, color: chatMuted, size: 19),
                   ),
                 ]),
               ),
@@ -466,7 +502,7 @@ extension Attachments on Home {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.lightbulb_outline, size: 19, color: green),
+              Icon(LucideIcons.lightbulb, size: 19, color: green),
               const SizedBox(width: 6),
               Flexible(
                 child: txt('Bạn muốn Cú làm gì?', 18, chatInk, FontWeight.w700),
@@ -486,8 +522,8 @@ extension Attachments on Home {
                 ActionChip(
                   avatar: Icon(
                     label == 'So sánh các tệp'
-                        ? Icons.compare_arrows_rounded
-                        : Icons.north_west_rounded,
+                        ? LucideIcons.arrowLeftRight
+                        : LucideIcons.arrowUpLeft,
                     size: 16,
                   ),
                   label: Text(label),
@@ -508,9 +544,9 @@ extension Attachments on Home {
     final f = chatFiles[i];
     final ext = f.name.split('.').last.toLowerCase();
     final (icon, color) = switch (ext) {
-      'xlsx' || 'csv' || 'tsv' => (Icons.table_chart_rounded, incomeColor),
-      'pdf' => (Icons.picture_as_pdf_rounded, red),
-      _ => (Icons.description_rounded, green),
+      'xlsx' || 'csv' || 'tsv' => (LucideIcons.table2, incomeColor),
+      'pdf' => (LucideIcons.fileText, red),
+      _ => (LucideIcons.fileText, green),
     };
     return Row(
       children: [
@@ -562,7 +598,7 @@ extension Attachments on Home {
         ),
         IconButton(
           tooltip: 'Ngừng phân tích tệp',
-          icon: Icon(Icons.close_rounded, color: chatMuted, size: 19),
+          icon: Icon(LucideIcons.x, color: chatMuted, size: 19),
           onPressed:
               aiBusy
                   ? null
@@ -608,7 +644,7 @@ extension Attachments on Home {
                 children: [
                   Expanded(
                     child: TextButton.icon(
-                      icon: table ? null : const Icon(Icons.manage_search_rounded, size: 18),
+                      icon: table ? null : const Icon(LucideIcons.textSearch, size: 18),
                       label: const Text('Phân tích'),
                       onPressed:
                           aiBusy
@@ -627,7 +663,7 @@ extension Attachments on Home {
                     ),
                   Expanded(
                     child: FilledButton.icon(
-                      icon: table ? null : const Icon(Icons.table_chart_outlined, size: 18),
+                      icon: table ? null : const Icon(LucideIcons.table2, size: 18),
                       label: Text(table ? 'Ghi mới' : 'Ghi sổ'),
                       onPressed:
                           aiBusy
@@ -655,7 +691,7 @@ extension Attachments on Home {
                                           fileRow(i, inSheet: true),
                                       ]);
                                     },
-                            icon: const Icon(Icons.file_copy_outlined),
+                            icon: const Icon(LucideIcons.files),
                             label: Text('$count tệp đang chọn'),
                           )
                           : Column(
@@ -670,7 +706,7 @@ extension Attachments on Home {
                 ),
                 IconButton(
                   tooltip: 'Thêm tệp để so sánh',
-                  icon: Icon(Icons.note_add_outlined, color: green, size: 21),
+                  icon: Icon(LucideIcons.filePlus, color: green, size: 21),
                   onPressed: aiBusy ? null : fileMenu,
                 ),
               ],

@@ -279,3 +279,17 @@ func TestRecordedSpendingOnlyOmitsAffordability(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestExtraDebtBudgetBills(t *testing.T) {
+	args := map[string]any{"view": "extraDebt"}
+	if carryCurrentBills("suggest_spending_budget", args, nil, map[string]float64{planUnlisted: -1}, nil) {
+		t.Fatal("unknown bills treated as zero")
+	}
+	if !carryCurrentBills("suggest_spending_budget", args, nil, map[string]float64{planUnlisted: 750000}, []float64{500000, 250000}) {
+		t.Fatal("lost current budget")
+	}
+	rows := args["unlistedBills"].([]any)
+	if len(rows) != 2 || rows[0] != 5e5 || rows[1] != 2.5e5 {
+		t.Fatal(rows)
+	}
+}

@@ -562,7 +562,7 @@ const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản
 
 // Carry only the current month's bills between two revision-checked simulations.
 func carryCurrentBills(tool string, params, scenario map[string]any, trial map[string]float64, bills []float64) bool {
-	if tool == "suggest_spending_budget" {
+	if tool == "suggest_spending_budget" && !(params["view"] == "extraDebt" && trial != nil) {
 		rows, ok := scenario["unlistedBills"].([]any)
 		if !ok || rows == nil {
 			return false

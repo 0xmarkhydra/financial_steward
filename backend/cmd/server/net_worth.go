@@ -329,8 +329,15 @@ func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiPropo
 			c.Detail += " Các số tính thử không thay đổi sổ."
 		}
 		reply = reportReply(*c)
-		if pending {
+		if pending || known {
 			reply.snapshot.ExtraDebt = map[string]float64{"trialEssentials": trial.Preferences.Essentials}
+			if known {
+				var total float64
+				for _, bill := range args["unlistedBills"].([]any) {
+					total += bill.(float64)
+				}
+				reply.snapshot.ExtraDebt["billTotal"] = total
+			}
 			if cash, ok := clean["trialCash"].(float64); ok {
 				reply.snapshot.ExtraDebt["trialCash"] = cash
 			}

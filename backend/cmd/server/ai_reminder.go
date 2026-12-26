@@ -1017,7 +1017,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var debtBills []any
 	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil && !document && len(input.Images) == 0 {
 		debtCash, debtLiving = debtTrialAnswers(input.Messages)
-		if snap := latest.Snapshot; snap != nil && snap.ExtraDebt != nil && latest.Report != nil && !strings.ContainsAny(last, "?？") &&
+		snap := latest.Snapshot
+		var confirmed bool
+		if snap != nil {
+			_, confirmed = snap.ExtraDebt["billTotal"]
+		}
+		if !confirmed && snap != nil && snap.ExtraDebt != nil && latest.Report != nil && !strings.ContainsAny(last, "?？") &&
 			(bare || question == "không còn" || question == "không" || question == "không có" || question == "chưa rõ" || question == "chưa biết") {
 			if !loadBook() {
 				return
@@ -2228,6 +2233,16 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					}
 					if debtLiving != nil {
 						args["trialEssentials"] = *debtLiving
+					}
+					if snap := latest.Snapshot; debtBills == nil && snap != nil && snap.Revision == revision && snap.Date == sentAt.In(spendZone).Format(time.DateOnly) && len(snap.Arrears) == 0 {
+						if total, ok := snap.ExtraDebt["billTotal"]; ok {
+							args["unlistedBills"] = []any{total}
+							for _, key := range []string{"trialCash", "trialEssentials"} {
+								if n, exists := snap.ExtraDebt[key]; exists {
+									args[key] = n
+								}
+							}
+						}
 					}
 					if debtBills != nil {
 						args["unlistedBills"] = debtBills

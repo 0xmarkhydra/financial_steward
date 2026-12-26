@@ -1842,6 +1842,15 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	if out.Code != 200 {
 		t.Fatal(out.Body)
 	}
+	var savedPlan struct{ DebtReceipt string }
+	if json.Unmarshal(out.Body.Bytes(), &savedPlan) != nil {
+		t.Fatal(out.Body)
+	}
+	for _, label := range []string{"20.000.000 ₫", "7.000.000 ₫", "15%", "3.000.000 ₫", "không đổi số dư"} {
+		if !strings.Contains(savedPlan.DebtReceipt, label) {
+			t.Fatal(savedPlan)
+		}
+	}
 	check(3000000)
 	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
 		t.Fatal(got)

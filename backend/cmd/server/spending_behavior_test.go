@@ -187,6 +187,14 @@ func TestBudgetCeiling(t *testing.T) {
 	if msg := budgetPlanWarning(d); !strings.Contains(msg, "bao nhiêu") {
 		t.Fatal(msg)
 	}
+	d.Preferences.PlanConfigured = true
+	r = spendingBehaviorMCP(d, time.Now(), 0).(map[string]any)
+	if gap := r["categoryLimitsAboveIncome"].(*float64); gap == nil || *gap != 10e6 {
+		t.Fatal("confirmed zero income must be compared with all category limits", gap)
+	}
+	if msg := budgetPlanWarning(d); !strings.Contains(msg, "10.000.000 ₫") || strings.Contains(msg, "bao nhiêu") {
+		t.Fatal(msg)
+	}
 	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
 	if ceiling, _ := monthlyBudgetPlan(d, nil); ceiling != nil {
 		t.Fatal("ambiguous fuel budget")

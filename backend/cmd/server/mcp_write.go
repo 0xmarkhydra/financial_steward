@@ -2100,10 +2100,26 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 	case "manage_category":
 		result["debtReceipt"] = "Đã lưu · " + record.(string)
 	case "update_financial_preferences":
-		if args["monthlyIncome"] != nil {
-			if warning := budgetPlanWarning(next); warning != "" {
-				result["debtReceipt"] = "Đã cập nhật thiết lập tài chính.\n" + warning
+		if args["monthlyIncome"] != nil || args["essentials"] != nil || args["reserve"] != nil || args["reservePercent"] != nil {
+			p := next.Preferences
+			text := "Đã cập nhật kế hoạch hằng tháng"
+			if args["monthlyIncome"] != nil {
+				text += "\nThu nhập dự kiến: " + vnd(p.MonthlyIncome)
 			}
+			if args["essentials"] != nil {
+				text += "\nSinh hoạt thiết yếu: " + vnd(p.Essentials)
+			}
+			if args["reserve"] != nil || args["reservePercent"] != nil || args["monthlyIncome"] != nil && p.ReservePercent > 0 {
+				text += "\nDự phòng: " + vnd(p.Reserve)
+				if p.ReservePercent > 0 {
+					text += fmt.Sprintf(" (%d%% thu nhập)", p.ReservePercent)
+				}
+			}
+			text += "\nChỉ cập nhật kế hoạch, không đổi số dư."
+			if args["monthlyIncome"] != nil {
+				text = strings.TrimSpace(text + "\n" + budgetPlanWarning(next))
+			}
+			result["debtReceipt"] = text
 		} else if args["expenseAlias"] != nil {
 			result["debtReceipt"] = "Đã lưu · " + aliasSummary(args)
 		} else if args["clearDefaultWallet"] == true {

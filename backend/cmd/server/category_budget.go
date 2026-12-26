@@ -264,7 +264,7 @@ func budgetPlanWarning(d finance.Data) string {
 		warning = overlaps[0].notice()
 	}
 	income := d.Preferences.MonthlyIncome
-	if income <= 0 {
+	if income <= 0 && !d.Preferences.PlanConfigured {
 		return strings.TrimSpace(warning + " Thu nhập dự kiến mỗi tháng của bạn là bao nhiêu để Cú kiểm tra kế hoạch?")
 	}
 	if *total <= income {

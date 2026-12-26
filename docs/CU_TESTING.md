@@ -333,7 +333,16 @@ Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai
 
 Agent kiểm tra 15 lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng, đổi chủ đề từ dự phòng sang phí vay và tính thử mua hàng qua ba lượt) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian purchaseDialogue billDialogue`. Không chạy các ca này trên dịch vụ dùng chung.
 
-`purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì còn 100.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
+Kiểm thử ngân sách trên PostgreSQL tạm, không gọi mô hình:
+
+```sh
+REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="trialReserveDebtReads extraDebtBillsReads reservedInstallmentReads reservedCardReads" go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v
+REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run 'TestMonthlyPlanConfirmation|TestBudgetCeiling|TestPurchaseReserveNotImpliedByOtherAssumptions' -count=1
+```
+
+Kiểm tra riêng dự phòng chưa biết và dự phòng 0đ, không trừ hóa đơn hai lần khi hỏi lại. Khi áp dụng kế hoạch, biên nhận phải nêu thu nhập dự kiến, sinh hoạt, dự phòng theo số tiền hoặc tỷ lệ, không ghi tiền vào ví. Nếu thu nhập đã xác nhận bằng 0, tổng hạn mức vẫn so với 0; chênh lệch này không phải số đã chi.
+
+`purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì tạm còn 100.000đ trước dự phòng; đặt dự phòng 150.000đ thì vượt 50.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
 
 ```sh
 STEWARD_LIVE_AI=1 CU_TEST_API_MODE=chat_completions REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES=purchaseDialogue go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v

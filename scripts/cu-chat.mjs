@@ -529,6 +529,13 @@ async function run(id, owner, provider, login) {
       assert.equal(r.report.currency,'VND');
       if (t.report.showAdvice) assert.equal(r.report.showAdvice,true,'missing agent advice beside card');
       assert.equal(r.report.amount,t.report.amount);
+      if (t.report.householdNet != null) {
+        assert.equal(r.report.householdNet,t.report.householdNet,'household surplus or deficit');
+        const costs=r.report.rows.slice(1,-1).map(row=>row.amount);
+        assert.deepEqual(costs.sort((a,b)=>a-b),t.report.householdCosts,'household costs changed');
+        assert.equal(r.report.rows[0].amount-r.report.rows.slice(1).reduce((n,row)=>n+row.amount,0),
+          r.report.householdNet,'household rows do not reconcile');
+      }
       if (t.report.itemAmounts) {
         assert.deepEqual(r.report.rows.map(row=>row.amount),t.report.itemAmounts);
         if (r.report.from !== r.report.date) {

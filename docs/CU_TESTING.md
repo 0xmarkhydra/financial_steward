@@ -310,6 +310,8 @@ Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL`
 
 ### Đánh giá độc lập bằng Codex
 
+Ca `householdDialogue` kiểm tra 4 lượt tư vấn, đăng nhập lại sau lượt 1 và 3. Thu nhập tăng từ 20 lên 25 triệu, mục tiêu 20% đổi thành 8 triệu cố định, rồi sinh hoạt giảm 2 triệu. Kỳ vọng `householdNet` lần lượt −1, +3, 0, +2 triệu. Mỗi lượt phải gọi đúng `suggest_spending_budget`, giữ từng khoản chi, tổng hợp đúng chênh lệch và không đổi sổ. Chạy ngoại tuyến bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1` (mô phỏng phản hồi mô hình). Dùng tên ca này khi đánh giá mô hình thực theo hướng dẫn dưới đây.
+
 `TestCodexFinanceAgent` chỉ chạy khi chọn tên ca giả lập qua `CU_CODEX_CASES` và cho phép gửi hướng dẫn nội bộ, định nghĩa công cụ và tin nhắn thử qua `CU_ALLOW_CODEX_PROMPT=1`. Dùng PostgreSQL tạm với `REMINDER_TEST_LOCAL_POSTGRES=1`. Không đưa dữ liệu thật vào bộ ca. Mỗi lần suy luận dùng một phiên Codex riêng, tính vào hạn mức Codex.
 
 Codex nhận yêu cầu mô hình, không nhận đáp án. Máy chủ cục bộ thực thi công cụ và chấm kết quả. Luồng trả lời được đóng gói thành một đoạn, không dùng để đo tốc độ hiển thị hay chất lượng Astra.

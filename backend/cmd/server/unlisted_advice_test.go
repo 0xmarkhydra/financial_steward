@@ -369,3 +369,27 @@ func TestAgentRecordedViewsWithoutBillAssumptions(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryPaceSeparatesActualAndProjectedOverspend(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 500000}, {Category: "Ăn uống > Cafe", Limit: 400000}}
+	for _, date := range []string{"2026-12-01", "2026-12-03", "2026-12-05"} {
+		d.Transactions = append(d.Transactions, finance.Transaction{Type: "expense", Category: "Ăn uống > Cafe", Amount: 100000, Date: date})
+	}
+	d.Transactions = append(d.Transactions, finance.Transaction{Type: "expense", Category: "Ăn uống", Amount: 250000, Date: "2026-12-10"})
+	args := map[string]any{"view": "pace"}
+	reply, ok := spendingHistoryView(d, now, args)
+	if !ok || reply.report == nil || len(reply.report.Rows) != 2 || reply.report.Rows[0].Amount != -50000 || !strings.Contains(reply.report.Rows[0].Detail, "Đã vượt") {
+		t.Fatal(reply.Message)
+	}
+	args["category"] = "Ăn uống > Cafe"
+	reply, ok = spendingHistoryView(d, now, args)
+	if !ok || reply.report == nil || len(reply.report.Rows) != 1 || reply.report.Rows[0].Amount != 0 || strings.Contains(reply.Message, "Đã vượt") || !strings.Contains(reply.Message, "Dự kiến cuối tháng vượt 375.000") {
+		t.Fatal(reply.Message)
+	}
+	args["purchasePrice"] = float64(50000)
+	if _, ok := spendingHistoryView(d, now, args); ok {
+		t.Fatal("mixed scenario")
+	}
+}

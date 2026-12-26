@@ -39,6 +39,51 @@ type flexibleRepeat struct {
 }
 
 func spendingHistoryView(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	if args["view"] == "pace" {
+		key := ""
+		if len(args) > 1 {
+			var ok bool
+			key, ok = budgetFocus(map[string]any{"category": args["category"]})
+			if len(args) != 2 || !ok {
+				return aiProposal{}, false
+			}
+		}
+		out := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone), key).(map[string]any)
+		card := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: out["asOf"].(string), Title: "Nhịp chi tháng này", Status: "Còn lại theo hạn mức", Detail: "Không cộng hạn mức cha và con. Đây không phải số dư. Dự báo giả định bạn giữ nguyên nhịp chi ròng."}
+		if key == "" {
+			card.More = out["moreBudgets"].(int)
+		}
+		for _, b := range out["recurringCategoryBudgets"].([]budgetStatus) {
+			if key != "" && !b.focused {
+				continue
+			}
+			detail := "Chi ròng " + vnd(b.Limit-b.Remaining) + " / " + vnd(b.Limit)
+			left := min(b.Remaining, b.Shared)
+			switch {
+			case b.Remaining < 0:
+				detail += " · Đã vượt " + vnd(-b.Remaining)
+			case b.Remaining == 0:
+				detail += " · Đã hết hạn mức"
+			case b.Shared < b.Remaining:
+				detail += " · Giới hạn bởi nhóm chung"
+			}
+			if left > 0 {
+				detail += " · Chia đều hạn mức còn " + vnd(b.Daily) + "/ngày"
+			}
+			if b.Projected == nil {
+				detail += " · Chưa dự báo"
+			} else if *b.Excess > 0 {
+				detail += " · Dự kiến cuối tháng vượt " + vnd(*b.Excess)
+			} else {
+				detail += " · Dự kiến cuối tháng " + vnd(*b.Projected)
+			}
+			card.Rows = append(card.Rows, cardRow{b.Category, left, detail})
+		}
+		if len(card.Rows) == 0 {
+			return aiProposal{Message: "Chưa thấy hạn mức phù hợp để so sánh. Bạn muốn đặt ngân sách cho nhóm nào?"}, true
+		}
+		return reportReply(card), true
+	}
 	if len(args) == 1 {
 		switch args["view"] {
 		case "recorded":

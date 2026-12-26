@@ -345,6 +345,13 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 	unknown := ""
 	hasDebt := false
 	snapshot := currentDebts(d, today)
+	paid := paymentsByDebt(snapshot.Payments)
+	now, _ := time.Parse(time.DateOnly, today)
+	through := max(room.spendThrough, time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
+	byDebt := make(map[string][]finance.Payment)
+	for _, p := range snapshot.Payments {
+		byDebt[p.DebtID] = append(byDebt[p.DebtID], p)
+	}
 	for _, v := range snapshot.Debts {
 		if v.Balance <= 0 {
 			continue
@@ -352,6 +359,23 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 		hasDebt = true
 		if v.Kind == "card" {
 			v.Balance -= room.reservedStatements[v.ID]
+		} else if v.FixedPlan != nil || projectsPrincipal(v) {
+			// Only a fully covered contract or an interest-free principal schedule
+			// can be excluded without knowing the split of each installment.
+			reserved := 0.0
+			one := finance.Data{Debts: []finance.Debt{v}, Payments: byDebt[v.ID]}
+			for month := now; month.Format(time.DateOnly) <= through; month = month.AddDate(0, 1, 1-month.Day()) {
+				for _, row := range scheduleAsOf(one, month, true, today) {
+					if row.Date <= through && row.Kind == "recurring_estimate" {
+						reserved += row.Amount
+					}
+				}
+			}
+			if v.FixedPlan == nil {
+				v.Balance -= reserved
+			} else if left := remainingPlan(v, paid[v.ID]); left != nil && reserved >= left.Total {
+				continue
+			}
 		} else {
 			for _, row := range v.Installments {
 				if row.Date[:7] == today[:7] || row.Date > today && row.Date <= room.spendThrough {
@@ -429,6 +453,9 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 			reason = "dư nợ nhỏ nhất sau khi trả theo lịch"
 		}
 		c.Detail = "Xem xét " + target.Name + " trước (" + reason + "). "
+		if target.Kind != "card" && target.FixedPlan == nil && (target.RepaymentType == "flexible" || len(target.Installments) > 0 || projectsPrincipal(target)) {
+			c.Rows = append(c.Rows, cardRow{"Giới hạn trả thêm cho " + target.Name, min(*free, target.Balance), "Không vượt phần gốc chưa giữ theo lịch, chưa tính phí trả trước"})
+		}
 		if target.Kind == "card" {
 			c.Detail += "Phép tính đã trừ tiền sao kê. Kiểm tra dư nợ thực sự chịu lãi sau khi trả sao kê trước khi trả thêm."
 		} else {

@@ -3425,8 +3425,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (currentMonthlyPlan(report))
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
-      if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0)
+      if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0 || numOf(report?['spendNext']) > 1)
         'Xem tiếp': tr('Xem tiếp', 'See more', '查看更多', 'Ещё'),
+      if (numOf(report?['spendNext']) > 1 && numOf(report?['dueNext']) > 0)
+        'Xem tiếp chi tiêu': tr('Xem tiếp chi tiêu', 'More expenses', '更多支出', 'Ещё расходы'),
       '': tr('Khác', 'Other', '其他', 'Другое'),
     };
     final drafts = recommended.keys.where((text) => !choices.entries.any((choice) =>
@@ -3446,7 +3448,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         },
         _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
-        'Xem tiếp' => (design.accent, LucideIcons.chevronDown),
+        'Xem tiếp' || 'Xem tiếp chi tiêu' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
         _ => (design.accent, LucideIcons.chartColumn),
       };

@@ -30,6 +30,7 @@ try {
   const owner = (await request('me')).user.id;
   const {revision,data} = await request('state');
   assert(owner && revision === 0 && !data.debts.length);
+  data.budgets = Array.from({length:12},(_,i)=>({category:'Group '+(i+1),limit:(i+1)*10000}));
   data.debts = [{id:'loan',name:'Loan',kind:'installment',repaymentType:'installment',original:30000000,
     balance:30000000,minimum:1900000,dueDay:21,createdAt:(year-1)+'-01-01'}];
   await request('state',{owner,revision,data},'PUT');
@@ -37,6 +38,12 @@ try {
   const {result} = await request('mcp',{jsonrpc:'2.0',id:2,method:'tools/list'});
   assert(result.tools.some(t=>t.name==='reconcile_debt_balance'));
   assert(result.tools.find(t=>t.name==='suggest_spending_budget').inputSchema.properties.openingCash);
+  const query = {view:'budgets',period:'month'};
+  const page = (await call('query_spending',query)).card;
+  assert.equal(page.spendNext,2);
+  const last = (await call('query_spending',{...query,page:page.spendNext})).card;
+  assert.equal(last.spendNext,undefined);
+  assert.deepEqual([...page.rows,...last.rows].map(r=>r.label),data.budgets.map(b=>b.category));
   const {card} = await call('suggest_spending_budget',{view:'household',planMonths:3,trialIncome:11000000,
     savingTarget:6000000,monthlyCosts:[{label:'Rent',amount:5000000}],noIncomeMonths:[2]});
   assert.partialDeepStrictEqual(card,{householdNet:1000000,openingBuffer:3000000,

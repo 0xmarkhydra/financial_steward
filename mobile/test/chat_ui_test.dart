@@ -1456,7 +1456,7 @@ void main() {
         'from': '2026-12-21',
         'rows': [{'label': 'Ngân hàng > Phí đáo thẻ', 'amount': 670000}],
         'dueToday': [{'label': 'FE Credit (ngày và mức trả tạm tính)', 'amount': 1900000}],
-        'dueNext': 5,
+        'dueNext': 5, 'spendNext': 2,
         'detail': 'Dự kiến trả hôm nay (chưa tính vào chi):\nFE Credit · 1.900.000 ₫. Bạn đã thanh toán khoản này chưa?',
       };
     });
@@ -1468,7 +1468,7 @@ void main() {
     expect(find.text('Bạn đã thanh toán khoản này chưa?'), findsOneWidget);
     expect(find.text('Đã trả'), findsNothing);
     expect(find.text('Chưa trả'), findsNothing);
-    for (final label in ['Xem tiếp', 'Khác']) {
+    for (final label in ['Xem tiếp', 'Xem tiếp chi tiêu', 'Khác']) {
       expect(find.text(label), findsOneWidget);
     }
     await t.tap(find.text('Khác'));

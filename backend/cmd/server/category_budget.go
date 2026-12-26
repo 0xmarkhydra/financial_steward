@@ -329,9 +329,10 @@ func matchingBudgets(all []finance.Budget, key string) ([]finance.Budget, bool) 
 	return budgets, shared
 }
 
-func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.Time) (string, *financeCard, error) {
+func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, page int, now time.Time) (string, *financeCard, error) {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT CASE WHEN $2 THEN data ELSE jsonb_build_object('budgets',data->'budgets') END FROM financial_states WHERE user_id=$1", owner, key == "").Scan(&raw); err != nil {
+	var revision int64
+	if err := tx.QueryRowContext(ctx, "SELECT revision, CASE WHEN $2 THEN data ELSE jsonb_build_object('budgets',data->'budgets') END FROM financial_states WHERE user_id=$1", owner, key == "").Scan(&revision, &raw); err != nil {
 		return "", nil, err
 	}
 	var d finance.Data
@@ -385,9 +386,20 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		card.Rows = append(card.Rows, cardRow{v.Category, left, detail})
 	}
 	slices.SortStableFunc(card.Rows, func(a, b cardRow) int { return cmp.Compare(a.Amount, b.Amount) })
-	if len(card.Rows) > 10 {
-		card.More = len(card.Rows) - 10
-		card.Rows = card.Rows[:10]
+	card.Revision = revision
+	page = max(1, page)
+	offset, count := (page-1)*10, len(card.Rows)
+	if offset >= count {
+		return "Không còn nhóm ngân sách ở trang này.", nil, nil
+	}
+	first := card.Rows[0].Amount
+	card.Rows = card.Rows[offset:min(count, offset+10)]
+	card.More = count - offset - len(card.Rows)
+	if card.More > 0 {
+		card.SpendNext, card.SpendPeriod, card.From, card.Category = page+1, "month", start, key
+	}
+	if count > 10 {
+		card.Status += fmt.Sprintf(" · Trang %d/%d", page, (count+9)/10)
 	}
 	lines := []string{"Ngân sách tháng này · Chia đều từ hôm nay theo hạn mức, không cộng dồn các nhóm. Đây không phải số dư."}
 	if key == "" {
@@ -397,7 +409,7 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		}
 	}
 	if shared {
-		card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Theo ngân sách dùng chung, còn tối đa " + vnd(max(0, card.Rows[0].Amount)) + " cho nhóm này."
+		card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Theo ngân sách dùng chung, còn tối đa " + vnd(max(0, first)) + " cho nhóm này."
 		lines = append([]string{card.Detail}, lines...)
 	}
 	for _, r := range card.Rows {
@@ -408,7 +420,7 @@ func budgetReport(ctx context.Context, tx *sql.Tx, owner, key string, now time.T
 		lines = append(lines, fmt.Sprintf("• %s · %s · %s %s", r.Label, r.Detail, label, vnd(n)))
 	}
 	if card.More > 0 {
-		lines = append(lines, fmt.Sprintf("Còn %d nhóm khác. Hỏi theo tên để xem chi tiết.", card.More))
+		lines = append(lines, fmt.Sprintf("Còn %d nhóm khác. Nhắn “Xem tiếp” để xem thêm.", card.More))
 	}
 	return strings.Join(lines, "\n"), card, nil
 }

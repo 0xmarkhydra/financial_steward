@@ -378,7 +378,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 }
 func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now time.Time) (string, *financeCard, error) {
 	if c.op == "budgets" {
-		return budgetReport(ctx, tx, owner, c.key, now)
+		return budgetReport(ctx, tx, owner, c.key, c.page, now)
 	}
 	rules, err := spendRules(ctx, tx, owner)
 	if err != nil {

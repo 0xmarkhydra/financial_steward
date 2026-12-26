@@ -1301,7 +1301,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	dueOffset := 0
 	var spendRead spendCommand
-	if prior := latest.Report; extended && standalone && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.SpendNext > 1 && (question == "xem tiếp chi tiêu" || prior.DueNext == 0 && (question == "xem tiếp" || question == "xem thêm")) {
+	if prior := latest.Report; extended && standalone && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.SpendNext > 1 && (prior.Type != "budgets" && question == "xem tiếp chi tiêu" || prior.DueNext == 0 && (question == "xem tiếp" || question == "xem thêm")) {
 		if !loadBook() {
 			return
 		}
@@ -1311,6 +1311,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 		spendRead, direct = spendCommand{op: "items", period: prior.SpendPeriod, key: prior.Category, page: prior.SpendNext}, true
+		if prior.Type == "budgets" {
+			spendRead.op = "budgets"
+		}
 	}
 	if extended && standalone && input.Photo == nil && input.CheckIn == "" && priorDue != nil && priorDue.DueNext > 0 &&
 		(question == "xem tiếp" || question == "xem thêm" || question == "các khoản còn lại") {

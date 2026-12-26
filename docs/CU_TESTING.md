@@ -1,5 +1,9 @@
 # Agent kiểm thử Cú qua API thật
 
+Kiểm tra MCP không gọi mô hình: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestMCPHouseholdAndStatementOAuth$' -count=1`. Máy chủ và PostgreSQL tạm kiểm tra OAuth, đổi ngày trả góp, đối soát hai lần cùng khóa, lịch kỳ tới và phương án tiết kiệm khi mất lương.
+
+Trên máy chủ triển khai, `node scripts/cu-mcp-check.mjs "$API"` tạo tài khoản thử, nạp khoản vay giả qua REST, kiểm tra danh sách công cụ và ngân sách qua MCP, rồi xóa tài khoản. Mặc định không gọi công cụ ghi MCP. Để kiểm tra thêm đối soát, cung cấp `SMOKE_OAUTH_CLIENT_ID` của client QA trên máy chủ này. Chỉ khi được phép đăng ký client tồn tại lâu dài mới đặt `SMOKE_ALLOW_OAUTH_CLIENT=1`; giữ lại mã client công khai để dùng lại. Không dùng tài khoản thật.
+
 Trong `--interactive`, gõ từng lệnh trên dòng riêng:
 
 - `/book`: đọc sổ tài khoản tạm trực tiếp từ API. So sánh trước/sau để kiểm tra số tiền, danh mục, giao dịch trùng và lời báo đã lưu.

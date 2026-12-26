@@ -851,6 +851,15 @@ func TestAstraOnlyRouting(t *testing.T) {
 }
 
 // Run the agent against the real router and a disposable, socket-only database.
+func TestMCPHouseholdAndStatementOAuth(t *testing.T) {
+	base, _ := isolatedServer(t, "MCP_PUBLIC_ORIGIN=https://mcp.example.test")
+	cmd := exec.Command("node", "../../../scripts/cu-mcp-check.mjs", base)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SMOKE_ALLOW_OAUTH_CLIENT=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
 func TestAgentChatAPI(t *testing.T) {
 	cases := strings.Fields(os.Getenv("CU_TEST_CASES"))
 	if len(cases) == 0 {

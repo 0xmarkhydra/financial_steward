@@ -196,16 +196,25 @@ extension ReceiptConversation on Home {
   static final _monthChoice = Expando<J>();
 
   Widget householdMonths(J report, List<J> months) {
-    int net(J row) => numOf(row['amount']);
-    var selected = months.reduce((a, b) => net(a) <= net(b) ? a : b);
-    if (net(selected) >= 0) selected = months.first;
+    // Reverse monthly changes from the final balance to include opening cash once.
+    var end = numOf(report['householdNet']);
+    final balances = <J, int>{};
+    for (final row in months.reversed) {
+      balances[row] = end;
+      end -= numOf(row['amount']);
+    }
+    int balance(J row) => balances[row]!;
+    var selected = months.reduce((a, b) => balance(a) <= balance(b) ? a : b);
     final choice = _monthChoice[report];
     if (choice != null && months.contains(choice)) selected = choice;
-    Color tone(J row) => net(row) < 0 ? red : net(row) > 0 ? incomeColor : muted;
+    Color tone(J row) => balance(row) < 0 ? red : balance(row) > 0 ? incomeColor : muted;
     return StatefulBuilder(builder: (context, select) {
-      final value = net(selected);
-      final status = value < 0 ? tr('Thiếu', 'Shortfall', '缺口', 'Дефицит')
-          : value > 0 ? tr('Dư', 'Surplus', '结余', 'Остаток')
+      final value = balance(selected);
+      final change = numOf(selected['amount']);
+      final movement = change < 0 ? tr('Giảm trong tháng', 'Monthly decrease', '本月减少', 'Уменьшение за месяц')
+          : tr('Tăng trong tháng', 'Monthly increase', '本月增加', 'Рост за месяц');
+      final status = value < 0 ? tr('Thiếu cuối tháng', 'Month-end shortfall', '月末缺口', 'Дефицит на конец месяца')
+          : value > 0 ? tr('Còn cuối tháng', 'Month-end balance', '月末余额', 'Остаток на конец месяца')
           : tr('Vừa đủ', 'Balanced', '收支平衡', 'Баланс');
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SizedBox(height: 12),
@@ -214,9 +223,9 @@ extension ReceiptConversation on Home {
         Wrap(spacing: 6, children: [
           for (final (i, row) in months.indexed)
             ChoiceChip(
-              label: Text('${i + 1}', semanticsLabel: '${row["label"]}, ${cash(net(row))}'),
+              label: Text('${i + 1}', semanticsLabel: '${row["label"]}, ${cash(balance(row))}'),
               showCheckmark: false,
-              avatar: Icon(net(row) < 0 ? Icons.south_east : net(row) > 0 ? Icons.north_east : Icons.remove,
+              avatar: Icon(balance(row) < 0 ? Icons.warning_amber_rounded : balance(row) > 0 ? Icons.check_rounded : Icons.remove,
                   size: 16, color: tone(row)),
               labelStyle: TextStyle(color: tone(row), fontWeight: FontWeight.w700),
               selectedColor: tone(row).withAlpha(26),
@@ -228,6 +237,7 @@ extension ReceiptConversation on Home {
         const SizedBox(height: 6),
         Text('${selected["label"]} · $status', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
         Text(cash(value.abs()), style: TextStyle(color: tone(selected), fontSize: 20, fontWeight: FontWeight.w700)),
+        if (change != 0) txt('$movement: ${cash(change.abs())}', 13, muted),
         if (selected['detail'] is String)
           Text(selected['detail'], style: TextStyle(color: muted, fontSize: 14, height: 1.5)),
       ]);
@@ -347,7 +357,9 @@ extension ReceiptConversation on Home {
             ],
             if (cashGap != null && amount != null)
               txt("Trần linh hoạt cả tháng: ${cash(amount.toInt())} · Chưa phải tiền có thể chi ngay", 13, muted),
-            if (report['householdHold'] is List && rows.isNotEmpty)
+            if (report['householdNet'] is num && rows.isNotEmpty &&
+                report['householdHold'] is List && report['householdHold'].length == rows.length &&
+                rows.every((row) => row['amount'] is num))
               householdMonths(report, rows.toList())
             else if (drill && (report['type'] == 'spending_limit' || amount == null))
               for (final row in rows) spendingLine(row)

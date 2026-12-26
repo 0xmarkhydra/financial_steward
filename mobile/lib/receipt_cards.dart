@@ -122,6 +122,10 @@ extension ReceiptConversation on Home {
     }
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
     final sum = -total(dues.map((e) => e.value));
+    // The scheduled total already includes each outstanding minimum.
+    final afterMinimum = numOf(report['afterMinimum']);
+    final extra = afterMinimum + total(dues.where((e) => (e.statementRemaining ?? 0) > -e.value)
+        .map((e) => e.statementRemaining! + e.value));
     final available = report['cash'] as int?;
     final protected = numOf(report['protected']);
     final accent = dues.any((e) => !e.estimated && e.day.compareTo(today) <= 0) ? red : design.accent;
@@ -135,6 +139,7 @@ extension ReceiptConversation on Home {
       if (remaining < 0) shortDay ??= day;
       if (remaining < protected) reserveDay ??= day;
     }
+    final afterFull = remaining - protected - extra;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(16),
@@ -155,8 +160,15 @@ extension ReceiptConversation on Home {
           txt('Thiếu ${cash(sum - available)} nếu chưa có tiền về. Cần bù từ $shortDay.', 13, red, FontWeight.w600)
         else if (reserveDay != null)
           txt('Nếu chưa có tiền về, từ $reserveDay sẽ chạm tiền dự phòng hoặc tiết kiệm. Tổng cần bù ${cash(protected - remaining)} để giữ nguyên hai khoản này.', 13, red, FontWeight.w600)
-        else
-          txt('Còn ${cash(remaining - protected)} sau khi trừ các khoản trên, dự phòng và tiết kiệm. Chưa trừ sinh hoạt.', 13, muted),
+        else if (extra == 0)
+          txt('Tạm còn ${cash(afterFull)} sau các khoản trên và tiền đã để riêng. Chưa trừ sinh hoạt và hóa đơn ngoài sổ.', 13, muted),
+        if (afterMinimum > 0)
+          txt('Đã đủ tối thiểu: còn ${cash(afterMinimum)} dư sao kê có thể phát sinh lãi. Không cộng vào số đến hạn.', 13, muted),
+        if (available != null && extra > 0)
+          txt(afterFull < 0
+              ? 'Nếu trả đủ sao kê và giữ tiền đã để riêng, tổng cần bù ${cash(-afterFull)}. Chưa tính sinh hoạt và hóa đơn ngoài sổ.'
+              : 'Nếu trả đủ sao kê và giữ tiền đã để riêng, tạm còn ${cash(afterFull)}. Chưa trừ sinh hoạt và hóa đơn ngoài sổ.',
+              13, afterFull < 0 ? red : muted),
         for (final day in days) ...[
           Divider(height: 20, color: line),
           txt(provisional(day) ? 'Mốc dự kiến · ${dm(DateTime.parse(day))}' : dues.any((e) => e.day == day && e.estimated) ? dm(DateTime.parse(day)) : day.compareTo(today) < 0 ? 'Đã qua hạn · ${dm(DateTime.parse(day))}' : day == today ? 'Hôm nay' : day == tomorrow ? 'Ngày mai' : dm(DateTime.parse(day)),

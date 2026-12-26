@@ -304,9 +304,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (remind) {
           reportCards[chat.length] = {
             'type': 'debtWindow', 'date': iso(now), 'revision': revision,
-            'cash': b.cash(now, b.events(now, asOf: now)),
-            'protected': numOf(b.data['preferences']?['reserve']) +
-                total(b.items('savingsGoals').map((g) => numOf(g['saved']))),
+            ...debtWindowFunds(now),
             'dues': debts,
           };
         }
@@ -855,6 +853,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     });
   }
 
+  J debtWindowFunds(DateTime now) => {
+    'cash': b.cash(now, b.events(now, asOf: now)),
+    'protected': numOf(b.data['preferences']?['reserve']) +
+        total(b.items('savingsGoals').map((g) => numOf(g['saved']))),
+    'afterMinimum': total(b.statementRisks(now).map((e) => e.remaining)),
+  };
+
   void refreshDebtPrompt(J card) {
     final date = card['date'] as String;
     final now = DateTime.parse(date);
@@ -872,9 +877,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     card['dues'] = dues;
     card['focus'] = same.single;
     card['revision'] = b.revision;
-    card['cash'] = b.cash(now, b.events(now, asOf: now));
-    card['protected'] = numOf(b.data['preferences']?['reserve']) +
-        total(b.items('savingsGoals').map((g) => numOf(g['saved'])));
+    card.addAll(debtWindowFunds(now));
     chat.last = checkInPrompt = b.debtPrompt(same.single, now);
   }
 

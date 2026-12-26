@@ -212,6 +212,29 @@ void main() {
     expect(second.checkInPrompt,contains('Nhà cửa đã vượt'));
     await t.pumpAndSettle();
   });
+  test('Dự báo mục con không vượt trần chung dù đã nhắc nhóm cha', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    final now = DateTime.utc(2028, 2, 10, 13);
+    b.data['budgets'] = [
+      {'category': 'Ăn uống > Cafe', 'limit': 500000},
+      {'category': 'Ăn uống', 'limit': 1000000},
+    ];
+    final rows = <J>[
+      for (final day in ['01', '02', '03'])
+        {'type': 'expense', 'date': '2028-02-$day', 'category': 'Cafe', 'amount': 100000},
+      {'type': 'expense', 'date': '2028-02-10', 'category': 'Ăn trưa', 'amount': 700000},
+    ];
+    b.data['transactions'] = rows;
+    final first = b.checkIn(now)!;
+    expect(first, contains('Ăn uống đã dùng'));
+    expect(b.checkIn(now, shownBudget: b.noticeId(first)), isNull);
+    rows.add({'type': 'income', 'date': '2028-02-10', 'category': 'Ăn trưa',
+      'amount': 50000, 'refundOf': 'meal'});
+    final parent = b.checkIn(now)!;
+    final child = b.checkIn(now, shownBudget: b.noticeId(parent));
+    expect(child, contains('Ăn uống > Cafe còn ${money(50000)}'));
+  });
   test('Dự báo trưa theo chi ròng, không ngoại suy hóa đơn đơn lẻ', () {
     final b = Book();
     addTearDown(b.dispose);

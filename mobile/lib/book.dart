@@ -1985,18 +1985,30 @@ class Book {
       final forecast = now.hour >= 12 && now.day >= 7 && now.day < lastDay;
       final budgets = items('budgets');
       final daily = <String, Map<String, int>>{};
+      Iterable<String> keys(List<String> path) sync* {
+        for (var i = 0; i < path.length; i++) {
+          yield path[i];
+          if (i > 0) yield path.take(i + 1).join(' > ');
+        }
+      }
       for (final e in expenses) {
         if (budgets.isEmpty) break;
         if (e.spendingCategory == null) continue;
         final path = spendingPath(e.spendingCategory!);
-        void add(String key) {
+        for (final key in keys(path)) {
           final days = daily[key] ??= {};
           days[e.day] = (days[e.day] ?? 0) + e.spent;
         }
-        for (var i = 0; i < path.length; i++) {
-          add(path[i]);
-          if (i > 0) add(path.take(i + 1).join(' > '));
-        }
+      }
+      String budgetKey(String label) {
+        final path = spendingPath(label);
+        return label.contains('>') ? path.join(' > ') : path.last;
+      }
+      final room = <String, int>{};
+      for (final budget in budgets) {
+        final key = budgetKey(budget['category']);
+        final left = numOf(budget['limit']) - total(daily[key]?.values ?? const <int>[]);
+        room[key] = min(room[key] ?? left, left);
       }
       String? warning;
       var repeated = false;
@@ -2004,8 +2016,7 @@ class Book {
       for (final budget in budgets) {
         final limit = numOf(budget['limit']);
         final label = budget['category'] as String;
-        final path = spendingPath(label);
-        final days = daily[label.contains('>') ? path.join(' > ') : path.last];
+        final days = daily[budgetKey(label)];
         if (limit <= 0 || days == null) continue;
         final used = total(days.values);
         final remaining = limit - used;
@@ -2018,7 +2029,12 @@ class Book {
         if (remaining < 0) {
           candidate = '$label đã vượt ngân sách tháng ${money(-remaining)}. Bạn muốn xem các khoản lớn nhất không?';
         } else if (remaining > 0 && excess > 0) {
-          candidate = '$label còn ${money(remaining)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
+          var shared = remaining;
+          for (final key in keys(spendingPath(label))) {
+            shared = min(shared, room[key] ?? shared);
+          }
+          if (shared <= 0) continue;
+          candidate = '$label còn ${money(shared)} trong ngân sách. Nếu giữ nhịp chi này, cuối tháng có thể vượt ${money(excess)}. Bạn muốn Cú gợi ý cách cân đối không?';
         } else {
           candidate = 'Tháng này, $label đã dùng ${money(used)} trên ${money(limit)}. Bạn muốn xem các khoản lớn nhất không?';
         }

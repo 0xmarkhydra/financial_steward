@@ -16,33 +16,33 @@ func TestSpendCommand(t *testing.T) {
 		t.Fatal("must not silently drop the category filter")
 	}
 	for text, want := range map[string]spendCommand{
-		"Mình đã tiêu những gì hôm qua?":                                {"items", "yesterday", "", 0},
-		"Tuần này đã chi tiêu những gì?":                                {"items", "week", "", 0},
-		"Tháng trước có những khoản chi nào?":                           {"items", "last_month", "", 0},
-		"Hôm nay có những khoản gì":                                     {"items", "day", "", 0},
-		"Hôm nay tôi đã có những khoản chi":                             {"items", "day", "", 0},
-		"Hôm nay có những khoản chi nào?":                               {"items", "day", "", 0},
-		"Lại là hôm nay tôi đã chi những gì":                            {"items", "day", "", 0},
-		"Sao mà phức tạp thế nhở thế hôm nay tôi thi được những gì rồi": {"items", "day", "", 0},
-		"Ngân sách ăn uống tháng này còn bao nhiêu?":                    {"budgets", "month", "ăn uống", 0},
-		"Tháng này ngân sách cafe còn lại bao nhiêu?":                   {"budgets", "month", "cà phê", 0},
-		"Xem ngân sách tháng này":                                       {"budgets", "month", "", 0},
-		"Nhắc khi chi quá 1,5 triệu mỗi tuần":                           {"set", "week", "", 1500000},
-		"Nhắc khi chi quá 150.000đ mỗi ngày":                            {"set", "day", "", 150000},
-		"Nhắc khi chi quá 0,0 triệu mỗi tháng":                          {"help", "", "", 0},
-		"Hôm nay tôi đã chi bao nhiêu tiền rồi?":                        {"query", "day", "", 0},
-		"Nhắc khi chi quá 150k mỗi ngày?":                               {"help", "", "", 0},
-		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày":                    {"set", "day", "ăn uống", 150000},
-		"Chi quá 2 triệu mỗi tháng thì nhắc mình":                       {"set", "month", "", 2000000},
-		"Tắt nhắc ăn uống mỗi ngày":                                     {"stop", "day", "ăn uống", 0},
-		"Tuần này tôi đã chi bao nhiêu cho ăn uống?":                    {"query", "week", "ăn uống", 0},
-		"Hôm nay chi bao nhiêu?":                                        {"query", "day", "", 0},
-		"Tháng này ca cao ở quán bao nhiêu?":                            {"query", "month", "ăn uống > ăn ngoài > đồ uống > cacao", 0},
-		"Nhắc khi chi ăn ngoài > đồ uống quá 50k mỗi tuần":              {"set", "week", "ăn uống > ăn ngoài > đồ uống", 50000},
-		"Tắt nhắc ăn uống > ăn ngoài > đồ uống mỗi tuần":                {"stop", "week", "ăn uống > ăn ngoài > đồ uống", 0},
-		"Tháng này ăn ngoài bao nhiêu?":                                 {"query", "month", "ăn ngoài", 0},
-		"Hôm qua chi bao nhiêu cho đồ uống?":                            {"query", "yesterday", "đồ uống", 0},
-		"Cà phê hết bao nhiêu tháng trước?":                             {"query", "last_month", "cà phê", 0},
+		"Mình đã tiêu những gì hôm qua?":                                {op: "items", period: "yesterday"},
+		"Tuần này đã chi tiêu những gì?":                                {op: "items", period: "week"},
+		"Tháng trước có những khoản chi nào?":                           {op: "items", period: "last_month"},
+		"Hôm nay có những khoản gì":                                     {op: "items", period: "day"},
+		"Hôm nay tôi đã có những khoản chi":                             {op: "items", period: "day"},
+		"Hôm nay có những khoản chi nào?":                               {op: "items", period: "day"},
+		"Lại là hôm nay tôi đã chi những gì":                            {op: "items", period: "day"},
+		"Sao mà phức tạp thế nhở thế hôm nay tôi thi được những gì rồi": {op: "items", period: "day"},
+		"Ngân sách ăn uống tháng này còn bao nhiêu?":                    {op: "budgets", period: "month", key: "ăn uống"},
+		"Tháng này ngân sách cafe còn lại bao nhiêu?":                   {op: "budgets", period: "month", key: "cà phê"},
+		"Xem ngân sách tháng này":                                       {op: "budgets", period: "month"},
+		"Nhắc khi chi quá 1,5 triệu mỗi tuần":                           {op: "set", period: "week", amount: 1500000},
+		"Nhắc khi chi quá 150.000đ mỗi ngày":                            {op: "set", period: "day", amount: 150000},
+		"Nhắc khi chi quá 0,0 triệu mỗi tháng":                          {op: "help"},
+		"Hôm nay tôi đã chi bao nhiêu tiền rồi?":                        {op: "query", period: "day"},
+		"Nhắc khi chi quá 150k mỗi ngày?":                               {op: "help"},
+		"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày":                    {op: "set", period: "day", key: "ăn uống", amount: 150000},
+		"Chi quá 2 triệu mỗi tháng thì nhắc mình":                       {op: "set", period: "month", amount: 2000000},
+		"Tắt nhắc ăn uống mỗi ngày":                                     {op: "stop", period: "day", key: "ăn uống"},
+		"Tuần này tôi đã chi bao nhiêu cho ăn uống?":                    {op: "query", period: "week", key: "ăn uống"},
+		"Hôm nay chi bao nhiêu?":                                        {op: "query", period: "day"},
+		"Tháng này ca cao ở quán bao nhiêu?":                            {op: "query", period: "month", key: "ăn uống > ăn ngoài > đồ uống > cacao"},
+		"Nhắc khi chi ăn ngoài > đồ uống quá 50k mỗi tuần":              {op: "set", period: "week", key: "ăn uống > ăn ngoài > đồ uống", amount: 50000},
+		"Tắt nhắc ăn uống > ăn ngoài > đồ uống mỗi tuần":                {op: "stop", period: "week", key: "ăn uống > ăn ngoài > đồ uống"},
+		"Tháng này ăn ngoài bao nhiêu?":                                 {op: "query", period: "month", key: "ăn ngoài"},
+		"Hôm qua chi bao nhiêu cho đồ uống?":                            {op: "query", period: "yesterday", key: "đồ uống"},
+		"Cà phê hết bao nhiêu tháng trước?":                             {op: "query", period: "last_month", key: "cà phê"},
 	} {
 		if got, ok := parseSpend(text); !ok || got != want {
 			t.Errorf("%s: %+v", text, got)
@@ -67,15 +67,15 @@ func TestSpendCommand(t *testing.T) {
 
 func TestSpendFollowup(t *testing.T) {
 	items := []aiMessage{{"user", "Hôm nay chi gì?"}, {"assistant", "Ăn uống: 50k"}, {"user", "Còn hôm qua?"}, {"assistant", "Cà phê: 30k"}, {"user", "Tuần trước thì sao?"}}
-	if got, ok := spendThread(items); !ok || got != (spendCommand{"items", "last_week", "", 0}) {
+	if got, ok := spendThread(items); !ok || got != (spendCommand{op: "items", period: "last_week"}) {
 		t.Fatal(got, ok)
 	}
 	items[4].Content = "Còn ăn uống?"
-	if got, ok := spendThread(items); !ok || got != (spendCommand{"items", "yesterday", "ăn uống", 0}) {
+	if got, ok := spendThread(items); !ok || got != (spendCommand{op: "items", period: "yesterday", key: "ăn uống"}) {
 		t.Fatal(got, ok)
 	}
 	drinks := []aiMessage{{"user", "Tháng này ca cao ở quán bao nhiêu?"}, {"assistant", "40k"}, {"user", "Còn ở nhà?"}, {"assistant", "0đ"}, {"user", "Hôm qua thì sao?"}}
-	if got, ok := spendThread(drinks); !ok || got != (spendCommand{"query", "yesterday", "ăn uống > ăn nhà > đồ uống > cacao", 0}) {
+	if got, ok := spendThread(drinks); !ok || got != (spendCommand{op: "query", period: "yesterday", key: "ăn uống > ăn nhà > đồ uống > cacao"}) {
 		t.Fatal(got, ok)
 	}
 	drinks[0].Content = "Tháng này xăng xe bao nhiêu?"
@@ -89,11 +89,11 @@ func TestSpendFollowup(t *testing.T) {
 	}
 
 	turns := []aiMessage{{"user", "Tháng này ăn ngoài bao nhiêu?"}, {"assistant", "80k"}, {"user", "Còn ăn nhà?"}, {"assistant", "100k"}, {"user", "Tháng trước thì sao?"}}
-	if got, ok := spendThread(turns); !ok || got != (spendCommand{"query", "last_month", "ăn nhà", 0}) {
+	if got, ok := spendThread(turns); !ok || got != (spendCommand{op: "query", period: "last_month", key: "ăn nhà"}) {
 		t.Fatal(got, ok)
 	}
 	turns[0].Content = "Ngân sách ăn uống tháng này còn bao nhiêu?"
-	if got, ok := spendThread(turns[:3]); !ok || got != (spendCommand{"budgets", "month", "ăn nhà", 0}) {
+	if got, ok := spendThread(turns[:3]); !ok || got != (spendCommand{op: "budgets", period: "month", key: "ăn nhà"}) {
 		t.Fatal(got, ok)
 	}
 	if _, ok := spendThread(turns); ok {
@@ -144,7 +144,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if err := a.db.QueryRow("SELECT count(*) FROM spend_rules WHERE user_id=$1", owner).Scan(&rules); err != nil || rules != 0 {
 		t.Fatal(rules, err)
 	}
-	rule := spendCommand{"set", "day", "ăn uống", 150000}
+	rule := spendCommand{op: "set", period: "day", key: "ăn uống", amount: 150000}
 	chat := &server{db: a.db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid", aiClient: http.DefaultClient}
 	body := `{"mode":"chat","consent":true,"owner":"` + owner + `","conversationId":"","messages":[{"role":"user","content":"Nhắc tôi khi chi ăn uống quá 150k mỗi ngày"}]}`
 	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(body))
@@ -235,7 +235,7 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 		}
 		short, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		_, card, err := a.spendReply(short, owner, spendCommand{"query", "day", "ăn uống", 0}, now)
+		_, card, err := a.spendReply(short, owner, spendCommand{op: "query", period: "day", key: "ăn uống"}, now)
 		if err != nil || card == nil || card.Amount == nil || *card.Amount != 130000 {
 			t.Fatal(card, err)
 		}
@@ -280,6 +280,28 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 	if details["expense"] != 70000.0 || len(rows) != 2 || rows[0].(map[string]any)["amount"] != 80000.0 || rows[1].(map[string]any)["amount"] != -10000.0 {
 		t.Fatal(details)
 	}
+	first := send(token, "query_spending", map[string]any{"view": "items", "period": "month"})
+	second := send(token, "query_spending", map[string]any{"view": "items", "period": "month", "page": 2})
+	if first["expense"] != second["expense"] || first["card"].(map[string]any)["spendNext"] != 2.0 || !strings.Contains(second["summary"].(string), "Trang 2/2") {
+		t.Fatal(first, second)
+	}
+	pageTurn := func(q string) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner, "conversationId": thread, "messages": []aiMessage{{"user", q}}})
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body)))
+		w := httptest.NewRecorder()
+		chat.aiReminderProposal(w, req, session{user: user{ID: owner}})
+		return w.Body.String()
+	}
+	if got := pageTurn("Hôm nay chi gì?"); !strings.Contains(got, "Trang 1/2") {
+		t.Fatal(got)
+	}
+	if got := pageTurn("Xem tiếp chi tiêu"); !strings.Contains(got, "Trang 2/2") {
+		t.Fatal(got)
+	}
+	if got := pageTurn("Hôm nay chi gì?"); !strings.Contains(got, "Trang 1/2") {
+		t.Fatal(got)
+	}
 	if _, err := a.db.Exec("UPDATE spend_index SET path_version=2 WHERE user_id=$1", owner); err != nil {
 		t.Fatal(err)
 	}
@@ -296,6 +318,9 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 		send(token, "set_budget", map[string]any{"requestKey": "set-monthly-" + category, "category": category, "amount": 100000 + i*50000})
 	}
 	got := send(token, "query_spending", map[string]any{"period": "month", "view": "budgets"})
+	if answer := pageTurn("Xem tiếp"); !strings.Contains(answer, "đã thay đổi") || strings.Contains(answer, "Trang 2/2") {
+		t.Fatal(answer)
+	}
 	if !strings.Contains(got["summary"].(string), "Vượt 20.000") {
 		t.Fatal(got)
 	}
@@ -318,11 +343,11 @@ func testSpendDatabase(t *testing.T, a *server, owner, token, read string, call 
 		t.Fatal(card, err)
 	}
 	ask(read, 0)
-	query := spendCommand{"query", "month", "ăn ngoài", 0}
+	query := spendCommand{op: "query", period: "month", key: "ăn ngoài"}
 	if _, card, err := a.spendReply(ctx, owner, query, now); err != nil || card.Type != "spending" || !strings.Contains(card.Status, "Chưa tính 4 khoản") || len(card.Rows) != 2 || card.Rows[0].Label != "Phở" || card.Rows[0].Amount != 70000 || card.Rows[1].Amount != 40000 {
 		t.Fatal(card, err)
 	}
-	if _, _, err := a.spendReply(ctx, owner, spendCommand{"set", "month", "ăn ngoài", 115000}, now); err != nil {
+	if _, _, err := a.spendReply(ctx, owner, spendCommand{op: "set", period: "month", key: "ăn ngoài", amount: 115000}, now); err != nil {
 		t.Fatal(err)
 	}
 	if alerts := expense("not-outside", 9000)["spendingAlerts"]; alerts != nil {

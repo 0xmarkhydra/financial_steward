@@ -54,7 +54,7 @@ func budgetQuestion(q string) (spendCommand, bool) {
 	if strings.Contains(label, "tháng") || strings.HasPrefix(q, "ngân sách tháng trước") || strings.HasPrefix(q, "ngân sách tháng sau") {
 		return spendCommand{}, false
 	}
-	return spendCommand{"budgets", "month", key, 0}, ok || label == ""
+	return spendCommand{op: "budgets", period: "month", key: key}, ok || label == ""
 }
 
 func addBudgetSpend(spent map[string]int64, path []string, n int64) {

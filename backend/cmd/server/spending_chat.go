@@ -16,6 +16,7 @@ import (
 type spendCommand struct {
 	op, period, key string
 	amount          int64
+	page            int
 }
 
 const morningPrompt = "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?"
@@ -209,7 +210,7 @@ func parseSpend(text string) (spendCommand, bool) {
 			if !ok {
 				return spendCommand{op: "help"}, true
 			}
-			return spendCommand{"stop", spendWhen[m[2]], key, 0}, true
+			return spendCommand{op: "stop", period: spendWhen[m[2]], key: key}, true
 		}
 		if m := spendSet.FindStringSubmatch(q); m != nil {
 			if m[1] == "" {
@@ -240,7 +241,7 @@ func parseSpend(text string) (spendCommand, bool) {
 			if !ok || n <= 0 || n > 9000000000000000 {
 				return spendCommand{op: "help"}, true
 			}
-			return spendCommand{"set", spendWhen[m[4]], key, n}, true
+			return spendCommand{op: "set", period: spendWhen[m[4]], key: key, amount: n}, true
 		}
 	}
 	if strings.Contains(q, "nhắc") && (strings.Contains(q, "vượt ") || strings.Contains(q, "quá ") || strings.Contains(q, "trên ")) && (strings.Contains(q, "chi ") || strings.Contains(q, "ăn uống")) {
@@ -269,7 +270,7 @@ func parseSpend(text string) (spendCommand, bool) {
 	if key == "" && !strings.Contains(ask, "chi") && !strings.Contains(ask, "tiêu") && !strings.Contains(ask, "xài") {
 		return spendCommand{}, false
 	}
-	return spendCommand{"query", spendWhen[period], key, 0}, ok
+	return spendCommand{op: "query", period: spendWhen[period], key: key}, ok
 }
 
 // Follow-ups may change a read filter, never replay a prior reminder command.
@@ -480,6 +481,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	amount := float64(sum)
 	card := &financeCard{Version: 1, Type: "spending_limit", Currency: "VND", Date: end, Amount: &amount, Title: label, Status: status}
 	if c.op == "items" {
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM spend_index WHERE user_id=$1", owner).Scan(&card.Revision); err != nil {
+			return "", nil, err
+		}
 		card.From, card.Category = start, c.key
 		if count == 0 && refunded == 0 {
 			card.Title = spendPeriod[c.period] + " chưa có khoản chi nào được lưu"
@@ -489,9 +493,11 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 			card.Detail = "Khoản đang chờ xác nhận chưa được tính vào sổ."
 			return card.Title + ". " + card.Detail, card, nil
 		}
+		page := max(1, c.page)
+		offset := (page - 1) * 8
 		rows, err := tx.QueryContext(ctx, `SELECT category,amount,is_refund,to_char(spent_on,'DD/MM'),count(*) OVER()
  FROM spend_items `+spendFilter+`
- ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8`, owner, start, end, categoryKey(c.key), spendBranch(c.key))
+ ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8 OFFSET $6`, owner, start, end, categoryKey(c.key), spendBranch(c.key), offset)
 		if err != nil {
 			return "", nil, err
 		}
@@ -520,8 +526,14 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		if err = rows.Err(); err != nil {
 			return "", nil, err
 		}
-		if n > len(card.Rows) {
-			card.Detail = fmt.Sprintf("Còn %d khoản khác.", n-len(card.Rows))
+		if len(card.Rows) == 0 {
+			card.Detail = fmt.Sprintf("Không còn khoản nào ở trang %d. Tổng chi ròng vẫn tính cho cả kỳ.", page)
+		} else if page > 1 || n > len(card.Rows) {
+			card.Detail = fmt.Sprintf("Trang %d/%d · Khoản %d–%d trong %d. Tổng chi ròng tính cho cả kỳ.", page, (n+7)/8, offset+1, offset+len(card.Rows), n)
+			if offset+len(card.Rows) < n {
+				card.SpendNext, card.SpendPeriod = page+1, c.period
+				card.Detail += " Nhắn “Xem tiếp chi tiêu” để xem trang sau."
+			}
 		}
 		return spendPeriod[c.period] + " · " + strings.TrimSpace(reportReply(*card).Message), card, nil
 	}

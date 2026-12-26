@@ -1294,6 +1294,17 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	dueOffset := 0
 	var spendRead spendCommand
+	if prior := latest.Report; extended && standalone && input.Photo == nil && input.Batch == nil && input.CheckIn == "" && prior != nil && prior.SpendNext > 1 && (question == "xem tiếp chi tiêu" || prior.DueNext == 0 && (question == "xem tiếp" || question == "xem thêm")) {
+		if !loadBook() {
+			return
+		}
+		start, end := spendRange(sentAt, prior.SpendPeriod)
+		if prior.Revision != revision || prior.From != start || prior.Date != end {
+			finish(aiProposal{Message: "Sổ hoặc kỳ chi đã thay đổi. Hãy xem lại từ trang đầu để không bỏ sót giao dịch."}, false)
+			return
+		}
+		spendRead, direct = spendCommand{op: "items", period: prior.SpendPeriod, key: prior.Category, page: prior.SpendNext}, true
+	}
 	if extended && standalone && input.Photo == nil && input.CheckIn == "" && priorDue != nil && priorDue.DueNext > 0 &&
 		(question == "xem tiếp" || question == "xem thêm" || question == "các khoản còn lại") {
 		if !loadBook() {
@@ -1341,7 +1352,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	// Let the agent select MCP tools for free-form chat. Preserve bound actions,
 	// pagination and in-progress calculations tied to a checked ledger revision.
-	if !input.NoModel && (goalContext || budgetContext || extended && input.CheckIn == "" && input.Photo == nil && input.Batch == nil &&
+	if !input.NoModel && spendRead.page == 0 && (goalContext || budgetContext || extended && input.CheckIn == "" && input.Photo == nil && input.Batch == nil &&
 		datedCall == nil && dueOffset == 0 && priorPayments == nil && latest.Trial == nil &&
 		!statementReview && !extraDebt && !duePrompt && !dailyTrial && len(monthArrears) == 0) {
 		direct = false
@@ -1937,7 +1948,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					if err == nil && report != nil && cmd.op == "trial" && report.Revision == revision {
 						proposal.Message = compareMorningTarget(d, sentAt, report)
 					}
-					if err == nil && report != nil && (cmd.op == "items" || cmd.op == "query") && cmd.period == "day" && cmd.key == "" {
+					if err == nil && report != nil && spendRead.page > 1 && report.Revision != latest.Report.Revision {
+						report = nil
+						proposal.Message = "Sổ đã thay đổi. Hãy xem lại từ trang đầu để không bỏ sót giao dịch."
+					}
+					if err == nil && report != nil && (cmd.op == "items" && report.Revision == revision || cmd.op == "query") && cmd.period == "day" && cmd.key == "" && cmd.page <= 1 {
 						report.Revision = revision
 						proposal.Message = includeDueToday(d, sentAt, report, proposal.Message, dueOffset)
 					}

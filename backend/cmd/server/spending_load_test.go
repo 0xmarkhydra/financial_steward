@@ -44,7 +44,7 @@ func TestSpendingLoad(t *testing.T) {
 					t.Fatal("missing checkpoints", err)
 				}
 				start = time.Now()
-				_, card, err := a.spendReply(ctx, owner, spendCommand{"query", "month", "ăn ngoài > đồ uống", 0}, now)
+				_, card, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "month", key: "ăn ngoài > đồ uống"}, now)
 				read := time.Since(start)
 				if err != nil || card == nil || card.Amount == nil || *card.Amount != want {
 					t.Fatal(card, err)
@@ -61,7 +61,7 @@ func TestSpendingLoad(t *testing.T) {
 			t.Run("mixed", func(t *testing.T) { mixedSpending(t, &a, size, now) })
 			owner, want := seedSpending(t, db, size, today, 40000)
 			read := func() {
-				_, card, err := a.spendReply(ctx, owner, spendCommand{"query", "month", "ăn ngoài > đồ uống", 0}, now)
+				_, card, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "month", key: "ăn ngoài > đồ uống"}, now)
 				if err != nil || card == nil || card.Amount == nil || *card.Amount != want {
 					t.Fatal(want, card, err)
 				}
@@ -212,7 +212,7 @@ func mixedSpending(t *testing.T, a *server, size int, now time.Time) {
 	for _, unit := range []float64{40000, 61000} {
 		owner, base := seedSpending(t, a.db, size, today, unit)
 		read := func() (float64, error) {
-			_, card, err := a.spendReply(ctx, owner, spendCommand{"query", "month", "ăn ngoài > đồ uống", 0}, now)
+			_, card, err := a.spendReply(ctx, owner, spendCommand{op: "query", period: "month", key: "ăn ngoài > đồ uống"}, now)
 			if err != nil {
 				return 0, err
 			}

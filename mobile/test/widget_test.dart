@@ -147,6 +147,49 @@ void main() {
     }
     expect(h.b.items('budgets').single['category'],'Ăn uống');
   });
+  testWidgets('Hạn mức tuần: tạo tay, tính từ thứ Hai, sửa và xóa không đụng ngân sách tháng', (t) async {
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    final now = h.b.today;
+    final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    J spend(String id, DateTime day, int amount) =>
+        {'id':id,'type':'expense','amount':amount,'category':'Ăn trưa','date':iso(day)};
+    h.b.data['budgets'] = [{'category':'Ăn uống','limit':3000000}];
+    h.b.data.remove('periodBudgets');
+    h.b.data['transactions'] = [
+      spend('before', monday.subtract(const Duration(days:1)), 700000),
+      spend('today', now, 900000),
+    ];
+    h.create('budgets');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mỗi tháng'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mỗi tuần').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).first,'Ăn uống');
+    await t.enterText(find.byType(TextFormField).last,'1400000');
+    await t.tap(find.text('Lưu'));
+    await t.pumpAndSettle();
+    expect(h.b.items('periodBudgets'), [{'category':'Ăn uống','limit':1400000,'period':'week'}]);
+    expect(h.b.items('budgets').single['limit'], 3000000);
+    h.module('budgets');
+    await t.pumpAndSettle();
+    expect(find.text('Còn ${money(500000)}'), findsOneWidget);
+    expect(find.text('Tuần này ${money(900000)} / ${money(1400000)}'), findsOneWidget);
+    h.close();
+    await t.pumpAndSettle();
+    h.managePeriodBudget(h.b.items('periodBudgets').single);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa hạn mức'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xác nhận xóa'));
+    await t.pumpAndSettle();
+    expect(h.b.data['periodBudgets'], isEmpty);
+    expect(h.b.items('budgets'), hasLength(1));
+  });
   testWidgets('Ngân sách con giữ trần chung sau chi và hoàn tiền ở nhóm anh em', (t) async {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
@@ -616,7 +659,7 @@ void main() {
       ],
     }), 12);
     expect(find.text('Cần đối chiếu lại lãi và phí'), findsOneWidget);
-    expect(find.textContaining('Lãi còn lại theo kế hoạch'), findsNothing);
+    expect(find.textContaining('Lãi còn phải trả theo kế hoạch'), findsNothing);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
     expect(h.needsReconciliation({...loan, 'installments': [{'date':'2020-01-01'}]}), isTrue);
     Navigator.pop(h.page);
@@ -631,7 +674,7 @@ void main() {
     h.b.data['payments'][0]['fee'] = 25000;
     h.module('debts');
     await t.pumpAndSettle();
-    expect(find.text('Lãi còn lại theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
+    expect(find.text('Lãi còn phải trả theo kế hoạch: 3.400.000 ₫'), findsOneWidget);
     Navigator.pop(h.page);
     await t.pumpAndSettle();
     debt['fixedPlan']['periodicFee'] = 5000;

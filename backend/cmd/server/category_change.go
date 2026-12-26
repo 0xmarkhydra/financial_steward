@@ -49,6 +49,9 @@ func categoryCatalog(d finance.Data) []categoryEntry {
 	for _, v := range d.Budgets {
 		add("expense", v.Category, false)
 	}
+	for _, v := range d.PeriodBudgets {
+		add("expense", v.Category, false)
+	}
 	for _, c := range d.Preferences.Categories {
 		if c.MergedInto != "" {
 			delete(rows, c.Kind+":"+budgetKey(c.Name))
@@ -307,7 +310,21 @@ func changeCategory(d *finance.Data, args map[string]any, id string) (string, er
 				}
 			}
 		}
-		if duplicateBudget(d.Budgets, next.Budgets) {
+		next.PeriodBudgets = slices.Clone(d.PeriodBudgets)
+		for n, v := range d.PeriodBudgets {
+			key := budgetKey(v.Category)
+			if move && key == dst {
+				exists = true
+			}
+			if key == src {
+				found = true
+				if move {
+					next.PeriodBudgets[n].Category = to
+					limits++
+				}
+			}
+		}
+		if duplicateBudget(d.Budgets, next.Budgets) || duplicatePeriodBudget(next.PeriodBudgets) {
 			return "", fmt.Errorf("Hai nhóm đều có ngân sách. Hãy chọn hạn mức cần giữ trước khi gộp.")
 		}
 		next.Preferences.ExpenseAliases = slices.Clone(d.Preferences.ExpenseAliases)

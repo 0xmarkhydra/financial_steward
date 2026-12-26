@@ -11,3 +11,19 @@ Mục tiêu: nhìn số dư trong một nhịp, thêm một khoản bằng một
 | 5 · Hoàn thiện | Công nợ, cho vay, đáo hạn, phường, ngân sách, nhắc hạn | Thiết kế từng trạng thái rỗng và quá hạn, hiển thị hạn gần nhất trước, thêm lối sửa nhanh. Kiểm tra số liệu trước và sau khi chỉnh sửa, không dùng màu làm tín hiệu duy nhất. |
 
 Màu chính: xanh đêm #112962, xanh lam #2055CE, vàng #FFCF49, nền #F2F5FF. Kiểu chữ Roboto có dấu tiếng Việt. Thẻ bo 22 px, ô nhập 16 px. Chuyển tab 240 ms, nhấn 75 ms; tôn trọng thiết lập giảm chuyển động.
+
+## Chat tự nhiên, ảnh và tin chủ động
+
+- Trong lượt chat, Cú được gọi nhiều công cụ đọc sổ qua nhiều bước rồi tự viết câu trả lời (`ai_agent.go`). Thao tác ghi vẫn qua đề xuất có chữ ký và bước xác nhận.
+- App gọi `POST /api/v1/ai/chat?turn=long` để một lượt được tối đa 100 giây. Máy chủ cũ bỏ qua tham số này.
+- Khi Cú đang trả lời, người dùng gửi tiếp được chữ và ảnh. Mỗi tin giữ ảnh riêng và được gửi theo thứ tự.
+- Mỗi lượt nhận tối đa 8 ảnh, PNG hoặc JPEG, tổng 2,5 MB. App chia đều dung lượng cho từng ảnh. Máy chủ cũ chỉ nhận 4 ảnh PNG, nên phải đưa máy chủ lên trước app.
+- Ảnh chuyển khoản đã ghi hiện trong thread và được giữ một bản trên máy. Ảnh không đồng bộ sang thiết bị khác. Quét nền không hiện thanh tiến trình; nút chổi trong chat mở phần dọn ảnh chụp màn hình.
+- Máy chủ viết tin chủ động vào chat hôm nay: 8–11 giờ khi có khoản cần trả trong 3 ngày hoặc nhóm chi cần để ý, 19:30–21:30 để tổng kết ngày. Mỗi khung tối đa một tin, nội dung tính từ sổ và không gọi AI. Tắt cho từng người bằng `PUT /api/v1/proactive`, tắt toàn máy chủ bằng `CU_PROACTIVE=0`.
+- Tin chủ động chưa tự tạo thông báo đẩy. Thông báo trên máy vẫn là lịch cục bộ, cần người dùng bật.
+
+## Tổng quan tiền và nợ
+
+- “Tiền thực tế” là số dư đã xác nhận cộng các khoản đã ghi. Nếu số này âm thì hiện “Cần đối chiếu”.
+- “Tổng nợ” hiện lớn, màu đỏ. “Lãi phải trả” = “Lãi đã trả” + “Lãi còn phải trả”; khoản chưa có lịch trả được báo riêng, không tính là 0.
+- Dự báo cuối tháng dưới 0 hiện thành cảnh báo “Thiếu hụt”, không phải số dư âm.

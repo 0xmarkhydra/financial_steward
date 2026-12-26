@@ -97,7 +97,7 @@ const backupFields:Record<string,string[]>={
   transfers:['id','date','from','to','amount','fee'],
   walletOpenings:['name','date','amount'],
   savingsGoals:['id','name','target','saved','dueDate'],
-  root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
+  root:['version','savingsGoals','walletOpenings','transfers','cashOpening','receivables','debts','transactions','payments','budgets','periodBudgets','preferences','rollovers','phuongGroups','phuongEntries','agentChat','cashPlans'],
   cashOpening:['date','amount'],receivables:['billId','cardId','wallet','id','borrower','amount','date','dueDate','note','receipts'],receipts:['wallet','id','amount','interest','date'],
   priorPaid:['principal','interest','fee'],
   fixedPlan:['priorPaid','months','lastPayment','fees','periodicFee','estimatedAnnualRate','firstDueDate'],
@@ -105,7 +105,7 @@ const backupFields:Record<string,string[]>={
   cardStatements:['period','dueDate','overdueDate','statementBalance','minimumDue','method','rolloverFee'],
   installments:['date','principal','interest','fee'],payoffTerms:['percent','verified','source'],
   transactions:['originalCurrency','originalAmount','cardId','wallet','id','refundOf','type','amount','category','date','note','need','trigger'],payments:['wallet','id','debtId','date','period','principal','interest','fee','note','cardMethod'],
-  budgets:['category','limit'],expenseAliases:['name','group'],categories:['id','kind','name','archived','mergedInto'],preferences:['planConfigured','categories','expenseAliases','defaultWallet','monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
+  budgets:['category','limit'],periodBudgets:['category','period','limit'],expenseAliases:['name','group'],categories:['id','kind','name','archived','mergedInto'],preferences:['planConfigured','categories','expenseAliases','defaultWallet','monthlyIncome','essentials','reserve','strategy'],rollovers:['id','debtId','kind','dueDate','amount','fee','funding','status','completedAt','note'],
   phuongGroups:['id','name','organizer','role','contribution','cycle','intervalDays','intervalMonths','shareCount','anchorRound','monthlyDays','payoutPlans','startDate','rounds','payoutRound','payoutExpected','status','note'],
   payoutPlans:['shareIndex','round','expectedNet','expectedIncrement','expectedWithheld','coversRound'],
   phuongEntries:['wallet','id','groupId','shareIndex','postPayoutIncrement','withheldContribution','coversRound','date','round','kind','amount','note'],
@@ -158,6 +158,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
     const error=backupError(input.finance);
     if(error)throw new Error('Bản sao lưu có '+error+'. Không thay đổi dữ liệu; hãy dùng tệp được hỗ trợ.');
     if(current.savingsGoals?.length&&!Array.isArray(input.finance.savingsGoals))throw new Error('Bản sao lưu thiếu mục tiêu tiết kiệm.');
+    if(current.periodBudgets?.length&&!Array.isArray(input.finance.periodBudgets))throw new Error('Bản sao lưu thiếu hạn mức ngày hoặc tuần.');
     if(current.walletOpenings?.length&&!Array.isArray(input.finance.walletOpenings))throw new Error('Bản sao lưu thiếu số dư ví.');
     if(current.transfers?.length&&!Array.isArray(input.finance.transfers))throw new Error('Bản sao lưu thiếu chuyển nội bộ. Không thay đổi dữ liệu.');
     const finance={...input.finance};
@@ -217,6 +218,8 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   }
   const goals=input.savingsGoals;
   if(goals!==undefined&&(!Array.isArray(goals)||goals.length>100||!goals.every(g=>obj(g)&&str(g.id,100)&&g.id&&str(g.name,100)&&g.name&&g.name.trim().split(/\s+/).join(' ')===g.name&&num(g.target)&&g.target>0&&Number.isSafeInteger(g.target)&&num(g.saved)&&Number.isSafeInteger(g.saved)&&(g.dueDate===undefined||date(g.dueDate)))||!uniques(goals.map(g=>g.id))||!uniques(goals.map(g=>g.name.toLowerCase()))||goals.reduce((n,g)=>n+g.saved,0)>9e15))throw new Error('Mục tiêu tiết kiệm không hợp lệ.');
+  const periodBudgets=input.periodBudgets;
+  if(periodBudgets!==undefined&&(!Array.isArray(periodBudgets)||periodBudgets.length>40||!periodBudgets.every(b=>obj(b)&&validBudget(b)&&b.limit>0&&(b.period==='day'||b.period==='week'))||!uniques(periodBudgets.map(b=>b.period+':'+b.category))))throw new Error('Hạn mức ngày hoặc tuần không hợp lệ.');
   const walletOpenings=input.walletOpenings===undefined?[]:input.walletOpenings;
   const validWallet=(w:unknown):w is string=>str(w,140)&&/\p{L}/u.test(w)&&!/\p{Cc}/u.test(w)&&w.trim().split(/\s+/).join(' ')===w&&(w.match(/\p{Nd}/gu)?.length??0)<=4;
   const categories=input.preferences.categories;
@@ -234,7 +237,7 @@ export function parseData(input:unknown,current?:FinanceData):FinanceData {
   if(walletRows.some(r=>r.wallet!==undefined&&!validWallet(r.wallet))||debts.some(d=>d.wallet&&d.origin!=='new_cash'))throw new Error('Ví giao dịch không hợp lệ.');
   const opening=input.cashOpening;
   if(opening!==undefined&&(!obj(opening)||!date(opening.date)||!num(opening.amount)||!Number.isInteger(opening.amount)))throw new Error('Số dư đầu ngày không hợp lệ.');
-  return {version:1,...(goals===undefined?{}:{savingsGoals:goals}),walletOpenings,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
+  return {version:1,...(goals===undefined?{}:{savingsGoals:goals}),...(periodBudgets===undefined?{}:{periodBudgets}),walletOpenings,transfers,receivables,debts,transactions,payments,budgets,preferences:input.preferences as Preferences,rollovers,phuongGroups,phuongEntries,agentChat,cashPlans,cashOpening:opening as FinanceData['cashOpening']};
 }
 export function loadData():FinanceData {
   try {const raw=localStorage.getItem(STORAGE_KEY);return raw?parseData(JSON.parse(raw)):structuredClone(EMPTY_DATA);}

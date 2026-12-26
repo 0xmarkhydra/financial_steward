@@ -6,7 +6,7 @@ import (
 )
 
 func spendTool() map[string]any {
-	return map[string]any{"name": "query_spending", "description": "Use view=items for the eight expenses per page and refunds by date, optionally filtered by category or branch. For items or budgets, repeat period, category and view with page=card.spendNext when present. Total covers the entire filtered period. For figures only; for advice on overspending use analyze_spending_behavior instead. For monthly category budgets and remaining or overspent amounts use view=budgets with period=month and optional category. Never add parent and child budgets. Otherwise read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, or a specific branch such as Ăn ngoài > Đồ uống. Use that branch for drinks at a café, not for drinks of unknown location. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100000}, "view": map[string]any{"type": "string", "enum": []string{"budgets", "items"}}, "period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "last_week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"period"}, "additionalProperties": false}}
+	return map[string]any{"name": "query_spending", "description": "Use view=items for the eight expenses per page and refunds by date, optionally filtered by category or branch. For items or budgets, repeat period, category and view with page=card.spendNext when present. Total covers the entire filtered period. For figures only; for advice on overspending use analyze_spending_behavior instead. For category budgets and remaining or overspent amounts use view=budgets with period=day, week or month and optional category. A weekly budget also returns the expected need for the remaining days from earlier weeks and what is left to spend freely. Repeat those figures, never invent them. Never add parent and child budgets. Otherwise read actual expense total and active reminder limit for a period in Vietnam. Filter by a category or any named level of its hierarchy, or a specific branch such as Ăn ngoài > Đồ uống. Use that branch for drinks at a café, not for drinks of unknown location. Omit category for all expenses. Never returns notes.", "annotations": map[string]any{"readOnlyHint": true}, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100000}, "view": map[string]any{"type": "string", "enum": []string{"budgets", "items"}}, "period": map[string]any{"type": "string", "enum": []string{"day", "yesterday", "week", "last_week", "month", "last_month"}}, "category": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"period"}, "additionalProperties": false}}
 }
 func (a *server) querySpending(ctx context.Context, owner string, args map[string]any) any {
 	bad := func() any { return mcpToolResult(map[string]any{"error": "Invalid period or category"}, true) }
@@ -34,7 +34,7 @@ func spendingQuery(args map[string]any) (spendCommand, bool) {
 	}
 	op := "query"
 	if v, ok := args["view"]; ok {
-		if v != "items" && (v != "budgets" || p != "month") {
+		if v != "items" && (v != "budgets" || budgetFrequency[p] == "") {
 			return spendCommand{}, false
 		}
 		op = v.(string)

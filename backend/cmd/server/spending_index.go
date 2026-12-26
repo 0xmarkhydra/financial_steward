@@ -297,7 +297,7 @@ func spendAfterWrite(ctx context.Context, tx *sql.Tx, owner string, rev int64, b
 	} else if err != nil {
 		return nil, err
 	}
-	budgets := after.Budgets
+	budgets, short := after.Budgets, after.PeriodBudgets
 	if added != nil && indexed == rev-1 {
 		before, after = finance.Data{}, finance.Data{Transactions: added}
 	}
@@ -357,6 +357,11 @@ ORDER BY amount-typical DESC,category LIMIT 1`, owner, ids).Scan(&category, &amo
 			return nil, err
 		}
 	}
+	notices, err := periodCrossings(ctx, tx, owner, short, rules, before, after, now)
+	if err != nil {
+		return nil, err
+	}
+	warnings = append(warnings, notices...)
 	if len(budgets) == 0 {
 		return warnings, nil
 	}

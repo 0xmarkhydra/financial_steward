@@ -869,13 +869,20 @@ extension Panels on Home {
       final enabled = prefs.getBool(key) ?? true;
       final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
         title: Text(enabled ? 'Tắt câu hỏi chủ động?' : 'Bật câu hỏi chủ động?'),
-        content: const Text('Cú hỏi tối đa 3 lần/ngày trong chat. Nếu đã bật thông báo trên máy, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
+        content: const Text('Cú tự nhắn vào chat buổi sáng khi có khoản sắp trả và buổi tối để tổng kết chi tiêu, thỉnh thoảng hỏi thêm khi bạn mở app. Nếu đã bật thông báo trên máy, Cú cũng nhắc lúc 20:00 giờ Việt Nam. Lời nhắc cá nhân vẫn giữ nguyên.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Quay lại', 'Back', '返回', 'Назад'))),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(enabled ? 'Tắt' : 'Bật')),
         ],
       ));
       if (ok != true || !mounted || b.userId != owner) return;
+      try {
+        await b.api('proactive', method: 'PUT', body: {'enabled': !enabled});
+      } on SessionApiError catch (e) {
+        // A server without this feature never writes first.
+        if (e.status != 404) rethrow;
+      }
+      if (!mounted || b.userId != owner) return;
       await prefs.setBool(key, !enabled);
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
@@ -1131,7 +1138,7 @@ extension Panels on Home {
             final key = 'cu.checkIn.$owner';
             if (prefs != null) {
               final removed = await Future.wait([
-                for (final name in [key, '$key.last', '$key.slot', '$key.savings',
+                for (final name in [key, '$key.last', '$key.slot', '$key.savings', '$key.notify',
                     'cu.aiSharing.v1.${b.apiUrl}.$owner'])
                   prefs.remove(name),
               ]);
@@ -1551,6 +1558,36 @@ extension Panels on Home {
         personalReminders();
       }
     }
+  }
+
+  Widget notificationOffer() => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 8, 8, 0),
+    child: Row(children: [
+      Icon(LucideIcons.bellRing, size: 18, color: chatMuted),
+      const SizedBox(width: 8),
+      Expanded(child: Text('Bật thông báo để Cú nhắc khi có việc cần xem.',
+          style: TextStyle(color: chatInk, fontSize: 13, height: 1.35))),
+      TextButton(
+        onPressed: busy ? null : () => run(() async {
+          await answerNotificationOffer();
+          await b.notificationStatus(enable: true);
+          await refreshNotifications();
+        }),
+        child: const Text('Bật'),
+      ),
+      IconButton(
+        tooltip: 'Để sau',
+        onPressed: answerNotificationOffer,
+        icon: Icon(LucideIcons.x, size: 16, color: chatMuted),
+      ),
+    ]),
+  );
+
+  Future<void> answerNotificationOffer() async {
+    final owner = b.userId;
+    update(() => askNotifications = false);
+    final prefs = await b.checkInPreferences();
+    await prefs?.setBool('cu.checkIn.$owner.notify', false);
   }
 
   void confirmPendingReminder(J pending) async {
@@ -2942,6 +2979,78 @@ extension Panels on Home {
     ]);
   });
 
+  String periodName(J budget) => budget['period'] == 'day' ? 'ngày' : 'tuần';
+
+  void managePeriodBudget(J budget) {
+    final revision = b.revision, generation = b.sessionGeneration;
+    final name = budget['category'] as String, unit = periodName(budget);
+    J current(J d) {
+      if (revision != b.revision || generation != b.sessionGeneration) {
+        throw 'Sổ đã thay đổi, hãy mở lại ngân sách.';
+      }
+      return list(d, 'periodBudgets').singleWhere((x) =>
+          x['category'] == name && x['period'] == budget['period']);
+    }
+    sheet('$name · mỗi $unit', [
+      if (!b.demo)
+        action('Hỏi Cú còn bao nhiêu', LucideIcons.messageCircle,
+            () => chatBalance('Ngân sách $name ${unit == 'ngày' ? 'hôm nay' : 'tuần này'} còn bao nhiêu?')),
+      action('Sửa hạn mức', LucideIcons.pencil, () {
+        form('Hạn mức · $name', {'limit': 'Hạn mức $unit'}, (v, _, d) {
+          if (numOf(v['limit']) <= 0) throw 'Hạn mức phải lớn hơn 0.';
+          current(d)['limit'] = v['limit'];
+        }, initial: budget, date: false);
+      }),
+      action('Xóa hạn mức', LucideIcons.trash2, () {
+        sheet('Xóa hạn mức?', [
+          txt('Bỏ hạn mức $unit “$name”. Các giao dịch vẫn được giữ lại.', 15, ink),
+          gap(),
+          button('Xác nhận xóa', () {
+            close();
+            // Keep the empty list: a missing one means an older client.
+            run(() => b.edit((d) => list(d, 'periodBudgets').remove(current(d))));
+          }),
+          TextButton(onPressed: close, child: const Text('Hủy')),
+        ]);
+      }),
+    ]);
+  }
+
+  Widget periodBudget(J x) {
+    final limit = numOf(x['limit']), spent = b.periodSpent(x, b.today);
+    final left = limit - spent;
+    final color = left <= 0 ? red : incomeColor;
+    return tap(Padding(
+      padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        row(
+          Row(children: [
+            categoryBadge(x['category'], size: 28),
+            const SizedBox(width: 8),
+            Expanded(child: txt(x['category'], 16, ink, FontWeight.w700)),
+          ]),
+          fit('${left < 0 ? "Vượt" : "Còn"} ${cash(left.abs())}', 14, color),
+        ),
+        gap(10),
+        if (!hide && limit > 0) ...[
+          ExcludeSemantics(child: LinearProgressIndicator(
+            minHeight: 9,
+            borderRadius: BorderRadius.circular(6),
+            value: (spent / limit).clamp(0, 1).toDouble(),
+            color: color,
+            backgroundColor: color.withAlpha(28),
+          )),
+          gap(8),
+        ],
+        row(txt('${x['period'] == 'day' ? 'Hôm nay' : 'Tuần này'} ${cash(spent)} / ${cash(limit)}', 13, muted),
+            Icon(LucideIcons.chevronRight, size: 18, color: muted)),
+      ]),
+    ), () {
+      close();
+      managePeriodBudget(x);
+    });
+  }
+
   void manageBudget(J budget) {
     final revision = b.revision, generation = b.sessionGeneration;
     final name = budget['category'] as String;
@@ -3262,12 +3371,18 @@ extension Panels on Home {
         });
     final count = rows.where(expensive).length;
     return [
-      debtHero(
-        'Tổng dư nợ',
-        cash(total(payments.balances.values)),
-        'Còn trả tháng ${b.today.month}',
-        missing > 0 && due.isEmpty ? 'Chưa rõ' : cash(-sum(due)),
-      ),
+      box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt(tr('Tổng nợ', 'Total debt', '总债务', 'Общий долг'), 14, muted),
+        gap(2),
+        fit(cash(total(payments.balances.values)), 36, total(payments.balances.values) > 0 ? red : ink),
+        gap(12),
+        interestRow(),
+        gap(10),
+        Divider(color: line, height: 1),
+        gap(10),
+        row(txt('Còn trả tháng ${b.today.month}', 13, muted),
+            fit(missing > 0 && due.isEmpty ? 'Chưa rõ' : cash(-sum(due)), 16, ink)),
+      ])),
       if (missing > 0) ...[
         gap(8),
         txt('$missing khoản cần kiểm tra lịch trả, chưa tính vào tổng tháng này.', 13, muted),
@@ -3350,20 +3465,15 @@ extension Panels on Home {
     ];
   }
 
-  Widget debtTile(J x, Event? due, List<J> throughToday, {J? statement, bool detail = false}) {
-    final expired = needsReconciliation(x, statement: statement);
-    final isCard = x['kind'] == 'card';
+  // What the saved schedule still charges; null when it cannot be known.
+  ({int? interestLeft, int feesLeft}) debtCostsLeft(J x, List<J> throughToday, {J? statement}) {
     final balance = numOf(x['balance']), original = numOf(x['original']);
-    final paidPrincipal = total(throughToday.where((p) => p['debtId'] == x['id']).map((p) => numOf(p['principal'])));
-    final adjusted = total(b.items('debtReconciliations')
-        .where((r) => r['debtId'] == x['id'] && r['asOf'].compareTo(iso(b.today)) <= 0)
-        .map((r) => numOf(r['before']) - numOf(r['after'])));
     final plan = x['fixedPlan'] as J?;
     int? interestLeft;
     var feesLeft = 0;
     final rows = list(x, 'installments');
     final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
-    if (hasPlan && !expired) {
+    if (hasPlan && !needsReconciliation(x, statement: statement)) {
       final payments = throughToday.where((p) => p['debtId'] == x['id'] &&
           (statement == null || p['date'].compareTo(statement['asOf']) > 0));
       final prior = plan?['priorPaid'] as J?;
@@ -3382,6 +3492,67 @@ extension Panels on Home {
         feesLeft = fees - paidFees;
       }
     }
+    return (interestLeft: interestLeft, feesLeft: feesLeft);
+  }
+
+  // Interest across all debts, kept apart from principal and fees.
+  ({int paid, int left, int unknown}) interestSummary() {
+    final payments = b.paymentsThrough(iso(b.today));
+    final statements = b.installmentStatements(iso(b.today));
+    var left = 0, unknown = 0;
+    for (final d in b.items('debts')) {
+      final x = {...d, 'balance': payments.balances[d['id']]};
+      if (numOf(x['balance']) <= 0 || x['interestFree'] == true) continue;
+      final interest = debtCostsLeft(x, payments.paid, statement: statements[x['id']]).interestLeft;
+      if (interest == null) {
+        unknown++;
+      } else {
+        left += interest;
+      }
+    }
+    return (paid: total(payments.paid.map((p) => numOf(p['interest']))), left: left, unknown: unknown);
+  }
+
+  // Three separate figures: total interest, already paid, still to pay.
+  Widget interestRow({bool compact = false}) {
+    final (:paid, :left, :unknown) = interestSummary();
+    final active = b.items('debts').where((d) => numOf(d['balance']) > 0).length;
+    // Never present a partial sum as the full cost.
+    final unclear = unknown > 0 && unknown >= active;
+    Widget figure(String label, String value) => Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
+        gap(2),
+        fit(value, compact ? 14 : 15, ink),
+      ]),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        figure(tr('Lãi phải trả', 'Total interest', '应付利息', 'Всего процентов'), unclear ? 'Chưa rõ' : cash(paid + left)),
+        const SizedBox(width: 10),
+        figure(tr('Lãi đã trả', 'Interest paid', '已付利息', 'Уплачено'), cash(paid)),
+        const SizedBox(width: 10),
+        figure(tr('Lãi còn phải trả', 'Interest left', '剩余利息', 'Осталось'), unclear ? 'Chưa rõ' : cash(left)),
+      ]),
+      if (unknown > 0 && !compact) ...[
+        gap(4),
+        txt(unclear ? 'Chưa đủ lịch trả để tính lãi.' : 'Chưa gồm lãi của $unknown khoản chưa rõ lịch trả.', 12, muted, FontWeight.w400),
+      ],
+    ]);
+  }
+
+  Widget debtTile(J x, Event? due, List<J> throughToday, {J? statement, bool detail = false}) {
+    final expired = needsReconciliation(x, statement: statement);
+    final isCard = x['kind'] == 'card';
+    final balance = numOf(x['balance']), original = numOf(x['original']);
+    final paidPrincipal = total(throughToday.where((p) => p['debtId'] == x['id']).map((p) => numOf(p['principal'])));
+    final adjusted = total(b.items('debtReconciliations')
+        .where((r) => r['debtId'] == x['id'] && r['asOf'].compareTo(iso(b.today)) <= 0)
+        .map((r) => numOf(r['before']) - numOf(r['after'])));
+    final plan = x['fixedPlan'] as J?;
+    final rows = list(x, 'installments');
+    final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
+    final (:interestLeft, :feesLeft) = debtCostsLeft(x, throughToday, statement: statement);
     final contract = x['apr'] as num? ?? 0;
     final estimate = detail && contract > 0 && interestLeft != null
         ? (plan?['estimatedAnnualRate'] as num?) ?? scheduleRate(x)
@@ -3447,7 +3618,7 @@ extension Panels on Home {
             if (interestLeft == null)
               txt('Cần đối chiếu lại lãi và phí', 13, red)
             else if (!detail)
-              txt('Lãi còn lại theo kế hoạch: ${cash(interestLeft)}', 13, ink)
+              txt('Lãi còn phải trả theo kế hoạch: ${cash(interestLeft)}', 13, ink)
             else ...[
               if (estimate != null && (contract * 100).round() != (estimate * 100).round()) ...[
                 txt('Theo lịch trả ≈ ${rateLabel(estimate)}%/năm',
@@ -3455,7 +3626,7 @@ extension Panels on Home {
                 txt('Khác lãi suất hợp đồng ở trên. Tiền lãi tính theo lịch đã lưu.', 12, muted),
                 gap(8),
               ],
-              row(txt('Lãi còn lại', 13, muted), fit(cash(interestLeft), 14, ink)),
+              row(txt('Lãi còn phải trả', 13, muted), fit(cash(interestLeft), 14, ink)),
               row(txt('Phí còn lại', 13, muted), fit(cash(feesLeft), 14, ink)),
               Divider(color: line),
               row(txt('Tổng còn trả theo lịch', 14, ink, FontWeight.w700),
@@ -3547,6 +3718,7 @@ extension Panels on Home {
       return;
     }
     final rows = b.items(k);
+    final periods = k == 'budgets' ? b.items('periodBudgets') : <J>[];
     final budgetLeft = <String, int>{};
     if (k == 'budgets') {
       final today = iso(b.today);
@@ -3591,7 +3763,14 @@ extension Panels on Home {
       _ => '${rows.length} nhóm ngân sách',
     };
     sheet(modulesMap[k]!.$1, [
-      if (rows.isEmpty)
+      if (periods.isNotEmpty) ...[
+        txt('Hạn mức ngày và tuần', 13, muted),
+        for (final x in periods) periodBudget(x),
+        gap(),
+      ],
+      if (rows.isEmpty && periods.isNotEmpty)
+        txt('Chưa đặt hạn mức tháng.', 13, muted)
+      else if (rows.isEmpty)
         Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
@@ -3829,14 +4008,22 @@ extension Panels on Home {
           'note': 'Ghi chú',
         }, (v, t, d) => add(d, {...v, 'date': iso(t), 'receipts': []}));
       case 'budgets':
-        form('Ngân sách tháng', {'category': 'Danh mục', 'limit': 'Hạn mức'}, (
+        form('Ngân sách', {'category': 'Danh mục', 'limit': 'Hạn mức'}, (
           v,
           t,
           d,
         ) {
+          final period = const {'Mỗi tuần': 'week', 'Mỗi ngày': 'day'}[v.remove('period')];
+          if (period != null) {
+            if (numOf(v['limit']) <= 0) throw 'Hạn mức phải lớn hơn 0.';
+            (d['periodBudgets'] ??= []).removeWhere((x) =>
+                x['category'] == v['category'] && x['period'] == period);
+            d['periodBudgets'].add({...v, 'period': period});
+            return;
+          }
           (d[k] ??= []).removeWhere((x) => x['category'] == v['category']);
           d[k].add(v);
-        }, date: false);
+        }, date: false, options: const {'period': ['Mỗi tháng', 'Mỗi tuần', 'Mỗi ngày']});
       case 'phuongGroups':
         form(
           'Dây phường mới',

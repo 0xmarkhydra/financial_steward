@@ -177,6 +177,8 @@ func run(host string) error {
 	mux.HandleFunc("GET /api/v1/reminders/{id}", a.withAuth(a.getReminder))
 	mux.HandleFunc("PUT /api/v1/reminders/{id}", a.withAuth(a.updateReminder))
 	mux.HandleFunc("DELETE /api/v1/reminders/{id}", a.withAuth(a.deleteReminder))
+	mux.HandleFunc("GET /api/v1/proactive", a.withAuth(a.proactiveSetting))
+	mux.HandleFunc("PUT /api/v1/proactive", a.withAuth(a.proactiveSetting))
 	mux.HandleFunc("GET /api/v1/journal", a.withAuth(a.getJournal))
 	mux.HandleFunc("GET /api/v1/mcp/status", a.withAuth(a.mcpOAuthStatus))
 	mux.HandleFunc("POST /api/v1/mcp/revoke", a.withAuth(a.revokeMCPAccess))
@@ -199,10 +201,15 @@ func run(host string) error {
 		defer stop()
 		go a.backfillBooks(worker)
 	}
+	if getenv("CU_PROACTIVE", "1") == "1" {
+		worker, stop := context.WithCancel(context.Background())
+		defer stop()
+		go a.runProactive(worker)
+	}
 	return srv.ListenAndServe()
 }
 func migrate(ctx context.Context, db *sql.DB) error {
-	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql", "030_session_ids.sql", "031_chat_shares.sql", "032_chat_turn.sql"} {
+	for _, name := range []string{"001_init.sql", "002_journal.sql", "003_mcp_oauth.sql", "004_mcp_writes.sql", "005_reminders.sql", "006_push_devices.sql", "007_ai_quota.sql", "008_push_queue.sql", "009_push_claim.sql", "010_push_attempt.sql", "011_push_outcome.sql", "012_push_receipts.sql", "013_push_receipt_outcome.sql", "014_ai_chats.sql", "015_mobile_sessions.sql", "016_social.sql", "017_monthly_reminders.sql", "018_spending.sql", "019_refunds.sql", "020_spend_paths.sql", "021_ledger.sql", "022_statement_refs.sql", "023_push_occurrences.sql", "024_remote_push.sql", "025_push_recovery.sql", "026_email_codes.sql", "027_auth_limits.sql", "028_refresh_retry.sql", "029_ai_quota_day.sql", "030_session_ids.sql", "031_chat_shares.sql", "032_chat_turn.sql", "033_proactive.sql"} {
 		sqlBytes, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
@@ -582,8 +589,13 @@ func (a *server) withAuth(next func(http.ResponseWriter, *http.Request, session)
 			var cancelRequest context.CancelFunc
 			// A lookup followed by a model reply needs the same budget with or without streaming.
 			if r.URL.Path == "/api/v1/ai/chat" || r.Header.Get("Accept") == "application/x-ndjson" {
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
-				requestContext, cancelRequest = context.WithTimeout(requestContext, 42*time.Second)
+				budget := 42 * time.Second
+				// Older apps stop waiting after 48 seconds. Newer ones allow several lookups.
+				if r.URL.Query().Get("turn") == "long" {
+					budget = 100 * time.Second
+				}
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget + 3*time.Second))
+				requestContext, cancelRequest = context.WithTimeout(requestContext, budget)
 			} else {
 				requestContext, cancelRequest = context.WithTimeout(requestContext, 24*time.Second)
 			}
@@ -993,6 +1005,10 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, "Nhóm này đã có ngân sách. Hãy sửa hạn mức hiện có.")
 		return
 	}
+	if duplicatePeriodBudget(data.PeriodBudgets) {
+		fail(w, 400, "Nhóm này đã có hạn mức ngày hoặc tuần. Hãy sửa hạn mức hiện có.")
+		return
+	}
 	if len(previous.Receivables) > 0 && data.Receivables != nil {
 		links := map[string]string{}
 		for _, l := range previous.Receivables {
@@ -1014,9 +1030,12 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 400, err.Error())
 		return
 	}
-	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.CashPlans == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
+	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.PeriodBudgets == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.CashPlans == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {
 		if data.Preferences.ExpenseAliases == nil {
 			data.Preferences.ExpenseAliases = previous.Preferences.ExpenseAliases
+		}
+		if data.PeriodBudgets == nil {
+			data.PeriodBudgets = previous.PeriodBudgets
 		}
 		if data.SavingsGoals == nil {
 			data.SavingsGoals = previous.SavingsGoals

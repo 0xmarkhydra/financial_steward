@@ -1079,6 +1079,66 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		post("normal", "Cafe", 0, 50000, false)
 		post("high", "Cà phê", 0, 150000, true)
 	})
+	t.Run("weekly budget through chat, alerts and older clients", func(t *testing.T) {
+		owner, token := seed("weekly-budget@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		out, err := call(token, "set_budget", map[string]any{"requestKey": "weekly-budget", "category": "Ăn uống", "amount": 1400000, "period": "week"})
+		if err != nil || !strings.Contains(fmt.Sprint(out["debtReceipt"]), "ngân sách tuần") {
+			t.Fatal(out, err)
+		}
+		for _, tc := range []struct {
+			key    string
+			amount int
+			notice string
+		}{{"week-start", 900000, ""}, {"week-near", 300000, "Ngân sách tuần còn"}, {"week-over", 300000, "Vượt ngân sách tuần"}} {
+			out, err := call(token, "record_transaction", map[string]any{"requestKey": tc.key, "category": "Đi chợ", "type": "expense", "amount": tc.amount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(out["spendingAlerts"])
+			if tc.notice == "" && string(raw) != "null" || !strings.Contains(string(raw), tc.notice) {
+				t.Fatal(tc.key, string(raw))
+			}
+		}
+		chat := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid", aiClient: http.DefaultClient}
+		body, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner, "messages": []aiMessage{{"user", "Ngân sách ăn uống tuần này còn bao nhiêu?"}}})
+		w := httptest.NewRecorder()
+		chat.aiReminderProposal(w, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body))), session{user: user{ID: owner}})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "đã chi 1.500.000 ₫, vượt 100.000 ₫") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		got, err := call(token, "query_spending", map[string]any{"period": "week", "view": "budgets"})
+		if err != nil || !strings.Contains(fmt.Sprint(got["summary"]), "vượt 100.000") {
+			t.Fatal(got, err)
+		}
+		// Older installed apps send the whole book back without the new collection.
+		save := func(change func(map[string]any)) finance.Data {
+			t.Helper()
+			var raw []byte
+			var revision int64
+			if err := db.QueryRow("SELECT data,revision FROM financial_states WHERE user_id=$1", owner).Scan(&raw, &revision); err != nil {
+				t.Fatal(err)
+			}
+			var book map[string]any
+			json.Unmarshal(raw, &book)
+			change(book)
+			body, _ := json.Marshal(map[string]any{"data": book, "revision": revision})
+			w := httptest.NewRecorder()
+			chat.putState(w, httptest.NewRequest("PUT", "/api/v1/state", strings.NewReader(string(body))), session{user: user{ID: owner}})
+			if w.Code != 200 {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&raw)
+			var d finance.Data
+			json.Unmarshal(raw, &d)
+			return d
+		}
+		if d := save(func(b map[string]any) { delete(b, "periodBudgets") }); len(d.PeriodBudgets) != 1 || len(d.Budgets) != 0 {
+			t.Fatal("older client removed the weekly cap", d.PeriodBudgets, d.Budgets)
+		}
+		if d := save(func(b map[string]any) { b["periodBudgets"] = []any{} }); len(d.PeriodBudgets) != 0 {
+			t.Fatal("cap not removed", d.PeriodBudgets)
+		}
+	})
 	t.Run("monthly budget crossing on compact writes", func(t *testing.T) {
 		owner, token := seed("budget-alert@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		if _, err := call(token, "set_budget", map[string]any{"requestKey": "monthly-budget", "category": "Ăn uống", "amount": 100000}); err != nil {

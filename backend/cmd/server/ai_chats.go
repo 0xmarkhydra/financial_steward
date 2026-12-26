@@ -163,7 +163,12 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, reference string
 func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance.Transaction, revision int64, alerts []cardRow) (string, json.RawMessage, error) {
 	turns := make([]map[string]any, 0, len(rows)*2)
 	for _, row := range rows {
-		turns = append(turns, map[string]any{"role": "user", "deviceEvent": true, "content": "Ảnh thanh toán · Tự nhận diện trên thiết bị"},
+		// The device keeps the photo itself under this ID.
+		key, err := id()
+		if err != nil {
+			return "", nil, err
+		}
+		turns = append(turns, map[string]any{"role": "user", "deviceEvent": true, "messageId": key, "content": "Ảnh thanh toán · Tự nhận diện trên thiết bị"},
 			map[string]any{"role": "assistant", "content": "Đã ghi chi " + vnd(row.Amount) + " · " + row.Category + " · " + row.Date,
 				"transactionIds": []string{row.ID}, "card": transactionReceipt(row, "record_transaction", revision)})
 	}
@@ -175,21 +180,7 @@ func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance
 			last["importSummary"] = fmt.Sprintf("Tổng kết sau khi ghi %d khoản từ ảnh", len(rows))
 		}
 	}
-	raw, err := json.Marshal(turns)
-	if err != nil {
-		return "", nil, err
-	}
-	var thread string
-	err = tx.QueryRowContext(ctx, `UPDATE ai_chats SET messages=messages || $2::jsonb,updated_at=greatest(updated_at,now())
- WHERE user_id=$1 AND id=(SELECT id FROM ai_chats WHERE user_id=$1 AND updated_at >= `+chatMidnight+`
- ORDER BY updated_at DESC,id LIMIT 1) RETURNING id`, owner, raw).Scan(&thread)
-	if errors.Is(err, sql.ErrNoRows) {
-		thread, err = id()
-		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,now())", thread, owner, raw)
-		}
-	}
-	return thread, raw, err
+	return appendTodayChat(ctx, tx, owner, turns)
 }
 
 // Append only the new turn. Never persist client-supplied history or executable actions.
@@ -204,18 +195,22 @@ func (a *server) claimTurn(ctx context.Context, owner, thread string) (context.C
 	if err != nil {
 		return ctx, nil, err
 	}
+	limit := 45 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = max(limit, time.Until(deadline))
+	}
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	tick := time.NewTicker(150 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		res, err := a.db.ExecContext(wait, `UPDATE ai_chats SET turn_id=$3,turn_until=clock_timestamp()+interval '55 seconds'
-			WHERE user_id=$1 AND id=$2 AND (turn_id IS NULL OR turn_until<=clock_timestamp())`, owner, thread, token)
+		res, err := a.db.ExecContext(wait, `UPDATE ai_chats SET turn_id=$3,turn_until=clock_timestamp()+$4*interval '1 second'
+			WHERE user_id=$1 AND id=$2 AND (turn_id IS NULL OR turn_until<=clock_timestamp())`, owner, thread, token, int(limit.Seconds())+10)
 		if err != nil {
 			return ctx, nil, err
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
-			limited, cancel := context.WithTimeout(ctx, 45*time.Second)
+			limited, cancel := context.WithTimeout(ctx, limit)
 			return context.WithValue(limited, activeTurn{}, activeTurn{thread, token}), func() {
 				cancel()
 				cleanup, done := context.WithTimeout(context.Background(), 2*time.Second)

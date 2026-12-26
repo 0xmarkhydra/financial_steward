@@ -2,7 +2,30 @@ part of 'main.dart';
 
 typedef ChatFile = ({String name, String text, Uint8List? image});
 
+Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
+  final (rgba, width, height, limit) = input;
+  final image = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer,
+      bytesOffset: rgba.offsetInBytes, numChannels: 4);
+  // JPEG has no transparency; without this, clear areas turn black.
+  for (final p in image) {
+    if (p.a == 255) continue;
+    final a = p.a / 255;
+    p.setRgb(p.r + 255 * (1 - a), p.g + 255 * (1 - a), p.b + 255 * (1 - a));
+  }
+  for (final quality in [82, 68]) {
+    final data = img.encodeJpg(image, quality: quality);
+    if (data.length <= limit) return data;
+  }
+  return null;
+}
+
 extension Attachments on Home {
+  String queueLabel(int index) {
+    final item = queuedMessages._items[index];
+    final photos = item.files.where((f) => f.image != null).length;
+    return [if (photos > 0) '$photos ảnh', if (item.text.isNotEmpty) item.text].join(' · ');
+  }
+
   void fileMenu() {
     composerFocus.unfocus();
     final generation = b.sessionGeneration, epoch = aiEpoch;
@@ -60,7 +83,7 @@ extension Attachments on Home {
     Future<Uint8List?> Function()? paste,
     bool imageOnly = false,
   ]) async {
-    if (loadingFile || aiBusy || dictating || deviceLocked || obscured) return;
+    if (loadingFile || dictating || deviceLocked || obscured) return;
     final generation = b.sessionGeneration, epoch = aiEpoch;
     bool current() =>
         mounted &&
@@ -93,8 +116,9 @@ extension Attachments on Home {
         'md',
       ];
       final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
-      final slots = 4 - selected.length;
-      const limitError = 'Mỗi lượt gửi tối đa 4 ảnh.';
+      const maxPhotos = 8;
+      final slots = maxPhotos - selected.length;
+      const limitError = 'Mỗi lượt gửi tối đa $maxPhotos ảnh.';
       if ((imageOnly || paste != null) && slots <= 0) throw limitError;
       final List<XFile> picked;
       if (paste != null) {
@@ -102,7 +126,11 @@ extension Attachments on Home {
         if (data == null) throw 'Không tìm thấy ảnh. Sao chép ảnh rồi thử lại.';
         picked = [XFile.fromData(data, name: 'Ảnh đã dán.png')];
       } else if (imageOnly) {
-        picked = await ImagePicker().pickMultiImage(
+        // The multi-photo picker does not accept a limit of one.
+        final single = slots == 1
+            ? await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false, maxWidth: 1600, maxHeight: 1600)
+            : null;
+        picked = slots == 1 ? [if (single != null) single] : await ImagePicker().pickMultiImage(
           limit: slots,
           requestFullMetadata: false,
           maxWidth: 1600,
@@ -151,7 +179,8 @@ extension Attachments on Home {
             2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
         final files = [...chatFiles];
         for (final file in picked) {
-          final png = await chatPng(await read(file), remaining);
+          // Every photo gets an equal share, so the last one is as readable as the first.
+          final png = await chatImage(await read(file), remaining ~/ (maxPhotos - files.where((f) => f.image != null).length));
           if (!await ready()) return;
           remaining -= png.length;
           files.add((
@@ -266,10 +295,12 @@ extension Attachments on Home {
         );
     } finally {
       if (mounted) update(() => loadingFile = false);
+      if (!aiBusy) resumeQueue();
     }
   }
 
-  Future<Uint8List> chatPng(Uint8List bytes, int remaining) async {
+  // PNG keeps text sharp; larger screens become JPEG instead of losing resolution.
+  Future<Uint8List> chatImage(Uint8List bytes, int remaining) async {
     for (final edge in [1600, 1120, 800]) {
       final codec = await ui.instantiateImageCodecWithSize(
         await ui.ImmutableBuffer.fromUint8List(bytes),
@@ -290,6 +321,12 @@ extension Attachments on Home {
           );
           if (data != null && data.lengthInBytes <= remaining)
             return Uint8List.sublistView(data);
+          final raw = await frame.image.toByteData();
+          if (raw != null) {
+            final jpeg = await compute(encodeChatJpeg, (
+              Uint8List.sublistView(raw), frame.image.width, frame.image.height, remaining));
+            if (jpeg != null) return jpeg;
+          }
         } finally {
           frame.image.dispose();
         }
@@ -355,8 +392,7 @@ extension Attachments on Home {
                         generation != b.sessionGeneration ||
                         epoch != aiEpoch ||
                         deviceLocked ||
-                        obscured ||
-                        aiBusy)
+                        obscured)
                       return;
                     close();
                     selectFiles(selection());
@@ -418,7 +454,7 @@ extension Attachments on Home {
                   IconButton(
                     tooltip: tr('Gỡ ảnh', 'Remove photo', '移除图片', 'Убрать фото'),
                     constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-                    onPressed: aiBusy ? null : () => selectFiles(chatFiles.toList()..removeAt(i)),
+                    onPressed: () => selectFiles(chatFiles.toList()..removeAt(i)),
                     icon: Icon(LucideIcons.x, color: chatMuted, size: 19),
                   ),
                 ]),

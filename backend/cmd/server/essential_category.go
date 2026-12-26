@@ -20,11 +20,16 @@ func assumedEssential(t finance.Transaction) bool {
 	if t.Need != "" || t.CardID != "" {
 		return false
 	}
-	path := spendPath(t.Category)
+	essential, _ := categoryNeed(t.Category)
+	return essential
+}
+
+func categoryNeed(category string) (essential, known bool) {
+	path := spendPath(category)
 	for i := len(path) - 1; i >= 0; i-- {
 		if essential, known := essentialNames[path[i]]; known {
-			return essential
+			return essential, true
 		}
 	}
-	return false
+	return false, false
 }

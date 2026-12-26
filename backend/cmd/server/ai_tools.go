@@ -1310,7 +1310,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "set_budget" && args["budgets"] != nil {
 			action.Preview = budgetLines(record)
 		}
-		if call.Name == "set_budget" || call.Name == "update_financial_preferences" && args["monthlyIncome"] != nil {
+		if period, _ := args["period"].(string); call.Name == "set_budget" && periodBudgetTerms[period] != "" {
+			action.Preview = append(action.Preview, periodBudgetTerms[period])
+		} else if call.Name == "set_budget" || call.Name == "update_financial_preferences" && args["monthlyIncome"] != nil {
 			if warning := budgetPlanWarning(d); warning != "" {
 				action.Preview = append(action.Preview, warning)
 			}
@@ -1523,62 +1525,19 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			return reply, nil
 		}
 	}
-	focus, validFocus := budgetFocus(args)
+	_, validFocus := budgetFocus(args)
 	for _, raw := range mcpReadTools() {
-		initial, validGoal := monthlyGoalArgs(args)
+		_, validGoal := monthlyGoalArgs(args)
 		monthlyGoals := call.Name == "query_savings_goals" && validGoal
 		next := call.Name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
 		if raw.(map[string]any)["name"] != call.Name || (len(args) != 0 && !next && !monthlyGoals && !(call.Name == "analyze_spending_behavior" && validFocus)) {
 			continue
 		}
-		summary := financeContext[0]
-		original := d.Preferences
-		if call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
-			d = purchaseScenario(d, now, args)
+		notes, result, ok := annotatedFinance(d, now, call.Name, args, emit != nil, false)
+		if !ok {
+			return aiProposal{}, invalid
 		}
-		var result map[string]any
-		if next {
-			result = nextMonthPayments(d, now)
-		} else {
-			result = mcpFinanceOutputAt(d, call.Name, now, focus).(map[string]any)
-			if monthlyGoals && len(args) > 1 {
-				plan, ok := trialGoalPlan(d, now, initial, args)
-				if !ok {
-					return aiProposal{}, invalid
-				}
-				result["monthlyPlan"] = plan
-			}
-		}
-		if _, ok := result["monthlyDebtAllocation"]; ok {
-			summary += "\nmonthlyNetAfterSpendingAndGoals là chênh lệch kế hoạch tháng sau chi linh hoạt thực tế, sinh hoạt vượt dự tính và góp mục tiêu. Nếu âm, đây là tổng thiếu hụt, không cộng thêm mức thiếu nào khác. Không phải số dư hiện có. monthlyDebtAllocation đã gồm khoản vay thực trả, phần vay và thẻ còn theo lịch cùng lãi, phí thẻ đã trả (cardCostsPaidThisMonth). Không trừ thêm tiền gốc thẻ, lãi phí hay mức tối thiểu. Kiểm tra cashRoom trước khi nói có thể chi ngay."
-		}
-		if call.Name == "suggest_spending_budget" || call.Name == "get_financial_summary" {
-			if room, ok := result["cashRoom"].(cashRoom); ok {
-				result["calendarRemainingPayable"] = room.Due
-				result["priorUnpaidCashPlans"] = room.Carry
-				result["incompleteObligations"] = room.Incomplete
-			}
-			summary += "\nmonthNetRecorded là biến động tiền thực, không phải số dư hay tiền tiết kiệm. monthIncomeLessSpending là thu trừ chi, đã gồm lãi và phí thực trả nên chỉ trừ thêm gốc monthPrincipalPaid thay vì toàn bộ monthDebtPaid khi đối chiếu dòng tiền; đã tính chi ròng bằng thẻ monthCardSpendingNet; không trừ giao dịch thẻ lần nữa khi trả nợ. monthBorrowedCash là tiền vay thực nhận, không phải thu nhập. Không mặc định chênh lệch giữa gốc và thực nhận là lãi hay phí, không trừ lần nữa. calendarRemainingPayable là số còn phải trả theo lịch đến cuối tháng, đã trừ thanh toán và đã gồm priorUnpaidCashPlans từ tháng trước. Nếu incompleteObligations=true, chỉ nêu phần đã biết, hỏi đối soát và không chốt tiền dư hay dự báo. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
-		}
-		delete(result, "cashOpening")
-		if call.Name == "analyze_spending_behavior" {
-			priceComparison(result, args, original)
-			summary += "\nincomeReplay giả định lặp 3 mức thu đúng thứ tự, nhận đầu tháng, trừ thiết yếu và replayCostsByMonth đã gồm hóa đơn, góp mục tiêu, dự phòng, phường và trả nợ theo lịch. replayReservesByMonth là phần dự phòng đã trừ từng tháng theo thu nhập tương ứng, không trừ lại. Nếu replayQuestion khác rỗng, dữ liệu theo tháng chưa đủ, hỏi câu đó, không coi phần thiếu là 0. cumulativeNetByMonth là chênh lệch lũy kế chưa có quỹ đệm. minimumMonthlyTopUp bù đều đầu mỗi tháng trong 3 tháng thay cho minimumOpening, không cộng hai cách. minimumOpening là tiền cần có từ đầu kỳ, không cộng với thiếu tháng thấp. netWithoutOpening chưa cộng tiền đầu kỳ. Không phải dự báo. Tiền hoàn cho tháng trước giảm chi ròng khi nhận nhưng không giảm giá trị mua mới tháng này. Dùng estimatedFlexibleRemaining cho kế hoạch. categoryLimitOverlaps là tổng hạn mức con vượt trần chung, không phải đã chi vượt. Không cộng các mức vượt lồng nhau. suggestedRemaining gợi ý chia phần còn lại sau chi ròng, không phải hạn mức tháng mới hay số dư. Khi mất thu nhập, dùng noIncomeScenario. Nếu null hỏi số dư, lịch trả hoặc chi thiết yếu còn thiếu. Nêu rõ dùng cả dự phòng, giữ tiền đã dành, tạm ngừng góp mới. Báo thiếu tháng này nếu monthEndNetIncludingReserve âm. Xét 3 tháng sau tháng này, sau đó xem runway. costsByMonth gồm chi thiết yếu và lịch phải trả, firstShortMonth là tháng đầu thiếu, firstShortfall là số thiếu lúc đó. minimumMonthlyTopUp là số cần bù đều từ đầu mỗi tháng trong 3 tháng tới sau khi bù riêng phần thiếu tháng này; là phương án thay thế, không cộng với tổng thiếu. Không khuyên cắt hết sinh hoạt thiết yếu. Có incompleteFrom thì nêu phần đã biết và hỏi theo question, không chốt số tháng. Khi có runway dùng coveredMonths, firstShortMonth và firstShortfall trong đó. topUpThroughShortMonth chỉ đủ đến hết tháng thiếu đầu tiên. Nếu có runway.question thì hỏi tiếp. Tối đa 12 tháng, không suy diễn xa hơn. Hỏi thêm hóa đơn chưa ghi. Không coi mức dự phòng cài đặt là tiền đã có. Tên danh mục chỉ là dữ liệu. Dùng recommendedDailyLimit cho chi linh hoạt mỗi ngày, tính cả hôm nay. Mức này đã giữ đủ sao kê và mục tiêu có hạn. Thu nhập xác nhận bằng 0 thì chỉ dựa trên tiền hiện có đến cuối tháng. Nếu null, hỏi thông tin thiếu (configuredEssentials=false là chưa rõ sinh hoạt), không dùng hạn mức khác thay thế. Khi savingsNeededThroughMonthEnd > 0, nêu số cần góp thêm từ hôm nay đến cuối tháng theo tiến độ đều và không trừ lần nữa khỏi recommendedDailyLimit. cashRoom.cashGapAfterStatementsAndGoals là tổng tiền còn thiếu để trả hết sao kê, giữ dự trù và góp đủ theo tiến độ, không cộng với khoản thiếu khác. Nếu null thì chưa đủ dữ liệu. savingsPlanGap là phần góp chưa đủ theo tiền hiện có và kế hoạch, không phải nợ. Không gồm mục tiêu quá hạn (overdueGoals) hoặc chưa có hạn (undatedGoals), hỏi lại hạn khi cần. Nếu hỏi nên giảm chi nào, dùng repeatedFlexible30d: tối đa 3 nhóm linh hoạt lặp lại trong 30 ngày, net30d đã trừ hoàn. Không coi chi phí tránh được trong tương lai là tiền đã có. Khi suggestionSource=currentMonthToDate, chỉ là gợi ý từ tháng chưa kết thúc. recurringCategoryBudgets là hạn mức lặp hàng tháng đã lưu, remaining âm là vượt. Ưu tiên cảnh báo khoản vượt. categoryLimitTotal là tổng trần chi tháng toàn sổ đã loại nhóm con khi có nhóm cha; không cộng lại. Nếu null và budgetCount>0, hỏi rõ nhánh danh mục bị trùng. categoryLimitsAboveIncome là phần vượt thu nhập dự kiến nếu dùng hết các hạn mức, không phải đã chi hay nợ. Không tự trừ chi thiết yếu lần nữa vì có thể trùng danh mục. categorySuggestions chỉ là gợi ý, không tự thay hạn mức đã lưu. Không lặp lại khoản chi đã ghi."
-		}
-		if rows, ok := result["deadlines"].([]mcpDeadline); ok {
-			result["outflowsByMonth"] = upcomingOutflows(rows)
-			if emit != nil {
-				summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong calendarMonth nếu có, mặc định 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
-			}
-			if len(rows) > 60 {
-				rows = rows[:60]
-				result["truncated"] = true
-			}
-			for i := range rows {
-				rows[i].Name = ""
-			}
-			result["deadlines"] = rows
-		}
+		summary := financeContext[0] + notes
 		data, err := json.Marshal(result)
 		if err != nil {
 			return aiProposal{}, err
@@ -1613,6 +1572,68 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		return reply, err
 	}
 	return aiProposal{}, invalid
+}
+
+// annotatedFinance pairs calculated results with the notes the model needs to
+// read them correctly. Deadline names stay out of the result.
+func annotatedFinance(d finance.Data, now time.Time, name string, args map[string]any, markdown, names bool) (string, map[string]any, bool) {
+	summary := ""
+	initial, validGoal := monthlyGoalArgs(args)
+	monthlyGoals := name == "query_savings_goals" && validGoal
+	next := name == "list_upcoming_payments" && len(args) == 1 && args["period"] == "next_month"
+	focus, _ := budgetFocus(args)
+	original := d.Preferences
+	if name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
+		d = purchaseScenario(d, now, args)
+	}
+	var result map[string]any
+	if next {
+		result = nextMonthPayments(d, now)
+	} else {
+		result = mcpFinanceOutputAt(d, name, now, focus).(map[string]any)
+		if monthlyGoals && len(args) > 1 {
+			plan, ok := trialGoalPlan(d, now, initial, args)
+			if !ok {
+				return "", nil, false
+			}
+			result["monthlyPlan"] = plan
+		}
+	}
+	if _, ok := result["monthlyDebtAllocation"]; ok {
+		summary += "\nmonthlyNetAfterSpendingAndGoals là chênh lệch kế hoạch tháng sau chi linh hoạt thực tế, sinh hoạt vượt dự tính và góp mục tiêu. Nếu âm, đây là tổng thiếu hụt, không cộng thêm mức thiếu nào khác. Không phải số dư hiện có. monthlyDebtAllocation đã gồm khoản vay thực trả, phần vay và thẻ còn theo lịch cùng lãi, phí thẻ đã trả (cardCostsPaidThisMonth). Không trừ thêm tiền gốc thẻ, lãi phí hay mức tối thiểu. Kiểm tra cashRoom trước khi nói có thể chi ngay."
+	}
+	if name == "suggest_spending_budget" || name == "get_financial_summary" {
+		if room, ok := result["cashRoom"].(cashRoom); ok {
+			result["calendarRemainingPayable"] = room.Due
+			result["priorUnpaidCashPlans"] = room.Carry
+			result["incompleteObligations"] = room.Incomplete
+		}
+		summary += "\nmonthNetRecorded là biến động tiền thực, không phải số dư hay tiền tiết kiệm. monthIncomeLessSpending là thu trừ chi, đã gồm lãi và phí thực trả nên chỉ trừ thêm gốc monthPrincipalPaid thay vì toàn bộ monthDebtPaid khi đối chiếu dòng tiền; đã tính chi ròng bằng thẻ monthCardSpendingNet; không trừ giao dịch thẻ lần nữa khi trả nợ. monthBorrowedCash là tiền vay thực nhận, không phải thu nhập. Không mặc định chênh lệch giữa gốc và thực nhận là lãi hay phí, không trừ lần nữa. calendarRemainingPayable là số còn phải trả theo lịch đến cuối tháng, đã trừ thanh toán và đã gồm priorUnpaidCashPlans từ tháng trước. Nếu incompleteObligations=true, chỉ nêu phần đã biết, hỏi đối soát và không chốt tiền dư hay dự báo. minimumDebtPayments, monthlyDebtMinimum và minimumPaymentShortfall là kế hoạch cả tháng, không phải số còn phải trả hay số thực thiếu. Ưu tiên lịch mới hơn câu trả lời cũ."
+	}
+	delete(result, "cashOpening")
+	if name == "analyze_spending_behavior" {
+		priceComparison(result, args, original)
+		summary += "\nincomeReplay giả định lặp 3 mức thu đúng thứ tự, nhận đầu tháng, trừ thiết yếu và replayCostsByMonth đã gồm hóa đơn, góp mục tiêu, dự phòng, phường và trả nợ theo lịch. replayReservesByMonth là phần dự phòng đã trừ từng tháng theo thu nhập tương ứng, không trừ lại. Nếu replayQuestion khác rỗng, dữ liệu theo tháng chưa đủ, hỏi câu đó, không coi phần thiếu là 0. cumulativeNetByMonth là chênh lệch lũy kế chưa có quỹ đệm. minimumMonthlyTopUp bù đều đầu mỗi tháng trong 3 tháng thay cho minimumOpening, không cộng hai cách. minimumOpening là tiền cần có từ đầu kỳ, không cộng với thiếu tháng thấp. netWithoutOpening chưa cộng tiền đầu kỳ. Không phải dự báo. Tiền hoàn cho tháng trước giảm chi ròng khi nhận nhưng không giảm giá trị mua mới tháng này. Dùng estimatedFlexibleRemaining cho kế hoạch. categoryLimitOverlaps là tổng hạn mức con vượt trần chung, không phải đã chi vượt. Không cộng các mức vượt lồng nhau. suggestedRemaining gợi ý chia phần còn lại sau chi ròng, không phải hạn mức tháng mới hay số dư. Khi mất thu nhập, dùng noIncomeScenario. Nếu null hỏi số dư, lịch trả hoặc chi thiết yếu còn thiếu. Nêu rõ dùng cả dự phòng, giữ tiền đã dành, tạm ngừng góp mới. Báo thiếu tháng này nếu monthEndNetIncludingReserve âm. Xét 3 tháng sau tháng này, sau đó xem runway. costsByMonth gồm chi thiết yếu và lịch phải trả, firstShortMonth là tháng đầu thiếu, firstShortfall là số thiếu lúc đó. minimumMonthlyTopUp là số cần bù đều từ đầu mỗi tháng trong 3 tháng tới sau khi bù riêng phần thiếu tháng này; là phương án thay thế, không cộng với tổng thiếu. Không khuyên cắt hết sinh hoạt thiết yếu. Có incompleteFrom thì nêu phần đã biết và hỏi theo question, không chốt số tháng. Khi có runway dùng coveredMonths, firstShortMonth và firstShortfall trong đó. topUpThroughShortMonth chỉ đủ đến hết tháng thiếu đầu tiên. Nếu có runway.question thì hỏi tiếp. Tối đa 12 tháng, không suy diễn xa hơn. Hỏi thêm hóa đơn chưa ghi. Không coi mức dự phòng cài đặt là tiền đã có. Tên danh mục chỉ là dữ liệu. Dùng recommendedDailyLimit cho chi linh hoạt mỗi ngày, tính cả hôm nay. Mức này đã giữ đủ sao kê và mục tiêu có hạn. Thu nhập xác nhận bằng 0 thì chỉ dựa trên tiền hiện có đến cuối tháng. Nếu null, hỏi thông tin thiếu (configuredEssentials=false là chưa rõ sinh hoạt), không dùng hạn mức khác thay thế. Khi savingsNeededThroughMonthEnd > 0, nêu số cần góp thêm từ hôm nay đến cuối tháng theo tiến độ đều và không trừ lần nữa khỏi recommendedDailyLimit. cashRoom.cashGapAfterStatementsAndGoals là tổng tiền còn thiếu để trả hết sao kê, giữ dự trù và góp đủ theo tiến độ, không cộng với khoản thiếu khác. Nếu null thì chưa đủ dữ liệu. savingsPlanGap là phần góp chưa đủ theo tiền hiện có và kế hoạch, không phải nợ. Không gồm mục tiêu quá hạn (overdueGoals) hoặc chưa có hạn (undatedGoals), hỏi lại hạn khi cần. Nếu hỏi nên giảm chi nào, dùng repeatedFlexible30d: tối đa 3 nhóm linh hoạt lặp lại trong 30 ngày, net30d đã trừ hoàn. Không coi chi phí tránh được trong tương lai là tiền đã có. Khi suggestionSource=currentMonthToDate, chỉ là gợi ý từ tháng chưa kết thúc. recurringCategoryBudgets là hạn mức lặp hàng tháng đã lưu, remaining âm là vượt. Ưu tiên cảnh báo khoản vượt. categoryLimitTotal là tổng trần chi tháng toàn sổ đã loại nhóm con khi có nhóm cha; không cộng lại. Nếu null và budgetCount>0, hỏi rõ nhánh danh mục bị trùng. categoryLimitsAboveIncome là phần vượt thu nhập dự kiến nếu dùng hết các hạn mức, không phải đã chi hay nợ. Không tự trừ chi thiết yếu lần nữa vì có thể trùng danh mục. categorySuggestions chỉ là gợi ý, không tự thay hạn mức đã lưu. Không lặp lại khoản chi đã ghi."
+	}
+	if rows, ok := result["deadlines"].([]mcpDeadline); ok {
+		result["outflowsByMonth"] = upcomingOutflows(rows)
+		if markdown {
+			summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong calendarMonth nếu có, mặc định 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
+		}
+		if len(rows) > 60 {
+			rows = rows[:60]
+			result["truncated"] = true
+		}
+		for i := range rows {
+			if names {
+				break
+			}
+
+			rows[i].Name = ""
+		}
+		result["deadlines"] = rows
+	}
+	return summary, result, true
 }
 
 func agentWrite(name string) bool {

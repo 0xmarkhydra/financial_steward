@@ -399,7 +399,7 @@ extension ReceiptConversation on Home {
                       icon: const Icon(LucideIcons.calendarDays, size: 16),
                       label: Text(row['label']),
                       onPressed: () => openSpending({
-                        'from': iso(DateTime(budgetDate.year, budgetDate.month)),
+                        'from': report['from'] ?? iso(DateTime(budgetDate.year, budgetDate.month)),
                         'date': report['date'], 'title': row['label'], 'category': row['label'],
                       }),
                     )

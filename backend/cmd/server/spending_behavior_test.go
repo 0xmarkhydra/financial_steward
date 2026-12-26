@@ -2033,3 +2033,29 @@ func TestPurchaseReserveNotImpliedByOtherAssumptions(t *testing.T) {
 		}
 	}
 }
+
+func TestBudgetPreservesUnpaidContractComponents(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", CreatedAt: "2026-11-01", Original: 3e6, Balance: 1840000, RepaymentType: "installment", Installments: []finance.Installment{
+		{Date: "2026-12-10", Principal: 500000, Interest: 50000, Fee: 10000},
+		{Date: "2026-12-20", Principal: 500000, Interest: 50000, Fee: 10000},
+		{Date: "2027-01-20", Principal: 2e6},
+	}}}
+	d.Payments = []finance.Payment{
+		{ID: "early", DebtID: "loan", Date: "2026-11-30", Period: "2026-12", Principal: 500000},
+		{ID: "paid", DebtID: "loan", Date: "2026-12-10", Principal: 660000, Interest: 50000, Fee: 10000},
+		{ID: "future", DebtID: "loan", Date: "2026-12-20", Interest: 50000, Fee: 10000},
+	}
+	rows := paymentSchedule(d, now, true)
+	if len(rows) != 1 || rows[0].Amount != 60000 || rows[0].Date != "2026-12-20" {
+		t.Fatal(rows)
+	}
+	for _, tool := range []string{"suggest_spending_budget", "analyze_spending_behavior"} {
+		result := mcpFinanceOutputAt(d, tool, now).(map[string]any)
+		if got := result["monthlyDebtAllocation"]; got != 780000.0 {
+			t.Fatalf("%s: paid 720000 plus outstanding 60000, got %v", tool, got)
+		}
+	}
+}

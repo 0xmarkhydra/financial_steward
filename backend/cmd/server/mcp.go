@@ -463,8 +463,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 	now = now.In(spendZone)
 	today := now.Format("2006-01-02")
 	loans, cards, receivable, future := balancesAt(d, today)
-	principalThisMonth := map[string]float64{}
-	paidForPeriod, interestForPeriod := map[string]float64{}, map[string]float64{}
+	paidForPeriod := map[string]finance.PriorPaid{}
 	paidByDate, costsByDate := map[string]float64{}, map[string]float64{}
 	cardCosts := 0.0
 	for _, p := range d.Payments {
@@ -476,9 +475,9 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			costsByDate[p.DebtID] += p.Interest + p.Fee
 		}
 		if p.Period == today[:7] || (p.Period == "" && strings.HasPrefix(p.Date, today[:7])) {
-			principalThisMonth[p.DebtID] += p.Principal
-			paidForPeriod[p.DebtID] += p.Principal + p.Interest + p.Fee
-			interestForPeriod[p.DebtID] += p.Interest
+			paid := paidForPeriod[p.DebtID]
+			paid.Add(p)
+			paidForPeriod[p.DebtID] = paid
 		}
 	}
 	minTotal, debtPlan := 0.0, 0.0
@@ -491,6 +490,8 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		if v.CreatedAt > today {
 			continue
 		}
+		paid := paidForPeriod[v.ID]
+		covered := paid.Principal + paid.Interest + paid.Fee
 		if v.Kind == "card" {
 			cardCosts += costsByDate[v.ID]
 			debtPlan += costsByDate[v.ID]
@@ -511,9 +512,9 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			} else {
 				missingStatementCount++
 				if len(v.CardStatements) == 0 {
-					due := v.MonthlyDue(now, principalThisMonth[v.ID])
+					due := v.MonthlyDue(now, paid.Principal)
 					minTotal += due
-					debtPlan += max(0, due-paidForPeriod[v.ID])
+					debtPlan += max(0, due-covered)
 				}
 			}
 			continue
@@ -522,11 +523,21 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 		if v.Balance <= 0 {
 			continue
 		}
-		due := v.MonthlyDue(now, principalThisMonth[v.ID])
+		due := v.MonthlyDue(now, paid.Principal)
 		minTotal += due
-		covered := paidForPeriod[v.ID]
-		if v.RepaymentType == "interest_only" {
-			covered = interestForPeriod[v.ID]
+		if len(v.Installments) > 0 {
+			// An overpayment of principal cannot settle contractual interest or fees.
+			var contract finance.PriorPaid
+			for _, row := range v.Installments {
+				if strings.HasPrefix(row.Date, today[:7]) {
+					contract.Principal += row.Principal
+					contract.Interest += row.Interest
+					contract.Fee += row.Fee
+				}
+			}
+			covered = min(paid.Principal, contract.Principal) + min(paid.Interest, contract.Interest) + min(paid.Fee, contract.Fee)
+		} else if v.RepaymentType == "interest_only" {
+			covered = paid.Interest
 		}
 		debtPlan += max(0, due-covered)
 	}

@@ -531,6 +531,11 @@ async function run(id, owner, provider, login) {
       assert.equal(r.report.amount,t.report.amount);
       if (t.report.householdNet != null) {
         assert.equal(r.report.householdNet,t.report.householdNet,'household surplus or deficit');
+      }
+      if (t.report.flexibleSaving) {
+        for (const key of ['openingBuffer','flexibleSaving','flexibleBalance'])
+          assert.deepEqual(r.report[key],t.report[key],key);
+      } else if (t.report.householdNet != null) {
         const costs=r.report.rows.slice(1,-1).map(row=>row.amount);
         assert.deepEqual(costs.sort((a,b)=>a-b),t.report.householdCosts,'household costs changed');
         assert.equal(r.report.rows[0].amount-r.report.rows.slice(1).reduce((n,row)=>n+row.amount,0),

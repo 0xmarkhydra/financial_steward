@@ -2062,6 +2062,8 @@ func TestAgentSuggestionCLI(t *testing.T) {
 				args = `{"continueHousehold":true,"monthlyCosts":[{"label":"Nợ","throughMonth":2}]}`
 			case strings.Contains(last, "không tiêu phần giải trí"):
 				args = `{"continueHousehold":true}`
+			case strings.Contains(last, "4 triệu đầu kỳ được phép dùng"):
+				args = `{"continueHousehold":true,"openingCash":4000000}`
 			case strings.Contains(last, "mất việc đúng tháng cuối"):
 				args = `{"continueHousehold":true,"noIncomeMonths":[6]}`
 			case strings.Contains(last, "lên 25 triệu"):

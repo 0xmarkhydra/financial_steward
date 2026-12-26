@@ -355,6 +355,9 @@ func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []a
 		reminder = "Bạn muốn Cú nhắc khoản nào, vào ngày nào và lúc mấy giờ?"
 	}
 	c := reply.report
+	if strings.HasSuffix(c.Detail, dailyBillPrompt) {
+		c.Detail = outsideBillsNotice + strings.TrimSuffix(c.Detail, " "+dailyBillPrompt)
+	}
 	c.Rows = append(rows, c.Rows...)
 	if !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
 		c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + reminder

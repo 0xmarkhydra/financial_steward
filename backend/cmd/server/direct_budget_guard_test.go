@@ -13,6 +13,22 @@ import (
 	"financialsteward/backend/internal/finance"
 )
 
+func TestDailyBillTrialReservesOnceWithoutWriting(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-26", Amount: 10e6}
+	d.Preferences.MonthlyIncome, d.Preferences.Essentials, d.Preferences.PlanConfigured = 15e6, 4e6, true
+	first := dailyReply(d, now)
+	if first.report == nil || !strings.HasSuffix(first.Message, dailyBillPrompt) {
+		t.Fatal(first.Message)
+	}
+	bill := float64(3e6)
+	reply := dailyBillEstimate(d, now, false, false, &bill)
+	if reply.report == nil || *reply.report.Amount != 500000 || len(d.CashPlans) != 0 || strings.HasSuffix(reply.Message, dailyBillPrompt) {
+		t.Fatal(reply.Message)
+	}
+}
+
 // A direct chat answer must not present a daily limit as safe while unpaid
 // expenses outside the ledger have not been checked or disclosed as unknown.
 func TestDirectDailyAdviceDisclosesUnknownUnlistedBills(t *testing.T) {
@@ -41,7 +57,7 @@ func TestDirectDailyAdviceDisclosesUnknownUnlistedBills(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &server{db: db, aiKey: "test", aiModel: "model", aiEndpoint: "https://example.invalid/responses", aiClient: &http.Client{}}
-	body, err := json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner.ID, "messages": []aiMessage{{"user", "Mỗi ngày tôi nên chi bao nhiêu?"}}})
+	body, err := json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner.ID, "conversationId": "", "messages": []aiMessage{{"user", "Mỗi ngày tôi nên chi bao nhiêu?"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +68,36 @@ func TestDirectDailyAdviceDisclosesUnknownUnlistedBills(t *testing.T) {
 	if out.Code != 200 {
 		t.Fatalf("chat status %d: %s", out.Code, out.Body.String())
 	}
-	answer := strings.ToLower(out.Body.String())
-	if !strings.Contains(answer, "chưa ghi") && !strings.Contains(answer, "ngoài sổ") {
-		t.Fatalf("daily advice omitted unknown unlisted obligations: %s", out.Body.String())
+	var result struct {
+		ConversationID string
+		Proposal       aiProposal
+		Report         financeCard
+	}
+	if err := json.Unmarshal(out.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range []string{result.Proposal.Message, result.Report.Detail} {
+		if !strings.Contains(answer, "chưa ghi") && !strings.Contains(answer, "ngoài sổ") {
+			t.Fatalf("daily advice omitted unknown unlisted obligations: %s", out.Body.String())
+		}
+	}
+	if strings.Contains(result.Report.Title, "tối đa") || result.Report.Amount == nil {
+		t.Fatal(result.Report)
+	}
+	if result.ConversationID == "" {
+		t.Fatal("missing saved chat")
+	}
+	body, _ = json.Marshal(map[string]any{"mode": "chat", "agent": true, "noModel": true, "consent": true, "owner": owner.ID, "conversationId": result.ConversationID, "messages": []aiMessage{{"user", "3 triệu"}}})
+	req = httptest.NewRequest("POST", "/api/v1/ai/chat", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	out = httptest.NewRecorder()
+	a.withAuth(a.aiReminderProposal)(out, req)
+	var follow struct{ Report financeCard }
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &follow) != nil || follow.Report.Amount == nil || *follow.Report.Amount != float64(int(*result.Report.Amount)/2) {
+		t.Fatal(out.Code, out.Body.String())
+	}
+	var unchanged bool
+	if err := db.QueryRow("SELECT data=$1::jsonb FROM financial_states WHERE user_id=$2", raw, owner.ID).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("simulation changed ledger", err)
 	}
 }

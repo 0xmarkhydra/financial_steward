@@ -1183,11 +1183,18 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		trial, stress = stressAnswers(input.Messages)
 	}
 	irregular := extended && (len(assumptions) > 0 || irregularQuestion.MatchString(question))
-	var dailyIncome, dailyLiving, trialCash *float64
+	var dailyIncome, dailyLiving, trialCash, dailyBill *float64
 	if extended && input.Photo == nil && (latest.Report == nil || latest.Report.Type != "purchase") {
-		dailyIncome, dailyLiving, trialCash = dailyAnswers(input.Messages)
+		turns := input.Messages
+		if n := len(turns); n >= 3 && latest.Report != nil && latest.Report.Type == "spendable" && latest.Report.Date == sentAt.In(spendZone).Format(time.DateOnly) && strings.HasSuffix(latest.Report.Detail, dailyBillPrompt) && strings.HasSuffix(turns[n-2].Content, dailyBillPrompt) && !strings.ContainsAny(last, "?？") {
+			if amount, ok := chatVND(question, true); ok {
+				dailyBill = &amount
+				turns = turns[:n-2]
+			}
+		}
+		dailyIncome, dailyLiving, trialCash = dailyAnswers(turns)
 	}
-	dailyTrial := dailyIncome != nil || dailyLiving != nil || trialCash != nil
+	dailyTrial := dailyIncome != nil || dailyLiving != nil || trialCash != nil || dailyBill != nil
 	daily := extended && (dailyQuestion.MatchString(question) || dailyTrial)
 	comparison := extended && monthComparisonQuestion.MatchString(question)
 	balance := extended && balanceQuestion.MatchString(question)
@@ -2012,6 +2019,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			proposal = dailyWithArrears(d, sentAt.In(spendZone), arrears, dailyInputs)
 			report = proposal.report
 		} else if direct && daily {
+			if dailyBill != nil && latest.Report.Revision != revision {
+				proposal = aiProposal{Message: "Sổ đã thay đổi. Bạn kiểm tra lại khoản nào còn chưa ghi để Cú tránh trừ hai lần nhé."}
+				break
+			}
 			scenario := withTrialCash(d, sentAt, trialCash)
 			if dailyIncome != nil {
 				scenario.Preferences.SetMonthlyIncome(*dailyIncome)
@@ -2023,7 +2034,10 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if prior := latest.Report; dailyTrial && prior != nil && prior.Type == "spendable" && prior.Category != "" {
 				proposal = paceEstimate(scenario, budgetKey(prior.Category), sentAt, zeroIncome, zeroLiving)
 			} else {
-				proposal = dailyEstimate(scenario, sentAt, zeroIncome, zeroLiving)
+				proposal = dailyBillEstimate(scenario, sentAt, zeroIncome, zeroLiving, dailyBill)
+				if proposal.report != nil {
+					proposal.report.Revision = revision
+				}
 			}
 			if dailyTrial {
 				proposal.Message = trialNotice + proposal.Message

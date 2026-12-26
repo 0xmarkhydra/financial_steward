@@ -382,7 +382,21 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	return dailyEstimate(d, now, false, false)
 }
 
+const dailyBillPrompt = "Còn khoản nào phải trả đến cuối tháng mà chưa ghi và chưa tính trong sinh hoạt? Bạn gửi tổng tiền, hoặc 0 nếu không còn."
+const outsideBillsNotice = "Khoản phải trả ngoài sổ có thể làm mức chi thực tế thấp hơn. "
+
 func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
+	return dailyBillEstimate(d, now, zeroIncome, zeroLiving, nil)
+}
+
+func dailyBillEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool, bill *float64) aiProposal {
+	if bill != nil {
+		trial, _, _, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": []any{*bill}})
+		if !valid {
+			return aiProposal{Message: dailyBillPrompt}
+		}
+		d = trial
+	}
 	if d.Preferences.PlanConfigured {
 		zeroIncome = zeroIncome || d.Preferences.MonthlyIncome == 0
 		zeroLiving = zeroLiving || d.Preferences.Essentials == 0
@@ -408,7 +422,7 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	} else if daily == nil {
 		return aiProposal{Message: dailyIncomePrompt}
 	}
-	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt mỗi ngày · Tạm tính", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
 	if recommended := r["recommendedDailyLimit"].(*float64); recommended != nil {
 		daily = recommended
 	} else if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
@@ -441,7 +455,7 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 		c.Detail += " Với số dư và kế hoạch hiện tại, nên tạm hoãn chi linh hoạt."
 	}
 	if zeroIncome {
-		c.Title = "Trần mỗi ngày từ số tiền hiện có"
+		c.Title = "Tạm tính mỗi ngày từ số tiền hiện có"
 		c.Detail += " Tháng này không có thu nhập. Đây là giới hạn đến cuối tháng, không phải mức chi bền vững."
 	}
 	if *daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
@@ -456,6 +470,13 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	}
 	if *daily == 0 && room.overdueGoals+room.undated == 0 {
 		c.Detail += " " + cutPrompt
+	}
+	if bill != nil {
+		c.Detail += " Đã tính thêm " + vnd(*bill) + " ngoài sổ vào dự trù, chưa ghi giao dịch."
+	} else if *daily > 0 && (d.Preferences.Essentials > 0 || zeroLiving) && room.overdueGoals+room.undated == 0 {
+		c.Detail += " " + dailyBillPrompt
+	} else {
+		c.Detail = outsideBillsNotice + c.Detail
 	}
 	c.Amount = daily
 	return reportReply(c)
@@ -514,10 +535,10 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 		}
 		if daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
 			card.Rows = append(card.Rows, cardRow{"Tạm tính mỗi ngày", daily, "Chưa trừ sinh hoạt còn lại"})
-			card.Detail += "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
+			card.Detail += outsideBillsNotice + "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
 		} else {
-			card.Rows = append(card.Rows, cardRow{"Chi linh hoạt tối đa mỗi ngày", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
-			card.Detail += "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
+			card.Rows = append(card.Rows, cardRow{"Chi linh hoạt mỗi ngày · Tạm tính", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
+			card.Detail += outsideBillsNotice + "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
 		}
 	}
 	return reportReply(card)

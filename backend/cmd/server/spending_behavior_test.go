@@ -2240,3 +2240,25 @@ func TestHouseholdOpeningCashIsNotIncome(t *testing.T) {
 		}
 	}
 }
+
+func TestHouseholdFlexibleSavingProtectsFutureExpenses(t *testing.T) {
+	// Monthly capacity before savings: +6, -5, +8. Only 1 can be locked away in month one.
+	args := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 11e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 5e6}}, "incomeOverrides": []any{map[string]any{"month": 2.0, "amount": 0.0}, map[string]any{"month": 3.0, "amount": 13e6}}}
+	for _, target := range []float64{6e6, 12e6} {
+		args["savingTarget"] = target
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !ok || !slices.Equal(reply.report.FlexibleSaving, []float64{1e6, 0, min(target, 9e6) - 1e6}) || *reply.report.HouseholdNet != 9e6-target {
+			t.Fatal(reply.Message)
+		}
+	}
+	args["trialIncome"] = 8e6
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || reply.report.FlexibleSaving != nil || !strings.Contains(reply.report.Detail, "2.000.000 ₫ ngay cả khi") {
+		t.Fatal(reply.Message)
+	}
+	args["openingCash"] = 2e6
+	reply, ok = budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || !slices.Equal(reply.report.FlexibleSaving, []float64{0, 0, 8e6}) {
+		t.Fatal(reply.Message)
+	}
+}

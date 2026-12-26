@@ -2624,6 +2624,7 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
 	var available, goals, firstGap, firstUnfunded, monthlyAdjustment, peakGap, peakMonth float64
+	var flexible []float64
 	for m := 1.0; m <= months; m++ {
 		income := checked.report.Rows[0].Amount
 		if replacement, exists := overrides[m]; exists {
@@ -2657,6 +2658,8 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		if balance > 9e15 {
 			return aiProposal{}, false
 		}
+		// Cap cumulative contributions at the planned amount and cash before saving.
+		flexible = append(flexible, goals+min(0, balance))
 		if balance < 0 {
 			if firstUnfunded == 0 {
 				firstUnfunded = m
@@ -2707,6 +2710,30 @@ func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) 
 		c.Detail += fmt.Sprintf(" Với %s đầu kỳ, đến tháng %.0f sẽ thiếu tiền. Cần bổ sung %s từ đầu kỳ. Không cộng khoản này vào phần thiếu cuối kỳ.", vnd(opening), firstUnfunded, vnd(c.OpeningBuffer))
 		if peakMonth > 1 && monthlyAdjustment < c.OpeningBuffer {
 			c.Detail += fmt.Sprintf(" Hoặc tăng phần dư sau tiết kiệm ít nhất %s mỗi tháng từ tháng 1 đến hết tháng %.0f và giữ lại để bù thiếu.", vnd(monthlyAdjustment), peakMonth)
+		}
+		if goals > 0 {
+			// Savings stay locked: each earlier ceiling must respect all later shortfalls.
+			for i := len(flexible) - 2; i >= 0; i-- {
+				flexible[i] = min(flexible[i], flexible[i+1])
+			}
+			total := flexible[len(flexible)-1]
+			if flexible[0] < 0 {
+				c.Detail += " Vẫn thiếu " + vnd(-flexible[0]) + " ngay cả khi tạm ngừng tiết kiệm."
+			} else if total == 0 {
+				c.Detail += " Nếu tạm ngừng tiết kiệm, bạn vừa đủ trang trải các khoản đã nêu."
+			} else {
+				for i := len(flexible) - 1; i > 0; i-- {
+					flexible[i] -= flexible[i-1]
+				}
+				c.FlexibleSaving = flexible
+				c.Detail += " Nếu được đổi lịch, giữ phần dư cho các tháng sau và góp tổng " + vnd(total) + " mà không cần thêm tiền."
+				if total < goals {
+					c.Detail += " Còn cách mục tiêu " + vnd(goals-total) + "."
+				}
+				for i, n := range flexible {
+					c.Rows[i].Detail += " · Phương án khác: góp " + vnd(n)
+				}
+			}
 		}
 	}
 	c.Detail += " Chỉ tính các khoản đã nêu, chưa thay đổi sổ."

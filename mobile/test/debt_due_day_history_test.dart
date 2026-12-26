@@ -21,6 +21,14 @@ void main() {
     ];
     final rows = book.debtWindow(DateTime(2026, 12, 29), days: 3);
     expect(rows.single.value, -1500000);
+    final now = DateTime(2026, 12, 29);
+    expect(book.events(DateTime(2027, 1), asOf: now)
+        .singleWhere((e) => !e.done).value, -1000000);
+    expect(book.events(DateTime(2027, 2), asOf: now).where((e) => !e.done), isEmpty);
+    expect(book.items('debts').single['balance'], 2500000);
+    // The January projection must not turn December into an actual payment.
+    expect(book.events(DateTime(2027, 1), asOf: DateTime(2027, 1, 2))
+        .singleWhere((e) => !e.done).value, -2000000);
   });
   test('Sao kê thay kỳ dự phòng, không nhắc lại kỳ đã hoàn tất', () {
     final book = Book();

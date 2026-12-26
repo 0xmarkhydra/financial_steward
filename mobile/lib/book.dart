@@ -1735,7 +1735,7 @@ class Book {
         }
         continue;
       }
-      final balance = payments.balances[x['id']]!;
+      var balance = payments.balances[x['id']]!;
       if (balance <= 0) continue;
       String due(int n) => iso(
         DateTime(
@@ -1744,13 +1744,10 @@ class Book {
           min(n, DateTime(month.year, month.month + 1, 0).day),
         ),
       );
-      final paid = payments.paid.where(
-        (p) =>
-            p['debtId'] == x['id'] &&
-            ((p['period'] ?? '') == '' ? p['date'] : p['period'])
-                .toString()
-                .startsWith(prefix),
-      );
+      String periodOf(J p) => ((p['period'] ?? '') == '' ? p['date'] : p['period'])
+          .toString().substring(0, 7);
+      final history = payments.paid.where((p) => p['debtId'] == x['id']);
+      final paid = history.where((p) => periodOf(p) == prefix).toList();
       final paidTotal = total(
         paid.map(
           (e) => numOf(e['principal']) + numOf(e['interest']) + numOf(e['fee']),
@@ -1779,6 +1776,31 @@ class Book {
         continue;
       }
       final minimum = numOf(x['minimum']);
+      final principalOnly = x['interestFree'] == true && x['kind'] != 'card' &&
+          x['fixedPlan'] == null && minimum > 0;
+      // Project only from this month forward. Past unpaid cycles stay unpaid.
+      if (principalOnly && prefix.compareTo(cutoff.substring(0, 7)) > 0) {
+        final credits = <String, int>{};
+        for (final p in history) {
+          final key = periodOf(p);
+          final quoted = key == next;
+          credits[key] = (credits[key] ?? 0) + numOf(p['principal']) +
+              (quoted ? numOf(p['interest']) + numOf(p['fee']) : 0);
+        }
+        final start = DateTime.parse(cutoff);
+        final target = DateTime(month.year, month.month);
+        for (var m = DateTime(start.year, start.month);
+            balance > 0 && m.isBefore(target);
+            m = DateTime(m.year, m.month + 1)) {
+          final day = min(debtDueDay(x, m), DateTime(m.year, m.month + 1, 0).day);
+          final date = iso(DateTime(m.year, m.month, day));
+          final key = date.substring(0, 7);
+          if (date.compareTo(x['createdAt']) < 0 || next != null && key.compareTo(next) < 0) continue;
+          final dueAmount = key == next ? numOf(statement!['nextAmount']) : minimum;
+          balance -= max(0, dueAmount - (credits[key] ?? 0));
+        }
+        if (balance <= 0) continue;
+      }
       final int remaining;
       if (next == prefix) {
         remaining = numOf(statement!['nextAmount']) - paidTotal;
@@ -1791,7 +1813,6 @@ class Book {
         remaining = minimum - total(paid.map((p) => numOf(p['interest'])));
       } else {
         final principal = total(paid.map((p) => numOf(p['principal'])));
-        final principalOnly = x['interestFree'] == true && x['kind'] != 'card';
         remaining = min(minimum, balance + principal) -
             (principalOnly ? principal : paidTotal);
       }

@@ -466,6 +466,14 @@ class Book {
     final J snapshot;
     try {
       snapshot = await api('reminders/notification-snapshot');
+      if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+      if (snapshot['bookRevision'] case final int remote) {
+        if (remote > revision) {
+          await reload(minimumRevision: remote);
+          if (!isReminderSession(generation, owner) || sequence != _notificationSequence) return null;
+          if (revision < remote) return retry();
+        }
+      }
     } on SessionApiError catch (e) {
       if (e.status != 401 || !isReminderSession(generation, owner)) rethrow;
       try {
@@ -1416,12 +1424,13 @@ class Book {
     }
   }
 
-  Future<void> reload() async {
+  Future<void> reload({int minimumRevision = 0}) async {
     final generation = _sessionGeneration, before = revision;
     final r = await api('state');
     if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
     if (r['data'] is! J || r['revision'] is! int) throw const FormatException();
-    if (revision != before && (r['revision'] as int) < revision) return;
+    if ((r['revision'] as int) < minimumRevision ||
+        revision != before && (r['revision'] as int) < revision) return;
     categoryDefaults = list(r, 'defaults');
     data = r['data'];
     revision = r['revision'];
@@ -1440,6 +1449,7 @@ class Book {
         body: {'data': copy, 'revision': revision, 'owner': userId},
       );
       if (generation != _sessionGeneration) throw 'Phiên đã thay đổi.';
+      if ((r['revision'] as int) < revision) return;
       revision = r['revision'];
       if (r['spendingAlerts'] case final List alerts) {
         final rows = alerts.whereType<J>().where(

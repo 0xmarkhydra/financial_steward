@@ -609,7 +609,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!b.isReminderSession(generation, owner)) return;
       final remote = status['remoteOnly'] == true;
       if ((remote || status['enabled'] == true) && status['permission'] == 'authorized') {
+        final before = b.revision;
         await b.syncNotifications(checkInsOnly: remote);
+        if (mounted && b.isReminderSession(generation, owner) && b.revision != before) {
+          update(() {});
+        }
         if (remote && verifyDevice && !_renewingPush && _canVerifyPush &&
             b.isReminderSession(generation, owner)) {
           _renewingPush = true;

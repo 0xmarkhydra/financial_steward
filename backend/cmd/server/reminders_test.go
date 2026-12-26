@@ -151,11 +151,17 @@ func TestReminderNotificationSnapshot(t *testing.T) {
 	}
 	tokenA, userA := register("snapshot-a@example.invalid")
 	tokenB, userB := register("snapshot-b@example.invalid")
+	if _, err := db.Exec("UPDATE financial_states SET revision=7 WHERE user_id=$1", userA); err != nil {
+		t.Fatal(err)
+	}
 	status, _ := reminderRequest(t, base, "GET", path, "", "")
 	if status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated snapshot: got %d, want 401", status)
 	}
 	status, empty := reminderRequest(t, base, "GET", path, tokenA, "")
+	if string(empty["bookRevision"]) != "7" {
+		t.Fatal("missing owner revision", empty)
+	}
 	if status != http.StatusOK || string(empty["reminders"]) != "[]" || string(empty["total"]) != "0" {
 		t.Fatalf("empty snapshot: got %d, %s", status, empty)
 	}

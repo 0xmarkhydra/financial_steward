@@ -244,7 +244,7 @@ func scheduleRate(d finance.Debt) (float64, bool) {
 	balance := d.Original
 	var exposure, interest float64
 	for _, r := range d.Installments {
-		if balance <= 0 || r.Date != finance.DueInMonth(month, d.DueDay) {
+		if balance <= 0 || r.Date != finance.DueInMonth(month, d.DueDayForMonth(month)) {
 			return 0, false
 		}
 		exposure += balance
@@ -302,6 +302,27 @@ func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
 		paid[p.DebtID] = v
 	}
 	return paid
+}
+
+// Positive adjustments reduce outstanding principal without moving cash.
+type principalBreakdown struct {
+	Recorded  float64 `json:"principalPaidRecorded"`
+	Reduction float64 `json:"nonCashPrincipalReduction"`
+}
+
+func principalByDebt(d finance.Data) map[string]principalBreakdown {
+	rows := make(map[string]principalBreakdown)
+	for _, p := range d.Payments {
+		v := rows[p.DebtID]
+		v.Recorded += p.Principal
+		rows[p.DebtID] = v
+	}
+	for _, r := range d.DebtReconciliations {
+		v := rows[r.DebtID]
+		v.Reduction += r.Before - r.After
+		rows[r.DebtID] = v
+	}
+	return rows
 }
 
 type productCost struct {
@@ -409,7 +430,15 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 		return nil
 	}
 	var left planBalance
-	if p != nil {
+	if d.Statement != nil {
+		rest, ok := d.ContractRemainder(*d.Statement)
+		if !ok {
+			return nil
+		}
+		left.Interest, left.Fees = rest.Interest, rest.Fee
+		paid.Interest -= d.AtStatement.Interest
+		paid.Fees -= d.AtStatement.Fee
+	} else if p != nil {
 		left.Interest, left.Fees = p.Total(d.Minimum)-p.Principal(d.Original)-p.Fees, p.Fees
 		if prior := p.PriorPaid; prior != nil {
 			paid.Interest -= prior.Interest
@@ -434,7 +463,7 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 }
 
 func expiredPlan(d finance.Debt, now time.Time) bool {
-	return d.Balance > 0 && ((d.FixedPlan != nil && d.FixedMonth(now) >= d.FixedPlan.Months) ||
+	return d.Balance > 0 && (d.StatementEnded(now) || (d.FixedPlan != nil && d.FixedMonth(now) >= d.FixedPlan.Months) ||
 		(len(d.Installments) > 0 && d.Installments[len(d.Installments)-1].Date < now.Format("2006-01")+"-01"))
 }
 

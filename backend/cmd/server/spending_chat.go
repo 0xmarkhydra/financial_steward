@@ -16,6 +16,7 @@ import (
 type spendCommand struct {
 	op, period, key string
 	amount          int64
+	page            int
 }
 
 const morningPrompt = "Hôm nay bạn muốn dành tối đa bao nhiêu cho chi tiêu?"
@@ -52,7 +53,7 @@ func compareMorningTarget(d finance.Data, now time.Time, card *financeCard) stri
 			if allowed == 0 {
 				card.Detail += "Dù chưa chạm mức bạn chọn, nên hoãn khoản chưa cần thiết. " + dailyLimitReason(analysis)
 			} else {
-				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Vẫn cần xét hạn mức từng danh mục."
+				card.Detail += "Đã giữ tiền sinh hoạt, dự phòng và các khoản theo lịch. Mức tạm tính chưa trừ hóa đơn ngoài sổ. Vẫn cần xét hạn mức từng danh mục."
 			}
 			if card.Rows[1].Amount < 0 {
 				card.Detail += " Tiền hoàn vượt chi không làm tăng mức bạn chọn."
@@ -209,7 +210,7 @@ func parseSpend(text string) (spendCommand, bool) {
 			if !ok {
 				return spendCommand{op: "help"}, true
 			}
-			return spendCommand{"stop", spendWhen[m[2]], key, 0}, true
+			return spendCommand{op: "stop", period: spendWhen[m[2]], key: key}, true
 		}
 		if m := spendSet.FindStringSubmatch(q); m != nil {
 			if m[1] == "" {
@@ -240,7 +241,7 @@ func parseSpend(text string) (spendCommand, bool) {
 			if !ok || n <= 0 || n > 9000000000000000 {
 				return spendCommand{op: "help"}, true
 			}
-			return spendCommand{"set", spendWhen[m[4]], key, n}, true
+			return spendCommand{op: "set", period: spendWhen[m[4]], key: key, amount: n}, true
 		}
 	}
 	if strings.Contains(q, "nhắc") && (strings.Contains(q, "vượt ") || strings.Contains(q, "quá ") || strings.Contains(q, "trên ")) && (strings.Contains(q, "chi ") || strings.Contains(q, "ăn uống")) {
@@ -269,7 +270,7 @@ func parseSpend(text string) (spendCommand, bool) {
 	if key == "" && !strings.Contains(ask, "chi") && !strings.Contains(ask, "tiêu") && !strings.Contains(ask, "xài") {
 		return spendCommand{}, false
 	}
-	return spendCommand{"query", spendWhen[period], key, 0}, ok
+	return spendCommand{op: "query", period: spendWhen[period], key: key}, ok
 }
 
 // Follow-ups may change a read filter, never replay a prior reminder command.
@@ -286,9 +287,6 @@ func spendThread(messages []aiMessage) (spendCommand, bool) {
 		if i != last {
 			c, ok := parseSpend(messages[i].Content)
 			if ok {
-				if c.op == "items" && key != "" {
-					c.op = "query"
-				}
 				if c.op != "query" && c.op != "items" && (c.op != "budgets" || period != "" && period != "month") {
 					break
 				}
@@ -380,7 +378,7 @@ func (a *server) spendReply(ctx context.Context, owner string, cmd spendCommand,
 }
 func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now time.Time) (string, *financeCard, error) {
 	if c.op == "budgets" {
-		return budgetReport(ctx, tx, owner, c.key, now)
+		return budgetReport(ctx, tx, owner, c.key, c.page, now)
 	}
 	rules, err := spendRules(ctx, tx, owner)
 	if err != nil {
@@ -474,7 +472,7 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		_, err = tx.ExecContext(ctx, `INSERT INTO spend_rules(user_id,period,group_key,limit_vnd,last_alert)
   VALUES($1,$2,$3,$4,CASE WHEN $5 THEN $6::date END)
   ON CONFLICT(user_id,period,group_key) DO UPDATE SET limit_vnd=excluded.limit_vnd,
-  last_alert=CASE WHEN spend_rules.limit_vnd=excluded.limit_vnd THEN coalesce(spend_rules.last_alert,excluded.last_alert) ELSE excluded.last_alert END`, owner, c.period, c.key, limit, sum > limit, start)
+  last_alert=CASE WHEN spend_rules.limit_vnd=excluded.limit_vnd THEN coalesce(excluded.last_alert,spend_rules.last_alert) ELSE excluded.last_alert END`, owner, c.period, c.key, limit, sum > limit, start)
 		if err != nil {
 			return "", nil, err
 		}
@@ -483,15 +481,23 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 	amount := float64(sum)
 	card := &financeCard{Version: 1, Type: "spending_limit", Currency: "VND", Date: end, Amount: &amount, Title: label, Status: status}
 	if c.op == "items" {
-		card.From = start
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM spend_index WHERE user_id=$1", owner).Scan(&card.Revision); err != nil {
+			return "", nil, err
+		}
+		card.From, card.Category = start, c.key
 		if count == 0 && refunded == 0 {
 			card.Title = spendPeriod[c.period] + " chưa có khoản chi nào được lưu"
+			if c.key != "" {
+				card.Title += " cho " + spendLabel(c.key)
+			}
 			card.Detail = "Khoản đang chờ xác nhận chưa được tính vào sổ."
 			return card.Title + ". " + card.Detail, card, nil
 		}
+		page := max(1, c.page)
+		offset := (page - 1) * 8
 		rows, err := tx.QueryContext(ctx, `SELECT category,amount,is_refund,to_char(spent_on,'DD/MM'),count(*) OVER()
- FROM spend_items WHERE user_id=$1 AND spent_on BETWEEN $2 AND $3
- ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8`, owner, start, end)
+ FROM spend_items `+spendFilter+`
+ ORDER BY spent_on DESC, amount DESC, record_id LIMIT 8 OFFSET $6`, owner, start, end, categoryKey(c.key), spendBranch(c.key), offset)
 		if err != nil {
 			return "", nil, err
 		}
@@ -505,6 +511,9 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 				return "", nil, err
 			}
 			category = spendLabel(category)
+			if secretChat.MatchString(category) {
+				category = "Danh mục đã ẩn"
+			}
 			if refund {
 				category = "Hoàn " + category
 				value = -value
@@ -517,8 +526,14 @@ func (c spendCommand) execute(ctx context.Context, tx *sql.Tx, owner string, now
 		if err = rows.Err(); err != nil {
 			return "", nil, err
 		}
-		if n > len(card.Rows) {
-			card.Detail = fmt.Sprintf("Còn %d khoản khác.", n-len(card.Rows))
+		if len(card.Rows) == 0 {
+			card.Detail = fmt.Sprintf("Không còn khoản nào ở trang %d. Tổng chi ròng vẫn tính cho cả kỳ.", page)
+		} else if page > 1 || n > len(card.Rows) {
+			card.Detail = fmt.Sprintf("Trang %d/%d · Khoản %d–%d trong %d. Tổng chi ròng tính cho cả kỳ.", page, (n+7)/8, offset+1, offset+len(card.Rows), n)
+			if offset+len(card.Rows) < n {
+				card.SpendNext, card.SpendPeriod = page+1, c.period
+				card.Detail += " Nhắn “Xem tiếp chi tiêu” để xem trang sau."
+			}
 		}
 		return spendPeriod[c.period] + " · " + strings.TrimSpace(reportReply(*card).Message), card, nil
 	}

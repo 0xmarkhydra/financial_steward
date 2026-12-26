@@ -14,6 +14,28 @@ type PriorPaid struct {
 	Fee       float64 `json:"fee"`
 }
 
+// DueDayChange applies to a contractual monthly period, not the payment date.
+type DueDayChange struct {
+	ChangedOn string `json:"changedOn,omitempty"`
+	FromMonth string `json:"fromMonth"`
+	Day       int    `json:"day"`
+}
+
+func (d Debt) DueDayForMonth(month time.Time) int {
+	if len(d.DueDayHistory) == 0 {
+		return d.DueDay
+	}
+	day := d.DueDayHistory[0].Day
+	key := month.Format("2006-01")
+	for _, change := range d.DueDayHistory {
+		if change.FromMonth > key {
+			break
+		}
+		day = change.Day
+	}
+	return day
+}
+
 func (v Payment) BeforePeriod(first string) bool {
 	period := v.Period
 	if period == "" {
@@ -101,7 +123,8 @@ func (d Debt) FixedMonth(month time.Time) int {
 	}
 	first := d.FixedPlan.FirstDueDate
 	if first == "" {
-		first = FirstDueDate(d.CreatedAt, d.DueDay)
+		created, _ := time.Parse(time.DateOnly, d.CreatedAt)
+		first = FirstDueDate(d.CreatedAt, d.DueDayForMonth(created))
 	}
 	t, err := time.Parse(time.DateOnly, first)
 	if err != nil {
@@ -110,9 +133,31 @@ func (d Debt) FixedMonth(month time.Time) int {
 	return (month.Year()-t.Year())*12 + int(month.Month()-t.Month())
 }
 
+func (d Debt) StatementEnded(month time.Time) bool {
+	s := d.Statement
+	if s == nil {
+		return false
+	}
+	first, err := time.Parse(time.DateOnly, s.NextDueDate)
+	if err != nil {
+		return false
+	}
+	index := (month.Year()-first.Year())*12 + int(month.Month()-first.Month())
+	return index >= s.TotalPeriods-s.PaidPeriods
+}
+
 // MonthlyDue is before payments for the selected period. Balance is already
 // net of principal payments, so add this period's principal back before capping.
 func (d Debt) MonthlyDue(month time.Time, paidPrincipal float64) float64 {
+	if s := d.Statement; s != nil {
+		period := month.Format("2006-01")
+		if period < s.NextDueDate[:7] || d.StatementEnded(month) {
+			return 0
+		}
+		if period == s.NextDueDate[:7] {
+			return s.NextAmount
+		}
+	}
 	if p := d.FixedPlan; p != nil {
 		index := d.FixedMonth(month)
 		if index < 0 || index >= p.Months {
@@ -139,8 +184,23 @@ func (d Debt) MonthlyDue(month time.Time, paidPrincipal float64) float64 {
 }
 
 func ValidateInstallmentTerms(d Debt) error {
+	prevMonth := ""
+	for _, change := range d.DueDayHistory {
+		month, err := time.Parse("2006-01", change.FromMonth)
+		if err != nil || month.Format("2006-01") != change.FromMonth || change.FromMonth <= prevMonth || change.Day < 1 || change.Day > 31 || d.RepaymentType != "installment" {
+			return fmt.Errorf("invalid due day history")
+		}
+		if change.ChangedOn != "" && (!validDate(change.ChangedOn) || change.ChangedOn < d.CreatedAt || change.ChangedOn > DueInMonth(month, change.Day)) {
+			return fmt.Errorf("invalid schedule change date")
+		}
+		prevMonth = change.FromMonth
+	}
+	if len(d.DueDayHistory) > 0 && (len(d.CreatedAt) < 7 || d.DueDayHistory[0].FromMonth != d.CreatedAt[:7] || d.DueDayHistory[len(d.DueDayHistory)-1].Day != d.DueDay) {
+		return fmt.Errorf("invalid due day history")
+	}
 	if p := d.FixedPlan; p != nil {
-		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDay) != first) {
+		firstDate, _ := time.Parse(time.DateOnly, p.FirstDueDate)
+		if first := p.FirstDueDate; first != "" && (!validDate(first) || first < d.CreatedAt || FirstDueDate(first, d.DueDayForMonth(firstDate)) != first) {
 			return fmt.Errorf("invalid first installment date")
 		}
 		principal := p.Principal(d.Original)
@@ -165,6 +225,12 @@ func ValidateInstallmentTerms(d Debt) error {
 		if (d.InterestFree && r.Interest > 0) || !validDate(r.Date) || r.Date <= prev || !amount(r.Principal) || !amount(r.Interest) || !amount(r.Fee) || r.Principal+r.Interest+r.Fee <= 0 {
 			return fmt.Errorf("invalid installment schedule")
 		}
+		if len(d.DueDayHistory) > 1 && r.Date[:7] >= d.DueDayHistory[1].FromMonth {
+			month, _ := time.Parse(time.DateOnly, r.Date)
+			if DueInMonth(month, d.DueDayForMonth(month)) != r.Date {
+				return fmt.Errorf("installment conflicts with due day history")
+			}
+		}
 		prev = r.Date
 		sum += r.Principal
 	}
@@ -185,6 +251,9 @@ func InstallmentRemaining(d Debt, r Installment, payments []Payment) float64 {
 }
 
 func InstallmentRemainingParts(d Debt, r Installment, payments []Payment) Installment {
+	if d.Statement != nil && r.Date[:7] < d.Statement.NextDueDate[:7] {
+		return Installment{Date: r.Date}
+	}
 	p, i, f := 0.0, 0.0, 0.0
 	for _, v := range payments {
 		if v.DebtID != d.ID {
@@ -248,4 +317,47 @@ func EstimatePayoff(d Debt, args map[string]any) map[string]any {
 	}
 	out["note"] = "Estimate only. Unknown accrued interest and other fees must not be treated as zero; verify lender quote and applicable fee rules."
 	return out
+}
+
+// ContractRemainder checks a statement against the existing monthly contract.
+// It does not infer a principal split for individual fixed payments.
+func (d Debt) ContractRemainder(r DebtReconciliation) (PriorPaid, bool) {
+	var left PriorPaid
+	first, err := time.Parse(time.DateOnly, r.NextDueDate)
+	if err != nil || r.PaidPeriods < 0 || r.PaidPeriods >= r.TotalPeriods {
+		return left, false
+	}
+	if p := d.FixedPlan; p != nil {
+		if p.PriorPaid != nil || p.Months != r.TotalPeriods || d.FixedMonth(first) != r.PaidPeriods || p.Fees > 0 && p.PeriodicFee == 0 {
+			return left, false
+		}
+		n := p.Months - r.PaidPeriods
+		next := d.Minimum
+		if n == 1 {
+			next = p.LastPayment
+		}
+		left.Principal = r.After
+		left.Fee = float64(n) * p.PeriodicFee
+		left.Interest = float64(n-1)*d.Minimum + p.LastPayment - left.Fee - r.After
+		return left, next == r.NextAmount && left.Interest >= 0 && left.Interest <= p.Total(d.Minimum)-p.Fees-d.Original && d.Original-r.After <= float64(r.PaidPeriods)*(d.Minimum-p.PeriodicFee)
+	}
+	if len(d.Installments) != r.TotalPeriods {
+		return left, false
+	}
+	month := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i, row := range d.Installments {
+		if len(row.Date) < 7 || row.Date[:7] != month.AddDate(0, i-r.PaidPeriods, 0).Format("2006-01") {
+			return left, false
+		}
+		if i < r.PaidPeriods {
+			continue
+		}
+		if i == r.PaidPeriods && (row.Principal+row.Interest+row.Fee != r.NextAmount || row.Date != DueInMonth(first, d.DueDayForMonth(first))) {
+			return left, false
+		}
+		left.Principal += row.Principal
+		left.Interest += row.Interest
+		left.Fee += row.Fee
+	}
+	return left, left.Principal == r.After
 }

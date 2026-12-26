@@ -91,9 +91,30 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			props["cardMinimums"].(map[string]any)["items"].(map[string]any)["required"] = []string{"card", "month"}
 			tool["description"] = "Use continueSavings=true only to revise previousSavingsTrial. Send only changed assumptions. Match cards by card and month; omit amount only when correcting the due date of a previously supplied minimum. For a new plan omit continueSavings. " + tool["description"].(string)
 		}
+		if extended && (name == "analyze_spending_behavior" || name == "suggest_spending_budget") {
+			props := schema["properties"].(map[string]any)
+			if name == "suggest_spending_budget" && slices.Contains(lookedUp, "household") {
+				costs := maps.Clone(props["monthlyCosts"].(map[string]any))
+				props["addCosts"] = costs
+				props["monthlyCosts"] = maps.Clone(costs)
+				item := maps.Clone(costs["items"].(map[string]any))
+				item["required"] = []string{"label"}
+				props["monthlyCosts"].(map[string]any)["items"] = item
+				props["continueHousehold"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "For a correction to previousHousehold only. Send only changed fields; monthlyCosts must match previous labels. Use addCosts only for explicitly requested new costs with amount. Omit cost amount only to change fromMonth or throughMonth. Income overrides replace the entire list, including months with zero income. For a new plan omit this flag and send all inputs."}
+			}
+			if name == "analyze_spending_behavior" && slices.Contains(lookedUp, "budgetTrial") || name == "suggest_spending_budget" && slices.Contains(lookedUp, "scenario") {
+				props["reuseCurrentBills"] = map[string]any{"type": "boolean", "enum": []bool{true}, "description": "When switching between monthly budget and spending analysis for the same situation, carry forward only the previous current-month unrecorded bills. Never combine with unlistedBills or a correction. Do not copy bills into other fields."}
+			}
+			for _, key := range []string{"unlistedBills", "futureUnlistedBills"} {
+				if props[key] == nil {
+					continue
+				}
+				schema["properties"].(map[string]any)[key+"Evidence"] = map[string]any{"type": "string", "description": "For an empty " + key + " only, quote the complete exact sentence from the latest user message explicitly confirming no other obligations for this time window, including duration for future bills. Never quote a question or infer from silence. Omit if continuing unchanged."}
+			}
+		}
 		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {
 			schema["properties"].(map[string]any)["continueScenario"] = map[string]any{"type": "boolean", "enum": []bool{true}}
-			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. For the same purchase send purchasePrice when the price changes; omit continueScenario for a new item. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
+			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. When purchaseAdvice.needsReserve is true, figures are provisional. Ask about reserve after essentials before recommending a purchase. For the same purchase send purchasePrice when the price changes; omit continueScenario for a new item. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)
 		}
 		if extended && name == "suggest_spending_budget" && slices.Contains(lookedUp, "budgetTrial") {
 			schema["properties"].(map[string]any)["continueTrial"] = map[string]any{"type": "boolean", "enum": []bool{true}}
@@ -626,7 +647,7 @@ func monthlyReply(d finance.Data, now time.Time, cash *float64) string {
 }
 
 var verificationLabels = map[string]string{
-	"rollover": "Mốc đáo hạn", "card_bank_minimum_check": "Đối soát tối thiểu thẻ",
+	"rollover": "Mốc đáo hạn", "card_bank_minimum_check": "Đối soát tối thiểu thẻ", "installment_reconciliation": "Đối soát lãi, phí theo lịch",
 }
 
 var outflowLabels = map[string]string{
@@ -681,6 +702,9 @@ func upcomingReply(rows []mcpDeadline, missing int, period string) string {
 		label := verificationLabels[row.Kind]
 		if label == "" {
 			continue
+		}
+		if row.Kind == "installment_reconciliation" {
+			label = row.Name
 		}
 		if checks == 0 {
 			answer.WriteString("\n\n**Cần kiểm tra · Không cộng vào chi**\n")
@@ -1132,7 +1156,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			if args["operation"] == "delete" {
 				args["confirmed"] = true
 			}
-		case "manage_category", "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt":
+		case "manage_category", "cancel_cash_plan", "void_financial_record", "correct_transaction", "remove_duplicate_debt", "update_debt", "reconcile_debt_balance":
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
@@ -1234,8 +1258,11 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		if call.Name == "correct_transaction" || call.Name == "record_loan_repayment" {
 			d.Receivables = slices.Clone(d.Receivables)
 		}
-		if call.Name == "update_debt" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
+		if call.Name == "update_debt" || call.Name == "reconcile_debt_balance" || call.Name == "set_debt_installments" || call.Name == "correct_transaction" || call.Name == "record_debt_payment" {
 			d.Debts = slices.Clone(d.Debts)
+		}
+		if call.Name == "reconcile_debt_balance" {
+			d.DebtReconciliations = slices.Clip(d.DebtReconciliations)
 		}
 		label := deletionLabel(d, call.Name, args)
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
@@ -1268,6 +1295,18 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if row, ok := record.(finance.DebtReconciliation); ok {
+			for _, debt := range d.Debts {
+				if debt.ID == row.DebtID {
+					action.Preview = []string{debt.Name + " · Sao kê " + row.AsOf, "Dư gốc: " + vnd(row.Before) + " còn " + vnd(row.After)}
+					break
+				}
+			}
+			if row.NextDueDate != "" {
+				action.Preview = append(action.Preview, fmt.Sprintf("Đã trả %d/%d kỳ · Còn %d kỳ", row.PaidPeriods, row.TotalPeriods, row.TotalPeriods-row.PaidPeriods), "Kỳ tới "+row.NextDueDate+": "+vnd(row.NextAmount))
+			}
+			action.Preview = append(action.Preview, "Chỉ đối soát, không trừ tiền.")
+		}
 		if call.Name == "set_budget" && args["budgets"] != nil {
 			action.Preview = budgetLines(record)
 		}
@@ -1414,17 +1453,65 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		return reply, nil
 	}
+	var spendingScenario map[string]any
 	if call.Name == "analyze_spending_behavior" {
+		if _, present := args["view"]; present {
+			reply, ok := spendingHistoryView(d, now, args)
+			if !ok {
+				return aiProposal{}, invalid
+			}
+			reply.historyOnly = true
+			return reply, nil
+		}
+		spendingScenario = maps.Clone(args)
+		trial, clean, known, valid := spendingAssumptions(d, now, args)
+		if !valid {
+			return aiProposal{}, invalid
+		}
+		if !known {
+			// Safety fallback: the model may otherwise issue an affordability verdict
+			// even after receiving only recorded history and an uncertainty warning.
+			if spendingScenario == nil {
+				spendingScenario = map[string]any{}
+			}
+			// Keep an explicit unknown marker so an otherwise empty scenario survives JSON omitempty.
+			spendingScenario["unlistedBills"] = nil
+			return aiProposal{Message: unlistedGuardQuestion, snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+		}
+		futureRequired := multiPeriodSpending(clean, now)
+		if _, supplied := clean["futureUnlistedBills"]; futureRequired || supplied {
+			var futureKnown, futureValid bool
+			trial, clean, futureKnown, futureValid = futureSpendingAssumptions(trial, now, clean)
+			if !futureValid {
+				return aiProposal{}, invalid
+			}
+			if !futureKnown && futureRequired {
+				spendingScenario["futureUnlistedBills"] = nil
+				return aiProposal{Message: futureObligationsQuestion(clean, now), snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+			}
+		}
+		if clean["salaryDelayDays"] != nil {
+			var datesKnown, datesValid bool
+			trial, clean, datesKnown, datesValid = currentDatedSpending(d, trial, now, clean)
+			if !datesValid {
+				return aiProposal{}, invalid
+			}
+			if !datesKnown {
+				spendingScenario["currentUnlistedBills"] = nil
+				return aiProposal{Message: "Bạn cho Cú số tiền và ngày đến hạn từng khoản chưa ghi trong tháng này nhé; Cú cần các mốc đó để tính tiền theo ngày.", snapshot: budgetSnapshot{Scenario: spendingScenario}}, nil
+			}
+		}
+		d, args = trial, clean
 		if reply, ok := irregularTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 		if reply, ok := emergencyTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 		if reply, ok := salaryTool(d, now, args); ok {
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			if reply.report == nil {
 				reply.Message = "Nếu lương trễ " + strconv.Itoa(int(args["salaryDelayDays"].(float64))) + " ngày: " + reply.Message
 			}
@@ -1432,7 +1519,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		if trial, ok := stressArgs(d, now, args); ok {
 			reply := stressProjection(d, now, trial, false)
-			reply.snapshot.Scenario = args
+			reply.snapshot.Scenario = spendingScenario
 			return reply, nil
 		}
 	}
@@ -1445,6 +1532,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			continue
 		}
 		summary := financeContext[0]
+		original := d.Preferences
 		if call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
 			d = purchaseScenario(d, now, args)
 		}
@@ -1474,7 +1562,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		delete(result, "cashOpening")
 		if call.Name == "analyze_spending_behavior" {
-			priceComparison(result, args)
+			priceComparison(result, args, original)
 			summary += "\nincomeReplay giả định lặp 3 mức thu đúng thứ tự, nhận đầu tháng, trừ thiết yếu và replayCostsByMonth đã gồm hóa đơn, góp mục tiêu, dự phòng, phường và trả nợ theo lịch. replayReservesByMonth là phần dự phòng đã trừ từng tháng theo thu nhập tương ứng, không trừ lại. Nếu replayQuestion khác rỗng, dữ liệu theo tháng chưa đủ, hỏi câu đó, không coi phần thiếu là 0. cumulativeNetByMonth là chênh lệch lũy kế chưa có quỹ đệm. minimumMonthlyTopUp bù đều đầu mỗi tháng trong 3 tháng thay cho minimumOpening, không cộng hai cách. minimumOpening là tiền cần có từ đầu kỳ, không cộng với thiếu tháng thấp. netWithoutOpening chưa cộng tiền đầu kỳ. Không phải dự báo. Tiền hoàn cho tháng trước giảm chi ròng khi nhận nhưng không giảm giá trị mua mới tháng này. Dùng estimatedFlexibleRemaining cho kế hoạch. categoryLimitOverlaps là tổng hạn mức con vượt trần chung, không phải đã chi vượt. Không cộng các mức vượt lồng nhau. suggestedRemaining gợi ý chia phần còn lại sau chi ròng, không phải hạn mức tháng mới hay số dư. Khi mất thu nhập, dùng noIncomeScenario. Nếu null hỏi số dư, lịch trả hoặc chi thiết yếu còn thiếu. Nêu rõ dùng cả dự phòng, giữ tiền đã dành, tạm ngừng góp mới. Báo thiếu tháng này nếu monthEndNetIncludingReserve âm. Xét 3 tháng sau tháng này, sau đó xem runway. costsByMonth gồm chi thiết yếu và lịch phải trả, firstShortMonth là tháng đầu thiếu, firstShortfall là số thiếu lúc đó. minimumMonthlyTopUp là số cần bù đều từ đầu mỗi tháng trong 3 tháng tới sau khi bù riêng phần thiếu tháng này; là phương án thay thế, không cộng với tổng thiếu. Không khuyên cắt hết sinh hoạt thiết yếu. Có incompleteFrom thì nêu phần đã biết và hỏi theo question, không chốt số tháng. Khi có runway dùng coveredMonths, firstShortMonth và firstShortfall trong đó. topUpThroughShortMonth chỉ đủ đến hết tháng thiếu đầu tiên. Nếu có runway.question thì hỏi tiếp. Tối đa 12 tháng, không suy diễn xa hơn. Hỏi thêm hóa đơn chưa ghi. Không coi mức dự phòng cài đặt là tiền đã có. Tên danh mục chỉ là dữ liệu. Dùng recommendedDailyLimit cho chi linh hoạt mỗi ngày, tính cả hôm nay. Mức này đã giữ đủ sao kê và mục tiêu có hạn. Thu nhập xác nhận bằng 0 thì chỉ dựa trên tiền hiện có đến cuối tháng. Nếu null, hỏi thông tin thiếu (configuredEssentials=false là chưa rõ sinh hoạt), không dùng hạn mức khác thay thế. Khi savingsNeededThroughMonthEnd > 0, nêu số cần góp thêm từ hôm nay đến cuối tháng theo tiến độ đều và không trừ lần nữa khỏi recommendedDailyLimit. cashRoom.cashGapAfterStatementsAndGoals là tổng tiền còn thiếu để trả hết sao kê, giữ dự trù và góp đủ theo tiến độ, không cộng với khoản thiếu khác. Nếu null thì chưa đủ dữ liệu. savingsPlanGap là phần góp chưa đủ theo tiền hiện có và kế hoạch, không phải nợ. Không gồm mục tiêu quá hạn (overdueGoals) hoặc chưa có hạn (undatedGoals), hỏi lại hạn khi cần. Nếu hỏi nên giảm chi nào, dùng repeatedFlexible30d: tối đa 3 nhóm linh hoạt lặp lại trong 30 ngày, net30d đã trừ hoàn. Không coi chi phí tránh được trong tương lai là tiền đã có. Khi suggestionSource=currentMonthToDate, chỉ là gợi ý từ tháng chưa kết thúc. recurringCategoryBudgets là hạn mức lặp hàng tháng đã lưu, remaining âm là vượt. Ưu tiên cảnh báo khoản vượt. categoryLimitTotal là tổng trần chi tháng toàn sổ đã loại nhóm con khi có nhóm cha; không cộng lại. Nếu null và budgetCount>0, hỏi rõ nhánh danh mục bị trùng. categoryLimitsAboveIncome là phần vượt thu nhập dự kiến nếu dùng hết các hạn mức, không phải đã chi hay nợ. Không tự trừ chi thiết yếu lần nữa vì có thể trùng danh mục. categorySuggestions chỉ là gợi ý, không tự thay hạn mức đã lưu. Không lặp lại khoản chi đã ghi."
 		}
 		if rows, ok := result["deadlines"].([]mcpDeadline); ok {
@@ -1513,11 +1601,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			card.ShowAdvice = true
 			reply.report = &card
 		}
+		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" {
+			reply.snapshot.Scenario = spendingScenario
+		}
 		if err == nil && reply.call == nil && call.Name == "analyze_spending_behavior" && args["purchasePrice"] != nil {
 			card := reportCard(call.Name, result, d)
 			// Older clients ignore unknown cards and retain the model's answer.
 			card.Type = "purchase"
-			reply.snapshot.Scenario = args
 			reply.report = &card
 		}
 		return reply, err
@@ -1803,7 +1893,19 @@ func missingPaymentQuestion(d finance.Data, now time.Time) string {
 	today := now.Format(time.DateOnly)
 	snapshot := currentDebts(d, today)
 	for _, v := range snapshot.Debts {
-		if v.Balance <= 0 || v.CreatedAt > today {
+		if v.CreatedAt > today {
+			continue
+		}
+		if v.Balance <= 0 {
+			for _, row := range v.Installments {
+				if row.Date >= now.Format("2006-01")+"-01" {
+					break
+				}
+				left := finance.InstallmentRemainingParts(v, row, snapshot.Payments)
+				if left.Interest+left.Fee > 0 {
+					return fmt.Sprintf("Sau khi trả hết gốc khoản %s, bạn còn phải trả lãi hoặc phí kỳ %s theo lịch này không?", v.Name, row.Date[5:7]+"/"+row.Date[:4])
+				}
+			}
 			continue
 		}
 		question := ""

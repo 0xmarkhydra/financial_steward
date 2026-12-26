@@ -82,7 +82,7 @@ void main() {
     final daily = await b.dailyCheckIn(now);
     expect(b.checkIn(now,trial:150000,dailyLimit:daily?.limit,dailyReason:daily?.reason), contains('thiếu 200.000 ₫'));
     expect(b.checkIn(now,trial:150000,dailyLimit:limit?.limit),contains('Nên hoãn'));
-    expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains(money(30000)));
+    expect(b.checkIn(now,trial:150000,dailyLimit:50000),contains('chưa trừ hóa đơn chưa ghi: còn ${money(30000)}'));
     expect(b.checkIn(now,trial:150000,dailyLimit:10000),contains(money(10000)));
     expect(b.checkIn(now,trial:100000,dailyLimit:10000),contains('đã vượt'));
     expect(await b.dailyCheckIn(now.add(const Duration(days:1))),isNull);
@@ -212,6 +212,29 @@ void main() {
     expect(second.checkInPrompt,contains('Nhà cửa đã vượt'));
     await t.pumpAndSettle();
   });
+  test('Dự báo mục con không vượt trần chung dù đã nhắc nhóm cha', () {
+    final b = Book();
+    addTearDown(b.dispose);
+    final now = DateTime.utc(2028, 2, 10, 13);
+    b.data['budgets'] = [
+      {'category': 'Ăn uống > Cafe', 'limit': 500000},
+      {'category': 'Ăn uống', 'limit': 1000000},
+    ];
+    final rows = <J>[
+      for (final day in ['01', '02', '03'])
+        {'type': 'expense', 'date': '2028-02-$day', 'category': 'Cafe', 'amount': 100000},
+      {'type': 'expense', 'date': '2028-02-10', 'category': 'Ăn trưa', 'amount': 700000},
+    ];
+    b.data['transactions'] = rows;
+    final first = b.checkIn(now)!;
+    expect(first, contains('Ăn uống đã dùng'));
+    expect(b.checkIn(now, shownBudget: b.noticeId(first)), isNull);
+    rows.add({'type': 'income', 'date': '2028-02-10', 'category': 'Ăn trưa',
+      'amount': 50000, 'refundOf': 'meal'});
+    final parent = b.checkIn(now)!;
+    final child = b.checkIn(now, shownBudget: b.noticeId(parent));
+    expect(child, contains('Ăn uống > Cafe còn ${money(50000)}'));
+  });
   test('Dự báo trưa theo chi ròng, không ngoại suy hóa đơn đơn lẻ', () {
     final b = Book();
     addTearDown(b.dispose);
@@ -263,6 +286,54 @@ void main() {
     payment['principal'] = 1800000;
     expect(b.checkIn(now), isNot(contains('Shinhan')));
   });
+  testWidgets('Tách số đến hạn khỏi số cần bù để trả đủ sao kê', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice());
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'card';
+      book.data = {
+        'cashOpening': {'date':'2026-12-23','amount':4000000},
+        'preferences': {'reserve':500000},
+        'debts': [
+          {'id':'bank','name':'Visa','kind':'card','balance':4800000,
+            'createdAt':'2026-12-01','cardStatements':[
+              {'period':'2026-12','dueDate':'2026-12-25',
+               'statementBalance':5000000,'minimumDue':500000,'method':'minimum'},
+            ]},
+        ],
+        'payments': [
+          {'debtId':'bank','date':'2026-12-22','cardMethod':'minimum','principal':200000},
+        ],
+      };
+    });
+    await t.pumpAndSettle();
+    await h.offerCheckIn(at: DateTime.utc(2026,12,23,19));
+    await t.pumpAndSettle();
+    expect(find.textContaining('cần bù 1.300.000'), findsOneWidget);
+    expect(find.textContaining('Còn 3.200.000'), findsNothing);
+    h.update(() => h.reportCards[0]!['cash'] = 6000000);
+    await t.pumpAndSettle();
+    expect(find.textContaining('còn 700.000'), findsOneWidget);
+    book.data['debts'].add({'id':'second','name':'Thẻ phụ','kind':'card','balance':900000,
+      'createdAt':'2026-12-01','cardStatements':[
+        {'period':'2026-12','dueDate':'2026-12-25',
+         'statementBalance':1000000,'minimumDue':100000,'method':'minimum'},
+      ]});
+    book.data['payments'].add({'debtId':'second','date':'2026-12-22','cardMethod':'minimum','principal':100000});
+    h.update(() => h.refreshDebtPrompt(h.reportCards[0]!));
+    await t.pumpAndSettle();
+    expect(find.textContaining('còn 900.000'), findsOneWidget);
+    expect(find.textContaining('cần bù 2.200.000'), findsOneWidget);
+    expect(book.items('payments'), hasLength(2));
+  });
+
   testWidgets('Đồng bộ trả một phần rồi trả đủ không chuyển câu trả lời sang nợ khác', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,28 +29,45 @@ type PayoffTerms struct {
 	Source   string  `json:"source"`
 }
 type Debt struct {
-	Wallet           string          `json:"wallet,omitempty"`
-	FixedPlan        *FixedPlan      `json:"fixedPlan,omitempty"`
-	InterestFree     bool            `json:"interestFree,omitempty"`
-	CardStatements   []CardStatement `json:"cardStatements,omitempty"`
-	Origin           string          `json:"origin,omitempty"`
-	CashReceived     float64         `json:"cashReceived,omitempty"`
-	RepaymentType    string          `json:"repaymentType,omitempty"`
-	Installments     []Installment   `json:"installments,omitempty"`
-	PayoffTerms      *PayoffTerms    `json:"payoffTerms,omitempty"`
-	ID               string          `json:"id"`
-	Name             string          `json:"name"`
-	Lender           string          `json:"lender"`
-	Kind             string          `json:"kind"`
-	Original         float64         `json:"original"`
-	Balance          float64         `json:"balance"`
-	APR              float64         `json:"apr"`
-	Minimum          float64         `json:"minimum"`
-	DueDay           int             `json:"dueDay"`
-	InterestDueDay   int             `json:"interestDueDay,omitempty"`
-	InterestExpected float64         `json:"interestExpected,omitempty"`
-	CreatedAt        string          `json:"createdAt"`
-	Note             string          `json:"note"`
+	AtStatement      PriorPaid           `json:"-"`
+	Statement        *DebtReconciliation `json:"-"`
+	DueDayHistory    []DueDayChange      `json:"dueDayHistory,omitempty"`
+	Wallet           string              `json:"wallet,omitempty"`
+	FixedPlan        *FixedPlan          `json:"fixedPlan,omitempty"`
+	InterestFree     bool                `json:"interestFree,omitempty"`
+	CardStatements   []CardStatement     `json:"cardStatements,omitempty"`
+	Origin           string              `json:"origin,omitempty"`
+	CashReceived     float64             `json:"cashReceived,omitempty"`
+	RepaymentType    string              `json:"repaymentType,omitempty"`
+	Installments     []Installment       `json:"installments,omitempty"`
+	PayoffTerms      *PayoffTerms        `json:"payoffTerms,omitempty"`
+	ID               string              `json:"id"`
+	Name             string              `json:"name"`
+	Lender           string              `json:"lender"`
+	Kind             string              `json:"kind"`
+	Original         float64             `json:"original"`
+	Balance          float64             `json:"balance"`
+	APR              float64             `json:"apr"`
+	Minimum          float64             `json:"minimum"`
+	DueDay           int                 `json:"dueDay"`
+	InterestDueDay   int                 `json:"interestDueDay,omitempty"`
+	InterestExpected float64             `json:"interestExpected,omitempty"`
+	CreatedAt        string              `json:"createdAt"`
+	Note             string              `json:"note"`
+}
+
+// DebtReconciliation is a statement adjustment, not a payment or cash flow.
+type DebtReconciliation struct {
+	PaidPeriods  int     `json:"paidPeriods,omitempty"`
+	TotalPeriods int     `json:"totalPeriods,omitempty"`
+	NextDueDate  string  `json:"nextDueDate,omitempty"`
+	NextAmount   float64 `json:"nextAmount,omitempty"`
+	ID           string  `json:"id"`
+	DebtID       string  `json:"debtId"`
+	AsOf         string  `json:"asOf"`
+	Before       float64 `json:"before"`
+	After        float64 `json:"after"`
+	Source       string  `json:"source"`
 }
 type Transaction struct {
 	OriginalCurrency string  `json:"originalCurrency,omitempty"`
@@ -245,22 +263,23 @@ type Transfer struct {
 	Date   string `json:"date"`
 }
 type Data struct {
-	SavingsGoals   []SavingsGoal   `json:"savingsGoals,omitempty"`
-	WalletOpenings []WalletOpening `json:"walletOpenings,omitempty"`
-	Transfers      []Transfer      `json:"transfers,omitempty"`
-	CashOpening    *CashOpening    `json:"cashOpening,omitempty"`
-	Receivables    []Receivable    `json:"receivables,omitempty"`
-	Version        int             `json:"version"`
-	Debts          []Debt          `json:"debts"`
-	Transactions   []Transaction   `json:"transactions"`
-	Payments       []Payment       `json:"payments"`
-	Budgets        []Budget        `json:"budgets"`
-	Rollovers      []Rollover      `json:"rollovers,omitempty"`
-	PhuongGroups   []PhuongGroup   `json:"phuongGroups,omitempty"`
-	PhuongEntries  []PhuongEntry   `json:"phuongEntries,omitempty"`
-	AgentChat      []AgentMessage  `json:"agentChat,omitempty"`
-	CashPlans      []CashPlan      `json:"cashPlans,omitempty"`
-	Preferences    Preferences     `json:"preferences"`
+	DebtReconciliations []DebtReconciliation `json:"debtReconciliations,omitempty"`
+	SavingsGoals        []SavingsGoal        `json:"savingsGoals,omitempty"`
+	WalletOpenings      []WalletOpening      `json:"walletOpenings,omitempty"`
+	Transfers           []Transfer           `json:"transfers,omitempty"`
+	CashOpening         *CashOpening         `json:"cashOpening,omitempty"`
+	Receivables         []Receivable         `json:"receivables,omitempty"`
+	Version             int                  `json:"version"`
+	Debts               []Debt               `json:"debts"`
+	Transactions        []Transaction        `json:"transactions"`
+	Payments            []Payment            `json:"payments"`
+	Budgets             []Budget             `json:"budgets"`
+	Rollovers           []Rollover           `json:"rollovers,omitempty"`
+	PhuongGroups        []PhuongGroup        `json:"phuongGroups,omitempty"`
+	PhuongEntries       []PhuongEntry        `json:"phuongEntries,omitempty"`
+	AgentChat           []AgentMessage       `json:"agentChat,omitempty"`
+	CashPlans           []CashPlan           `json:"cashPlans,omitempty"`
+	Preferences         Preferences          `json:"preferences"`
 }
 
 func Empty() Data {
@@ -533,6 +552,9 @@ func (d Data) Validate() error {
 			totals[l.CardID] -= l.Amount
 		}
 	}
+	if err := d.validateDebtReconciliations(totals); err != nil {
+		return err
+	}
 	for _, v := range d.Debts {
 		if plan := renewed[v.ID]; plan != nil && prior[v.ID] != *plan.PriorPaid {
 			return errors.New("prior payments do not match replacement schedule")
@@ -712,6 +734,87 @@ func (d Data) Validate() error {
 	return nil
 }
 
+// validateDebtReconciliations rejects changes to payment history which would
+// silently count a statement adjustment twice. Such changes need a new review.
+func (d Data) validateDebtReconciliations(totals map[string]float64) error {
+	if len(d.DebtReconciliations) > MaxRecords {
+		return errors.New("too many debt reconciliations")
+	}
+	if len(d.DebtReconciliations) == 0 {
+		return nil
+	}
+	debts := make(map[string]Debt, len(d.Debts))
+	for _, debt := range d.Debts {
+		debts[debt.ID] = debt
+	}
+	payments := make(map[string][]Payment)
+	for _, payment := range d.Payments {
+		payments[payment.DebtID] = append(payments[payment.DebtID], payment)
+	}
+	for id := range payments {
+		sort.Slice(payments[id], func(i, j int) bool { return payments[id][i].Date < payments[id][j].Date })
+	}
+	ids := map[string]bool{}
+	last := map[string]string{}
+	indexes := map[string]int{}
+	balances := map[string]float64{}
+	for _, r := range d.DebtReconciliations {
+		debt, found := debts[r.DebtID]
+		if !unique(ids, r.ID) || !found || debt.Kind == "card" || !validDate(r.AsOf) || r.AsOf < debt.CreatedAt || r.AsOf <= last[r.DebtID] || !amount(r.Before) || !amount(r.After) || r.After > debt.Original || strings.TrimSpace(r.Source) == "" || len(r.Source) > 2000 {
+			return errors.New("invalid debt reconciliation")
+		}
+		if r.NextDueDate != "" || r.NextAmount != 0 || r.PaidPeriods != 0 || r.TotalPeriods != 0 {
+			next, err := time.Parse(time.DateOnly, r.NextDueDate)
+			// A later schedule change supersedes the date, not the statement evidence.
+			rescheduled := false
+			for _, change := range debt.DueDayHistory {
+				if change.FromMonth <= next.Format("2006-01") && change.ChangedOn >= r.AsOf && change.ChangedOn <= r.NextDueDate {
+					rescheduled = true
+				}
+			}
+			if err != nil || r.NextDueDate < r.AsOf || r.After <= 0 || r.PaidPeriods < 0 || r.TotalPeriods <= r.PaidPeriods || r.TotalPeriods > 600 || !amount(r.NextAmount) || r.NextAmount <= 0 || debt.RepaymentType != "installment" || !rescheduled && DueInMonth(next, debt.DueDayForMonth(next)) != r.NextDueDate {
+				return errors.New("invalid installment statement")
+			}
+		}
+		if r.NextDueDate != "" && (debt.FixedPlan != nil || len(debt.Installments) > 0) {
+			if _, ok := debt.ContractRemainder(r); !ok {
+				return errors.New("statement conflicts with contract schedule")
+			}
+			if r.After > r.Before {
+				return errors.New("statement would restore settled principal")
+			}
+		}
+		balance := debt.Original
+		if last[r.DebtID] != "" {
+			balance = balances[r.DebtID]
+		}
+		rows := payments[r.DebtID]
+		idx := indexes[r.DebtID]
+		for idx < len(rows) && rows[idx].Date <= r.AsOf {
+			balance -= rows[idx].Principal
+			idx++
+		}
+		if balance != r.Before {
+			return errors.New("debt reconciliation conflicts with payment history")
+		}
+		totals[r.DebtID] += r.Before - r.After
+		balances[r.DebtID], indexes[r.DebtID], last[r.DebtID] = r.After, idx, r.AsOf
+	}
+	return nil
+}
+
+// InstallmentStatements returns the latest confirmed progress per loan.
+// Balance-only adjustments do not replace the last known schedule.
+func (d Data) InstallmentStatements(cutoff string) map[string]*DebtReconciliation {
+	latest := make(map[string]*DebtReconciliation)
+	for i, row := range d.DebtReconciliations {
+		if row.AsOf <= cutoff && row.NextDueDate != "" {
+			latest[row.DebtID] = &d.DebtReconciliations[i]
+		}
+	}
+	return latest
+}
+
 // Check new payments without invalidating old statements when terms change.
 func (d Data) CheckPaymentChanges(previous Data, today string) error {
 	// Preserve old receipts on unrelated syncs, but do not create future income or charge interest on a split bill.
@@ -751,13 +854,16 @@ func (d Data) CheckPaymentChanges(previous Data, today string) error {
 	}
 	var old map[string]*Payment
 	var starts map[string]string
+	statements := previous.InstallmentStatements(today)
 	for _, p := range d.Payments {
 		debt := debts[p.DebtID]
 		if debt == nil {
 			return errors.New("Không tìm thấy khoản nợ.")
 		}
 		badDate := p.Date < debt.CreatedAt || p.Date > today
-		if !badDate && !(debt.InterestFree && p.Interest > 0) {
+		statement := statements[p.DebtID]
+		settled := statement != nil && p.BeforePeriod(statement.NextDueDate)
+		if !settled && !badDate && !(debt.InterestFree && p.Interest > 0) {
 			continue
 		}
 		if old == nil {
@@ -771,10 +877,13 @@ func (d Data) CheckPaymentChanges(previous Data, today string) error {
 			}
 		}
 		prior := old[p.ID]
-		if prior != nil && prior.DebtID == p.DebtID && prior.Date == p.Date && prior.Interest == p.Interest && prior.Principal == p.Principal && prior.Fee == p.Fee {
+		if prior != nil && (!settled || prior.Period == p.Period) && prior.DebtID == p.DebtID && prior.Date == p.Date && prior.Interest == p.Interest && prior.Principal == p.Principal && prior.Fee == p.Fee {
 			if !badDate || starts[p.DebtID] == debt.CreatedAt {
 				continue
 			}
+		}
+		if settled {
+			return errors.New("Kỳ này đã được đối soát. Nếu trả trước, hãy chọn kỳ chưa trả.")
 		}
 		if badDate {
 			return errors.New("Ngày trả phải từ ngày bắt đầu khoản nợ đến hôm nay. Nếu chưa trả, hãy lập kế hoạch.")

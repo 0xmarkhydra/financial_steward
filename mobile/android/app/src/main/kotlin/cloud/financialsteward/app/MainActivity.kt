@@ -53,6 +53,12 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val chatPhotos = ChatPhotos(applicationContext)
+        MethodChannel(messenger, "cloud.financialsteward.app/chat_photos", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
+            .setMethodCallHandler { call, result ->
+                try { result.success(chatPhotos.handle(call)) }
+                catch (_: Exception) { result.error("chat_photos", "Không thể truy cập ảnh lưu trên máy.", null) }
+            }
         val reminders = LocalReminders(applicationContext)
         MethodChannel(messenger, "cloud.financialsteward.app/notifications")
             .setMethodCallHandler { call, result ->

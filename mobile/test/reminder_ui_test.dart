@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +48,29 @@ class ReminderTestHome extends Home {
 }
 
 void main() {
+  test('Phản hồi lưu đến muộn không ghi đè lịch mới từ MCP', () async {
+    final sent = Completer<void>();
+    final saved = Completer<http.Response>();
+    final book = Book(web: false, apiUrl: 'https://api.example.test',
+      deviceSession: ReminderTestDevice(), client: MockClient((request) async {
+        if (request.method == 'PUT') {
+          sent.complete();
+          return saved.future;
+        }
+        return http.Response('{"revision":7,"data":{"debts":[{"id":"loan","dueDay":1}]}}', 200);
+      }));
+    addTearDown(book.dispose);
+    book.token = 'test';
+    book.userId = 'owner';
+    book.revision = 5;
+    final pending = book.edit((copy) => copy['debts'] = [{'id':'loan','dueDay':21}]);
+    await sent.future;
+    await book.reload(minimumRevision: 7);
+    saved.complete(http.Response('{"revision":6}', 200));
+    await pending;
+    expect(book.revision, 7);
+    expect(book.items('debts').single['dueDay'], 1);
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('Lịch ngày 31 giữ mốc sau tháng thiếu ngày và qua năm mới', () {
     final start = DateTime.utc(2023, 1, 31, 8, 15);
@@ -769,13 +793,17 @@ void main() {
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null));
       final requests = <String>[];
+      var remoteRevision = 0;
       final book = Book(
         web: false,
         apiUrl: 'https://api.example.test',
         deviceSession: ReminderTestDevice(),
         client: MockClient((request) async {
           requests.add(request.url.path);
-          return http.Response('{"reminders":[],"total":0}', 200);
+          if (request.url.path.endsWith('/state')) {
+            return http.Response('{"revision":7,"data":{"debts":[{"id":"loan","name":"Loan","dueDay":1,"balance":1000,"minimum":100,"createdAt":"2025-01-01"}]}}', 200);
+          }
+          return http.Response('{"reminders":[],"total":0,"bookRevision":$remoteRevision}', 200);
         }),
       );
       await tester.pumpWidget(ReminderTestApp(book));
@@ -791,6 +819,12 @@ void main() {
       expect(home.error, isEmpty);
       expect(requests, ['/api/v1/reminders/notification-snapshot']);
       expect(calls.where((call) => call.method == 'replace'), hasLength(1));
+      remoteRevision = 7;
+      home.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(book.revision, 7);
+      expect(book.items('debts').single['dueDay'], 1);
+      expect(calls.where((call) => call.method == 'replace'), hasLength(2));
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

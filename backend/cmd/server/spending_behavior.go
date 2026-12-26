@@ -38,6 +38,65 @@ type flexibleRepeat struct {
 	Total    float64 `json:"net30d"`
 }
 
+func spendingHistoryView(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	if args["view"] == "pace" {
+		key := ""
+		if len(args) > 1 {
+			var ok bool
+			key, ok = budgetFocus(map[string]any{"category": args["category"]})
+			if len(args) != 2 || !ok {
+				return aiProposal{}, false
+			}
+		}
+		out := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone), key).(map[string]any)
+		card := financeCard{Version: 1, Type: "budgets", Currency: "VND", Date: out["asOf"].(string), Title: "Nhịp chi tháng này", Status: "Còn lại theo hạn mức", Detail: "Không cộng hạn mức cha và con. Đây không phải số dư. Dự báo giả định bạn giữ nguyên nhịp chi ròng."}
+		if key == "" {
+			card.More = out["moreBudgets"].(int)
+		} else if out["purchaseAdvice"].(map[string]any)["sharedOnly"] == true {
+			card.Detail = spendLabel(key) + " chưa có hạn mức riêng. Số liệu và dự báo dưới đây tính cho cả nhóm dùng chung. " + card.Detail
+		}
+		for _, b := range out["recurringCategoryBudgets"].([]budgetStatus) {
+			if key != "" && !b.focused {
+				continue
+			}
+			detail := "Chi ròng " + vnd(b.Limit-b.Remaining) + " / " + vnd(b.Limit)
+			left := min(b.Remaining, b.Shared)
+			switch {
+			case b.Remaining < 0:
+				detail += " · Đã vượt " + vnd(-b.Remaining)
+			case b.Remaining == 0:
+				detail += " · Đã hết hạn mức"
+			case b.Shared < b.Remaining:
+				detail += " · Giới hạn bởi nhóm chung"
+			}
+			if left > 0 {
+				detail += " · Chia đều hạn mức còn " + vnd(b.Daily) + "/ngày"
+			}
+			if b.Projected == nil {
+				detail += " · Chưa dự báo"
+			} else if *b.Excess > 0 {
+				detail += " · Dự kiến cuối tháng vượt " + vnd(*b.Excess)
+			} else {
+				detail += " · Dự kiến cuối tháng " + vnd(*b.Projected)
+			}
+			card.Rows = append(card.Rows, cardRow{b.Category, left, detail})
+		}
+		if len(card.Rows) == 0 {
+			return aiProposal{Message: "Chưa thấy hạn mức phù hợp để so sánh. Bạn muốn đặt ngân sách cho nhóm nào?"}, true
+		}
+		return reportReply(card), true
+	}
+	if len(args) == 1 {
+		switch args["view"] {
+		case "recorded":
+			return reportReply(reportCard("analyze_spending_behavior", map[string]any{"asOf": now.In(spendZone).Format(time.DateOnly)}, d)), true
+		case "repeated":
+			return cutReply(d, now), true
+		}
+	}
+	return aiProposal{}, false
+}
+
 func cutReply(d finance.Data, now time.Time) aiProposal {
 	r := mcpFinanceOutputAt(d, "analyze_spending_behavior", now.In(spendZone)).(map[string]any)
 	rows := r["repeatedFlexible30d"].([]flexibleRepeat)
@@ -382,7 +441,21 @@ func dailyReply(d finance.Data, now time.Time) aiProposal {
 	return dailyEstimate(d, now, false, false)
 }
 
+const dailyBillPrompt = "Còn khoản nào phải trả đến cuối tháng mà chưa ghi và chưa tính trong sinh hoạt? Bạn gửi tổng tiền, hoặc 0 nếu không còn."
+const outsideBillsNotice = "Khoản phải trả ngoài sổ có thể làm mức chi thực tế thấp hơn. "
+
 func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) aiProposal {
+	return dailyBillEstimate(d, now, zeroIncome, zeroLiving, nil)
+}
+
+func dailyBillEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool, bill *float64) aiProposal {
+	if bill != nil {
+		trial, _, _, valid := spendingAssumptions(d, now, map[string]any{"unlistedBills": []any{*bill}})
+		if !valid {
+			return aiProposal{Message: dailyBillPrompt}
+		}
+		d = trial
+	}
 	if d.Preferences.PlanConfigured {
 		zeroIncome = zeroIncome || d.Preferences.MonthlyIncome == 0
 		zeroLiving = zeroLiving || d.Preferences.Essentials == 0
@@ -408,7 +481,7 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	} else if daily == nil {
 		return aiProposal{Message: dailyIncomePrompt}
 	}
-	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt tối đa mỗi ngày", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: r["asOf"].(string), Title: "Chi linh hoạt mỗi ngày · Tạm tính", Status: "Đến cuối tháng", Detail: fmt.Sprintf("Chia đều cho %d ngày, kể cả hôm nay. Chỉ tính tiền đã có, giữ dự phòng và chi thiết yếu theo sổ.", r["daysLeft"])}
 	if recommended := r["recommendedDailyLimit"].(*float64); recommended != nil {
 		daily = recommended
 	} else if full := r["dailyLimitAfterStatementsAndGoals"].(*float64); full != nil {
@@ -441,7 +514,7 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 		c.Detail += " Với số dư và kế hoạch hiện tại, nên tạm hoãn chi linh hoạt."
 	}
 	if zeroIncome {
-		c.Title = "Trần mỗi ngày từ số tiền hiện có"
+		c.Title = "Tạm tính mỗi ngày từ số tiền hiện có"
 		c.Detail += " Tháng này không có thu nhập. Đây là giới hạn đến cuối tháng, không phải mức chi bền vững."
 	}
 	if *daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
@@ -456,6 +529,27 @@ func dailyEstimate(d finance.Data, now time.Time, zeroIncome, zeroLiving bool) a
 	}
 	if *daily == 0 && room.overdueGoals+room.undated == 0 {
 		c.Detail += " " + cutPrompt
+	}
+	if bill != nil {
+		if *bill > 0 {
+			c.Detail += " Đã tính thêm " + vnd(*bill) + " ngoài sổ vào dự trù, chưa ghi giao dịch."
+		}
+		caps := r["purchaseAdvice"].(map[string]any)
+		total := caps["overallCapIfStatementsPaid"].(*float64)
+		if total == nil {
+			total = caps["overallCap"].(*float64)
+		}
+		if total == nil && zeroIncome {
+			cash := room.flexibleCash()
+			total = &cash
+		}
+		if total != nil {
+			c.Rows = append(c.Rows, cardRow{"Còn linh hoạt đến cuối tháng", *total, "Tổng trước khi chia theo ngày"})
+		}
+	} else if *daily > 0 && (d.Preferences.Essentials > 0 || zeroLiving) && room.overdueGoals+room.undated == 0 {
+		c.Detail += " " + dailyBillPrompt
+	} else {
+		c.Detail = outsideBillsNotice + c.Detail
 	}
 	c.Amount = daily
 	return reportReply(c)
@@ -514,13 +608,222 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 		}
 		if daily > 0 && d.Preferences.Essentials <= 0 && !zeroLiving {
 			card.Rows = append(card.Rows, cardRow{"Tạm tính mỗi ngày", daily, "Chưa trừ sinh hoạt còn lại"})
-			card.Detail += "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
+			card.Detail += outsideBillsNotice + "Đây chưa phải mức chi an toàn. " + dailyLivingPrompt
 		} else {
-			card.Rows = append(card.Rows, cardRow{"Chi linh hoạt tối đa mỗi ngày", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
-			card.Detail += "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
+			card.Rows = append(card.Rows, cardRow{"Chi linh hoạt mỗi ngày · Tạm tính", daily, "Giữ dự phòng và tiến độ tiết kiệm"})
+			card.Detail += outsideBillsNotice + "Đây là phần dùng chung với các khoản linh hoạt khác. Ưu tiên hoãn khoản chưa cần, giữ chi thiết yếu."
 		}
 	}
 	return reportReply(card)
+}
+
+const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nhà, hóa đơn hoặc nợ nào chưa ghi và chưa tính trong sinh hoạt không? Nếu có, tổng bao nhiêu; nếu không có hoặc chưa rõ, bạn cứ nói Cú nhé."
+
+// Carry only the current month's bills between two revision-checked simulations.
+func carryCurrentBills(tool string, params, scenario map[string]any, trial map[string]float64, bills []float64) bool {
+	if tool == "suggest_spending_budget" && !(params["view"] == "extraDebt" && trial != nil) {
+		rows, ok := scenario["unlistedBills"].([]any)
+		if !ok || rows == nil {
+			return false
+		}
+		params["unlistedBills"] = rows
+		return true
+	}
+	total, known := trial[planUnlisted]
+	if !known || total < 0 {
+		return false
+	}
+	rows := make([]any, 0, len(bills))
+	var sum float64
+	for _, bill := range bills {
+		rows = append(rows, bill)
+		sum += bill
+	}
+	if sum != total {
+		rows = []any{total}
+	}
+	params["unlistedBills"] = rows
+	return true
+}
+
+// Verify the whole sentence, including exceptions and question punctuation.
+var uncertainBills = regexp.MustCompile(`(?i)(chưa (rõ|biết|chắc|nhớ)|không (rõ|biết|chắc|nhớ)|ngoại trừ|trừ (tiền|khoản|hóa đơn))`)
+
+var billSentences = regexp.MustCompile(`[^.!?。！？\n]+[.!?。！？]*`)
+
+func billStatement(last, quote string) bool {
+	quote = strings.TrimRight(strings.TrimSpace(quote), ".!。！")
+	if quote == "" || strings.ContainsAny(quote, "?？") || uncertainBills.MatchString(quote) {
+		return false
+	}
+	for _, sentence := range billSentences.FindAllString(last, -1) {
+		if strings.TrimSpace(strings.TrimRight(sentence, ".!。！")) == quote {
+			return true
+		}
+	}
+	return false
+}
+
+// A model-generated empty array is not evidence of zero obligations.
+// Only the current user turn can override an existing scenario.
+func checkBillEvidence(params map[string]any, last string) {
+	for _, key := range []string{"unlistedBills", "futureUnlistedBills"} {
+		quote, _ := params[key+"Evidence"].(string)
+		delete(params, key+"Evidence")
+		rows, ok := params[key].([]any)
+		if !ok || slices.ContainsFunc(rows, func(v any) bool { return v != float64(0) }) {
+			continue
+		}
+		if !billStatement(last, quote) {
+			// Clear stale assumptions when merging a correction into an earlier trial.
+			if params["continueScenario"] == true || params["continueTrial"] == true {
+				params[key] = nil
+			} else {
+				delete(params, key)
+			}
+		}
+	}
+}
+
+// spendingAssumptions keeps explicitly supplied, unrecorded amounts in a copy.
+// An absent list means unknown; an empty list means the user confirmed none.
+func spendingAssumptions(d finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["unlistedBills"]
+	delete(clean, "unlistedBills")
+	if !supplied || raw == nil {
+		return d, clean, false, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return d, nil, false, false
+	}
+	var total float64
+	for _, v := range items {
+		n, ok := v.(float64)
+		if !ok || n < 0 || n != math.Trunc(n) || n > 9e15-total {
+			return d, nil, false, false
+		}
+		total += n
+	}
+	if total > 0 {
+		d.CashPlans = append(slices.Clone(d.CashPlans), finance.CashPlan{ID: "trial-unlisted", Title: "Khoản cần giữ lại", Direction: "out", Amount: total, DueDate: now.In(spendZone).Format(time.DateOnly), Status: "planned"})
+	}
+	return d, clean, true, true
+}
+
+func multiPeriodSpending(args map[string]any, now time.Time) bool {
+	local := now.In(spendZone)
+	return args["irregularIncome"] != nil || args["emergencyMonths"] != nil || args["jobLoss"] != nil ||
+		args["salaryDelayDays"] != nil && local.AddDate(0, 0, 7).Month() != local.Month()
+}
+
+func futureObligationsQuestion(args map[string]any, now time.Time) string {
+	if args["salaryDelayDays"] != nil && args["irregularIncome"] == nil && args["emergencyMonths"] == nil && args["jobLoss"] == nil {
+		local := now.In(spendZone)
+		return "Từ đầu tháng tới đến " + local.AddDate(0, 0, 7).Format("02/01/2006") + ", bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+	}
+	return "Trong thời gian tính thử, bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+}
+
+// Future costs need actual dates; no cost is implicitly repeated across months.
+func futureSpendingAssumptions(d finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["futureUnlistedBills"]
+	delete(clean, "futureUnlistedBills")
+	if !supplied || raw == nil {
+		return d, clean, false, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return d, nil, false, false
+	}
+	local := now.In(spendZone)
+	firstNext := time.Date(local.Year(), local.Month()+1, 1, 0, 0, 0, 0, spendZone)
+	end := firstNext.AddDate(1, 0, 0)
+	var total float64
+	plans := slices.Clone(d.CashPlans)
+	for i, item := range items {
+		row, ok := item.(map[string]any)
+		if !ok || len(row) != 2 {
+			return d, nil, false, false
+		}
+		amount, ok := row["amount"].(float64)
+		date, dateOK := row["dueDate"].(string)
+		due, err := time.ParseInLocation(time.DateOnly, date, spendZone)
+		if !ok || !dateOK || err != nil || due.Before(firstNext) || !due.Before(end) || amount <= 0 || amount != math.Trunc(amount) || amount > 9e15-total {
+			return d, nil, false, false
+		}
+		total += amount
+		plans = append(plans, finance.CashPlan{ID: fmt.Sprintf("trial-future-unlisted-%d", i), Title: "Khoản cần giữ lại", Direction: "out", Amount: amount, DueDate: date, Status: "planned"})
+	}
+	d.CashPlans = plans
+	return d, clean, true, true
+}
+
+// Salary-delay projections need the actual dates, not a monthly total due today.
+func currentDatedSpending(original, trial finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {
+	clean := maps.Clone(args)
+	raw, supplied := clean["currentUnlistedBills"]
+	delete(clean, "currentUnlistedBills")
+	index := len(original.CashPlans)
+	var expected float64
+	if index < len(trial.CashPlans) && trial.CashPlans[index].ID == "trial-unlisted" {
+		expected = trial.CashPlans[index].Amount
+	}
+	if !supplied || raw == nil {
+		return trial, clean, expected == 0, true
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) > 50 {
+		return trial, nil, false, false
+	}
+	local := now.In(spendZone)
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, spendZone)
+	end := first.AddDate(0, 1, 0)
+	var total float64
+	var plans []finance.CashPlan
+	for i, item := range items {
+		row, ok := item.(map[string]any)
+		if !ok || len(row) != 2 {
+			return trial, nil, false, false
+		}
+		amount, ok := row["amount"].(float64)
+		date, dateOK := row["dueDate"].(string)
+		due, err := time.ParseInLocation(time.DateOnly, date, spendZone)
+		if !ok || !dateOK || err != nil || due.Before(first) || !due.Before(end) || amount <= 0 || amount != math.Trunc(amount) || amount > 9e15-total {
+			return trial, nil, false, false
+		}
+		total += amount
+		plans = append(plans, finance.CashPlan{ID: fmt.Sprintf("trial-current-unlisted-%d", i), Title: "Khoản cần giữ lại", Direction: "out", Amount: amount, DueDate: date, Status: "planned"})
+	}
+	if total != expected {
+		return trial, nil, false, false
+	}
+	if expected > 0 {
+		trial.CashPlans = slices.Delete(slices.Clone(trial.CashPlans), index, index+1)
+	}
+	trial.CashPlans = append(trial.CashPlans, plans...)
+	return trial, clean, true, true
+}
+
+func recordedSpendingOnly(d finance.Data, now time.Time, focus ...string) map[string]any {
+	all := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, focus...).(map[string]any)
+	result := map[string]any{"assumptionsRequired": "unlistedBills", "message": "Hạn mức danh mục không phải số tiền có thể chi. Chỉ cần xác nhận hóa đơn ngoài sổ khi tính khả năng chi hoặc mua."}
+	for _, key := range []string{"asOf", "currency", "month", "monthComparison", "essentialSpentRecorded", "flexibleOrUnclassifiedSpent", "impulsiveOrEmotionDrivenSpent", "labeledTransactions", "expenseTransactions", "completeMonthsWithHistory", "recordedIncomeByMonth", "budgetCount", "moreBudgets", "categoryLimitTotal", "categoryLimitsAboveIncome", "repeatedFlexible30d"} {
+		result[key] = all[key]
+	}
+	// Keep category accounting separate from affordability and daily caps.
+	rows := []map[string]any{}
+	for _, b := range all["recurringCategoryBudgets"].([]budgetStatus) {
+		rows = append(rows, map[string]any{
+			"category": b.Category, "monthlyLimit": b.Limit, "remaining": b.Remaining,
+			"remainingWithinParents": b.Shared, "netSpendingDays": b.ActiveDays,
+			"projectedMonthSpend": b.Projected, "projectedOverBy": b.Excess,
+		})
+	}
+	result["recurringCategoryBudgets"] = rows
+	return result
 }
 
 func budgetFocus(args map[string]any) (string, bool) {
@@ -580,7 +883,7 @@ func purchaseScenario(d finance.Data, now time.Time, args map[string]any) financ
 
 // Positive differences are unused room, negative differences are over the cap,
 // not the total cash deficit (a cap can already be zero before the purchase).
-func priceComparison(result, args map[string]any) {
+func priceComparison(result, args map[string]any, original finance.Preferences) {
 	price, ok := args["purchasePrice"].(float64)
 	if !ok {
 		return
@@ -593,6 +896,7 @@ func priceComparison(result, args map[string]any) {
 	if args["trialEssentials"] != nil {
 		result["configuredEssentials"] = true
 	}
+	advice["needsReserve"] = !original.PlanConfigured && original.Reserve == 0 && args["trialReserve"] == nil
 	advice["needsEssentials"] = result["configuredEssentials"] != true
 	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials", "trialReserve"} {
 		if value, ok := args[key]; ok {
@@ -605,10 +909,8 @@ func priceComparison(result, args map[string]any) {
 		if room.Spendable != nil && !room.StatementCheck {
 			overall := max(0, *room.Spendable-room.GoalPlan)
 			limit := overall
-			for _, row := range result["recurringCategoryBudgets"].([]budgetStatus) {
-				if row.focused {
-					limit = min(limit, row.Shared)
-				}
+			if categoryRoom, ok := advice["categoryRoom"].(float64); ok {
+				limit = min(limit, categoryRoom)
 			}
 			advice["overallCap"], advice["oneTimeFlexibleCap"] = &overall, &limit
 			if room.StatementRoom != nil {
@@ -1648,7 +1950,7 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 	caps := budgetDailyLimits(d.Budgets, spent, 1)
 	ceiling, overlaps := monthlyBudgetPlan(d, spent)
 	var aboveIncome *float64
-	if ceiling != nil && income > 0 {
+	if ceiling != nil && (income > 0 || d.Preferences.PlanConfigured) {
 		excess := max(0, *ceiling-income)
 		aboveIncome = &excess
 	}
@@ -1662,12 +1964,14 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			n := *flexible
 			cap = &n
 		}
+		categoryRoom := math.Inf(1)
 		for _, b := range matches {
 			k := budgetKey(b.Category)
 			selected[k] = true
-			if cap != nil {
-				*cap = min(*cap, caps[k])
-			}
+			categoryRoom = min(categoryRoom, caps[k])
+		}
+		if cap != nil {
+			*cap = min(*cap, categoryRoom)
 		}
 		var fullCap *float64
 		if cap != nil && fullFlexible != nil {
@@ -1675,6 +1979,9 @@ func spendingBehaviorMCP(d finance.Data, now time.Time, minimumDebt float64, foc
 			fullCap = &n
 		}
 		purchase = map[string]any{"capIfStatementsPaid": fullCap, "oneTimeFlexibleCap": cap, "sharedOnly": shared, "ambiguous": ambiguous, "matchedBudgets": len(matches)}
+		if len(matches) > 0 && !ambiguous {
+			purchase["categoryRoom"] = categoryRoom
+		}
 	}
 	purchase["overallCap"] = flexible
 	purchase["overallCapIfStatementsPaid"] = fullFlexible
@@ -2161,7 +2468,358 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 	return budgetTrialWithPrior(d, now, args, nil, nil)
 }
 
+func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
+	if prior["view"] != "household" || changes["continueHousehold"] != true {
+		return nil, false
+	}
+	next := maps.Clone(prior)
+	for _, group := range [][]string{{"trialSaving", "savingPercent", "savingTarget"}, {"noIncomeMonths", "incomeOverrides"}} {
+		changed := false
+		for _, key := range group {
+			if _, set := changes[key]; !set {
+				continue
+			}
+			if changed {
+				return nil, false
+			}
+			changed = true
+			for _, old := range group {
+				delete(next, old)
+			}
+		}
+	}
+	for k, v := range changes {
+		switch k {
+		case "continueHousehold", "addCosts":
+		case "view":
+			if v != "household" {
+				return nil, false
+			}
+		case "openingCash", "noIncomeMonths", "incomeOverrides", "trialIncome", "trialSaving", "savingPercent", "savingTarget", "planMonths":
+			next[k] = v
+		case "monthlyCosts":
+			rows, _ := prior[k].([]any)
+			updates, _ := v.([]any)
+			if len(updates) == 0 || len(updates) > len(rows) {
+				return nil, false
+			}
+			rows = slices.Clone(rows)
+			index := map[string]int{}
+			for i, item := range rows {
+				row, _ := item.(map[string]any)
+				label, _ := row["label"].(string)
+				index[label] = i
+			}
+			for _, item := range updates {
+				row, _ := item.(map[string]any)
+				label, _ := row["label"].(string)
+				i, ok := index[label]
+				if !ok || len(row) < 2 {
+					return nil, false
+				}
+				old, _ := rows[i].(map[string]any)
+				updated := maps.Clone(old)
+				maps.Copy(updated, row)
+				rows[i] = updated
+				delete(index, label)
+			}
+			next[k] = rows
+		default:
+			return nil, false
+		}
+	}
+	if raw, exists := changes["addCosts"]; exists {
+		additions, _ := raw.([]any)
+		rows, _ := next["monthlyCosts"].([]any)
+		if len(additions) == 0 || len(rows)+len(additions) > 15 {
+			return nil, false
+		}
+		// The combined plan goes through householdTrial, including duplicate label checks.
+		next["monthlyCosts"] = append(slices.Clip(rows), additions...)
+	}
+	return next, true
+}
+
+func householdProjection(now time.Time, args map[string]any) (aiProposal, bool) {
+	months, _ := args["planMonths"].(float64)
+	if months < 1 || months > 12 || math.Trunc(months) != months {
+		return aiProposal{}, false
+	}
+	opening, valid := args["openingCash"].(float64)
+	if _, set := args["openingCash"]; set && (!valid || opening < 0 || opening > 9e15 || math.Trunc(opening) != opening) {
+		return aiProposal{}, false
+	}
+	base := maps.Clone(args)
+	for _, k := range []string{"openingCash", "planMonths", "noIncomeMonths", "incomeOverrides", "savingTarget"} {
+		delete(base, k)
+	}
+	costs, _ := args["monthlyCosts"].([]any)
+	if len(costs) > 15 {
+		return aiProposal{}, false
+	}
+	starts, expires := make([]float64, len(costs)), make([]float64, len(costs))
+	flat := make([]any, len(costs))
+	for i, item := range costs {
+		row, _ := item.(map[string]any)
+		copyRow := maps.Clone(row)
+		expires[i] = months
+		if raw, exists := row["throughMonth"]; exists {
+			end, _ := raw.(float64)
+			if end < 1 || end > months || math.Trunc(end) != end {
+				return aiProposal{}, false
+			}
+			expires[i] = end
+			delete(copyRow, "throughMonth")
+		}
+		if raw, exists := row["fromMonth"]; exists {
+			start, _ := raw.(float64)
+			if start < 1 || start > expires[i] || math.Trunc(start) != start {
+				return aiProposal{}, false
+			}
+			starts[i] = start
+			delete(copyRow, "fromMonth")
+		}
+		flat[i] = copyRow
+	}
+	base["monthlyCosts"] = flat
+	checked, ok := householdTrial(now, base)
+	if !ok {
+		return aiProposal{}, false
+	}
+	if _, zero := args["noIncomeMonths"]; zero {
+		if _, other := args["incomeOverrides"]; other {
+			return aiProposal{}, false
+		}
+	}
+	overrides := map[float64]float64{}
+	for _, field := range []string{"noIncomeMonths", "incomeOverrides"} {
+		raw, exists := args[field]
+		if !exists {
+			continue
+		}
+		list, ok := raw.([]any)
+		if !ok || len(list) > int(months) {
+			return aiProposal{}, false
+		}
+		for _, v := range list {
+			amount := 0.0
+			if field == "incomeOverrides" {
+				row, _ := v.(map[string]any)
+				amount, ok = row["amount"].(float64)
+				if !ok || len(row) != 2 || amount < 0 || amount > 9e15 || math.Trunc(amount) != amount {
+					return aiProposal{}, false
+				}
+				v = row["month"]
+			}
+			m, _ := v.(float64)
+			if _, duplicate := overrides[m]; duplicate || m < 1 || m > months || math.Trunc(m) != m {
+				return aiProposal{}, false
+			}
+			overrides[m] = amount
+		}
+	}
+	target, hasTarget := args["savingTarget"].(float64)
+	if _, exists := args["savingTarget"]; exists && (!hasTarget || target < 0 || target > 9e15 || math.Trunc(target) != target || args["trialSaving"] != nil || args["savingPercent"] != nil) {
+		return aiProposal{}, false
+	}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: checked.report.Date, Status: fmt.Sprintf("Tính thử %.0f tháng", months)}
+	var available, goals, firstGap, firstUnfunded, monthlyAdjustment, peakGap, peakMonth float64
+	var flexible, beforeSaving []float64
+	for m := 1.0; m <= months; m++ {
+		income := checked.report.Rows[0].Amount
+		if replacement, exists := overrides[m]; exists {
+			income = replacement
+		}
+		expense := 0.0
+		for i, end := range expires {
+			if m >= starts[i] && m <= end {
+				expense += checked.report.Rows[i+1].Amount
+			}
+		}
+		save, _ := args["trialSaving"].(float64)
+		if pct, ok := args["savingPercent"].(float64); ok {
+			save = finance.PercentReserve(income, int(pct))
+		}
+		if hasTarget {
+			save = float64(int64(target) / int64(months))
+			if int64(m) <= int64(target)%int64(months) {
+				save++
+			}
+		}
+		if math.Abs(available+(income-expense)) > 9e15 || goals+save > 9e15 || income-expense-save < -9e15 {
+			return aiProposal{}, false
+		}
+		available += income - expense
+		goals += save
+		if available-goals < -9e15 {
+			return aiProposal{}, false
+		}
+		balance := opening + (available - goals)
+		if opening+available > 9e15 {
+			return aiProposal{}, false
+		}
+		// Cap cumulative contributions at the planned amount and cash before saving.
+		flexible = append(flexible, goals+min(0, balance))
+		beforeSaving = append(beforeSaving, opening+available)
+		if balance < 0 {
+			if firstUnfunded == 0 {
+				firstUnfunded = m
+			}
+			if -balance > peakGap {
+				peakGap, peakMonth = -balance, m
+			}
+			// A fixed net adjustment must cover every prefix, not just the final balance.
+			monthlyAdjustment = max(monthlyAdjustment, math.Ceil(-balance/m))
+		}
+		if firstGap == 0 && income-expense-save < 0 {
+			firstGap = m
+		}
+		c.Rows = append(c.Rows, cardRow{fmt.Sprintf("Tháng %.0f", m), income - expense - save, fmt.Sprintf("Thu %s · Chi %s · Để dành %s", vnd(income), vnd(expense), vnd(save))})
+	}
+	// Work backwards so each deficit uses the nearest prior surplus only once.
+	c.HouseholdHold = make([]float64, len(c.Rows))
+	for i := len(c.Rows) - 1; i >= 0; i-- {
+		row := &c.Rows[i]
+		hold := min(max(0, row.Amount), c.OpeningBuffer)
+		if hold > 0 {
+			c.HouseholdHold[i] = hold
+			row.Detail += " · Giữ lại " + vnd(hold) + " từ phần dư để bù kỳ sau"
+		}
+		c.OpeningBuffer = max(0, c.OpeningBuffer-row.Amount)
+		if c.OpeningBuffer > 9e15 {
+			return aiProposal{}, false
+		}
+	}
+	used := min(opening, c.OpeningBuffer)
+	c.OpeningBuffer -= used
+	net := opening + (available - goals)
+	c.HouseholdNet = &net
+	amount := math.Abs(net)
+	c.Amount = &amount
+	c.Title = "Còn lại cuối kỳ"
+	if net < 0 {
+		c.Title = "Thiếu cuối kỳ"
+	}
+	c.Detail = fmt.Sprintf("Nếu giữ lại toàn bộ phần dư, thu trừ chi cả kỳ là %s. Mục tiêu để dành: %s.", vnd(available), vnd(goals))
+	if opening > 0 {
+		c.Detail += fmt.Sprintf(" Tiền đầu kỳ %s đã tính vào số cuối kỳ, cần dùng %s để bù các tháng thiếu.", vnd(opening), vnd(used))
+	}
+	if firstGap > 0 && c.OpeningBuffer == 0 && used == 0 {
+		c.Detail += fmt.Sprintf(" Từ tháng %.0f cần dùng phần dư trước đó. Đừng coi toàn bộ tiền dư từng tháng là tiền có thể tiêu.", firstGap)
+	}
+	if c.OpeningBuffer > 0 {
+		c.Detail += fmt.Sprintf(" Với %s đầu kỳ, đến tháng %.0f sẽ thiếu tiền. Cần bổ sung %s từ đầu kỳ. Không cộng khoản này vào phần thiếu cuối kỳ.", vnd(opening), firstUnfunded, vnd(c.OpeningBuffer))
+		if peakMonth > 1 && monthlyAdjustment < c.OpeningBuffer {
+			c.Detail += fmt.Sprintf(" Hoặc tăng phần dư sau tiết kiệm ít nhất %s mỗi tháng từ tháng 1 đến hết tháng %.0f và giữ lại để bù thiếu.", vnd(monthlyAdjustment), peakMonth)
+		}
+		if goals > 0 {
+			// Savings stay locked: each earlier ceiling must respect all later shortfalls.
+			for i := len(flexible) - 2; i >= 0; i-- {
+				flexible[i] = min(flexible[i], flexible[i+1])
+			}
+			total := flexible[len(flexible)-1]
+			if flexible[0] < 0 {
+				c.Detail += " Vẫn thiếu " + vnd(-flexible[0]) + " ngay cả khi tạm ngừng tiết kiệm."
+			} else if total == 0 {
+				c.Detail += " Nếu tạm ngừng tiết kiệm, bạn vừa đủ trang trải các khoản đã nêu."
+			} else {
+				for i := len(flexible) - 1; i >= 0; i-- {
+					beforeSaving[i] -= flexible[i]
+					if i > 0 {
+						flexible[i] -= flexible[i-1]
+					}
+				}
+				c.FlexibleBalance = beforeSaving
+				c.FlexibleSaving = flexible
+				c.Detail += " Nếu được đổi lịch, giữ phần dư cho các tháng sau và góp tổng " + vnd(total) + " mà không cần thêm tiền."
+				if total < goals {
+					c.Detail += " Còn cách mục tiêu " + vnd(goals-total) + "."
+				}
+				for i, n := range flexible {
+					c.Rows[i].Detail += " · Phương án khác: góp " + vnd(n) + ", còn cuối tháng " + vnd(c.FlexibleBalance[i])
+				}
+			}
+		}
+	}
+	c.Detail += " Chỉ tính các khoản đã nêu, chưa thay đổi sổ."
+	reply := reportReply(c)
+	reply.snapshot.Household = args
+	return reply, true
+}
+
+// Deliberately has no ledger input: the quoted costs may already exist in the book.
+func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
+	income, ok := args["trialIncome"].(float64)
+	costs, _ := args["monthlyCosts"].([]any)
+	goal, saving := args["trialSaving"]
+	rawPercent, percentage := args["savingPercent"]
+	if !ok || income < 0 || income > 9e15 || math.Trunc(income) != income || len(costs) == 0 || len(costs) > 15 || len(args) != 3 && !((saving || percentage) && len(args) == 4) {
+		return aiProposal{}, false
+	}
+	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: now.In(spendZone).Format(time.DateOnly), Status: "Tính thử mỗi tháng", Detail: "Chỉ tính các khoản bạn nêu, chưa đối chiếu số dư hay thay đổi sổ."}
+	c.Rows = []cardRow{{"Thu nhập", income, ""}}
+	seen := map[string]bool{}
+	total := 0.0
+	if percentage {
+		pct, valid := rawPercent.(float64)
+		if !valid || saving || pct < 0 || pct > 100 || math.Trunc(pct) != pct {
+			return aiProposal{}, false
+		}
+		goal = finance.PercentReserve(income, int(pct))
+	}
+	if saving || percentage {
+		costs = append(slices.Clip(costs), map[string]any{"label": "Tiết kiệm", "amount": goal})
+	}
+	for _, item := range costs {
+		row, _ := item.(map[string]any)
+		if len(row) != 2 {
+			return aiProposal{}, false
+		}
+		label, _ := row["label"].(string)
+		label = strings.Join(strings.Fields(label), " ")
+		key := strings.ToLower(label)
+		n, ok := row["amount"].(float64)
+		if !ok || n < 0 || n > 9e15-total || math.Trunc(n) != n || label == "" || len([]rune(label)) > 60 || secretChat.MatchString(label) || seen[key] {
+			return aiProposal{}, false
+		}
+		seen[key] = true
+		total += n
+		c.Rows = append(c.Rows, cardRow{label, n, ""})
+	}
+	if percentage {
+		c.Rows[len(c.Rows)-1].Detail = fmt.Sprintf("%.0f%% thu nhập", rawPercent)
+	}
+	left := income - total
+	c.HouseholdNet = &left
+	c.Title = "Còn lại mỗi tháng"
+	if left < 0 {
+		c.Title = "Thiếu mỗi tháng"
+		if percentage {
+			c.Detail = "Với thu nhập hiện tại, cần giảm chi " + vnd(-left) + "/tháng để giữ tỷ lệ tiết kiệm. " + c.Detail
+		} else {
+			c.Detail = "Cần giảm chi hoặc tăng thu ít nhất " + vnd(-left) + " mỗi tháng để cân đối. " + c.Detail
+		}
+		if target, ok := goal.(float64); ok && target > 0 {
+			c.Detail = "Nếu giữ nguyên các khoản chi đã nêu, mức có thể dành ra là " + vnd(max(0, target+left)) + "/tháng. " + c.Detail
+		}
+	}
+	magnitude := math.Abs(left)
+	c.Amount = &magnitude
+	reply := reportReply(c)
+	reply.snapshot.Household = args
+	return reply, true
+}
+
 func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64, bills []float64) (aiProposal, bool) {
+	if args["view"] == "household" {
+		if _, project := args["planMonths"]; project {
+			return householdProjection(now, args)
+		}
+		return householdTrial(now, args)
+	}
+	if args["view"] == "extraDebt" {
+		return extraDebtTrial(d, now, args)
+	}
 	if raw, edit := args["replaceBill"]; edit {
 		change, _ := raw.(map[string]any)
 		from, _ := change["from"].(float64)
@@ -2197,8 +2855,12 @@ func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, pr
 		}
 		values := []any{raw}
 		if key == "unlistedBills" {
-			values, ok = raw.([]any)
 			bills = nil
+			if raw == nil && args["continueTrial"] == true {
+				answers[planUnlisted] = -1
+				continue
+			}
+			values, ok = raw.([]any)
 			if !ok || len(values) > 50 {
 				return aiProposal{}, false
 			}

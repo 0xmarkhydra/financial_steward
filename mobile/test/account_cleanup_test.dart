@@ -55,9 +55,22 @@ class TestHome extends Home {
   @override
   Book get b => (widget as TestSteward).book;
 }
+class PhotoTestBook extends Book {
+  PhotoTestBook({required super.apiUrl, required super.deviceSession, required super.client}): super(web:false);
+  @override
+  bool get supportsChatPhotos => true;
+}
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => call.method == 'pendingDeletes' ? <String>[] : null);
+  });
+  tearDown(() {
+    const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+  });
   testWidgets('Apple: chỉ dùng phản hồi đúng lần đăng nhập trên iPhone', (t) async {
     await t.pumpWidget(const MaterialApp(home: SizedBox()));
     final context = t.element(find.byType(SizedBox).last);
@@ -184,6 +197,8 @@ void main() {
     WidgetTester tester, {
     required int status,
     bool? deleted,
+    bool photoStore = false,
+    bool timeout = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1024, 900);
@@ -191,12 +206,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final device = FailingDevice();
     final requests = <String>[];
-    final book = Book(
-      web: false,
-      apiUrl: 'https://api.example.test',
-      deviceSession: device,
-      client: MockClient((request) async {
+    final client = MockClient((request) async {
         requests.add('${request.method} ${request.url.path}');
+        if (timeout && request.method == 'DELETE' && request.url.path.endsWith('/account')) throw TimeoutException('test timeout');
         if (request.url.path.endsWith('/me')) {
           return http.Response('{"emailEnabled":true}', status);
         }
@@ -213,16 +225,19 @@ void main() {
         return http.Response(
           request.method == 'DELETE' && status == 200
               ? jsonEncode({'deleted': deleted ?? true})
-              : '{}',
-          status,
-        );
-      }),
-    );
+              : '{}', status);
+      });
+    final book = photoStore ? PhotoTestBook(
+      apiUrl: 'https://api.example.test',
+      deviceSession: device,
+      client: client,
+    ) : Book(web:false,apiUrl:'https://api.example.test',deviceSession:device,client:client);
     await tester.pumpWidget(TestSteward(book));
     await tester.pumpAndSettle();
     final home = tester.state<TestHome>(find.byType(TestSteward));
     home.update(() {
       book.token = 'test-session';
+      if (photoStore) book.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
       book.email = 'test@example.invalid';
       book.data['transactions'] = [
         {
@@ -248,6 +263,32 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Cài đặt'));
     await tester.pumpAndSettle();
+  }
+
+  for (final scenario in ['400','403','409','timeout']) {
+    testWidgets('xóa tài khoản $scenario giữ dữ liệu nếu chưa xác nhận', (tester) async {
+      const channel = MethodChannel('cloud.financialsteward.app/chat_photos');
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'pendingDeletes') return <String>[];
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      final (home, _, _) = await signedIn(tester,status: scenario == 'timeout' ? 200 : int.parse(scenario),photoStore:true,timeout:scenario=='timeout');
+      await settings(tester);
+      await tester.ensureVisible(find.text('Xóa tài khoản'));
+      await tester.tap(find.text('Xóa tài khoản'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField),'test-password');
+      await tester.tap(find.text('Xóa tài khoản và dữ liệu'));
+      await tester.pumpAndSettle();
+      expect(calls,contains('prepareDeleteAccount'));
+      expect(calls.contains('cancelDeleteAccount'),scenario == '400' || scenario == '403');
+      expect(calls,isNot(contains('commitDeleteAccount')));
+      expect(home.active,isTrue);
+      if (scenario == 'timeout' || scenario == '409') expect(home.error, contains('Chưa rõ tài khoản'));
+    });
   }
 
   testWidgets('Xác minh email theo phiên hiện tại', (tester) async {

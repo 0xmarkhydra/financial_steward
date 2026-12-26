@@ -151,11 +151,17 @@ func TestReminderNotificationSnapshot(t *testing.T) {
 	}
 	tokenA, userA := register("snapshot-a@example.invalid")
 	tokenB, userB := register("snapshot-b@example.invalid")
+	if _, err := db.Exec("UPDATE financial_states SET revision=7 WHERE user_id=$1", userA); err != nil {
+		t.Fatal(err)
+	}
 	status, _ := reminderRequest(t, base, "GET", path, "", "")
 	if status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated snapshot: got %d, want 401", status)
 	}
 	status, empty := reminderRequest(t, base, "GET", path, tokenA, "")
+	if string(empty["bookRevision"]) != "7" {
+		t.Fatal("missing owner revision", empty)
+	}
 	if status != http.StatusOK || string(empty["reminders"]) != "[]" || string(empty["total"]) != "0" {
 		t.Fatalf("empty snapshot: got %d, %s", status, empty)
 	}
@@ -845,6 +851,15 @@ func TestAstraOnlyRouting(t *testing.T) {
 }
 
 // Run the agent against the real router and a disposable, socket-only database.
+func TestMCPHouseholdAndStatementOAuth(t *testing.T) {
+	base, _ := isolatedServer(t, "MCP_PUBLIC_ORIGIN=https://mcp.example.test")
+	cmd := exec.Command("node", "../../../scripts/cu-mcp-check.mjs", base)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SMOKE_ALLOW_OAUTH_CLIENT=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
 func TestAgentChatAPI(t *testing.T) {
 	cases := strings.Fields(os.Getenv("CU_TEST_CASES"))
 	if len(cases) == 0 {

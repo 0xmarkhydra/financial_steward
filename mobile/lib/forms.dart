@@ -332,10 +332,16 @@ extension Panels on Home {
               TextButton(onPressed: () => emailRecovery(reset: true), child: Text(tr('Quên mật khẩu?', 'Forgot password?', '忘记密码？', 'Забыли пароль?'))),
             gap(6),
             TextButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 password.clear();
+                try {
+                  await b.sample();
+                } catch (_) {
+                  if (mounted) update(() => error = 'Chưa thể dọn ảnh của tài khoản trên thiết bị. Vui lòng thử lại.');
+                  return;
+                }
+                if (!mounted) return;
                 update(() {
-                  b.sample();
                   active = true;
                   tab = 2;
                   error = '';
@@ -415,7 +421,8 @@ extension Panels on Home {
     if (!create) await openChat('latest');
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(offerCheckIn()); });
   });
-  void exitAccount() {
+  Future<void> exitAccount() async {
+    active = false;
     idleLock?.cancel();
     _aiProvider = null;
     lockAt = null;
@@ -434,8 +441,7 @@ extension Panels on Home {
     checkInTimer = null;
     midnight?.cancel();
     chatDay = null;
-    b.sample();
-    active = false;
+    await b.sample();
     restoreFailed = false;
     deviceLocked = false;
     authenticating = false;
@@ -1070,12 +1076,35 @@ extension Panels on Home {
         if (!b.isReminderSession(generation, owner)) {
           throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
         }
-        final result = await b.api('account', method: 'DELETE', body: v);
+        if (b.supportsChatPhotos && owner.isNotEmpty) {
+          final pending = await b.chatPhotos.pendingDeletes(owner);
+          if (pending?.contains('account') == true) {
+            throw 'Yêu cầu xóa tài khoản trước chưa rõ kết quả. Vui lòng liên hệ hỗ trợ trước khi thử lại.';
+          }
+          await b.chatPhotos.prepareDeleteAccount(owner);
+        }
+        if (!b.isReminderSession(generation, owner)) throw 'Phiên đã thay đổi. Hãy đăng nhập lại để tiếp tục.';
+        J result;
+        try {
+          result = await b.api('account', method: 'DELETE', body: v);
+        } on SessionApiError catch (error) {
+          // These statuses are returned before the server's DELETE statement.
+          if (b.supportsChatPhotos && owner.isNotEmpty && {400, 403, 429}.contains(error.status)) {
+            await b.chatPhotos.cancelDeleteAccount(owner);
+            rethrow;
+          }
+          throw 'Chưa rõ tài khoản đã được xóa hay chưa. Ảnh được khóa trên thiết bị; vui lòng liên hệ hỗ trợ trước khi thử lại.';
+        } catch (_) {
+          throw 'Chưa rõ tài khoản đã được xóa hay chưa. Ảnh được khóa trên thiết bị; vui lòng liên hệ hỗ trợ trước khi thử lại.';
+        }
         if (result['deleted'] != true) {
           throw 'Không thể xác nhận tài khoản đã được xóa. Hãy kiểm tra lại trước khi tiếp tục.';
         }
         final sameSession = b.isReminderSession(generation, owner);
         final failures = <String>[];
+        if (b.supportsChatPhotos && owner.isNotEmpty) {
+          try { await b.chatPhotos.commitDeleteAccount(owner); } catch (error) { failures.add(error.toString()); }
+        }
         try {
           await b.clearDeletedReminder(owner, generation);
         } catch (error) {
@@ -3080,8 +3109,9 @@ extension Panels on Home {
       ? numOf(x['interestExpected'])
       : x['repaymentType'] == 'interest_only' ? numOf(x['minimum']) : 0;
 
-  bool needsReconciliation(J x) {
+  bool needsReconciliation(J x, {J? statement}) {
     if (numOf(x['balance']) <= 0) return false;
+    if (statement != null) return b.statementEnded(statement, b.today);
     if (x['fixedPlan'] case final J plan) {
       return b.fixedMonth(x, b.today) >= numOf(plan['months']);
     }
@@ -3089,7 +3119,7 @@ extension Panels on Home {
     return last != null && last['date'].toString().compareTo(iso(DateTime(b.today.year, b.today.month))) < 0;
   }
 
-  bool missingSchedule(J x) => needsReconciliation(x) || x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
+  bool missingSchedule(J x, {J? statement}) => needsReconciliation(x, statement: statement) || statement == null && x['dueDay'] != 0 && x['kind'] != 'card' && numOf(x['balance']) > 0 &&
       numOf(x['minimum']) == 0 && list(x, 'installments').isEmpty &&
       (monthlyInterest(x) == 0 || x['interestDueDay'] == null);
 
@@ -3101,7 +3131,7 @@ extension Panels on Home {
     var balance = numOf(x['original']), exposure = 0, interest = 0;
     for (final (i, row) in rows.indexed) {
       final month = start.month + i + 1;
-      final day = math.min(numOf(x['dueDay']), DateTime.utc(start.year, month + 1, 0).day);
+      final day = math.min(b.debtDueDay(x, DateTime.utc(start.year, month)), DateTime.utc(start.year, month + 1, 0).day);
       if (balance <= 0 || row['date'] != iso(DateTime.utc(start.year, month, day))) return null;
       exposure += balance;
       interest += numOf(row['interest']);
@@ -3221,7 +3251,8 @@ extension Panels on Home {
         next.putIfAbsent(e.raw['id'], () => e);
       }
     }
-    final missing = rows.where(missingSchedule).length;
+    final statements = b.installmentStatements(iso(b.today));
+    final missing = rows.where((x) => missingSchedule(x, statement: statements[x['id']])).length;
     final ordered =
         rows.toList()..sort((a, z) {
           final active = numOf(
@@ -3252,7 +3283,7 @@ extension Panels on Home {
         gap(10),
       ],
       for (final x in ordered) ...[
-        tap(debtTile(x, next[x['id']], payments.paid), () {
+        tap(debtTile(x, next[x['id']], payments.paid, statement: statements[x['id']]), () {
           final debt = source[x['id']]!;
           close();
           if (x['kind'] == 'card') {
@@ -3261,7 +3292,7 @@ extension Panels on Home {
           }
           sheet('Chi tiết khoản nợ', [
             ...debtCosts(x, payments.paid, detail: true),
-            debtTile(x, next[x['id']], payments.paid, detail: true),
+            debtTile(x, next[x['id']], payments.paid, statement: statements[x['id']], detail: true),
             if (!b.demo && needsRate(x))
               action('Tính lãi và %/năm', LucideIcons.messageCircle,
                   () => askRate(x),
@@ -3319,20 +3350,31 @@ extension Panels on Home {
     ];
   }
 
-  Widget debtTile(J x, Event? due, List<J> throughToday, {bool detail = false}) {
+  Widget debtTile(J x, Event? due, List<J> throughToday, {J? statement, bool detail = false}) {
+    final expired = needsReconciliation(x, statement: statement);
     final isCard = x['kind'] == 'card';
     final balance = numOf(x['balance']), original = numOf(x['original']);
+    final paidPrincipal = total(throughToday.where((p) => p['debtId'] == x['id']).map((p) => numOf(p['principal'])));
+    final adjusted = total(b.items('debtReconciliations')
+        .where((r) => r['debtId'] == x['id'] && r['asOf'].compareTo(iso(b.today)) <= 0)
+        .map((r) => numOf(r['before']) - numOf(r['after'])));
     final plan = x['fixedPlan'] as J?;
     int? interestLeft;
     var feesLeft = 0;
     final rows = list(x, 'installments');
     final hasPlan = (plan != null || rows.isNotEmpty) && balance > 0;
-    if (hasPlan && !needsReconciliation(x)) {
-      final payments = throughToday.where((p) => p['debtId'] == x['id']);
+    if (hasPlan && !expired) {
+      final payments = throughToday.where((p) => p['debtId'] == x['id'] &&
+          (statement == null || p['date'].compareTo(statement['asOf']) > 0));
       final prior = plan?['priorPaid'] as J?;
-      final fees = plan == null ? total(rows.map((r) => numOf(r['fee']))) : numOf(plan['fees']);
-      final interest = plan == null ? total(rows.map((r) => numOf(r['interest']))) :
-          (numOf(plan['months']) - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - (original - numOf(prior?['principal'])) - fees;
+      final settled = numOf(statement?['paidPeriods']);
+      final remaining = rows.skip(settled);
+      final months = numOf(plan?['months']) - settled;
+      final fees = plan == null ? total(remaining.map((r) => numOf(r['fee']))) :
+          numOf(plan['fees']) - settled * numOf(plan['periodicFee']);
+      final principal = statement == null ? original - numOf(prior?['principal']) : numOf(statement['after']);
+      final interest = plan == null ? total(remaining.map((r) => numOf(r['interest']))) :
+          (months - 1) * numOf(x['minimum']) + numOf(plan['lastPayment']) - principal - fees;
       int paid(String key) => total(payments.map((p) => numOf(p[key]))) - numOf(prior?[key]);
       final paidInterest = paid('interest'), paidFees = paid('fee');
       if (paidInterest >= 0 && paidInterest <= interest && paidFees >= 0 && paidFees <= fees) {
@@ -3447,10 +3489,23 @@ extension Panels on Home {
             ),
             gap(5),
             txt(
-              'Đã trả ${((original - balance) * 100) ~/ original}% gốc',
+              adjusted == 0
+                  ? 'Đã trả ${((original - balance) * 100) ~/ original}% gốc'
+                  : 'Dư gốc còn ${cash(balance)} trên ${cash(original)}',
               12,
               muted,
             ),
+          ],
+          if (detail && !isCard && !hide && adjusted != 0) ...[
+            gap(6),
+            row(txt('Gốc đã ghi trả', 13, muted), fit(cash(paidPrincipal), 14, ink)),
+            row(txt(adjusted > 0 ? 'Giảm do đối soát' : 'Tăng do đối soát', 13, muted),
+                fit(cash(adjusted.abs()), 14, ink)),
+            txt('Đối soát không làm thay đổi số dư tiền.', 12, muted),
+          ],
+          if (statement != null && !hide && balance > 0) ...[
+            gap(5),
+            txt('Sao kê ${localDate(statement["asOf"])} · Đã trả ${numOf(statement["paidPeriods"])}/${numOf(statement["totalPeriods"])} kỳ', 12, muted),
           ],
           gap(10),
           if (due != null)
@@ -3476,10 +3531,10 @@ extension Panels on Home {
             txt(
               balance == 0
                   ? 'Không còn dư nợ'
-                  : needsReconciliation(x) ? 'Đã hết kỳ · Cần đối chiếu dư gốc'
-                  : missingSchedule(x) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
+                  : expired ? 'Đã hết kỳ · Cần đối chiếu dư gốc'
+                  : missingSchedule(x, statement: statement) ? 'Chưa có lịch trả' : 'Không có khoản chờ trả tháng ${b.today.month}',
               13,
-              muted,
+              expired ? red : muted,
             ),
         ],
       ),

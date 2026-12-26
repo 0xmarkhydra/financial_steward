@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -148,7 +149,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				AuthorizedConnections, WriteConnections int
 				Catalog                                 map[string][]string
 			}
-			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 40 || len(status.Catalog[oauthReminderScope]) != 4 {
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 41 || len(status.Catalog[oauthReminderScope]) != 4 {
 				t.Fatal(rec.Body.String())
 			}
 		}
@@ -179,8 +180,9 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		a.mcpWithAuth(a.mcp)(rec, req)
 		var reply struct {
 			Result struct {
-				IsError bool `json:"isError"`
-				Content []struct {
+				IsError           bool           `json:"isError"`
+				StructuredContent map[string]any `json:"structuredContent"`
+				Content           []struct {
 					Text string `json:"text"`
 				} `json:"content"`
 			} `json:"result"`
@@ -195,8 +197,203 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if e := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); e != nil {
 			return nil, e
 		}
+		if name == "reconcile_debt_balance" && !reflect.DeepEqual(out["card"], reply.Result.StructuredContent["card"]) {
+			return nil, &testMCPError{"structured debt receipt mismatch"}
+		}
 		return out, nil
 	}
+	t.Run("contract statement remaining costs", func(t *testing.T) {
+		owner, token := seed("contract-statement@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, spendZone)
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", Original: 3e6, Balance: 3e6, Minimum: 1110000, DueDay: 1, CreatedAt: first.AddDate(0, -1, 0).Format(time.DateOnly), RepaymentType: "installment", FixedPlan: &finance.FixedPlan{FirstDueDate: first.Format(time.DateOnly), Months: 3, LastPayment: 1110000, Fees: 30000, PeriodicFee: 10000}}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"debtId": "loan", "confirmed": true, "source": "statement", "requestKey": "contract-snapshot", "asOf": now.Format(time.DateOnly), "balance": 2e6, "paidPeriods": 1, "totalPeriods": 3, "nextDueDate": first.AddDate(0, 1, 0).Format(time.DateOnly), "nextAmount": 1110000}
+		if _, err := call(token, "reconcile_debt_balance", args); err != nil {
+			t.Fatal(err)
+		}
+		list, err := call(token, "list_financial_records", map[string]any{"kind": "debt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loan := list["records"].([]any)[0].(map[string]any)
+		if loan["plannedTotalRemaining"] != float64(2220000) || loan["financingCostPaid"] != float64(0) || loan["nonCashPrincipalReduction"] != 1e6 {
+			t.Fatal(loan)
+		}
+	})
+	t.Run("installment statement retry and schedule readback", func(t *testing.T) {
+		owner, token := seed("loan-schedule@example.invalid", oauthReadScope+" "+oauthWriteScope)
+		now := time.Now().In(spendZone)
+		next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, spendZone).Format(time.DateOnly)
+		d := finance.Empty()
+		d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "installment", RepaymentType: "installment", Original: 30000000, Balance: 30000000, Minimum: 1900000, DueDay: 21, CreatedAt: now.AddDate(-1, 0, 0).Format(time.DateOnly)}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		send := func(name string, args map[string]any) map[string]any {
+			t.Helper()
+			out, err := call(token, name, args)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return out
+		}
+		send("update_debt", map[string]any{"debtId": "loan", "requestKey": "loan-schedule-day", "confirmed": true, "reason": "new schedule", "dueDay": 1})
+		args := map[string]any{"debtId": "loan", "requestKey": "loan-schedule-confirm", "confirmed": true, "source": "statement", "asOf": now.Format(time.DateOnly), "balance": 29501270, "paidPeriods": 1, "totalPeriods": 30, "nextDueDate": next, "nextAmount": 1823731}
+		first := send("reconcile_debt_balance", args)
+		second := send("reconcile_debt_balance", args)
+		for _, receipt := range []map[string]any{first, second} {
+			card, ok := receipt["card"].(map[string]any)
+			if !ok || card["type"] != "debt" || card["id"] != "loan" || card["amount"] != float64(29501270) || card["revision"] != first["revision"] {
+				t.Fatal(receipt)
+			}
+			detail, _ := card["detail"].(string)
+			for _, expected := range []string{"1/30", "Còn 29 kỳ", next, vnd(1823731), "Không ghi thanh toán"} {
+				if !strings.Contains(detail, expected) {
+					t.Fatal(detail)
+				}
+			}
+		}
+		if first["saved"] != true || first["revision"] != second["revision"] {
+			t.Fatal(first, second)
+		}
+		list := send("list_financial_records", map[string]any{"kind": "debt"})
+		rows := list["records"].([]any)
+		if len(rows) != 1 {
+			t.Fatal(list)
+		}
+		loan := rows[0].(map[string]any)
+		if loan["principalPaidRecorded"] != float64(0) || loan["nonCashPrincipalReduction"] != float64(498730) || loan["financingCostPaid"] != float64(0) || !strings.Contains(first["debtReceipt"].(string), "Không ghi thanh toán") || first["debtReceipt"] != second["debtReceipt"] {
+			t.Fatal(loan, first, second)
+		}
+		if loan["balance"] != float64(29501270) || loan["dueDay"] != float64(1) || loan["installmentStatement"] == nil {
+			t.Fatal(loan)
+		}
+		schedule := send("list_upcoming_payments", map[string]any{"period": "next_month"})
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := finance.Decode(raw)
+		if err != nil || len(saved.Debts) != 1 || len(saved.DebtReconciliations) != 1 || len(saved.Payments) != 0 || len(saved.Transactions) != 0 {
+			t.Fatal("unexpected ledger after retry", err)
+		}
+		snapshot := withStatements(saved, now.Format(time.DateOnly))
+		v := snapshot.Debts[0]
+		firstMonth, _ := time.Parse(time.DateOnly, next)
+		lastMonth := firstMonth.AddDate(0, 28, 0)
+		after := lastMonth.AddDate(0, 1, 0)
+		if expiredPlan(v, lastMonth) || v.MonthlyDue(lastMonth, 0) != 1900000 || !expiredPlan(v, after) || v.MonthlyDue(after, 0) != 0 {
+			t.Fatal("statement must stop after 29 remaining periods")
+		}
+		if question := missingPaymentQuestion(saved, after); question != expiredQuestion(v) {
+			t.Fatal("remaining principal needs reconciliation before spending advice", question)
+		}
+		if schedule["plannedOutflow"] != float64(1823731) {
+			t.Fatal(schedule)
+		}
+		revised := next[:8] + "15"
+		send("update_debt", map[string]any{"debtId": "loan", "confirmed": true, "reason": "revised statement date", "requestKey": "loan-schedule-revised", "dueDay": 15, "firstDueDate": revised})
+		readback := send("list_financial_records", map[string]any{"kind": "debt"})
+		record := readback["records"].([]any)[0].(map[string]any)
+		statement := record["installmentStatement"].(map[string]any)
+		if statement["nextDueDate"] != revised || statement["originalNextDueDate"] != next || record["balance"] != float64(29501270) {
+			t.Fatal(record)
+		}
+		updated := send("list_upcoming_payments", map[string]any{"period": "next_month"})
+		dates := updated["deadlines"].([]any)
+		if len(dates) != 1 || dates[0].(map[string]any)["date"] != revised || updated["plannedOutflow"] != float64(1823731) {
+			t.Fatal(updated)
+		}
+	})
+	t.Run("spending assumptions are explicit and never saved", func(t *testing.T) {
+		owner, token := seed("unlisted-mcp@example.invalid", oauthReadScope)
+		now := time.Now().In(spendZone)
+		d := finance.Empty()
+		d.CashOpening = &finance.CashOpening{Date: now.Format(time.DateOnly), Amount: 10e6}
+		d.Preferences.PlanConfigured, d.Preferences.Reserve = true, 1e6
+		d.Debts = []finance.Debt{{ID: "personal", Name: "Loan", Kind: "personal", CreatedAt: now.Format(time.DateOnly), Original: 9e6, Balance: 9e6, RepaymentType: "flexible", APR: 12}}
+		d.CashPlans = []finance.CashPlan{{ID: "bill", Title: "Hóa đơn", Direction: "out", Amount: 1e6, DueDate: now.Format(time.DateOnly), Status: "planned"}}
+		raw, _ := json.Marshal(d)
+		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"view": "extraDebt"}
+		before, err := call(token, "suggest_spending_budget", args)
+		if err != nil || before["card"].(map[string]any)["amount"] != nil || !strings.Contains(before["message"].(string), debtBillsPrompt) {
+			t.Fatal(before, err)
+		}
+		args["unlistedBills"] = []float64{2e6}
+		debtResult, err := call(token, "suggest_spending_budget", args)
+		if err != nil || debtResult["card"].(map[string]any)["amount"] != float64(6e6) {
+			t.Fatal(debtResult, err)
+		}
+		args["trialReserve"] = 3e6
+		withReserve, err := call(token, "suggest_spending_budget", args)
+		if err != nil || withReserve["card"].(map[string]any)["amount"] != float64(4e6) {
+			t.Fatal(withReserve, err)
+		}
+		history, err := call(token, "analyze_spending_behavior", map[string]any{"view": "recorded"})
+		if err != nil || history["card"].(map[string]any)["type"] != "spending" || history["purchaseAdvice"] != nil {
+			t.Fatal(history, err)
+		}
+		unknown, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6})
+		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {
+			t.Fatal(unknown, err)
+		}
+		living := map[string]any{"label": "Sinh hoạt", "amount": 9e6}
+		family := map[string]any{"view": "household", "trialIncome": 24e6, "trialSaving": 5e6, "monthlyCosts": []any{
+			map[string]any{"label": "Thuê nhà", "amount": 7e6}, living, map[string]any{"label": "Trả nợ", "amount": 4e6},
+		}}
+		for _, title := range []string{"Thiếu mỗi tháng", "Còn lại mỗi tháng"} {
+			out, err := call(token, "suggest_spending_budget", family)
+			if err != nil {
+				t.Fatal(err)
+			}
+			card := out["card"].(map[string]any)
+			if card["title"] != title || card["amount"] != 1e6 {
+				t.Fatal(card)
+			}
+			if title == "Thiếu mỗi tháng" && !strings.Contains(card["detail"].(string), "4.000.000") {
+				t.Fatal(card)
+			}
+			living["amount"] = 7e6
+		}
+		family["planMonths"], family["openingCash"] = 2.0, 3e6
+		projected, err := call(token, "suggest_spending_budget", family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if card := projected["card"].(map[string]any); card["householdNet"] != 5e6 || card["amount"] != 5e6 {
+			t.Fatal(card)
+		}
+		delete(family, "planMonths")
+		delete(family, "openingCash")
+		family["trialCash"] = 50e6
+		if _, err := call(token, "suggest_spending_budget", family); err == nil {
+			t.Fatal("mixed household and ledger inputs")
+		}
+		known, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6, "unlistedBills": []float64{2e6}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		room, ok := known["cashRoom"].(map[string]any)
+		if !ok || room["unpaidThroughMonthEnd"] != float64(3e6) {
+			t.Fatal(known)
+		}
+		var after []byte
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&after); err != nil {
+			t.Fatal(err)
+		}
+		var actual finance.Data
+		if err := json.Unmarshal(after, &actual); err != nil || len(actual.CashPlans) != 1 || actual.Preferences.Reserve != 1e6 {
+			t.Fatal(actual.CashPlans, err)
+		}
+	})
 	t.Run("financing reports respect scope and match monthly chat", func(t *testing.T) {
 		owner, token := seed("costs@example.invalid", oauthReadScope+" "+oauthWriteScope)
 		now := time.Now().In(spendZone)

@@ -269,7 +269,12 @@ func (a *server) reminderNotificationSnapshot(w http.ResponseWriter, r *http.Req
 		fail(w, 500, "Không thể tải lịch thông báo.")
 		return
 	}
-	response(w, 200, map[string]any{"reminders": items, "total": total})
+	var revision int64
+	if err := a.db.QueryRowContext(r.Context(), "SELECT revision FROM financial_states WHERE user_id=$1", s.user.ID).Scan(&revision); err != nil {
+		fail(w, 500, "Không thể kiểm tra phiên bản sổ.")
+		return
+	}
+	response(w, 200, map[string]any{"reminders": items, "total": total, "bookRevision": revision})
 }
 
 func validReminderUUID(value string) bool {

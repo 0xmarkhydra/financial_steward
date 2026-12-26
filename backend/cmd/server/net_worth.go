@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,6 +16,11 @@ const askWorthCash = "Để tính tài sản ròng, bạn muốn lưu tổng s�
 
 func futureAdjustments(d finance.Data, today string) map[string]float64 {
 	future := map[string]float64{}
+	for _, r := range d.DebtReconciliations {
+		if r.AsOf > today {
+			future[r.DebtID] += r.Before - r.After
+		}
+	}
 	for _, l := range d.Receivables {
 		if l.Date > today && l.CardID != "" {
 			future[l.CardID] -= l.Amount
@@ -284,12 +290,86 @@ func extraDebtRoom(room cashRoom, livingKnown bool) *float64 {
 	return &free
 }
 
+const debtReservePrompt = "Bạn muốn giữ lại bao nhiêu tiền dự phòng trước khi trả thêm nợ? Nếu không cần giữ, bạn có thể nhập 0."
+
+const debtBillsPrompt = "Trước khi trả thêm nợ, bạn còn khoản nào phải trả đến cuối tháng ngoài sổ và chi phí sinh hoạt không? Cho Cú tổng tiền, hoặc 0 nếu không còn."
+
+func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	trial, clean, known, valid := spendingAssumptions(d, now, args)
+	if !valid {
+		return aiProposal{}, false
+	}
+	livingKnown := trial.Preferences.PlanConfigured || trial.Preferences.Essentials > 0
+	for key, raw := range clean {
+		if key == "view" && raw == "extraDebt" {
+			continue
+		}
+		n, ok := raw.(float64)
+		if !ok || n < 0 || n > 9e15 || n != math.Trunc(n) {
+			return aiProposal{}, false
+		}
+		switch key {
+		case "trialCash":
+			trial.CashOpening = nil
+			trial = withTrialCash(trial, now, &n)
+		case "trialReserve":
+			trial.Preferences.Reserve = n
+		case "trialEssentials":
+			trial.Preferences.Essentials = n
+			livingKnown = true
+		default:
+			return aiProposal{}, false
+		}
+	}
+	reply := extraDebtPlan(trial, now.In(spendZone).Format(time.DateOnly), spendingRoom(trial, now), livingKnown)
+	if c := reply.report; c != nil && c.Amount != nil {
+		c.Status = "Tính thử"
+		reserveKnown := trial.Preferences.PlanConfigured || trial.Preferences.Reserve > 0 || clean["trialReserve"] != nil
+		pending := !known && *c.Amount > 0
+		if pending {
+			c.Amount = nil
+			c.Detail = "Chưa đủ dữ liệu để khuyên trả sớm. " + debtBillsPrompt
+			c.Status = "Tạm tính trước các khoản ngoài sổ"
+		} else if !reserveKnown && *c.Amount > 0 {
+			c.Amount = nil
+			c.Status = "Chưa tính dự phòng"
+			c.Detail = debtReservePrompt
+		} else {
+			c.Detail += " Các số tính thử không thay đổi sổ."
+		}
+		reply = reportReply(*c)
+		if pending || known {
+			reply.snapshot.ExtraDebt = map[string]float64{"trialEssentials": trial.Preferences.Essentials}
+			if known {
+				var total float64
+				for _, bill := range args["unlistedBills"].([]any) {
+					total += bill.(float64)
+				}
+				reply.snapshot.ExtraDebt["billTotal"] = total
+			}
+			for _, key := range []string{"trialCash", "trialReserve"} {
+				if n, ok := clean[key].(float64); ok {
+					reply.snapshot.ExtraDebt[key] = n
+				}
+			}
+		}
+	}
+	return reply, true
+}
+
 func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool) aiProposal {
 	var target finance.Debt
 	snowball := d.Preferences.Strategy == "snowball"
 	unknown := ""
 	hasDebt := false
 	snapshot := currentDebts(d, today)
+	paid := paymentsByDebt(snapshot.Payments)
+	now, _ := time.Parse(time.DateOnly, today)
+	through := max(room.spendThrough, time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
+	byDebt := make(map[string][]finance.Payment)
+	for _, p := range snapshot.Payments {
+		byDebt[p.DebtID] = append(byDebt[p.DebtID], p)
+	}
 	for _, v := range snapshot.Debts {
 		if v.Balance <= 0 {
 			continue
@@ -297,6 +377,23 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 		hasDebt = true
 		if v.Kind == "card" {
 			v.Balance -= room.reservedStatements[v.ID]
+		} else if v.FixedPlan != nil || projectsPrincipal(v) {
+			// Only a fully covered contract or an interest-free principal schedule
+			// can be excluded without knowing the split of each installment.
+			reserved := 0.0
+			one := finance.Data{Debts: []finance.Debt{v}, Payments: byDebt[v.ID]}
+			for month := now; month.Format(time.DateOnly) <= through; month = month.AddDate(0, 1, 1-month.Day()) {
+				for _, row := range scheduleAsOf(one, month, true, today) {
+					if row.Date <= through && row.Kind == "recurring_estimate" {
+						reserved += row.Amount
+					}
+				}
+			}
+			if v.FixedPlan == nil {
+				v.Balance -= reserved
+			} else if left := remainingPlan(v, paid[v.ID]); left != nil && reserved >= left.Total {
+				continue
+			}
 		} else {
 			for _, row := range v.Installments {
 				if row.Date[:7] == today[:7] || row.Date > today && row.Date <= room.spendThrough {
@@ -374,6 +471,9 @@ func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool
 			reason = "dư nợ nhỏ nhất sau khi trả theo lịch"
 		}
 		c.Detail = "Xem xét " + target.Name + " trước (" + reason + "). "
+		if target.Kind != "card" && target.FixedPlan == nil && (target.RepaymentType == "flexible" || len(target.Installments) > 0 || projectsPrincipal(target)) {
+			c.Rows = append(c.Rows, cardRow{"Giới hạn trả thêm cho " + target.Name, min(*free, target.Balance), "Không vượt phần gốc chưa giữ theo lịch, chưa tính phí trả trước"})
+		}
 		if target.Kind == "card" {
 			c.Detail += "Phép tính đã trừ tiền sao kê. Kiểm tra dư nợ thực sự chịu lãi sau khi trả sao kê trước khi trả thêm."
 		} else {

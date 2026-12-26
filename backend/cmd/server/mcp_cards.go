@@ -20,22 +20,30 @@ type financeCard struct {
 	ShowAdvice     bool `json:"showAdvice,omitempty"`
 	ReservePercent int  `json:"reservePercent,omitempty"`
 
-	From     string    `json:"from,omitempty"`
-	Category string    `json:"category,omitempty"`
-	Detail   string    `json:"detail,omitempty"`
-	Version  int       `json:"version"`
-	Type     string    `json:"type"`
-	Currency string    `json:"currency"`
-	Title    string    `json:"title"`
-	Status   string    `json:"status"`
-	Date     string    `json:"date"`
-	Amount   *float64  `json:"amount,omitempty"`
-	ID       string    `json:"id,omitempty"`
-	Revision int64     `json:"revision,omitempty"`
-	DueNext  int       `json:"dueNext,omitempty"`
-	DueToday []cardRow `json:"dueToday,omitempty"`
-	Rows     []cardRow `json:"rows,omitempty"`
-	More     int       `json:"more,omitempty"`
+	FlexibleBalance []float64 `json:"flexibleBalance,omitempty"`
+	FlexibleSaving  []float64 `json:"flexibleSaving,omitempty"`
+
+	From          string    `json:"from,omitempty"`
+	Category      string    `json:"category,omitempty"`
+	Detail        string    `json:"detail,omitempty"`
+	Version       int       `json:"version"`
+	Type          string    `json:"type"`
+	Currency      string    `json:"currency"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	Date          string    `json:"date"`
+	Amount        *float64  `json:"amount,omitempty"`
+	HouseholdNet  *float64  `json:"householdNet,omitempty"`
+	HouseholdHold []float64 `json:"householdHold,omitempty"`
+	OpeningBuffer float64   `json:"openingBuffer,omitempty"`
+	ID            string    `json:"id,omitempty"`
+	Revision      int64     `json:"revision,omitempty"`
+	SpendNext     int       `json:"spendNext,omitempty"`
+	SpendPeriod   string    `json:"spendPeriod,omitempty"`
+	DueNext       int       `json:"dueNext,omitempty"`
+	DueToday      []cardRow `json:"dueToday,omitempty"`
+	Rows          []cardRow `json:"rows,omitempty"`
+	More          int       `json:"more,omitempty"`
 }
 type cardRow struct {
 	Label  string  `json:"label"`
@@ -146,7 +154,11 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		}
 		for _, v := range d.SpendingTransactions() {
 			if v.Spending() != 0 && v.Date >= date[:7]+"-01" && v.Date <= date {
-				totals[v.Category] += v.Spending()
+				label := v.Category
+				if secretChat.MatchString(label) {
+					label = "Danh mục đã ẩn"
+				}
+				totals[label] += v.Spending()
 				total += v.Spending()
 			}
 		}
@@ -182,6 +194,15 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 	switch {
 	case advice["ambiguous"] == true:
 		c.Detail = "Có nhiều danh mục trùng tên. Bạn muốn tính theo nhánh nào?"
+		var branches []string
+		for _, row := range out["recurringCategoryBudgets"].([]budgetStatus) {
+			if row.focused {
+				branches = append(branches, row.Category)
+			}
+		}
+		if len(branches) > 1 {
+			c.Detail = "Bạn muốn tính theo nhánh nào: " + strings.Join(branches, "; ") + "?"
+		}
 	case room.Incomplete:
 		c.Detail = room.question
 	case room.EarlyQuestion != "":
@@ -215,16 +236,20 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 		} else if advice["matchedBudgets"] == 0 {
 			c.Detail += "Không có hạn mức riêng, chỉ xét ngân sách chung. "
 		}
-		if advice["needsEssentials"] == true {
-			c.Status = "Tạm tính · Chưa trừ sinh hoạt"
+		if advice["needsEssentials"] == true || advice["needsReserve"] == true {
+			missing, prompt := "dự phòng", planReserve
+			if advice["needsEssentials"] == true {
+				missing, prompt = "sinh hoạt", dailyLivingPrompt
+			}
+			c.Status = "Tạm tính · Chưa trừ " + missing
 			if price <= *cap {
-				c.Rows[1].Label = "Còn trước khi trừ sinh hoạt"
+				c.Rows[1].Label = "Còn trước khi trừ " + missing
 			}
 			if len(c.Rows) > 2 {
 				c.Rows[2].Label = "Tạm tính mỗi ngày sau khi mua"
 			}
 			c.Rows[0].Label = "Trần tạm tính"
-			c.Detail += "Chưa trừ sinh hoạt thiết yếu. " + dailyLivingPrompt
+			c.Detail += "Chưa thể kết luận nên mua. " + prompt
 		}
 	}
 	return c
@@ -232,7 +257,7 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 
 func cardTool(name string) bool {
 	switch name {
-	case "manage_savings_goal", "query_savings_goals", "query_net_worth", "suggest_spending_budget", "record_debt", "update_debt", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record", "restore_transaction":
+	case "manage_savings_goal", "query_savings_goals", "query_net_worth", "suggest_spending_budget", "record_debt", "update_debt", "reconcile_debt_balance", "set_debt_installments", "query_spending", "get_financial_summary", "list_upcoming_payments", "analyze_spending_behavior", "record_refund", "record_transfer", "record_card_purchase", "record_transaction", "correct_transaction", "void_financial_record", "restore_transaction":
 		return true
 	}
 	return false

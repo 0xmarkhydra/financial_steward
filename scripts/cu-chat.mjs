@@ -309,7 +309,13 @@ async function run(id, owner, provider, login) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'analyze_spending_behavior',arguments:{}}});
       assert(result && !result.isError,'MCP daily estimate unavailable');
-      const analysis = JSON.parse(result.content[0].text);
+      const unknown = JSON.parse(result.content[0].text);
+      assert.equal(unknown.assumptionsRequired,'unlistedBills');
+      assert.equal(unknown.recommendedDailyLimit,undefined);
+      // Compare ledger-only projections in a separate scenario with no external bills.
+      const confirmed = await request('mcp',{jsonrpc:'2.0',id:2,method:'tools/call',
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[]}}});
+      const analysis = JSON.parse(confirmed.result.content[0].text);
       const daily = await request('state?view=daily-check-in&owner='+owner);
       assert.deepEqual(daily,{date:analysis.asOf,revision:before.revision,limit:analysis.recommendedDailyLimit,...(t.dailyReason ? {reason:t.dailyReason} : {})});
       assert.equal(analysis.recommendedDailyLimit,t.dailyRoom == null ? null : Math.floor(t.dailyRoom/analysis.daysLeft));
@@ -325,7 +331,7 @@ async function run(id, owner, provider, login) {
     if (t.purchaseCheck) {
       const {category,...expected} = t.purchaseCheck;
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'analyze_spending_behavior',arguments:{category,purchasePrice:expected.purchasePrice,
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[],category,purchasePrice:expected.purchasePrice,
           trialCash:expected.trialCash,trialIncome:expected.trialIncome,trialEssentials:expected.trialEssentials,trialReserve:expected.trialReserve}}});
       assert(result && !result.isError,'MCP spending analysis unavailable');
       const analysis = JSON.parse(result.content[0].text);
@@ -339,8 +345,9 @@ async function run(id, owner, provider, login) {
         assert.equal(card.amount,expected.purchasePrice);
         const room = purchaseAdvice.roomAfterPurchaseIfStatementsPaid ?? purchaseAdvice.roomAfterPurchase;
         if (room != null && !analysis.cashRoom.verifyStatementBalance) {
-          assert.equal(card.rows[1].label,room < 0 ? 'Vượt trần' : purchaseAdvice.needsEssentials ? 'Còn trước khi trừ sinh hoạt' : 'Hạn mức còn sau khi mua');
+          assert.equal(card.rows[1].label,room < 0 ? 'Vượt trần' : purchaseAdvice.needsEssentials ? 'Còn trước khi trừ sinh hoạt' : purchaseAdvice.needsReserve ? 'Còn trước khi trừ dự phòng' : 'Hạn mức còn sau khi mua');
           if (purchaseAdvice.needsEssentials) assert.match(card.detail,/sinh hoạt thiết yếu/);
+          else if (purchaseAdvice.needsReserve) assert.match(card.detail,/dự phòng/);
           assert.equal(card.rows[1].amount,Math.abs(room));
         }
       }
@@ -494,7 +501,7 @@ async function run(id, owner, provider, login) {
     }
     if (t.stressArgs) {
       const {result} = await request('mcp',{jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'analyze_spending_behavior',arguments:t.stressArgs}});
+        params:{name:'analyze_spending_behavior',arguments:{unlistedBills:[],futureUnlistedBills:[],...t.stressArgs}}});
       assert(result && !result.isError,'MCP stress simulation unavailable');
       const {card} = JSON.parse(result.content[0].text);
       assert(card && r.report,'missing simulation card');
@@ -522,6 +529,18 @@ async function run(id, owner, provider, login) {
       assert.equal(r.report.currency,'VND');
       if (t.report.showAdvice) assert.equal(r.report.showAdvice,true,'missing agent advice beside card');
       assert.equal(r.report.amount,t.report.amount);
+      if (t.report.householdNet != null) {
+        assert.equal(r.report.householdNet,t.report.householdNet,'household surplus or deficit');
+      }
+      if (t.report.flexibleSaving) {
+        for (const key of ['openingBuffer','flexibleSaving','flexibleBalance'])
+          assert.deepEqual(r.report[key],t.report[key],key);
+      } else if (t.report.householdNet != null) {
+        const costs=r.report.rows.slice(1,-1).map(row=>row.amount);
+        assert.deepEqual(costs.sort((a,b)=>a-b),t.report.householdCosts,'household costs changed');
+        assert.equal(r.report.rows[0].amount-r.report.rows.slice(1).reduce((n,row)=>n+row.amount,0),
+          r.report.householdNet,'household rows do not reconcile');
+      }
       if (t.report.itemAmounts) {
         assert.deepEqual(r.report.rows.map(row=>row.amount),t.report.itemAmounts);
         if (r.report.from !== r.report.date) {
@@ -708,7 +727,7 @@ async function run(id, owner, provider, login) {
       const days = 1 + (Date.parse(end)-Date.parse(today))/86400000;
       const cap = Math.floor(Math.max(0,t.dailyRoom)/days);
       if (t.dailyRow) assert.equal(r.report?.rows?.find(row=>row.label===t.dailyRow)?.amount,cap,t.dailyRow);
-      if (r.report?.title === "Chi linh hoạt tối đa mỗi ngày") assert.equal(r.report.amount,cap);
+      if (/^(Chi linh hoạt mỗi ngày|Tạm tính mỗi ngày)/u.test(r.report?.title)) assert.equal(r.report.amount,cap);
       const amount = cap.toLocaleString('vi-VN').replaceAll('.', '[., ]?');
       assert.match(message,new RegExp('(?<!\\d)'+amount+'\\s*(?:₫|đ|VND)','iu'));
     }
@@ -773,7 +792,7 @@ async function run(id, owner, provider, login) {
     }
     remember(reply);
     if (turns.some(turn=>turn.reopen)) {
-      expectedHistory.push({role:'user',content:t.q},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(suggestionTones ? {suggestionTones} : {}),...(r.report ? {report:r.report} : {})});
+      expectedHistory.push({role:'user',content:t.q,messageId:r.messageId},{role:'assistant',content:message,...(suggestions ? {suggestions} : {}),...(suggestionTones ? {suggestionTones} : {}),...(r.report ? {report:r.report} : {})});
     }
     activeTurn.stage='history';
     if (t.reopen) {

@@ -66,13 +66,15 @@ type cashRoom struct {
 	Overdue       float64      `json:"overdueIncluded"`
 	Incoming      float64      `json:"expectedIncomeRemaining"`
 	EssentialUsed float64      `json:"essentialPurchasesKeptThisMonth"`
-	Essentials    float64      `json:"essentialRemainingOutsideSchedule"`
-	Reserve       float64      `json:"reserve"`
-	Left          *float64     `json:"afterKnownCommitments"`
-	Spendable     *float64     `json:"spendableNow"`
-	Forecast      *float64     `json:"monthEndBySchedule"`
-	Incomplete    bool         `json:"incompleteObligations"`
-	question      string
+	// Part of EssentialUsed inferred from categories, limited to what reduced Essentials.
+	EssentialAssumed float64  `json:"essentialInferredFromCategory,omitempty"`
+	Essentials       float64  `json:"essentialRemainingOutsideSchedule"`
+	Reserve          float64  `json:"reserve"`
+	Left             *float64 `json:"afterKnownCommitments"`
+	Spendable        *float64 `json:"spendableNow"`
+	Forecast         *float64 `json:"monthEndBySchedule"`
+	Incomplete       bool     `json:"incompleteObligations"`
+	question         string
 }
 
 func checkPaymentMarkers(rows []mcpDeadline) string {
@@ -80,6 +82,8 @@ func checkPaymentMarkers(rows []mcpDeadline) string {
 		switch row.Kind {
 		case "card_bank_minimum_check":
 			return "Ngân hàng đã ghi nhận đủ khoản tối thiểu của thẻ đáo hạn chưa?"
+		case "installment_reconciliation":
+			return "Sau khi trả hết gốc khoản " + strings.TrimPrefix(row.Name, "Đối soát lãi, phí theo lịch: ") + ", bạn còn phải trả lãi hoặc phí theo lịch này không?"
 		case "rollover":
 			return "Bạn cần tự trả bao nhiêu tiền cho kỳ đáo hạn?"
 		}
@@ -129,7 +133,10 @@ func priorShortfalls(v finance.Debt, payments []finance.Payment, now time.Time) 
 		}
 		if v.FixedPlan == nil {
 			// A recurring estimate has no contractual start schedule. Only reconcile the last cycle.
-			date := finance.DueInMonth(prior, v.DueDay)
+			date := finance.DueInMonth(prior, v.DueDayForMonth(prior))
+			if principalOnlyPeriod(v, period) {
+				paid[period] = principal
+			}
 			if left := v.MonthlyDue(prior, principal) - paid[period]; date >= v.CreatedAt && left > 0 {
 				yield(date[8:]+"/"+date[5:7]+"/"+date[:4], left)
 			}
@@ -314,7 +321,7 @@ func reconcileArrears(d finance.Data, now time.Time, prompts []string) (finance.
 		case v.FixedPlan != nil:
 			plan := *v.FixedPlan
 			plan.Months -= v.FixedMonth(now)
-			plan.FirstDueDate = finance.DueInMonth(now, v.DueDay)
+			plan.FirstDueDate = finance.DueInMonth(now, v.DueDayForMonth(now))
 			snapshot.Debts[i].FixedPlan = &plan
 		case len(v.Installments) > 0:
 			for len(v.Installments) > 0 && v.Installments[0].Date < now.Format("2006-01")+"-01" {
@@ -353,6 +360,9 @@ func dailyWithArrears(d finance.Data, now time.Time, prompts []string, trial []a
 		reminder = "Bạn muốn Cú nhắc khoản nào, vào ngày nào và lúc mấy giờ?"
 	}
 	c := reply.report
+	if strings.HasSuffix(c.Detail, dailyBillPrompt) {
+		c.Detail = outsideBillsNotice + strings.TrimSuffix(c.Detail, " "+dailyBillPrompt)
+	}
 	c.Rows = append(rows, c.Rows...)
 	if !strings.HasSuffix(c.Detail, dailyLivingPrompt) {
 		c.Detail += " Chỉ tính thử, chưa ghi thanh toán. " + reminder
@@ -478,6 +488,7 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			r.paidBillIDs[p.LinkedTransactionID] = true
 		}
 	}
+	var assumed float64
 	for _, t := range d.Transactions {
 		if t.Spending() <= 0 || t.Date < first || t.Date > today {
 			continue
@@ -486,6 +497,8 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			r.PaidBills += t.Amount - refunds[t.ID]
 		} else if t.Need == "essential" {
 			r.EssentialUsed += t.Amount - refunds[t.ID]
+		} else if assumedEssential(t) {
+			assumed += t.Amount - refunds[t.ID]
 		} else {
 			r.flexibleUsed += t.Amount - refunds[t.ID]
 		}
@@ -495,6 +508,8 @@ func (r cashRoom) calculate(d finance.Data, now time.Time) cashRoom {
 			r.flexibleUsed += float64(transfer.Fee)
 		}
 	}
+	r.EssentialAssumed = min(assumed, max(0, d.Preferences.Essentials-r.EssentialUsed))
+	r.EssentialUsed += assumed
 	r.Essentials = max(0, d.Preferences.Essentials-r.EssentialUsed)
 	if r.Cash != nil {
 		left := *r.Cash - r.Due - r.Reserve - r.Essentials - r.Saved - r.EarlyDue
@@ -615,6 +630,9 @@ func (r cashRoom) card(date string, forecast bool) financeCard {
 			c.Rows = append(c.Rows, cardRow{"Còn thiếu", -*r.Left, ""})
 		}
 		c.Detail = "Ước tính theo các khoản đã ghi. Không tính tiền chưa về."
+		if r.EssentialAssumed > 0 {
+			c.Detail += " Đã tính " + vnd(r.EssentialAssumed) + " chưa gắn nhãn thuộc nhóm thiết yếu vào mức sinh hoạt."
+		}
 		if r.StatementCheck {
 			c.Detail += " Bạn kiểm tra giúp số còn phải trả trên sao kê trước khi tính phương án trả hết nhé."
 		} else if r.StatementRoom != nil {
@@ -1201,9 +1219,20 @@ func roomReply(d finance.Data, now time.Time, q string) aiProposal {
 	if r.Cash == nil {
 		return aiProposal{Message: askCash}
 	}
-	c := r.card(now.In(spendZone).Format(time.DateOnly), strings.HasPrefix(q, "cuối tháng"))
+	forecast := strings.HasPrefix(q, "cuối tháng")
+	c := r.card(now.In(spendZone).Format(time.DateOnly), forecast)
 	if r.Incomplete {
 		c.Detail += " " + r.question
+	} else if !forecast && c.Amount != nil && *c.Amount > 0 && !d.Preferences.PlanConfigured && d.Preferences.Essentials == 0 {
+		// Without living costs this is money left, not a safe amount to spend.
+		c.Title = strings.Replace(c.Title, "Có thể chi", "Còn lại", 1)
+		if c.Status == "Theo sổ" {
+			c.Status = "Tạm tính · Chưa trừ sinh hoạt"
+		}
+		c.Detail = "Chưa trừ sinh hoạt thiết yếu nên đây chưa phải mức chi an toàn. " + c.Detail
+		if !strings.Contains(c.Detail, "?") {
+			c.Detail += " " + monthlyLivingPrompt
+		}
 	}
 	return reportReply(c)
 }

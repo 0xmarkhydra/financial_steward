@@ -63,6 +63,14 @@ func postings(d finance.Data) book {
 		put("payment", p.ID, "interest", p.Date, "interest:paid", cash(p.Wallet), int64(p.Interest))
 		put("payment", p.ID, "fee", p.Date, "fee:debt", cash(p.Wallet), int64(p.Fee))
 	}
+	for _, r := range d.DebtReconciliations {
+		delta := int64(r.Before) - int64(r.After)
+		debit, credit := "debt:"+r.DebtID, "equity:debt_reconciliation"
+		if delta < 0 {
+			delta, debit, credit = -delta, credit, debit
+		}
+		put("debt_reconciliation", r.ID, "principal", r.AsOf, debit, credit, delta)
+	}
 	for _, v := range d.Receivables {
 		account := "receivable:" + v.ID
 		source := cash(v.Wallet)

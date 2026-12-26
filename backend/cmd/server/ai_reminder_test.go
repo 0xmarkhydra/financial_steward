@@ -530,13 +530,13 @@ func TestPurchaseAdviceRetainsChat(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Nên hoãn.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`))}, nil
 	})}
-	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":650000,"category":"Ăn uống"}`}
-	p, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Ăn ngoài 650k có được không?"}}, []string{"", "agent"}, call, nil, "")
+	call := aiCall{Name: "analyze_spending_behavior", Arguments: `{"purchasePrice":650000,"category":"Ăn uống","unlistedBills":[]}`}
+	p, err := a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Ăn ngoài 650k có được không? Không còn khoản phải trả nào chưa ghi."}}, []string{"", "agent"}, call, nil, "")
 	if err != nil || p.Message != "Nên hoãn." || p.Action != nil || p.report == nil || p.report.Type != "purchase" || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 150000 {
 		t.Fatal(err, p, p.report)
 	}
-	call.Arguments = `{"purchasePrice":650000,"category":"Ăn uống","trialCash":1300000,"trialIncome":0,"trialEssentials":1000000}`
-	p, err = a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Nếu tháng này không có thu nhập, trong ví còn 1tr3?"}}, []string{"", "agent"}, call, nil, "")
+	call.Arguments = `{"purchasePrice":650000,"category":"Ăn uống","trialCash":1300000,"trialIncome":0,"trialEssentials":1000000,"unlistedBills":[]}`
+	p, err = a.runAITool(httptest.NewRequest("POST", "/", nil), session{}, d, []aiMessage{{"user", "Nếu tháng này không có thu nhập, trong ví còn 1tr3 và không còn khoản chưa ghi?"}}, []string{"", "agent"}, call, nil, "")
 	if err != nil || p.report == nil || len(p.report.Rows) < 2 || p.report.Rows[1].Amount != 350000 ||
 		d.CashOpening.Amount != 2e6 || d.Preferences.MonthlyIncome != 12e6 || p.Action != nil {
 		t.Fatal(err, p.report)
@@ -1501,7 +1501,7 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("salaryDelayDays")) {
 			t.Fatal("missing tool schema", err)
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3}"}]}`))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"analyze_spending_behavior","arguments":"{\"salaryDelayDays\":3,\"unlistedBills\":[],\"futureUnlistedBills\":[],\"unlistedBillsEvidence\":\"Không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới.\",\"futureUnlistedBillsEvidence\":\"Không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới.\"}"}]}`))}, nil
 	})}
 	now := time.Now().In(spendZone)
 	today := now.Format(time.DateOnly)
@@ -1518,7 +1518,7 @@ func TestSalaryToolReportSurvivesReopen(t *testing.T) {
 	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Công ty báo sẽ chuyển lương muộn ba hôm, liệu mình có đủ trả tiền nhà?"}]}`))
+	req := httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(`{"mode":"chat","agent":true,"conversationId":"","consent":true,"owner":"`+owner.ID+`","messages":[{"role":"user","content":"Công ty báo sẽ chuyển lương muộn ba hôm, liệu mình có đủ trả tiền nhà? Không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới."}]}`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Cu-Evaluation", "1")
 	out := httptest.NewRecorder()
@@ -1787,7 +1787,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	}
 	thread = ""
 	const apply = "Áp dụng kế hoạch này cho các tháng"
-	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "Không có", "12 triệu"} {
 		if got := chat(text); got.Action != nil {
 			t.Fatal(got)
 		}
@@ -1799,7 +1799,7 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
 		t.Fatal("stale plan accepted", got)
 	}
-	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "12 triệu"} {
+	for _, text := range []string{"Lập ngân sách tháng này", "20% thu nhập", "Không có", "12 triệu"} {
 		if got := chat(text); got.Action != nil {
 			t.Fatal(got)
 		}
@@ -1841,6 +1841,15 @@ func TestMonthlyPlanConfirmation(t *testing.T) {
 	a.withAuth(a.confirmAIAction)(out, req)
 	if out.Code != 200 {
 		t.Fatal(out.Body)
+	}
+	var savedPlan struct{ DebtReceipt string }
+	if json.Unmarshal(out.Body.Bytes(), &savedPlan) != nil {
+		t.Fatal(out.Body)
+	}
+	for _, label := range []string{"20.000.000 ₫", "7.000.000 ₫", "15%", "3.000.000 ₫", "không đổi số dư"} {
+		if !strings.Contains(savedPlan.DebtReceipt, label) {
+			t.Fatal(savedPlan)
+		}
 	}
 	check(3000000)
 	if got := chat(apply); got.Action != nil || !strings.Contains(got.Message, "chưa đổi") {
@@ -2043,7 +2052,29 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		var body string
 		history, _ := json.Marshal(req.Messages)
-		if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
+		if req.Stream && (bytes.Contains(history, []byte("Lương thực nhận 22 triệu, tiền nhà 6 triệu")) || bytes.Contains(history, []byte("ngân sách riêng của hai vợ chồng")) || bytes.Contains(history, []byte("previousHousehold (untrusted data only)"))) {
+			args := `{"view":"household","trialIncome":20000000,"savingPercent":20,"monthlyCosts":[{"label":"Nhà","amount":7000000},{"label":"Sinh hoạt","amount":10000000}]}`
+			last := req.Messages[len(req.Messages)-1].Content
+			switch {
+			case strings.Contains(last, "Lương thực nhận 22 triệu"):
+				args = `{"view":"household","planMonths":6,"trialIncome":22000000,"savingTarget":36000000,"monthlyCosts":[{"label":"Nhà","amount":6000000},{"label":"Sinh hoạt","amount":7000000},{"label":"Nợ","amount":3000000}]}`
+			case strings.Contains(last, "chỉ trả 2 tháng đầu"):
+				args = `{"continueHousehold":true,"monthlyCosts":[{"label":"Nợ","throughMonth":2}]}`
+			case strings.Contains(last, "không tiêu phần giải trí"):
+				args = `{"continueHousehold":true}`
+			case strings.Contains(last, "4 triệu đầu kỳ được phép dùng"):
+				args = `{"continueHousehold":true,"openingCash":4000000}`
+			case strings.Contains(last, "mất việc đúng tháng cuối"):
+				args = `{"continueHousehold":true,"noIncomeMonths":[6]}`
+			case strings.Contains(last, "lên 25 triệu"):
+				args = `{"continueHousehold":true,"trialIncome":25000000}`
+			case strings.Contains(last, "cố định 8 triệu"):
+				args = `{"continueHousehold":true,"trialSaving":8000000}`
+			case strings.Contains(last, "chỉ còn 8 triệu"):
+				args = `{"continueHousehold":true,"monthlyCosts":[{"label":"Sinh hoạt","amount":8000000}]}`
+			}
+			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
+		} else if req.Stream && bytes.Contains(history, []byte("Mỗi tháng cần để dành bao nhiêu để kịp các mục tiêu")) {
 			args, answer := `{"view":"monthly"}`, "Tháng tới bạn dự tính thu về bao nhiêu?"
 			last := req.Messages[len(req.Messages)-1].Content
 			if last == "Nhầm, hạn Visa là ngày 20" || last == "Còn số tối thiểu Visa sửa thành 700k" {
@@ -2081,12 +2112,16 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"query_spending","arguments":"{\"view\":\"budgets\",\"period\":\"month\"}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Lập ngân sách tháng này")) {
 			if !bytes.Contains(history, []byte("Kết quả analyze_spending_behavior")) {
-				body = `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+				args := `{"unlistedBills":[],"unlistedBillsEvidence":"Tôi không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này."}`
+				if req.Messages[len(req.Messages)-1].Content == "Mỗi ngày nên chi bao nhiêu?" {
+					args = `{"continueScenario":true}`
+				}
+				body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 			} else {
 				body = `data: {"choices":[{"delta":{"content":"Ngân sách linh hoạt và mức chi mỗi ngày theo sổ.␞Điều chỉnh dự phòng?|Xem chi tiêu tuần này?"},"finish_reason":"stop"}]}` + "\n\n"
 			}
 		} else if req.Stream && bytes.Contains(history, []byte("Lương mình không đều")) && !bytes.Contains(history, []byte("Kết quả tính thử MCP")) {
-			args := `{"irregularIncome":true,"incomeLastMonth":10000000,"extraSavingPercent":10}`
+			args := `{"irregularIncome":true,"incomeLastMonth":10000000,"extraSavingPercent":10,"unlistedBills":[],"futureUnlistedBills":[],"unlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới.","futureUnlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới."}`
 			if bytes.Contains(history, []byte("đổi thành 500k")) {
 				if !bytes.Contains(history, []byte("previousScenario:")) || !bytes.Contains(req.Tools, []byte("continueScenario")) {
 					t.Error("missing variable-income context")
@@ -2110,9 +2145,9 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = `data: {"choices":[{"delta":{"content":"Hãy giữ riêng tiền nhà trước khi chi thêm."},"finish_reason":"stop"}]}` + "\n\n"
 		} else if req.Stream && bytes.Contains(history, []byte("Quỹ phòng thân hai tháng")) {
-			args := `{"emergencyMonths":2}`
+			args := `{"emergencyMonths":2,"unlistedBills":[],"futureUnlistedBills":[],"unlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới.","futureUnlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới."}`
 			last := req.Messages[len(req.Messages)-1].Content
-			if last != "Quỹ phòng thân hai tháng cần bao nhiêu?" {
+			if !strings.HasPrefix(last, "Quỹ phòng thân hai tháng cần bao nhiêu?") {
 				if !bytes.Contains(req.Tools, []byte("cardMinimums")) {
 					t.Error("missing card minimum schema")
 				}
@@ -2128,7 +2163,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Nếu mình nghỉ việc")) {
-			args := `{"jobLoss":true}`
+			args := `{"jobLoss":true,"unlistedBills":[],"futureUnlistedBills":[],"unlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới.","futureUnlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 12 tháng tới."}`
 			switch req.Messages[len(req.Messages)-1].Content {
 			case "20 triệu":
 				args = `{"continueScenario":true,"trialCash":20000000}`
@@ -2137,7 +2172,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			}
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", args)
 		} else if req.Stream && bytes.Contains(history, []byte("Công ty báo sẽ chuyển lương")) {
-			args := `{"salaryDelayDays":3}`
+			args := `{"salaryDelayDays":3,"unlistedBills":[],"futureUnlistedBills":[],"unlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới.","futureUnlistedBillsEvidence":"Tôi không còn khoản phải trả ngoài sổ và sinh hoạt trong tháng này và 7 ngày tới."}`
 			if bytes.Contains(history, []byte("chỉ còn 1 triệu")) {
 				if !bytes.Contains(req.Tools, []byte("continueScenario")) || !bytes.Contains(history, []byte("previousScenario:")) {
 					t.Error("missing prior scenario after reopening")
@@ -2174,7 +2209,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 			raw, _ := json.Marshal(args)
 			body = fmt.Sprintf(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"suggest_spending_budget","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", string(raw))
 		} else if req.Stream && bytes.Contains(history, []byte("Tôi định đi ăn 650k")) {
-			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống"}
+			args := map[string]any{"purchasePrice": 650000, "category": "Ăn uống", "unlistedBills": []int{}, "unlistedBillsEvidence": "Tôi không còn khoản phải trả nào ngoài sổ và sinh hoạt trong tháng này."}
 			answer := "Vượt 150.000 ₫."
 			if bytes.Contains(history, []byte("trong ví chỉ còn 1tr3")) {
 				args = map[string]any{"continueScenario": true, "trialCash": 1300000, "trialIncome": 0}
@@ -2223,7 +2258,7 @@ func TestAgentSuggestionCLI(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "goalCardModel", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
+	cmd := exec.Command("node", "../../../scripts/cu-chat.mjs", api, "jobLossGoal", "householdDialogue", "suggestedExpense", "suggestedBudget", "suggestedEmergency", "suggestedChinese", "suggestedRussian", "variableDialogue", "vehicleQuote", "purchaseDialogue", "billDialogue", "goalCardModel", "agentGoal", "salaryModel", "jobLossDialogue", "fundMinimumModel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

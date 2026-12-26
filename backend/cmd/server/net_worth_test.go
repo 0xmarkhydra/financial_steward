@@ -124,6 +124,33 @@ func TestExtraDebtExcludesReservedInstallmentPrincipal(t *testing.T) {
 	}
 }
 
+func TestExtraDebtFinalInstallmentAndPrincipalCap(t *testing.T) {
+	now := time.Date(2026, 12, 31, 9, 0, 0, 0, spendZone)
+	const today = "2026-12-31"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: today, Amount: 12e6}
+	d.Debts = []finance.Debt{
+		{ID: "a", Name: "Bank", Kind: "bank", CreatedAt: "2026-12-01", Original: 5e6, Balance: 4e6, Minimum: 5.5e6, DueDay: 7, APR: 36, RepaymentType: "installment", FixedPlan: &finance.FixedPlan{FirstDueDate: "2027-01-07", Months: 1, LastPayment: 5.5e6, Fees: 1e5}},
+		{ID: "b", Name: "Loan", Kind: "personal", CreatedAt: today, Balance: 2e6, APR: 15, RepaymentType: "flexible"},
+	}
+	d.Payments = []finance.Payment{{DebtID: "a", Date: today, Period: "2027-01", Principal: 1e6, Interest: 1e5}}
+	plan := func() aiProposal { return extraDebtPlan(d, today, spendingRoom(d, now), true) }
+	if got := plan(); !strings.Contains(got.Message, "Loan trước") || !strings.Contains(got.Message, "Giới hạn trả thêm cho Loan: 2.000.000") {
+		t.Fatal(got.Message)
+	}
+	d.Debts[0].FixedPlan.FirstDueDate = "2027-01-08"
+	d.Debts[0].DueDay = 8
+	if got := plan(); !strings.Contains(got.Message, "Bank trước") || strings.Contains(got.Message, "Giới hạn trả thêm") {
+		t.Fatal(got.Message)
+	}
+	d.Payments = nil
+	d.Debts[0] = finance.Debt{ID: "a", Name: "Family", Kind: "personal", CreatedAt: "2026-12-01", Original: 3e6, Balance: 3e6, Minimum: 2e6, DueDay: 31, InterestFree: true, RepaymentType: "installment"}
+	d.Preferences.Strategy = "snowball"
+	if got := plan(); !strings.Contains(got.Message, "Giới hạn trả thêm cho Family: 1.000.000") {
+		t.Fatal(got.Message)
+	}
+}
+
 func TestDebtTrialAnswers(t *testing.T) {
 	h := []aiMessage{{Role: "user", Content: "Trả thêm khoản nào?"}, {Role: "assistant", Content: debtCashPrompt}, {Role: "user", Content: "8 triệu"}, {Role: "assistant", Content: debtLivingPrompt}, {Role: "user", Content: "0"}}
 	cash, living := debtTrialAnswers(h)

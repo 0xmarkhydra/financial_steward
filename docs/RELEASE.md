@@ -1,5 +1,12 @@
 # Checklist phát hành Financial Steward (iOS / Android / Web)
 
+## Đối chiếu ngày 26/12/2026 · nhánh fix/loan-schedule-reconciliation
+
+- API Railway `f28d2791-f8bf-4b4c-80c6-24620b1431f0` hoạt động. MCP trực tiếp trên tài khoản thử trả đủ 12 nhóm qua 2 trang và đúng lịch góp linh hoạt. Chưa xác nhận qua danh sách công cụ đã lưu trong ChatGPT; xem [hướng dẫn làm mới](CHATGPT_MCP_OAUTH.md).
+- PostgreSQL tạm: toàn bộ kiểm thử Go đạt, gồm đối soát khoản vay qua OAuth và thử lại cùng khóa. 120 ca đọc với 347 phản hồi không dùng mô hình đã đạt. Đây không phải kết quả chấm khả năng chọn công cụ của mô hình thật. Xem [các ca kiểm thử](CU_TESTING.md).
+- Web đang chạy deployment ngày 21/12. Nhánh mới có mã native iOS và Android cho bộ nhớ ảnh chat. Bản không có kênh ảnh phải đăng nhập được nhưng không lưu ảnh vào bộ nhớ chat. Chạy `flutter test test/native_session_test.dart` và thử trên bản nền thực trước phát hành. Không phân phối mã native qua bản vá Dart.
+- API trả `emailEnabled: false`. Chưa thể nghiệm thu khôi phục bằng email. Các mục sao lưu Railway và cấu hình gửi thư bên dưới vẫn cần xác minh.
+
 ## Rà soát 19/12/2026
 
 ### Android · Quét thư mục ảnh (cần bản native sau 34)

@@ -187,6 +187,14 @@ func TestBudgetCeiling(t *testing.T) {
 	if msg := budgetPlanWarning(d); !strings.Contains(msg, "bao nhiêu") {
 		t.Fatal(msg)
 	}
+	d.Preferences.PlanConfigured = true
+	r = spendingBehaviorMCP(d, time.Now(), 0).(map[string]any)
+	if gap := r["categoryLimitsAboveIncome"].(*float64); gap == nil || *gap != 10e6 {
+		t.Fatal("confirmed zero income must be compared with all category limits", gap)
+	}
+	if msg := budgetPlanWarning(d); !strings.Contains(msg, "10.000.000 ₫") || strings.Contains(msg, "bao nhiêu") {
+		t.Fatal(msg)
+	}
 	d.Transactions = []finance.Transaction{{Type: "expense", Category: "Công tác > Xăng xe"}}
 	if ceiling, _ := monthlyBudgetPlan(d, nil); ceiling != nil {
 		t.Fatal("ambiguous fuel budget")
@@ -339,6 +347,11 @@ func TestPurchaseFocusOutsideTopTen(t *testing.T) {
 	if advice["ambiguous"] != true || advice["oneTimeFlexibleCap"].(*float64) != nil {
 		t.Fatal(advice)
 	}
+	advice["purchasePrice"] = 75000.0
+	card := reportCard("analyze_spending_behavior", r, d)
+	if !strings.Contains(card.Detail, "Ăn uống > Cafe") || !strings.Contains(card.Detail, "Công tác > Cafe") || len(card.Rows) != 0 {
+		t.Fatal(card)
+	}
 }
 
 func TestIrregularIncome(t *testing.T) {
@@ -489,7 +502,17 @@ func TestInterestFreePayoffProjection(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, spendZone)
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "loan", Kind: "personal", Balance: 25e5, Original: 3e6, InterestFree: true, Minimum: 2e6, DueDay: 31, CreatedAt: "2026-12-01"}}
-	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-12", Principal: 5e5}}
+	d.Debts[0].RepaymentType = "installment"
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2026-12-12", Principal: 5e5, Fee: 50000}}
+	if due := paymentSchedule(d, now, true); len(due) != 1 || due[0].Amount != 15e5 {
+		t.Fatal(due)
+	}
+	if _, overdue := priorShortfall(d.Debts[0], d.Payments, now.AddDate(0, 1, 0)); overdue != 15e5 {
+		t.Fatal(overdue)
+	}
+	if plan := mcpFinanceOutputAt(d, "suggest_spending_budget", now).(map[string]any); plan["monthlyDebtAllocation"] != 2050000.0 {
+		t.Fatal(plan["monthlyDebtAllocation"])
+	}
 	d.CashOpening = &finance.CashOpening{Date: "2026-12-20", Amount: 65e5}
 	d.Preferences.Essentials = 1e6
 	if due := nextMonthPayments(d, now)["plannedOutflow"]; due != 1e6 {
@@ -526,7 +549,7 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 		if _, ok := budgetFocus(args); !ok {
 			t.Fatal(args)
 		}
-		priceComparison(r, args)
+		priceComparison(r, args, d.Preferences)
 		if a["overallDailyAfterPurchaseIfStatementsPaid"] != 0.0 {
 			t.Fatal(a)
 		}
@@ -536,7 +559,7 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 			t.Fatal(priceOnly)
 		}
 		overall := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
-		priceComparison(overall, priceOnly)
+		priceComparison(overall, priceOnly, d.Preferences)
 		advice := overall["purchaseAdvice"].(map[string]any)
 		if advice["categoryUnchecked"] != true || advice["overallDailyAfterPurchaseIfStatementsPaid"] != max(0.0, tc.cash-9.5e6)/10 {
 			t.Fatal(tc, advice)
@@ -1408,7 +1431,7 @@ func TestExplicitZeroLivingScenarios(t *testing.T) {
 	}
 	d.Preferences.PlanConfigured = true
 	r := get()
-	priceComparison(r, map[string]any{"purchasePrice": 12e5})
+	priceComparison(r, map[string]any{"purchasePrice": 12e5}, d.Preferences)
 	card := reportCard("analyze_spending_behavior", r, d)
 	if len(card.Rows) < 2 || card.Rows[1].Amount != 2e5 || !strings.Contains(card.Detail, "Không có thu nhập") {
 		t.Fatal(card)
@@ -1996,5 +2019,246 @@ func TestScenarioCardMinimums(t *testing.T) {
 	d.Debts = append(d.Debts, d.Debts[0])
 	if _, ok := trialMinimums(d, now, []any{row}, 12); ok {
 		t.Fatal("ambiguous card")
+	}
+}
+
+func TestPurchaseReserveNotImpliedByOtherAssumptions(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	args := map[string]any{"trialIncome": 12e6, "trialCash": 8e6, "trialEssentials": 3e6, "purchasePrice": 4e6}
+	for _, reserve := range []any{nil, 0.0, 2e6} {
+		if reserve != nil {
+			args["trialReserve"] = reserve
+		}
+		trial := purchaseScenario(d, now, args)
+		result := spendingBehaviorMCP(trial, now, 0).(map[string]any)
+		priceComparison(result, args, d.Preferences)
+		card := reportCard("analyze_spending_behavior", result, trial)
+		advice := result["purchaseAdvice"].(map[string]any)
+		if advice["needsReserve"] != (reserve == nil) || strings.Contains(card.Detail, planReserve) != (reserve == nil) || len(card.Rows) < 2 {
+			t.Fatal(reserve, card, advice)
+		}
+		if reserve == 2e6 && (card.Rows[1].Label != "Vượt trần" || card.Rows[1].Amount != 1e6) {
+			t.Fatal(card)
+		}
+	}
+}
+
+func TestBudgetPreservesUnpaidContractComponents(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.Preferences.MonthlyIncome = 10e6
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Loan", Kind: "bank", CreatedAt: "2026-11-01", Original: 3e6, Balance: 1840000, RepaymentType: "installment", Installments: []finance.Installment{
+		{Date: "2026-12-10", Principal: 500000, Interest: 50000, Fee: 10000},
+		{Date: "2026-12-20", Principal: 500000, Interest: 50000, Fee: 10000},
+		{Date: "2027-01-20", Principal: 2e6},
+	}}}
+	d.Payments = []finance.Payment{
+		{ID: "early", DebtID: "loan", Date: "2026-11-30", Period: "2026-12", Principal: 500000},
+		{ID: "paid", DebtID: "loan", Date: "2026-12-10", Principal: 660000, Interest: 50000, Fee: 10000},
+		{ID: "future", DebtID: "loan", Date: "2026-12-20", Interest: 50000, Fee: 10000},
+	}
+	rows := paymentSchedule(d, now, true)
+	if len(rows) != 1 || rows[0].Amount != 60000 || rows[0].Date != "2026-12-20" {
+		t.Fatal(rows)
+	}
+	for _, tool := range []string{"suggest_spending_budget", "analyze_spending_behavior"} {
+		result := mcpFinanceOutputAt(d, tool, now).(map[string]any)
+		if got := result["monthlyDebtAllocation"]; got != 780000.0 {
+			t.Fatalf("%s: paid 720000 plus outstanding 60000, got %v", tool, got)
+		}
+	}
+}
+
+func TestHouseholdSavingsRateChanges(t *testing.T) {
+	args := map[string]any{"view": "household", "trialIncome": 20e6, "savingPercent": 20.0, "monthlyCosts": []any{map[string]any{"label": "Sinh hoạt", "amount": 17e6}}}
+	check := func(title string, amount, saving float64) {
+		t.Helper()
+		reply, ok := householdTrial(time.Now(), args)
+		if ok && (reply.report.HouseholdNet == nil || *reply.report.HouseholdNet != args["trialIncome"].(float64)-17e6-saving) {
+			t.Fatal("incorrect signed net")
+		}
+		if !ok || reply.report.Title != title || *reply.report.Amount != amount || reply.report.Rows[2].Amount != saving {
+			t.Fatal(reply.Message)
+		}
+	}
+	check("Thiếu mỗi tháng", 1e6, 4e6)
+	change := func(key string, n float64) {
+		t.Helper()
+		next, ok := reviseHousehold(args, map[string]any{"continueHousehold": true, key: n})
+		if !ok {
+			t.Fatal(key)
+		}
+		args = next
+	}
+	change("trialIncome", 25e6)
+	check("Còn lại mỗi tháng", 3e6, 5e6)
+	change("trialSaving", 4e6)
+	change("trialIncome", 30e6)
+	check("Còn lại mỗi tháng", 9e6, 4e6)
+	change("savingPercent", 100)
+	check("Thiếu mỗi tháng", 17e6, 30e6)
+	change("savingPercent", 0)
+	check("Còn lại mỗi tháng", 13e6, 0)
+	for _, pct := range []float64{-1, 100.1, 0.5} {
+		change("savingPercent", pct)
+		if _, ok := householdTrial(time.Now(), args); ok {
+			t.Fatal(pct)
+		}
+	}
+	if _, ok := reviseHousehold(args, map[string]any{"continueHousehold": true, "savingPercent": 20.0, "trialSaving": 4e6}); ok {
+		t.Fatal("conflicting goals")
+	}
+}
+
+func TestHouseholdProjection(t *testing.T) {
+	args := map[string]any{"view": "household", "trialIncome": 22e6, "planMonths": 6.0, "savingTarget": 36e6, "monthlyCosts": []any{
+		map[string]any{"label": "Nhà", "amount": 6e6}, map[string]any{"label": "Sinh hoạt", "amount": 7e6}, map[string]any{"label": "Nợ", "amount": 3e6}}}
+	check := func(net float64, detail string, want ...float64) {
+		t.Helper()
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !ok || reply.report == nil || *reply.report.HouseholdNet != net || len(reply.report.Rows) != len(want) || !strings.Contains(reply.report.Detail, detail) {
+			t.Fatal(reply.Message)
+		}
+		for i, row := range reply.report.Rows {
+			if row.Amount != want[i] {
+				t.Fatal(reply.Message)
+			}
+		}
+	}
+	check(0, "36.000.000", 0, 0, 0, 0, 0, 0)
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Nợ", "throughMonth": 2.0}}})
+	check(12e6, "48.000.000", 0, 0, 3e6, 3e6, 3e6, 3e6)
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "noIncomeMonths": []any{6.0}})
+	check(-10e6, "26.000.000", 0, 0, 3e6, 3e6, 3e6, -19e6)
+	args["noIncomeMonths"] = []any{1.0}
+	check(-10e6, "22.000.000 ₫ từ đầu kỳ", -22e6, 0, 3e6, 3e6, 3e6, 3e6)
+	for _, invalid := range []any{[]any{0.0}, []any{7.0}, []any{1.0, 1.0}, nil} {
+		args["noIncomeMonths"] = invalid
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+			t.Fatal(invalid)
+		}
+	}
+	delete(args, "noIncomeMonths")
+	args["savingTarget"] = 36000001.0
+	check(11999999, "36.000.001", -1, 0, 3e6, 3e6, 3e6, 3e6)
+}
+
+func TestHouseholdIncomeOverrideAndTuition(t *testing.T) {
+	prior := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 25e6, "savingPercent": 20.0, "noIncomeMonths": []any{2.0}, "monthlyCosts": []any{
+		map[string]any{"label": "Sinh hoạt", "amount": 12e6}, map[string]any{"label": "Học phí", "amount": 4e6, "fromMonth": 2.0, "throughMonth": 2.0}}}
+	reduced := map[string]any{"month": 2.0, "amount": 10e6}
+	args, ok := reviseHousehold(prior, map[string]any{"continueHousehold": true, "incomeOverrides": []any{reduced}})
+	if !ok || args["noIncomeMonths"] != nil || prior["noIncomeMonths"] == nil {
+		t.Fatal(args)
+	}
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || *reply.report.HouseholdNet != 8e6 || reply.report.Rows[0].Amount != 8e6 || reply.report.Rows[1].Amount != -8e6 || reply.report.Rows[2].Amount != 8e6 || !strings.Contains(reply.report.Rows[1].Detail, "2.000.000 ₫") {
+		t.Fatal(reply.Message)
+	}
+	if !strings.Contains(reply.report.Detail, "tháng 2 cần dùng phần dư") {
+		t.Fatal(reply.report.Detail)
+	}
+	for _, bad := range []any{[]any{reduced, reduced}, []any{map[string]any{"month": 1.0}}, []any{map[string]any{"month": 4.0, "amount": 2e6}}, nil} {
+		args["incomeOverrides"] = bad
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+			t.Fatal(bad)
+		}
+	}
+	args["incomeOverrides"] = []any{reduced}
+	args["noIncomeMonths"] = []any{1.0}
+	if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+		t.Fatal("conflicting income lists")
+	}
+	delete(args, "noIncomeMonths")
+	args, _ = reviseHousehold(args, map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Học phí", "fromMonth": 3.0}}})
+	if _, ok := budgetTrial(finance.Empty(), time.Now(), args); ok {
+		t.Fatal("invalid tuition period")
+	}
+}
+
+func TestHouseholdCarryDoesNotSpendTheSameSurplusTwice(t *testing.T) {
+	// Monthly net after savings: -2, +5, +3, -6, +2, -1 million.
+	var overrides []any
+	for i, income := range []float64{8e6, 15e6, 13e6, 4e6, 12e6, 9e6} {
+		overrides = append(overrides, map[string]any{"month": float64(i + 1), "amount": income})
+	}
+	args := map[string]any{"view": "household", "planMonths": 6.0, "trialIncome": 10e6, "trialSaving": 1e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 9e6}}, "incomeOverrides": overrides}
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || reply.report.OpeningBuffer != 2e6 || *reply.report.HouseholdNet != 1e6 || !slices.Equal(reply.report.HouseholdHold, []float64{0, 3e6, 3e6, 0, 1e6, 0}) {
+		t.Fatal(reply.Message)
+	}
+}
+
+func TestHouseholdAddOneOffAndRevise(t *testing.T) {
+	prior := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 10e6, "trialSaving": 1e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 5e6}}}
+	change := map[string]any{"continueHousehold": true, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 6e6}}, "addCosts": []any{map[string]any{"label": "Học phí", "amount": 4e6, "fromMonth": 2.0, "throughMonth": 2.0}}}
+	next, ok := reviseHousehold(prior, change)
+	if !ok {
+		t.Fatal("rejected addition")
+	}
+	result, ok := budgetTrial(finance.Empty(), time.Now(), next)
+	if !ok || *result.report.HouseholdNet != 5e6 || result.report.Rows[1].Amount != -1e6 {
+		t.Fatal(result.Message)
+	}
+	old, ok := budgetTrial(finance.Empty(), time.Now(), prior)
+	if !ok || *old.report.HouseholdNet != 12e6 {
+		t.Fatal("prior changed")
+	}
+	if repeated, ok := reviseHousehold(next, change); ok {
+		if _, valid := budgetTrial(finance.Empty(), time.Now(), repeated); valid {
+			t.Fatal("duplicate tuition")
+		}
+	}
+}
+
+func TestHouseholdMonthlyAdjustmentCoversEarlyShortfall(t *testing.T) {
+	// A surplus at the end cannot fund the second month retrospectively.
+	args := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 10e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 7e6}}, "incomeOverrides": []any{map[string]any{"month": 2.0, "amount": 999999.0}, map[string]any{"month": 3.0, "amount": 12e6}}}
+	result, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || *result.report.HouseholdNet != 1999999 || result.report.OpeningBuffer != 3000001 || !strings.Contains(result.report.Detail, "tháng 2") || !strings.Contains(result.report.Detail, vnd(1500001)) {
+		t.Fatal(result.Message)
+	}
+}
+
+func TestHouseholdOpeningCashIsNotIncome(t *testing.T) {
+	base := map[string]any{"view": "household", "planMonths": 2.0, "trialIncome": 10e6, "savingPercent": 20.0, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 7e6}}, "noIncomeMonths": []any{1.0}}
+	for _, cash := range []float64{0, 2e6, 7e6, 9e6} {
+		args, revised := reviseHousehold(base, map[string]any{"continueHousehold": true, "openingCash": cash})
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !revised || !ok || reply.report.OpeningBuffer != max(0, 7e6-cash) || *reply.report.HouseholdNet != cash-6e6 || reply.report.Rows[0].Amount != -7e6 || reply.report.Rows[1].Amount != 1e6 {
+			t.Fatal(cash, reply.Message)
+		}
+		if cash >= 7e6 && strings.Contains(reply.report.Detail, "sẽ thiếu tiền") {
+			t.Fatal(reply.Message)
+		}
+	}
+	for _, invalid := range []any{nil, -1.0, 1.5, "0", 1e16} {
+		base["openingCash"] = invalid
+		if _, ok := budgetTrial(finance.Empty(), time.Now(), base); ok {
+			t.Fatal(invalid)
+		}
+	}
+}
+
+func TestHouseholdFlexibleSavingProtectsFutureExpenses(t *testing.T) {
+	// Monthly capacity before savings: +6, -5, +8. Only 1 can be locked away in month one.
+	args := map[string]any{"view": "household", "planMonths": 3.0, "trialIncome": 11e6, "monthlyCosts": []any{map[string]any{"label": "Nhà", "amount": 5e6}}, "incomeOverrides": []any{map[string]any{"month": 2.0, "amount": 0.0}, map[string]any{"month": 3.0, "amount": 13e6}}}
+	for _, target := range []float64{6e6, 12e6} {
+		args["savingTarget"] = target
+		reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+		if !ok || !slices.Equal(reply.report.FlexibleBalance, []float64{5e6, 0, max(0, 9e6-target)}) || !slices.Equal(reply.report.FlexibleSaving, []float64{1e6, 0, min(target, 9e6) - 1e6}) || *reply.report.HouseholdNet != 9e6-target {
+			t.Fatal(reply.Message)
+		}
+	}
+	args["trialIncome"] = 8e6
+	reply, ok := budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || reply.report.FlexibleSaving != nil || !strings.Contains(reply.report.Detail, "2.000.000 ₫ ngay cả khi") {
+		t.Fatal(reply.Message)
+	}
+	args["openingCash"] = 2e6
+	reply, ok = budgetTrial(finance.Empty(), time.Now(), args)
+	if !ok || !slices.Equal(reply.report.FlexibleSaving, []float64{0, 0, 8e6}) {
+		t.Fatal(reply.Message)
 	}
 }

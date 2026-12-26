@@ -31,12 +31,14 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 type budgetSnapshot struct {
-	Savings  map[string]any `json:"savings,omitempty"`
-	Scenario map[string]any `json:"scenario,omitempty"`
-	Bills    []float64      `json:"bills,omitempty"`
-	Revision int64          `json:"revision"`
-	Date     string         `json:"date"`
-	Arrears  []string       `json:"arrears,omitempty"`
+	Household map[string]any     `json:"household,omitempty"`
+	ExtraDebt map[string]float64 `json:"extraDebt,omitempty"`
+	Savings   map[string]any     `json:"savings,omitempty"`
+	Scenario  map[string]any     `json:"scenario,omitempty"`
+	Bills     []float64          `json:"bills,omitempty"`
+	Revision  int64              `json:"revision"`
+	Date      string             `json:"date"`
+	Arrears   []string           `json:"arrears,omitempty"`
 }
 
 type chatReceipt struct {
@@ -78,6 +80,16 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 		}
 		if latest != nil && i == len(saved)-1 && m.Role == "assistant" && m.PendingKey == "" {
 			*latest = m.chatReceipt
+			// Allow one conversational follow-up without copying a trial into every reply.
+			// Never cross a different report, pending action or financial record.
+			end := strings.TrimRight(m.Content, " \n\t\r*_")
+			if i >= 2 && m.Snapshot == nil && m.Trial == nil && m.Report == nil && m.Card == nil && m.DeletionKey == "" &&
+				(strings.HasSuffix(end, "?") || strings.HasSuffix(end, "？")) {
+				prev := saved[i-2]
+				if prev.Role == "assistant" && prev.PendingKey == "" && prev.Snapshot != nil && prev.Snapshot.Household != nil {
+					latest.Snapshot = prev.Snapshot
+				}
+			}
 		}
 		turns = append(turns, m.aiMessage)
 	}
@@ -181,6 +193,51 @@ func savePhotoChat(ctx context.Context, tx *sql.Tx, owner string, rows []finance
 }
 
 // Append only the new turn. Never persist client-supplied history or executable actions.
+type activeTurn struct {
+	thread, token string
+}
+
+// Don't hold a pool connection while waiting for the model. A crashed worker
+// loses its claim after the request deadline, and cannot release its successor.
+func (a *server) claimTurn(ctx context.Context, owner, thread string) (context.Context, func(), error) {
+	token, err := id()
+	if err != nil {
+		return ctx, nil, err
+	}
+	wait, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		res, err := a.db.ExecContext(wait, `UPDATE ai_chats SET turn_id=$3,turn_until=clock_timestamp()+interval '55 seconds'
+			WHERE user_id=$1 AND id=$2 AND (turn_id IS NULL OR turn_until<=clock_timestamp())`, owner, thread, token)
+		if err != nil {
+			return ctx, nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			limited, cancel := context.WithTimeout(ctx, 45*time.Second)
+			return context.WithValue(limited, activeTurn{}, activeTurn{thread, token}), func() {
+				cancel()
+				cleanup, done := context.WithTimeout(context.Background(), 2*time.Second)
+				defer done()
+				_, _ = a.db.ExecContext(cleanup, "UPDATE ai_chats SET turn_id=NULL,turn_until=NULL WHERE user_id=$1 AND id=$2 AND turn_id=$3", owner, thread, token)
+			}, nil
+		}
+		var exists bool
+		if err := a.db.QueryRowContext(wait, "SELECT EXISTS(SELECT 1 FROM ai_chats WHERE user_id=$1 AND id=$2)", owner, thread).Scan(&exists); err != nil {
+			return ctx, nil, err
+		}
+		if !exists {
+			return ctx, nil, sql.ErrNoRows
+		}
+		select {
+		case <-wait.Done():
+			return ctx, nil, wait.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 func (a *server) saveChat(ctx context.Context, owner, thread, reference, question string, proposal aiProposal, sentAt time.Time) (string, error) {
 	thread, _, err := a.saveChatWithID(ctx, owner, thread, reference, question, proposal, sentAt)
 	return thread, err
@@ -198,7 +255,7 @@ func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, q
 			reply["suggestionTones"] = proposal.SuggestionTones
 		}
 	}
-	if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil {
+	if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil || proposal.snapshot.ExtraDebt != nil || proposal.snapshot.Household != nil {
 		reply["budgetSnapshot"] = proposal.snapshot
 	}
 	if proposal.trial != nil {
@@ -231,7 +288,9 @@ func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, q
 		}
 		_, err = a.db.ExecContext(ctx, "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,$4)", thread, owner, turn, sentAt)
 	} else {
-		err = a.db.QueryRowContext(ctx, "UPDATE ai_chats SET messages=messages || $3::jsonb, updated_at=greatest(updated_at,$4) WHERE id=$1 AND user_id=$2 RETURNING id", thread, owner, turn, sentAt).Scan(&thread)
+		claim, _ := ctx.Value(activeTurn{}).(activeTurn)
+		err = a.db.QueryRowContext(ctx, `UPDATE ai_chats SET messages=messages || $3::jsonb, updated_at=greatest(updated_at,$4)
+			WHERE id=$1 AND user_id=$2 AND (($5='' AND turn_id IS NULL) OR (turn_id::text=$5 AND turn_until>clock_timestamp())) RETURNING id`, thread, owner, turn, sentAt, claim.token).Scan(&thread)
 	}
 	if err != nil {
 		return "", "", err

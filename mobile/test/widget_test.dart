@@ -519,6 +519,38 @@ void main() {
     expect(h.b.data['preferences']['defaultWallet'], 'VCB');
     expect(h.b.data['walletOpenings'].single['amount'], 500000);
   });
+  testWidgets('Nợ: hết kỳ trên sao kê nhưng còn dư gốc', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 680);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const Steward());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
+    final h = t.state<Home>(find.byType(Steward));
+    h.b.data['debts'] = [
+      {'id': 'loan', 'name': 'Khoản vay', 'kind': 'installment',
+       'original': 30000000, 'balance': 1000000, 'minimum': 1200000,
+       'dueDay': 1, 'createdAt': '2020-01-01', 'repaymentType': 'installment'},
+    ];
+    h.b.data['payments'] = [];
+    h.b.data['debtReconciliations'] = [
+      {'debtId': 'loan', 'asOf': '2022-06-10', 'nextDueDate': '2022-07-01',
+       'before': 30000000, 'after': 1000000, 'nextAmount': 1100000, 'paidPeriods': 29, 'totalPeriods': 30},
+    ];
+    h.module('debts');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Đã trả 29/30 kỳ'), findsOneWidget);
+    expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
+    expect(find.textContaining('Không có khoản chờ trả'), findsNothing);
+    expect(find.textContaining('Đã trả 96% gốc'), findsNothing);
+    await t.tap(find.text('Khoản vay').first);
+    await t.pumpAndSettle();
+    expect(find.text('Gốc đã ghi trả'), findsOneWidget);
+    expect(find.text('Giảm do đối soát'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (
     t,
   ) async {
@@ -576,6 +608,13 @@ void main() {
     expect(h.expensive(loan), isFalse);
     expect(h.apr({...loan, 'apr': 18}), 18);
     expect(h.scheduleRate({...loan, 'dueDay': 15}), isNull);
+    expect(h.scheduleRate({...loan, 'dueDay': 15,
+      'dueDayHistory': [{'fromMonth':'2028-01','day':31},{'fromMonth':'2028-03','day':15}],
+      'installments': [
+        {'date':'2028-02-29','principal':1500000,'interest':30000,'fee':80000},
+        {'date':'2028-03-15','principal':1500000,'interest':15000,'fee':20000},
+      ],
+    }), 12);
     expect(find.text('Cần đối chiếu lại lãi và phí'), findsOneWidget);
     expect(find.textContaining('Lãi còn lại theo kế hoạch'), findsNothing);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);

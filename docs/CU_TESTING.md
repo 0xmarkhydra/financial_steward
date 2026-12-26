@@ -1,5 +1,9 @@
 # Agent kiểm thử Cú qua API thật
 
+Kiểm tra MCP không gọi mô hình: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestMCPHouseholdAndStatementOAuth$' -count=1`. Máy chủ và PostgreSQL tạm kiểm tra OAuth, đổi ngày trả góp, đối soát hai lần cùng khóa, lịch kỳ tới và phương án tiết kiệm khi mất lương.
+
+Trên máy chủ triển khai, `node scripts/cu-mcp-check.mjs "$API"` tạo tài khoản thử, nạp khoản vay giả qua REST, kiểm tra danh sách công cụ và ngân sách qua MCP, rồi xóa tài khoản. Mặc định không gọi công cụ ghi MCP. Để kiểm tra thêm đối soát, cung cấp `SMOKE_OAUTH_CLIENT_ID` của client QA trên máy chủ này. Chỉ khi được phép đăng ký client tồn tại lâu dài mới đặt `SMOKE_ALLOW_OAUTH_CLIENT=1`; giữ lại mã client công khai để dùng lại. Không dùng tài khoản thật.
+
 Trong `--interactive`, gõ từng lệnh trên dòng riêng:
 
 - `/book`: đọc sổ tài khoản tạm trực tiếp từ API. So sánh trước/sau để kiểm tra số tiền, danh mục, giao dịch trùng và lời báo đã lưu.
@@ -310,6 +314,10 @@ Muốn đánh giá mô hình, cấp riêng `CU_TEST_API_KEY` và `CU_TEST_MODEL`
 
 ### Đánh giá độc lập bằng Codex
 
+Ca `jobLossGoal` kiểm tra kế hoạch 6 tháng qua 5 lượt. Khi mất toàn bộ lương tháng cuối, mục tiêu 36 triệu thiếu 10 triệu. Lịch góp thay thế (triệu đồng): 6, 6, 6, 6, 2, 0. Sau khi đăng nhập lại, bổ sung 4 triệu đầu kỳ: thiếu 6 triệu, góp 6 triệu trong 5 tháng đầu, tháng cuối không góp. So sánh số dư từng tháng, toàn bộ lịch sử và dữ liệu sổ qua hai lần đăng nhập lại. Chạy cùng `TestAgentSuggestionCLI` bên dưới.
+
+Ca `householdDialogue` kiểm tra 4 lượt tư vấn, đăng nhập lại sau lượt 1 và 3. Thu nhập tăng từ 20 lên 25 triệu, mục tiêu 20% đổi thành 8 triệu cố định, rồi sinh hoạt giảm 2 triệu. Kỳ vọng `householdNet` lần lượt −1, +3, 0, +2 triệu. Mỗi lượt phải gọi đúng `suggest_spending_budget`, giữ từng khoản chi, tổng hợp đúng chênh lệch và không đổi sổ. Chạy ngoại tuyến bằng `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1` (mô phỏng phản hồi mô hình). Dùng tên ca này khi đánh giá mô hình thực theo hướng dẫn dưới đây.
+
 `TestCodexFinanceAgent` chỉ chạy khi chọn tên ca giả lập qua `CU_CODEX_CASES` và cho phép gửi hướng dẫn nội bộ, định nghĩa công cụ và tin nhắn thử qua `CU_ALLOW_CODEX_PROMPT=1`. Dùng PostgreSQL tạm với `REMINDER_TEST_LOCAL_POSTGRES=1`. Không đưa dữ liệu thật vào bộ ca. Mỗi lần suy luận dùng một phiên Codex riêng, tính vào hạn mức Codex.
 
 Codex nhận yêu cầu mô hình, không nhận đáp án. Máy chủ cục bộ thực thi công cụ và chấm kết quả. Luồng trả lời được đóng gói thành một đoạn, không dùng để đo tốc độ hiển thị hay chất lượng Astra.
@@ -333,7 +341,16 @@ Khi stream, mô hình trả gợi ý trong cùng lượt. Nếu còn dưới hai
 
 Agent kiểm tra 15 lượt bằng bốn ngôn ngữ (gồm bổ sung gợi ý bị trùng, đổi chủ đề từ dự phòng sang phí vay và tính thử mua hàng qua ba lượt) với PostgreSQL tạm, HTTP thật và phản hồi mô phỏng: `REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run '^TestAgentSuggestionCLI$' -count=1`. Trên API thử nghiệm riêng có mô hình, chạy `node scripts/cu-chat.mjs "$API" suggestedExpense suggestedBudget suggestedEmergency suggestedChinese suggestedRussian purchaseDialogue billDialogue`. Không chạy các ca này trên dịch vụ dùng chung.
 
-`purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì còn 100.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
+Kiểm thử ngân sách trên PostgreSQL tạm, không gọi mô hình:
+
+```sh
+REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES="trialReserveDebtReads extraDebtBillsReads reservedInstallmentReads reservedCardReads" go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v
+REMINDER_TEST_LOCAL_POSTGRES=1 go -C backend test ./cmd/server -run 'TestMonthlyPlanConfirmation|TestBudgetCeiling|TestPurchaseReserveNotImpliedByOtherAssumptions' -count=1
+```
+
+Kiểm tra riêng dự phòng chưa biết và dự phòng 0đ, không trừ hóa đơn hai lần khi hỏi lại. Khi áp dụng kế hoạch, biên nhận phải nêu thu nhập dự kiến, sinh hoạt, dự phòng theo số tiền hoặc tỷ lệ, không ghi tiền vào ví. Nếu thu nhập đã xác nhận bằng 0, tổng hạn mức vẫn so với 0; chênh lệch này không phải số đã chi.
+
+`purchaseDialogue` kiểm tra Cú tra danh mục, gọi phân tích, trả lời dạng stream và giữ thẻ sau đăng nhập lại. Giá 650.000đ vượt hạn mức ăn uống 150.000đ; khi không có thu nhập, còn 1,3 triệu và giữ 1 triệu sinh hoạt, vượt 350.000đ; đổi giá thành 200.000đ thì tạm còn 100.000đ trước dự phòng; đặt dự phòng 150.000đ thì vượt 50.000đ. Sau mỗi lượt sổ phải giữ nguyên. Mô phỏng chỉ kiểm tra luồng tích hợp. Để đánh giá khả năng tự chọn công cụ, dùng mô hình thử riêng đã cấu hình:
 
 ```sh
 STEWARD_LIVE_AI=1 CU_TEST_API_MODE=chat_completions REMINDER_TEST_LOCAL_POSTGRES=1 CU_TEST_CASES=purchaseDialogue go -C backend test ./cmd/server -run '^TestAgentChatAPI$' -count=1 -v

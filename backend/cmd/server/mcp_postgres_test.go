@@ -260,10 +260,21 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		d := finance.Empty()
 		d.CashOpening = &finance.CashOpening{Date: now.Format(time.DateOnly), Amount: 10e6}
 		d.Preferences.PlanConfigured, d.Preferences.Reserve = true, 1e6
+		d.Debts = []finance.Debt{{ID: "personal", Name: "Loan", Kind: "personal", CreatedAt: now.Format(time.DateOnly), Original: 9e6, Balance: 9e6, RepaymentType: "flexible", APR: 12}}
 		d.CashPlans = []finance.CashPlan{{ID: "bill", Title: "Hóa đơn", Direction: "out", Amount: 1e6, DueDate: now.Format(time.DateOnly), Status: "planned"}}
 		raw, _ := json.Marshal(d)
 		if _, err := db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner); err != nil {
 			t.Fatal(err)
+		}
+		args := map[string]any{"view": "extraDebt"}
+		before, err := call(token, "suggest_spending_budget", args)
+		if err != nil || before["card"].(map[string]any)["amount"] != nil || !strings.Contains(before["message"].(string), debtBillsPrompt) {
+			t.Fatal(before, err)
+		}
+		args["unlistedBills"] = []float64{2e6}
+		debtResult, err := call(token, "suggest_spending_budget", args)
+		if err != nil || debtResult["card"].(map[string]any)["amount"] != float64(6e6) {
+			t.Fatal(debtResult, err)
 		}
 		unknown, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6})
 		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {

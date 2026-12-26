@@ -31,12 +31,13 @@ var disclosedSecret = regexp.MustCompile("(?i)" + secretValue)
 const unconfirmedChat = "Đề xuất chưa được xác nhận lưu."
 
 type budgetSnapshot struct {
-	Savings  map[string]any `json:"savings,omitempty"`
-	Scenario map[string]any `json:"scenario,omitempty"`
-	Bills    []float64      `json:"bills,omitempty"`
-	Revision int64          `json:"revision"`
-	Date     string         `json:"date"`
-	Arrears  []string       `json:"arrears,omitempty"`
+	ExtraDebt map[string]float64 `json:"extraDebt,omitempty"`
+	Savings   map[string]any     `json:"savings,omitempty"`
+	Scenario  map[string]any     `json:"scenario,omitempty"`
+	Bills     []float64          `json:"bills,omitempty"`
+	Revision  int64              `json:"revision"`
+	Date      string             `json:"date"`
+	Arrears   []string           `json:"arrears,omitempty"`
 }
 
 type chatReceipt struct {
@@ -243,7 +244,7 @@ func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, q
 			reply["suggestionTones"] = proposal.SuggestionTones
 		}
 	}
-	if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil {
+	if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil || proposal.snapshot.ExtraDebt != nil {
 		reply["budgetSnapshot"] = proposal.snapshot
 	}
 	if proposal.trial != nil {

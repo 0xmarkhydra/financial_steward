@@ -1014,8 +1014,33 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	extraDebt := extended && input.Photo == nil && input.CheckIn == "" && extraDebtQuestion.MatchString(question) &&
 		(strings.Contains(question, "khoản") || strings.Contains(question, "nợ") || latest.Report != nil && (latest.Report.Title == "Tiền dư trước khi trả thêm" || latest.Report.Title == "Dư nợ theo sổ"))
 	var debtCash, debtLiving *float64
-	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil {
+	var debtBills []any
+	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil && !document && len(input.Images) == 0 {
 		debtCash, debtLiving = debtTrialAnswers(input.Messages)
+		if snap := latest.Snapshot; snap != nil && snap.ExtraDebt != nil && latest.Report != nil && !strings.ContainsAny(last, "?？") &&
+			(bare || question == "không còn" || question == "không" || question == "không có" || question == "chưa rõ" || question == "chưa biết") {
+			if !loadBook() {
+				return
+			}
+			if snap.Revision != revision || snap.Date != sentAt.In(spendZone).Format(time.DateOnly) {
+				finish(aiProposal{Message: "Sổ hoặc ngày tính đã thay đổi. Bạn hỏi lại số tiền có thể trả thêm để Cú tính theo sổ mới nhé."}, false)
+				return
+			}
+			if question == "chưa rõ" || question == "chưa biết" {
+				reply := reportReply(*latest.Report)
+				reply.snapshot = *snap
+				finish(reply, false)
+				return
+			}
+			if cash, ok := snap.ExtraDebt["trialCash"]; ok {
+				debtCash = &cash
+			}
+			if living, ok := snap.ExtraDebt["trialEssentials"]; ok {
+				debtLiving = &living
+			}
+			extraDebt = true
+			debtBills = []any{amount}
+		}
 		extraDebt = extraDebt || debtCash != nil || debtLiving != nil
 	}
 	statementReview := false
@@ -2197,16 +2222,26 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 						proposal = statementReviewReply(d, sentAt.In(spendZone), input.CheckIn, statementID, debtCash, debtLiving)
 					}
 				} else {
-					scenario := withTrialCash(d, sentAt, debtCash)
-					if debtLiving != nil {
-						scenario.Preferences.Essentials = *debtLiving
+					args := map[string]any{"view": "extraDebt"}
+					if debtCash != nil {
+						args["trialCash"] = *debtCash
 					}
-					proposal = extraDebtPlan(scenario, sentAt.In(spendZone).Format(time.DateOnly), spendingRoom(scenario, sentAt), debtLiving != nil || scenario.Preferences.Essentials > 0 || scenario.Preferences.PlanConfigured)
+					if debtLiving != nil {
+						args["trialEssentials"] = *debtLiving
+					}
+					if debtBills != nil {
+						args["unlistedBills"] = debtBills
+					}
+					var ok bool
+					proposal, ok = extraDebtTrial(d, sentAt, args)
+					if !ok {
+						proposal = aiProposal{Message: debtBillsPrompt}
+					}
 				}
 				if proposal.report != nil {
 					proposal.report.Revision = revision
 				}
-				if proposal.report != nil && proposal.report.Amount != nil && (debtCash != nil || debtLiving != nil) {
+				if statementReview && proposal.report != nil && proposal.report.Amount != nil && (debtCash != nil || debtLiving != nil) {
 					proposal.report.Status = "Tính thử"
 					proposal.report.Detail += " Các số bạn vừa cung cấp chỉ dùng để tính thử, không thay đổi sổ."
 					proposal = reportReply(*proposal.report)
@@ -2334,7 +2369,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal.report = report
 	}
 	if err == nil && input.Conversation != nil {
-		if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil {
+		if proposal.trial != nil || proposal.snapshot.Scenario != nil || proposal.snapshot.Savings != nil || proposal.snapshot.ExtraDebt != nil {
 			proposal.snapshot.Revision, proposal.snapshot.Date = revision, sentAt.In(spendZone).Format(time.DateOnly)
 			proposal.snapshot.Arrears = monthArrears
 		}

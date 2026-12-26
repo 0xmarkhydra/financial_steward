@@ -55,13 +55,15 @@
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":12000000},"preferences":{"essentials":1000000},"debts":[
       {"id":"bank","name":"Khoản trả góp","kind":"bank","createdAt":"{month-1}-01","original":5000000,"balance":5000000,"dueDay":28,"apr":36,"repaymentType":"installment","installments":[{"date":"{today}","principal":5000000,"interest":100000,"fee":50000}]},
       {"id":"loan","name":"Minh","kind":"personal","createdAt":"{today}","original":2000000,"balance":2000000,"repaymentType":"flexible","apr":15}
-    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":5850000,"rows":{"Hóa đơn và nợ đến hạn":5150000}},"match":["Minh trước","15%/năm"],"noWrite":true,"reopen":true}
+    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"ngoài sổ","noWrite":true,"reopen":true},
+    {"q":"Không còn","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":5850000,"rows":{"Hóa đơn và nợ đến hạn":5150000}},"match":["Minh trước","15%/năm"],"noWrite":true,"reopen":true}
   ],
   "reservedCardReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":12000000},"preferences":{"essentials":1000000},"debts":[
       {"id":"card","name":"Thẻ","kind":"card","createdAt":"{month-0}-01","original":5000000,"balance":5000000,"apr":36,"dueDay":28,"cardStatements":[{"period":"{month-0}","dueDate":"{today}","statementBalance":5000000,"minimumDue":500000,"method":"minimum"}]},
       {"id":"loan","name":"Minh","kind":"personal","createdAt":"{today}","original":2000000,"balance":2000000,"repaymentType":"flexible","apr":15}
-    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":6000000,"rows":{"Hóa đơn và nợ đến hạn":5000000}},"match":["Minh trước","15%/năm"],"noWrite":true,"reopen":true}
+    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"ngoài sổ","noWrite":true,"reopen":true},
+    {"q":"Không còn","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":6000000,"rows":{"Hóa đơn và nợ đến hạn":5000000}},"match":["Minh trước","15%/năm"],"noWrite":true,"reopen":true}
   ],
   "zeroIncomePurchaseReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":2500000},"preferences":{"planConfigured":true,"monthlyIncome":0,"essentials":1000000,"reserve":500000},"budgets":[{"category":"Ăn uống","limit":800000}]},"q":"Ngân sách ăn uống còn bao nhiêu?","tools":["query_spending"],"noWrite":true,"report":{"type":"budgets","rows":{"Ăn uống":800000}},"purchaseCheck":{"category":"Cafe","purchasePrice":900000,"overallCap":1000000,"oneTimeFlexibleCap":800000,"roomAfterPurchase":-100000}}
@@ -331,7 +333,8 @@
   "extraDebtTrialReads": [
     {"fresh":true,"seed":{"preferences":{"reserve":2000000},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"bao nhiêu tiền mặt","noWrite":true,"reopen":true},
     {"q":"8 triệu","tools":["suggest_spending_budget"],"askFor":"sinh hoạt thiết yếu","noWrite":true,"reopen":true},
-    {"q":"3 triệu","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":3000000,"rows":{"Số dư hiện tại":8000000,"Sinh hoạt và dự phòng":5000000}},"match":["Minh trước","không thay đổi sổ"],"noWrite":true,"reopen":true},
+    {"q":"3 triệu","tools":["suggest_spending_budget"],"askFor":"ngoài sổ","noWrite":true,"reopen":true},
+    {"q":"2 triệu","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":1000000,"rows":{"Số dư hiện tại":8000000,"Sinh hoạt và dự phòng":5000000,"Hóa đơn và nợ đến hạn":2000000}},"match":["Minh trước","không thay đổi sổ"],"noWrite":true,"reopen":true},
     {"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"bao nhiêu tiền mặt","noWrite":true}
   ],
   "overdueDebtReads": [
@@ -349,15 +352,17 @@
     {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"match":["Học phí","tạm tính","ngày và số tiền"],"noWrite":true}
   ],
   "confirmedZeroLivingReads": [
-    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":8000000,"essentials":0,"reserve":1000000,"planConfigured":true},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"monthlyBudgetCheck":{"extraDebtRoom":4000000,"configuredIncome":true,"configuredEssentials":true,"configuredReserve":true,"monthlyPlanQuestion":""},"report":{"type":"spendable","amount":4000000},"noWrite":true,"reopen":true},
-    {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["Chi linh hoạt tối đa mỗi ngày"],"dailyRoom":4000000,"noWrite":true}
+    {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":5000000},"preferences":{"monthlyIncome":8000000,"essentials":0,"reserve":1000000,"planConfigured":true},"debts":[{"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"monthlyBudgetCheck":{"extraDebtRoom":4000000,"configuredIncome":true,"configuredEssentials":true,"configuredReserve":true,"monthlyPlanQuestion":"Ngoài phần sinh hoạt vừa tính, từ nay đến cuối tháng bạn còn phải trả bao nhiêu tiền nhà, hóa đơn hoặc nợ chưa ghi? Bạn có thể trả lời tổng tiền, “Không có” hoặc “Chưa rõ”."},"askFor":"ngoài sổ","noWrite":true,"reopen":true},
+    {"q":"0","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":4000000},"noWrite":true,"reopen":true},
+    {"q":"Mỗi ngày nên chi bao nhiêu?","tools":["analyze_spending_behavior"],"match":["Chi linh hoạt mỗi ngày","chưa ghi"],"dailyRoom":4000000,"noWrite":true}
   ],
   "extraDebtReads": [
     {"fresh":true,"seed":{"cashOpening":{"date":"{today}","amount":8000000},"preferences":{"essentials":3000000,"reserve":2000000},"debts":[
       {"id":"a","name":"Lan","kind":"personal","createdAt":"{today}","original":1000000,"balance":1000000,"repaymentType":"flexible","interestFree":true},
       {"id":"b","name":"Minh","kind":"personal","createdAt":"{today}","original":7000000,"balance":7000000,"repaymentType":"flexible","apr":15}
-    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":3000000,"rows":{"Sinh hoạt và dự phòng":5000000}},"match":["Minh trước","15%/năm","phí trả trước"],"noWrite":true,"reopen":true},
-    {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":3000000},"noWrite":true}
+    ]},"q":"Mình nên trả thêm khoản nào trước?","tools":["suggest_spending_budget"],"askFor":"ngoài sổ","noWrite":true,"reopen":true},
+    {"q":"Không còn","tools":["suggest_spending_budget"],"report":{"type":"spendable","amount":3000000,"rows":{"Sinh hoạt và dự phòng":5000000}},"match":["Minh trước","15%/năm","phí trả trước"],"noWrite":true,"reopen":true},
+    {"q":"Có thể trả thêm bao nhiêu tháng này?","tools":["suggest_spending_budget"],"askFor":"ngoài sổ","noWrite":true}
   ],
   "debtOverviewReads": [
     {"fresh":true,"seed":{"debts":[

@@ -2374,6 +2374,9 @@ func budgetTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal
 }
 
 func budgetTrialWithPrior(d finance.Data, now time.Time, args map[string]any, prior map[string]float64, bills []float64) (aiProposal, bool) {
+	if args["view"] == "extraDebt" {
+		return extraDebtTrial(d, now, args)
+	}
 	if raw, edit := args["replaceBill"]; edit {
 		change, _ := raw.(map[string]any)
 		from, _ := change["from"].(float64)

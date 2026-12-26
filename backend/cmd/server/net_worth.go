@@ -3,6 +3,7 @@ package main
 import (
 	"financialsteward/backend/internal/finance"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -287,6 +288,55 @@ func extraDebtRoom(room cashRoom, livingKnown bool) *float64 {
 	}
 	free := max(0, *room.Left-room.StatementExtra-room.GoalPlan)
 	return &free
+}
+
+const debtBillsPrompt = "Trước khi trả thêm nợ, bạn còn khoản nào phải trả đến cuối tháng ngoài sổ và chi phí sinh hoạt không? Cho Cú tổng tiền, hoặc 0 nếu không còn."
+
+func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
+	trial, clean, known, valid := spendingAssumptions(d, now, args)
+	if !valid {
+		return aiProposal{}, false
+	}
+	livingKnown := trial.Preferences.PlanConfigured || trial.Preferences.Essentials > 0
+	for key, raw := range clean {
+		if key == "view" && raw == "extraDebt" {
+			continue
+		}
+		n, ok := raw.(float64)
+		if !ok || n < 0 || n > 9e15 || n != math.Trunc(n) {
+			return aiProposal{}, false
+		}
+		switch key {
+		case "trialCash":
+			trial.CashOpening = nil
+			trial = withTrialCash(trial, now, &n)
+		case "trialEssentials":
+			trial.Preferences.Essentials = n
+			livingKnown = true
+		default:
+			return aiProposal{}, false
+		}
+	}
+	reply := extraDebtPlan(trial, now.In(spendZone).Format(time.DateOnly), spendingRoom(trial, now), livingKnown)
+	if c := reply.report; c != nil && c.Amount != nil {
+		c.Status = "Tính thử"
+		pending := !known && *c.Amount > 0
+		if pending {
+			c.Amount = nil
+			c.Detail = "Chưa đủ dữ liệu để khuyên trả sớm. " + debtBillsPrompt
+			c.Status = "Tạm tính trước các khoản ngoài sổ"
+		} else {
+			c.Detail += " Các số tính thử không thay đổi sổ."
+		}
+		reply = reportReply(*c)
+		if pending {
+			reply.snapshot.ExtraDebt = map[string]float64{"trialEssentials": trial.Preferences.Essentials}
+			if cash, ok := clean["trialCash"].(float64); ok {
+				reply.snapshot.ExtraDebt["trialCash"] = cash
+			}
+		}
+	}
+	return reply, true
 }
 
 func extraDebtPlan(d finance.Data, today string, room cashRoom, livingKnown bool) aiProposal {

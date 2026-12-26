@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -179,8 +180,9 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		a.mcpWithAuth(a.mcp)(rec, req)
 		var reply struct {
 			Result struct {
-				IsError bool `json:"isError"`
-				Content []struct {
+				IsError           bool           `json:"isError"`
+				StructuredContent map[string]any `json:"structuredContent"`
+				Content           []struct {
 					Text string `json:"text"`
 				} `json:"content"`
 			} `json:"result"`
@@ -194,6 +196,9 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		var out map[string]any
 		if e := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); e != nil {
 			return nil, e
+		}
+		if name == "reconcile_debt_balance" && !reflect.DeepEqual(out["card"], reply.Result.StructuredContent["card"]) {
+			return nil, &testMCPError{"structured debt receipt mismatch"}
 		}
 		return out, nil
 	}
@@ -219,6 +224,18 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		args := map[string]any{"debtId": "loan", "requestKey": "loan-schedule-confirm", "confirmed": true, "source": "statement", "asOf": now.Format(time.DateOnly), "balance": 29501270, "paidPeriods": 1, "totalPeriods": 30, "nextDueDate": next, "nextAmount": 1823731}
 		first := send("reconcile_debt_balance", args)
 		second := send("reconcile_debt_balance", args)
+		for _, receipt := range []map[string]any{first, second} {
+			card, ok := receipt["card"].(map[string]any)
+			if !ok || card["type"] != "debt" || card["id"] != "loan" || card["amount"] != float64(29501270) || card["revision"] != first["revision"] {
+				t.Fatal(receipt)
+			}
+			detail, _ := card["detail"].(string)
+			for _, expected := range []string{"1/30", "Còn 29 kỳ", next, vnd(1823731), "Không ghi thanh toán"} {
+				if !strings.Contains(detail, expected) {
+					t.Fatal(detail)
+				}
+			}
+		}
 		if first["saved"] != true || first["revision"] != second["revision"] {
 			t.Fatal(first, second)
 		}

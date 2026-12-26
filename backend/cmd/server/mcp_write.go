@@ -2162,11 +2162,14 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			if v.ID != r.DebtID {
 				continue
 			}
-			text := fmt.Sprintf("Đã đối soát %s · %s\nDư gốc trước: %s · Còn: %s", v.Name, r.AsOf, vnd(r.Before), vnd(r.After))
+			detail := fmt.Sprintf("Dư gốc trước: %s · Còn: %s", vnd(r.Before), vnd(r.After))
 			if r.TotalPeriods > 0 {
-				text += fmt.Sprintf("\nTheo sao kê: đã trả %d/%d kỳ · Còn %d kỳ\nKỳ tới %s · %s", r.PaidPeriods, r.TotalPeriods, r.TotalPeriods-r.PaidPeriods, r.NextDueDate, vnd(r.NextAmount))
+				detail += fmt.Sprintf("\nTheo sao kê: đã trả %d/%d kỳ · Còn %d kỳ\nKỳ tới %s · %s", r.PaidPeriods, r.TotalPeriods, r.TotalPeriods-r.PaidPeriods, r.NextDueDate, vnd(r.NextAmount))
 			}
-			result["debtReceipt"] = text + "\nKhông ghi thanh toán, số dư tiền không đổi."
+			detail += "\nKhông ghi thanh toán, số dư tiền không đổi."
+			result["debtReceipt"] = fmt.Sprintf("Đã đối soát %s · %s\n%s", v.Name, r.AsOf, detail)
+			result["card"] = financeCard{Version: 1, Type: "debt", Currency: "VND", Title: v.Name,
+				Status: "Đã đối soát dư gốc", Date: r.AsOf, ID: v.ID, Amount: &r.After, Revision: revision, Detail: detail}
 			break
 		}
 	case "record_debt_payment":

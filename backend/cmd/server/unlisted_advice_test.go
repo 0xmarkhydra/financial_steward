@@ -13,6 +13,17 @@ import (
 	"time"
 )
 
+func TestEmptyBillsNeedCurrentUserEvidence(t *testing.T) {
+	const confirmed = "Không còn hóa đơn nào ngoài sổ."
+	for _, text := range []string{"Mua máy 5 triệu được không?", "Chưa rõ", confirmed} {
+		args := map[string]any{"unlistedBills": []any{float64(0)}, "futureUnlistedBills": []any{}, "unlistedBillsEvidence": confirmed}
+		checkBillEvidence(args, text)
+		if (args["unlistedBills"] != nil) != (text == confirmed) || args["futureUnlistedBills"] != nil || args["unlistedBillsEvidence"] != nil {
+			t.Fatal(text, args)
+		}
+	}
+}
+
 func TestSpendingAssumptionsAreExplicitAndReadOnly(t *testing.T) {
 	d := finance.Empty()
 	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
@@ -85,7 +96,7 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 		if strings.Contains(string(body), "previousScenario:") {
 			sawPrior = true
 		}
-		response := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"continueScenario\":true,\"unlistedBills\":[]}"}}]}}]}`
+		response := `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"index":0,"type":"function","function":{"name":"analyze_spending_behavior","arguments":"{\"continueScenario\":true,\"unlistedBills\":[],\"unlistedBillsEvidence\":\"Không còn khoản nào chưa ghi\"}"}}]}}]}`
 		if strings.Contains(string(body), "Kết quả analyze_spending_behavior") {
 			sawCalculation = true
 			response = `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Đã tính theo các khoản đã biết.\",\"title\":\"\",\"timeZone\":\"\",\"dueAt\":\"\"}"}}]}`
@@ -98,6 +109,32 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 	if out.Code != 200 || !sawPrior || !sawCalculation || strings.Contains(out.Body.String(), unlistedGuardQuestion) {
 		t.Fatalf("status %d prior=%v calculation=%v body=%s", out.Code, sawPrior, sawCalculation, out.Body.String())
 	}
+	t.Run("short amount preserves purchase and never writes", func(t *testing.T) {
+		id, err := a.saveChat(context.Background(), owner.ID, "", "", "Mua điện thoại?", first, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, answer := range []string{"Chưa rõ", "2 triệu"} {
+			payload, _ := json.Marshal(map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "conversationId": id, "messages": []aiMessage{{"user", answer}}})
+			res := httptest.NewRecorder()
+			a.aiReminderProposal(res, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(payload))), session{user: owner})
+			if res.Code != 200 {
+				t.Fatal(res.Code, res.Body)
+			}
+		}
+		var raw []byte
+		var rev int64
+		if err := db.QueryRow("SELECT messages->-1->'budgetSnapshot'->'scenario', revision FROM ai_chats JOIN financial_states USING(user_id) WHERE ai_chats.id=$1", id).Scan(&raw, &rev); err != nil {
+			t.Fatal(err)
+		}
+		var scenario struct {
+			PurchasePrice int
+			UnlistedBills []int
+		}
+		if json.Unmarshal(raw, &scenario) != nil || scenario.PurchasePrice != 5000000 || len(scenario.UnlistedBills) != 1 || scenario.UnlistedBills[0] != 2000000 || rev != revision {
+			t.Fatal(string(raw), rev)
+		}
+	})
 	for _, tc := range []struct {
 		name     string
 		date     string

@@ -546,6 +546,23 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 
 const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nhà, hóa đơn hoặc nợ nào chưa ghi và chưa tính trong sinh hoạt không? Nếu có, tổng bao nhiêu; nếu không có hoặc chưa rõ, bạn cứ nói Cú nhé."
 
+// A model-generated empty array is not evidence of zero obligations.
+// Only the current user turn can override an existing scenario.
+func checkBillEvidence(params map[string]any, last string) {
+	for _, key := range []string{"unlistedBills", "futureUnlistedBills"} {
+		quote, _ := params[key+"Evidence"].(string)
+		delete(params, key+"Evidence")
+		rows, ok := params[key].([]any)
+		if !ok || slices.ContainsFunc(rows, func(v any) bool { return v != float64(0) }) {
+			continue
+		}
+		quote = strings.TrimSpace(quote)
+		if quote == "" || strings.ContainsAny(quote, "?？") || !strings.Contains(last, quote) {
+			delete(params, key)
+		}
+	}
+}
+
 // spendingAssumptions keeps explicitly supplied, unrecorded amounts in a copy.
 // An absent list means unknown; an empty list means the user confirmed none.
 func spendingAssumptions(d finance.Data, now time.Time, args map[string]any) (finance.Data, map[string]any, bool, bool) {

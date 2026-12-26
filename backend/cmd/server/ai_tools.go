@@ -91,6 +91,11 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			props["cardMinimums"].(map[string]any)["items"].(map[string]any)["required"] = []string{"card", "month"}
 			tool["description"] = "Use continueSavings=true only to revise previousSavingsTrial. Send only changed assumptions. Match cards by card and month; omit amount only when correcting the due date of a previously supplied minimum. For a new plan omit continueSavings. " + tool["description"].(string)
 		}
+		if extended && name == "analyze_spending_behavior" {
+			for _, key := range []string{"unlistedBills", "futureUnlistedBills"} {
+				schema["properties"].(map[string]any)[key+"Evidence"] = map[string]any{"type": "string", "description": "For an empty " + key + " only, quote the complete exact clause from the latest user message explicitly confirming no other obligations for this time window, including duration for future bills. Never quote a question or infer from silence. Omit if continuing unchanged."}
+			}
+		}
 		if extended && name == "analyze_spending_behavior" && slices.Contains(lookedUp, "scenario") {
 			schema["properties"].(map[string]any)["continueScenario"] = map[string]any{"type": "boolean", "enum": []bool{true}}
 			tool["description"] = "Use continueScenario=true only to revise the previousScenario, passing changed fields only. For the same purchase send purchasePrice when the price changes; omit continueScenario for a new item. For cardMinimums send only new or corrected card/month pairs; other months are retained. salaryDelayDays is the TOTAL delay from the original date. Omit continueScenario for a new topic. " + tool["description"].(string)

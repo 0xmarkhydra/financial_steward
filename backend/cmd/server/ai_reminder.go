@@ -1298,7 +1298,33 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if (paymentCheck || dailyTrial) && !duePrompt && standalone && input.Photo == nil {
 		arrears, dailyInputs = dailyArrearsThread(input.Messages)
 	}
-	if paymentCheck && len(arrears) > 0 && shortReply && (question == "chưa trả" || question == "chưa") {
+	var billAnswer map[string]any
+	if previousScenario != nil && !document && len(input.Images) == 0 && !strings.ContainsAny(last, "?？") {
+		prompt, key := unlistedGuardQuestion, "unlistedBills"
+		if future := futureObligationsQuestion(previousScenario, sentAt); strings.HasSuffix(previous, future) {
+			prompt, key = future, "futureUnlistedBills"
+		}
+		if strings.HasSuffix(previous, prompt) {
+			switch {
+			case question == "chưa rõ" || question == "chưa biết":
+				finish(aiProposal{Message: "Cú chưa thể kết luận mức chi an toàn. " + prompt, snapshot: *latest.Snapshot}, false)
+				return
+			case question == "không" || question == "không có" || question == "không còn" || bare && amount == 0:
+				billAnswer = map[string]any{"continueScenario": true, key: []any{}}
+			case bare && key == "unlistedBills":
+				billAnswer = map[string]any{"continueScenario": true, key: []any{amount}}
+			}
+		}
+	}
+	if billAnswer != nil {
+		if evaluation && a.production {
+			fail(w, http.StatusForbidden, "Kiểm thử AI chỉ chạy trên máy chủ thử nghiệm.")
+			return
+		}
+		raw, _ := json.Marshal(billAnswer)
+		proposal.call = &aiCall{Name: "analyze_spending_behavior", Arguments: string(raw)}
+		modelUsed = true
+	} else if paymentCheck && len(arrears) > 0 && shortReply && (question == "chưa trả" || question == "chưa") {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: `{"paymentStatus":"unpaid"}`}
 	} else if direct {
 		proposal.call = &aiCall{Name: "list_upcoming_payments", Arguments: "{}"}
@@ -1753,6 +1779,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if json.Unmarshal([]byte(proposal.call.Arguments), &params) != nil {
 				err = errors.New("invalid arguments")
 				break
+			}
+			if tool == "analyze_spending_behavior" && !(billAnswer != nil && step == 0) {
+				checkBillEvidence(params, last)
+				raw, _ := json.Marshal(params)
+				proposal.call.Arguments = string(raw)
 			}
 			if reuse, exists := params["continueSavings"]; exists && tool == "query_savings_goals" {
 				if reuse != true || previousSavings == nil {

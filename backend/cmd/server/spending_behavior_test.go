@@ -2069,3 +2069,44 @@ func TestBudgetPreservesUnpaidContractComponents(t *testing.T) {
 		}
 	}
 }
+
+func TestHouseholdSavingsRateChanges(t *testing.T) {
+	args := map[string]any{"view": "household", "trialIncome": 20e6, "savingPercent": 20.0, "monthlyCosts": []any{map[string]any{"label": "Sinh hoạt", "amount": 17e6}}}
+	check := func(title string, amount, saving float64) {
+		t.Helper()
+		reply, ok := householdTrial(time.Now(), args)
+		if ok && (reply.report.HouseholdNet == nil || *reply.report.HouseholdNet != args["trialIncome"].(float64)-17e6-saving) {
+			t.Fatal("incorrect signed net")
+		}
+		if !ok || reply.report.Title != title || *reply.report.Amount != amount || reply.report.Rows[2].Amount != saving {
+			t.Fatal(reply.Message)
+		}
+	}
+	check("Thiếu mỗi tháng", 1e6, 4e6)
+	change := func(key string, n float64) {
+		t.Helper()
+		next, ok := reviseHousehold(args, map[string]any{"continueHousehold": true, key: n})
+		if !ok {
+			t.Fatal(key)
+		}
+		args = next
+	}
+	change("trialIncome", 25e6)
+	check("Còn lại mỗi tháng", 3e6, 5e6)
+	change("trialSaving", 4e6)
+	change("trialIncome", 30e6)
+	check("Còn lại mỗi tháng", 9e6, 4e6)
+	change("savingPercent", 100)
+	check("Thiếu mỗi tháng", 17e6, 30e6)
+	change("savingPercent", 0)
+	check("Còn lại mỗi tháng", 13e6, 0)
+	for _, pct := range []float64{-1, 100.1, 0.5} {
+		change("savingPercent", pct)
+		if _, ok := householdTrial(time.Now(), args); ok {
+			t.Fatal(pct)
+		}
+	}
+	if _, ok := reviseHousehold(args, map[string]any{"continueHousehold": true, "savingPercent": 20.0, "trialSaving": 4e6}); ok {
+		t.Fatal("conflicting goals")
+	}
+}

@@ -2473,6 +2473,14 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 		return nil, false
 	}
 	next := maps.Clone(prior)
+	if _, fixed := changes["trialSaving"]; fixed {
+		if _, percent := changes["savingPercent"]; percent {
+			return nil, false
+		}
+		delete(next, "savingPercent")
+	} else if _, percent := changes["savingPercent"]; percent {
+		delete(next, "trialSaving")
+	}
 	for k, v := range changes {
 		switch k {
 		case "continueHousehold":
@@ -2480,7 +2488,7 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 			if v != "household" {
 				return nil, false
 			}
-		case "trialIncome", "trialSaving":
+		case "trialIncome", "trialSaving", "savingPercent":
 			next[k] = v
 		case "monthlyCosts":
 			rows, _ := prior[k].([]any)
@@ -2517,16 +2525,24 @@ func reviseHousehold(prior, changes map[string]any) (map[string]any, bool) {
 func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
 	income, ok := args["trialIncome"].(float64)
 	costs, _ := args["monthlyCosts"].([]any)
-	_, saving := args["trialSaving"]
-	if !ok || income < 0 || income > 9e15 || math.Trunc(income) != income || len(costs) == 0 || len(costs) > 15 || len(args) != 3 && !(saving && len(args) == 4) {
+	goal, saving := args["trialSaving"]
+	rawPercent, percentage := args["savingPercent"]
+	if !ok || income < 0 || income > 9e15 || math.Trunc(income) != income || len(costs) == 0 || len(costs) > 15 || len(args) != 3 && !((saving || percentage) && len(args) == 4) {
 		return aiProposal{}, false
 	}
 	c := financeCard{Version: 1, Type: "spendable", Currency: "VND", Date: now.In(spendZone).Format(time.DateOnly), Status: "Tính thử mỗi tháng", Detail: "Chỉ tính các khoản bạn nêu, chưa đối chiếu số dư hay thay đổi sổ."}
 	c.Rows = []cardRow{{"Thu nhập", income, ""}}
 	seen := map[string]bool{}
 	total := 0.0
-	if saving {
-		costs = append(slices.Clip(costs), map[string]any{"label": "Tiết kiệm", "amount": args["trialSaving"]})
+	if percentage {
+		pct, valid := rawPercent.(float64)
+		if !valid || saving || pct < 0 || pct > 100 || math.Trunc(pct) != pct {
+			return aiProposal{}, false
+		}
+		goal = finance.PercentReserve(income, int(pct))
+	}
+	if saving || percentage {
+		costs = append(slices.Clip(costs), map[string]any{"label": "Tiết kiệm", "amount": goal})
 	}
 	for _, item := range costs {
 		row, _ := item.(map[string]any)
@@ -2544,17 +2560,25 @@ func householdTrial(now time.Time, args map[string]any) (aiProposal, bool) {
 		total += n
 		c.Rows = append(c.Rows, cardRow{label, n, ""})
 	}
+	if percentage {
+		c.Rows[len(c.Rows)-1].Detail = fmt.Sprintf("%.0f%% thu nhập", rawPercent)
+	}
 	left := income - total
+	c.HouseholdNet = &left
 	c.Title = "Còn lại mỗi tháng"
 	if left < 0 {
 		c.Title = "Thiếu mỗi tháng"
-		left = -left
-		c.Detail = "Cần giảm chi hoặc tăng thu ít nhất " + vnd(left) + " mỗi tháng để cân đối. " + c.Detail
-		if goal, ok := args["trialSaving"].(float64); ok && goal > 0 {
-			c.Detail = "Nếu giữ nguyên các khoản chi đã nêu, mức có thể dành ra là " + vnd(max(0, goal-left)) + "/tháng. " + c.Detail
+		if percentage {
+			c.Detail = "Với thu nhập hiện tại, cần giảm chi " + vnd(-left) + "/tháng để giữ tỷ lệ tiết kiệm. " + c.Detail
+		} else {
+			c.Detail = "Cần giảm chi hoặc tăng thu ít nhất " + vnd(-left) + " mỗi tháng để cân đối. " + c.Detail
+		}
+		if target, ok := goal.(float64); ok && target > 0 {
+			c.Detail = "Nếu giữ nguyên các khoản chi đã nêu, mức có thể dành ra là " + vnd(max(0, target+left)) + "/tháng. " + c.Detail
 		}
 	}
-	c.Amount = &left
+	magnitude := math.Abs(left)
+	c.Amount = &magnitude
 	reply := reportReply(c)
 	reply.snapshot.Household = args
 	return reply, true

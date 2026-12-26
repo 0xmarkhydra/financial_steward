@@ -234,6 +234,7 @@ extension ReceiptConversation on Home {
         ? rows.where((row) => row['label'] == 'Thiếu so với số dư hiện có').firstOrNull
         : null;
     final shortage = deficit + numOf(cashGap?['amount']);
+    final hasGap = shortage > 0 || numOf(report['householdNet']) < 0;
     final due = (report['dueToday'] as List?)?.whereType<J>().toList() ?? const <J>[];
     final detail = (report['detail'] as String? ?? '').split('Dự kiến trả hôm nay (chưa tính vào chi):');
     final splitDue = due.isNotEmpty && detail.length == 2;
@@ -298,7 +299,7 @@ extension ReceiptConversation on Home {
                   cash(shortage == 0 ? amount.toInt() : shortage),
                   style: TextStyle(
                     fontSize: 26,
-                    color: shortage > 0 && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
+                    color: hasGap && !hide ? red : worth && !hide ? (amount < 0 ? red : incomeColor) : ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

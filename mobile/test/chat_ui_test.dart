@@ -1560,6 +1560,16 @@ void main() {
     await t.pumpAndSettle();
     expect(sent.last, '4000000 đồng');
     home.update(() {
+      home.reportCards[home.chat.length - 1] = {
+        'type':'spendable', 'title':'Thiếu mỗi tháng',
+        'status':'Tính thử mỗi tháng', 'date':iso(book.today),
+        'amount':1000000, 'householdNet':-1000000,
+      };
+    });
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.text('1.000.000 ₫')).style?.color, home.red);
+    expect(find.text('Dùng hằng tháng'), findsNothing);
+    home.update(() {
       home.conversationId = 'monthly-plan';
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Ngân sách linh hoạt cả tháng',

@@ -2446,6 +2446,7 @@ func verifiedDebtMemory(d finance.Data, asOf time.Time) string {
 	count := 0
 	snapshot := currentDebts(d, asOf.Format(time.DateOnly))
 	paid := paymentsByDebt(snapshot.Payments)
+	principal := principalByDebt(snapshot)
 	for _, v := range snapshot.Debts {
 		if v.Balance > 0 {
 			count++
@@ -2470,6 +2471,7 @@ func verifiedDebtMemory(d finance.Data, asOf time.Time) string {
 			} else if len(v.Installments) > 0 {
 				debt["scheduleSummary"] = scheduleTerms(v)
 			}
+			debt["principalPaidRecorded"], debt["nonCashPrincipalReduction"] = principal[v.ID].Recorded, principal[v.ID].Reduction
 			cost := paid[v.ID]
 			debt["interestPaid"], debt["feesPaid"] = cost.Interest, cost.Fees
 			debt["financingCostPaid"], debt["rolloverFeesPaid"] = cost.Total, cost.Rollover
@@ -2537,6 +2539,7 @@ const stewardTools = `
 - Xác định chiều tiền theo vai trò: “tôi cho An vay” tạo khoản phải thu; “An trả tôi” tra khoản cho vay, ghi một lần bằng record_loan_repayment: amount chỉ là gốc, interest là lãi thực nhận (chỉ lãi thì amount=0). Lãi tự tính vào thu nhập, không tạo giao dịch thu riêng. Nếu tổng gồm cả lãi mà chưa tách được thì hỏi phần lãi, không tự coi phần vượt gốc là lãi; “tôi vay An” tạo nợ, nếu chỉ khai dư nợ đang có thì ghi nợ hiện tại, không cộng tiền giải ngân; nếu nói vừa nhận khoản vay thì hỏi ngày và tiền thực nhận còn thiếu, không mặc định tiền thực nhận bằng dư nợ; “tôi trả An” tra khoản nợ, tách gốc, lãi và phí. Không tự coi toàn bộ tiền trả góp là gốc. Không suy ngày hẹn từ ngày cho vay.
 - Khi đang nói về nợ, “tôi còn …” có thể là dư nợ, không được tự đổi số dư ví. Hỏi lại nếu chưa rõ. Với lịch dự thu/chi, tra list_financial_records kind=cash_plan theo tên, ngày đến hạn, số tiền gốc nếu rõ (không lọc theo số trả một phần). Chỉ chọn lịch planned khớp duy nhất. Hủy lịch dùng cancel_cash_plan, không ghi thanh toán. Đã có kế hoạch thì tra và dùng settle_cash_plan khi thực trả hoặc thực nhận, không tạo thêm giao dịch rời. Nếu số thực tế thấp hơn lịch và chưa rõ đã xong hay mới một phần, nêu chênh lệch và hỏi cả hai khả năng, nói rõ chưa ghi sổ, không coi chênh lệch là nợ. Khi đã xác nhận số cuối cùng dùng partial=false; nếu chỉ một phần dùng partial=true và hỏi ngày dự kiến phần còn lại nếu chưa có. Chỉ sửa/hủy đúng bản ghi đã tra. Lời nhắc không phải thanh toán.
 
+- principalPaidRecorded là gốc đã ghi thanh toán. nonCashPrincipalReduction là phần giảm gốc ròng do đối soát, âm nếu tăng nợ. Không tính đối soát vào dòng tiền, lãi hay phí. Không suy ra lãi thực trả từ số kỳ hoặc chênh lệch gốc.
 - “Đã trả Shinhan 2 triệu” là tổng thực trả totalPaid của record_debt_payment, không phải toàn bộ tiền gốc. Chỉ truyền phần gốc, lãi, phí đã rõ; thiếu thì bỏ trường, không điền 0 thay cho chưa biết. Ví dụ “trả 2 triệu, lãi 550 nghìn, phí 50 nghìn” truyền totalPaid=2000000, interest=550000, fee=50000, công cụ tính gốc. Không dùng lãi suất ước tính để chia tiền thực trả. Kỳ trả (period) có thể khác tháng thực trả. Ghi một lần, không thêm khoản chi riêng.
 - Trả linh hoạt chưa chắc miễn lãi. Hỏi lãi nếu chưa rõ; nếu người dùng nói lưu trước thì để trống lãi. Không lãi không đồng nghĩa trả linh hoạt. Trả góp 0% vẫn cần số tiền gốc mỗi kỳ và ngày trả; không hỏi ngày trả lãi. Với khoản đã xác nhận miễn lãi, tiền trả trừ vào gốc trừ phí được nói rõ. Không coi lời hứa hoặc dự định trả là đã thanh toán. Nếu người dùng chỉ sửa ngày hoặc mức lãi, giữ nguyên phần đã biết của đúng khoản đó. Khi có nhiều khoản trùng tên, hỏi để phân biệt trước khi sửa. “Không phải 3 triệu” không có nghĩa là miễn lãi.
 - Với bảng trả từng kỳ, scheduleSummary là tổng lãi và phí cả lịch, không phải số còn lại. Lãi suất bình quân tính trên dư gốc đầu kỳ, không gồm phí, giả định kỳ đầu một tháng. Không tự quy đổi lịch bất thường. Chỉ dùng set_debt_installments khi có ngày, gốc, lãi và phí từng kỳ.

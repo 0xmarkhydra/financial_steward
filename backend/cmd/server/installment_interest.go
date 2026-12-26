@@ -304,6 +304,27 @@ func paymentsByDebt(rows []finance.Payment) map[string]paymentTotals {
 	return paid
 }
 
+// Positive adjustments reduce outstanding principal without moving cash.
+type principalBreakdown struct {
+	Recorded  float64 `json:"principalPaidRecorded"`
+	Reduction float64 `json:"nonCashPrincipalReduction"`
+}
+
+func principalByDebt(d finance.Data) map[string]principalBreakdown {
+	rows := make(map[string]principalBreakdown)
+	for _, p := range d.Payments {
+		v := rows[p.DebtID]
+		v.Recorded += p.Principal
+		rows[p.DebtID] = v
+	}
+	for _, r := range d.DebtReconciliations {
+		v := rows[r.DebtID]
+		v.Reduction += r.Before - r.After
+		rows[r.DebtID] = v
+	}
+	return rows
+}
+
 type productCost struct {
 	Name   string `json:"name"`
 	Lender string `json:"lender,omitempty"`

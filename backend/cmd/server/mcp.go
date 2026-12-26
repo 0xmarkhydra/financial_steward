@@ -694,15 +694,20 @@ func currentDebts(d finance.Data, cutoff string) finance.Data {
 // The bank statement remains immutable. Show the current date for that
 // period to agents without presenting it as a new statement or payment.
 type statementView struct {
-	finance.DebtReconciliation
-	OriginalDate string `json:"originalNextDueDate,omitempty"`
+	AsOf         string  `json:"asOf"`
+	PaidPeriods  int     `json:"paidPeriods"`
+	TotalPeriods int     `json:"totalPeriods"`
+	NextDueDate  string  `json:"nextDueDate"`
+	NextAmount   float64 `json:"nextAmount"`
+	OriginalDate string  `json:"originalNextDueDate,omitempty"`
 }
 
 func installmentStatement(v finance.Debt) *statementView {
 	if v.Statement == nil {
 		return nil
 	}
-	view := statementView{DebtReconciliation: *v.Statement}
+	r := v.Statement
+	view := statementView{AsOf: r.AsOf, PaidPeriods: r.PaidPeriods, TotalPeriods: r.TotalPeriods, NextDueDate: r.NextDueDate, NextAmount: r.NextAmount}
 	month, err := time.Parse(time.DateOnly, view.NextDueDate)
 	if err == nil {
 		if effective := finance.DueInMonth(month, v.DueDayForMonth(month)); effective != view.NextDueDate {

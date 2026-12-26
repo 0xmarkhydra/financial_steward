@@ -228,6 +228,9 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(list)
 		}
 		loan := rows[0].(map[string]any)
+		if loan["principalPaidRecorded"] != float64(0) || loan["nonCashPrincipalReduction"] != float64(498730) || loan["financingCostPaid"] != float64(0) || !strings.Contains(first["debtReceipt"].(string), "Không ghi thanh toán") || first["debtReceipt"] != second["debtReceipt"] {
+			t.Fatal(loan, first, second)
+		}
 		if loan["balance"] != float64(29501270) || loan["dueDay"] != float64(1) || loan["installmentStatement"] == nil {
 			t.Fatal(loan)
 		}

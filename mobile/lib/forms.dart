@@ -3354,6 +3354,10 @@ extension Panels on Home {
     final expired = needsReconciliation(x, statement: statement);
     final isCard = x['kind'] == 'card';
     final balance = numOf(x['balance']), original = numOf(x['original']);
+    final paidPrincipal = total(throughToday.where((p) => p['debtId'] == x['id']).map((p) => numOf(p['principal'])));
+    final adjusted = total(b.items('debtReconciliations')
+        .where((r) => r['debtId'] == x['id'] && r['asOf'].compareTo(iso(b.today)) <= 0)
+        .map((r) => numOf(r['before']) - numOf(r['after'])));
     final plan = x['fixedPlan'] as J?;
     int? interestLeft;
     var feesLeft = 0;
@@ -3479,10 +3483,19 @@ extension Panels on Home {
             ),
             gap(5),
             txt(
-              'Đã trả ${((original - balance) * 100) ~/ original}% gốc',
+              adjusted == 0
+                  ? 'Đã trả ${((original - balance) * 100) ~/ original}% gốc'
+                  : 'Dư gốc còn ${cash(balance)} trên ${cash(original)}',
               12,
               muted,
             ),
+          ],
+          if (detail && !isCard && !hide && adjusted != 0) ...[
+            gap(6),
+            row(txt('Gốc đã ghi trả', 13, muted), fit(cash(paidPrincipal), 14, ink)),
+            row(txt(adjusted > 0 ? 'Giảm do đối soát' : 'Tăng do đối soát', 13, muted),
+                fit(cash(adjusted.abs()), 14, ink)),
+            txt('Đối soát không làm thay đổi số dư tiền.', 12, muted),
           ],
           if (statement != null && !hide && balance > 0) ...[
             gap(5),

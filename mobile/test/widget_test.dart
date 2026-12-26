@@ -537,13 +537,18 @@ void main() {
     h.b.data['payments'] = [];
     h.b.data['debtReconciliations'] = [
       {'debtId': 'loan', 'asOf': '2022-06-10', 'nextDueDate': '2022-07-01',
-       'nextAmount': 1100000, 'paidPeriods': 29, 'totalPeriods': 30},
+       'before': 30000000, 'after': 1000000, 'nextAmount': 1100000, 'paidPeriods': 29, 'totalPeriods': 30},
     ];
     h.module('debts');
     await t.pumpAndSettle();
     expect(find.textContaining('Đã trả 29/30 kỳ'), findsOneWidget);
     expect(find.text('Đã hết kỳ · Cần đối chiếu dư gốc'), findsOneWidget);
     expect(find.textContaining('Không có khoản chờ trả'), findsNothing);
+    expect(find.textContaining('Đã trả 96% gốc'), findsNothing);
+    await t.tap(find.text('Khoản vay').first);
+    await t.pumpAndSettle();
+    expect(find.text('Gốc đã ghi trả'), findsOneWidget);
+    expect(find.text('Giảm do đối soát'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
   testWidgets('Nợ: ưu tiên lãi cao, không cảnh báo khoản đã trả hết', (

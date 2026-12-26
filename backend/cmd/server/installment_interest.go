@@ -434,7 +434,7 @@ func remainingPlan(d finance.Debt, paid paymentTotals) *planBalance {
 }
 
 func expiredPlan(d finance.Debt, now time.Time) bool {
-	return d.Balance > 0 && ((d.FixedPlan != nil && d.FixedMonth(now) >= d.FixedPlan.Months) ||
+	return d.Balance > 0 && (d.StatementEnded(now) || (d.FixedPlan != nil && d.FixedMonth(now) >= d.FixedPlan.Months) ||
 		(len(d.Installments) > 0 && d.Installments[len(d.Installments)-1].Date < now.Format("2006-01")+"-01"))
 }
 

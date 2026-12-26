@@ -2297,10 +2297,10 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 				if rows[i].planBalance != nil {
 					rows[i].RateNote = planRateNote(v)
 				}
-			} else if v.Kind != "card" && v.RepaymentType == "installment" && v.InterestExpected == 0 {
+			} else if v.Statement == nil && v.Kind != "card" && v.RepaymentType == "installment" && v.InterestExpected == 0 {
 				rows[i].CanReplace = true
 			}
-			rows[i].Reconcile = v.Balance > 0 && (v.FixedPlan != nil || len(v.Installments) > 0) && rows[i].planBalance == nil
+			rows[i].Reconcile = v.Balance > 0 && (v.StatementEnded(asOf) || v.FixedPlan != nil || len(v.Installments) > 0) && rows[i].planBalance == nil
 			rows[i].Rate = debtRate(v)
 			if len(v.Installments) > 0 {
 				rows[i].Schedule = scheduleTerms(v)

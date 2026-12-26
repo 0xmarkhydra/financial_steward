@@ -1771,7 +1771,12 @@ class Book {
       final int remaining;
       final statement = installmentStatements[x['id']];
       final next = statement?['nextDueDate']?.toString().substring(0, 7);
-      if (next != null && prefix.compareTo(next) < 0) continue;
+      if (next != null) {
+        final first = DateTime.parse('$next-01');
+        final index = (month.year - first.year) * 12 + month.month - first.month;
+        final count = numOf(statement!['totalPeriods']) - numOf(statement['paidPeriods']);
+        if (index < 0 || index >= count) continue;
+      }
       if (next == prefix) {
         remaining = numOf(statement!['nextAmount']) - paidTotal;
       } else if (x['fixedPlan'] case final J plan) {

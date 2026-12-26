@@ -10,6 +10,8 @@ void main() {
     final rows = book.debtWindow(DateTime(2026,12,29), days:3, lookback:30);
     expect(rows.single.day, '2027-01-01');
     expect(rows.single.value, -1823731);
+    expect(book.events(DateTime(2029, 5), asOf: DateTime(2026, 12, 29)).single.value, -1900000);
+    expect(book.events(DateTime(2029, 6), asOf: DateTime(2026, 12, 29)), isEmpty);
   });
   test('Đổi ngày kỳ sau không thay đổi hạn cũ hoặc bỏ kỳ đầu', () {
     final book = Book();

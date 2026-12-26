@@ -232,6 +232,24 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(loan)
 		}
 		schedule := send("list_upcoming_payments", map[string]any{"period": "next_month"})
+		if err := db.QueryRow("SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := finance.Decode(raw)
+		if err != nil || len(saved.Debts) != 1 || len(saved.DebtReconciliations) != 1 || len(saved.Payments) != 0 || len(saved.Transactions) != 0 {
+			t.Fatal("unexpected ledger after retry", err)
+		}
+		snapshot := withStatements(saved, now.Format(time.DateOnly))
+		v := snapshot.Debts[0]
+		firstMonth, _ := time.Parse(time.DateOnly, next)
+		lastMonth := firstMonth.AddDate(0, 28, 0)
+		after := lastMonth.AddDate(0, 1, 0)
+		if expiredPlan(v, lastMonth) || v.MonthlyDue(lastMonth, 0) != 1900000 || !expiredPlan(v, after) || v.MonthlyDue(after, 0) != 0 {
+			t.Fatal("statement must stop after 29 remaining periods")
+		}
+		if question := missingPaymentQuestion(saved, after); question != expiredQuestion(v) {
+			t.Fatal("remaining principal needs reconciliation before spending advice", question)
+		}
 		if schedule["plannedOutflow"] != float64(1823731) {
 			t.Fatal(schedule)
 		}

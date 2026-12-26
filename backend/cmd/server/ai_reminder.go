@@ -2372,7 +2372,7 @@ func verifiedDebtMemory(d finance.Data, asOf time.Time) string {
 				if note := planRateNote(v); note != "" {
 					debt["planRateNote"] = note
 				}
-			} else if v.FixedPlan != nil || len(v.Installments) > 0 {
+			} else if v.StatementEnded(asOf) || v.FixedPlan != nil || len(v.Installments) > 0 {
 				debt["requiresReconciliation"] = true
 			}
 			debts = append(debts, debt)

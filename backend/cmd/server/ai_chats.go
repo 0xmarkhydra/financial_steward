@@ -80,6 +80,16 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 		}
 		if latest != nil && i == len(saved)-1 && m.Role == "assistant" && m.PendingKey == "" {
 			*latest = m.chatReceipt
+			// Allow one conversational follow-up without copying a trial into every reply.
+			// Never cross a different report, pending action or financial record.
+			end := strings.TrimRight(m.Content, " \n\t\r*_")
+			if i >= 2 && m.Snapshot == nil && m.Trial == nil && m.Report == nil && m.Card == nil && m.DeletionKey == "" &&
+				(strings.HasSuffix(end, "?") || strings.HasSuffix(end, "？")) {
+				prev := saved[i-2]
+				if prev.Role == "assistant" && prev.PendingKey == "" && prev.Snapshot != nil && prev.Snapshot.Household != nil {
+					latest.Snapshot = prev.Snapshot
+				}
+			}
 		}
 		turns = append(turns, m.aiMessage)
 	}

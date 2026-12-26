@@ -127,6 +127,7 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 			{"7000000", "clarify", "Bạn định sửa khoản nào?"},
 			{"Sửa khoản kia", `{"continueHousehold":true,"monthlyCosts":[{"label":"Khác","amount":7000000}]}`, "chưa xác định"},
 			{"Sửa mức tiết kiệm", `{"continueHousehold":true,"trialSaving":-1}`, "kiểm tra lại"},
+			{"Tôi muốn giảm chi, sửa giúp tôi", "clarify", "Bạn định sửa khoản nào?"},
 			{"Sinh hoạt xuống 7 triệu", `{"continueHousehold":true,"monthlyCosts":[{"label":"Sinh hoạt","amount":7000000}]}`, "Còn lại mỗi tháng"},
 		} {
 			arguments = turn.args
@@ -141,6 +142,15 @@ func TestUnlistedScenarioSurvivesNextTurn(t *testing.T) {
 				t.Fatal(out.Body)
 			}
 			thread = result.ConversationID
+		}
+		ctx := context.Background()
+		other := aiProposal{Message: "Bạn muốn xem khoản nào?", report: &financeCard{Type: "spending"}}
+		if _, err := a.saveChat(ctx, owner.ID, thread, "", "Xem chi tiêu", other, now); err != nil {
+			t.Fatal(err)
+		}
+		var latest chatReceipt
+		if _, _, err := a.chatTurns(ctx, owner.ID, thread, []aiMessage{{"user", "7000000"}}, false, &latest); err != nil || latest.Report == nil || latest.Snapshot != nil {
+			t.Fatal("household trial crossed a different report", err)
 		}
 	})
 	first := aiProposal{Message: unlistedGuardQuestion, snapshot: budgetSnapshot{Revision: revision, Date: now.In(spendZone).Format(time.DateOnly), Scenario: map[string]any{"purchasePrice": float64(5e6), "unlistedBills": nil}}}

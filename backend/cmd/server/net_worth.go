@@ -290,6 +290,8 @@ func extraDebtRoom(room cashRoom, livingKnown bool) *float64 {
 	return &free
 }
 
+const debtReservePrompt = "Bạn muốn giữ lại bao nhiêu tiền dự phòng trước khi trả thêm nợ? Nếu không cần giữ, bạn có thể nhập 0."
+
 const debtBillsPrompt = "Trước khi trả thêm nợ, bạn còn khoản nào phải trả đến cuối tháng ngoài sổ và chi phí sinh hoạt không? Cho Cú tổng tiền, hoặc 0 nếu không còn."
 
 func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiProposal, bool) {
@@ -310,6 +312,8 @@ func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiPropo
 		case "trialCash":
 			trial.CashOpening = nil
 			trial = withTrialCash(trial, now, &n)
+		case "trialReserve":
+			trial.Preferences.Reserve = n
 		case "trialEssentials":
 			trial.Preferences.Essentials = n
 			livingKnown = true
@@ -320,11 +324,16 @@ func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiPropo
 	reply := extraDebtPlan(trial, now.In(spendZone).Format(time.DateOnly), spendingRoom(trial, now), livingKnown)
 	if c := reply.report; c != nil && c.Amount != nil {
 		c.Status = "Tính thử"
+		reserveKnown := trial.Preferences.PlanConfigured || trial.Preferences.Reserve > 0 || clean["trialReserve"] != nil
 		pending := !known && *c.Amount > 0
 		if pending {
 			c.Amount = nil
 			c.Detail = "Chưa đủ dữ liệu để khuyên trả sớm. " + debtBillsPrompt
 			c.Status = "Tạm tính trước các khoản ngoài sổ"
+		} else if !reserveKnown && *c.Amount > 0 {
+			c.Amount = nil
+			c.Status = "Chưa tính dự phòng"
+			c.Detail = debtReservePrompt
 		} else {
 			c.Detail += " Các số tính thử không thay đổi sổ."
 		}
@@ -338,8 +347,10 @@ func extraDebtTrial(d finance.Data, now time.Time, args map[string]any) (aiPropo
 				}
 				reply.snapshot.ExtraDebt["billTotal"] = total
 			}
-			if cash, ok := clean["trialCash"].(float64); ok {
-				reply.snapshot.ExtraDebt["trialCash"] = cash
+			for _, key := range []string{"trialCash", "trialReserve"} {
+				if n, ok := clean[key].(float64); ok {
+					reply.snapshot.ExtraDebt[key] = n
+				}
 			}
 		}
 	}

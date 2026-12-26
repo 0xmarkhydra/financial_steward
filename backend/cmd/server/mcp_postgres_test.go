@@ -292,6 +292,11 @@ func TestMCPPostgresIntegration(t *testing.T) {
 		if err != nil || debtResult["card"].(map[string]any)["amount"] != float64(6e6) {
 			t.Fatal(debtResult, err)
 		}
+		args["trialReserve"] = 3e6
+		withReserve, err := call(token, "suggest_spending_budget", args)
+		if err != nil || withReserve["card"].(map[string]any)["amount"] != float64(4e6) {
+			t.Fatal(withReserve, err)
+		}
 		unknown, err := call(token, "analyze_spending_behavior", map[string]any{"purchasePrice": 5e6})
 		if err != nil || unknown["assumptionsRequired"] != "unlistedBills" || unknown["cashRoom"] != nil || unknown["purchaseAdvice"] != nil {
 			t.Fatal(unknown, err)
@@ -309,7 +314,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		var actual finance.Data
-		if err := json.Unmarshal(after, &actual); err != nil || len(actual.CashPlans) != 1 {
+		if err := json.Unmarshal(after, &actual); err != nil || len(actual.CashPlans) != 1 || actual.Preferences.Reserve != 1e6 {
 			t.Fatal(actual.CashPlans, err)
 		}
 	})

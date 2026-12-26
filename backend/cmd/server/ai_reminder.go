@@ -1013,7 +1013,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	extraDebt := extended && input.Photo == nil && input.CheckIn == "" && extraDebtQuestion.MatchString(question) &&
 		(strings.Contains(question, "khoản") || strings.Contains(question, "nợ") || latest.Report != nil && (latest.Report.Title == "Tiền dư trước khi trả thêm" || latest.Report.Title == "Dư nợ theo sổ"))
-	var debtCash, debtLiving *float64
+	var debtCash, debtLiving, debtReserve *float64
 	var debtBills []any
 	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil && !document && len(input.Images) == 0 {
 		debtCash, debtLiving = debtTrialAnswers(input.Messages)
@@ -1022,7 +1022,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if snap != nil {
 			_, confirmed = snap.ExtraDebt["billTotal"]
 		}
-		if !confirmed && snap != nil && snap.ExtraDebt != nil && latest.Report != nil && !strings.ContainsAny(last, "?？") &&
+		if snap != nil && snap.ExtraDebt != nil && latest.Report != nil && (!confirmed || latest.Report.Detail == debtReservePrompt) && !strings.ContainsAny(last, "?？") &&
 			(bare || question == "không còn" || question == "không" || question == "không có" || question == "chưa rõ" || question == "chưa biết") {
 			if !loadBook() {
 				return
@@ -1044,7 +1044,14 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				debtLiving = &living
 			}
 			extraDebt = true
-			debtBills = []any{amount}
+			if confirmed {
+				debtReserve = &amount
+			} else {
+				debtBills = []any{amount}
+				if reserve, ok := snap.ExtraDebt["trialReserve"]; ok {
+					debtReserve = &reserve
+				}
+			}
 		}
 		extraDebt = extraDebt || debtCash != nil || debtLiving != nil
 	}
@@ -2237,12 +2244,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 					if snap := latest.Snapshot; debtBills == nil && snap != nil && snap.Revision == revision && snap.Date == sentAt.In(spendZone).Format(time.DateOnly) && len(snap.Arrears) == 0 {
 						if total, ok := snap.ExtraDebt["billTotal"]; ok {
 							args["unlistedBills"] = []any{total}
-							for _, key := range []string{"trialCash", "trialEssentials"} {
+							for _, key := range []string{"trialCash", "trialEssentials", "trialReserve"} {
 								if n, exists := snap.ExtraDebt[key]; exists {
 									args[key] = n
 								}
 							}
 						}
+					}
+					if debtReserve != nil {
+						args["trialReserve"] = *debtReserve
 					}
 					if debtBills != nil {
 						args["unlistedBills"] = debtBills

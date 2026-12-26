@@ -215,16 +215,20 @@ func purchaseCard(c financeCard, out, advice map[string]any, price float64, d fi
 		} else if advice["matchedBudgets"] == 0 {
 			c.Detail += "Không có hạn mức riêng, chỉ xét ngân sách chung. "
 		}
-		if advice["needsEssentials"] == true {
-			c.Status = "Tạm tính · Chưa trừ sinh hoạt"
+		if advice["needsEssentials"] == true || advice["needsReserve"] == true {
+			missing, prompt := "dự phòng", planReserve
+			if advice["needsEssentials"] == true {
+				missing, prompt = "sinh hoạt", dailyLivingPrompt
+			}
+			c.Status = "Tạm tính · Chưa trừ " + missing
 			if price <= *cap {
-				c.Rows[1].Label = "Còn trước khi trừ sinh hoạt"
+				c.Rows[1].Label = "Còn trước khi trừ " + missing
 			}
 			if len(c.Rows) > 2 {
 				c.Rows[2].Label = "Tạm tính mỗi ngày sau khi mua"
 			}
 			c.Rows[0].Label = "Trần tạm tính"
-			c.Detail += "Chưa trừ sinh hoạt thiết yếu. " + dailyLivingPrompt
+			c.Detail += "Chưa thể kết luận nên mua. " + prompt
 		}
 	}
 	return c

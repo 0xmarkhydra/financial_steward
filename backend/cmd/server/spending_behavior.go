@@ -814,7 +814,7 @@ func purchaseScenario(d finance.Data, now time.Time, args map[string]any) financ
 
 // Positive differences are unused room, negative differences are over the cap,
 // not the total cash deficit (a cap can already be zero before the purchase).
-func priceComparison(result, args map[string]any) {
+func priceComparison(result, args map[string]any, original finance.Preferences) {
 	price, ok := args["purchasePrice"].(float64)
 	if !ok {
 		return
@@ -827,6 +827,7 @@ func priceComparison(result, args map[string]any) {
 	if args["trialEssentials"] != nil {
 		result["configuredEssentials"] = true
 	}
+	advice["needsReserve"] = !original.PlanConfigured && original.Reserve == 0 && args["trialReserve"] == nil
 	advice["needsEssentials"] = result["configuredEssentials"] != true
 	for _, key := range []string{"trialCash", "trialIncome", "trialEssentials", "trialReserve"} {
 		if value, ok := args[key]; ok {

@@ -526,7 +526,7 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 		if _, ok := budgetFocus(args); !ok {
 			t.Fatal(args)
 		}
-		priceComparison(r, args)
+		priceComparison(r, args, d.Preferences)
 		if a["overallDailyAfterPurchaseIfStatementsPaid"] != 0.0 {
 			t.Fatal(a)
 		}
@@ -536,7 +536,7 @@ func TestPurchaseAfterStatementAndGoals(t *testing.T) {
 			t.Fatal(priceOnly)
 		}
 		overall := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, key).(map[string]any)
-		priceComparison(overall, priceOnly)
+		priceComparison(overall, priceOnly, d.Preferences)
 		advice := overall["purchaseAdvice"].(map[string]any)
 		if advice["categoryUnchecked"] != true || advice["overallDailyAfterPurchaseIfStatementsPaid"] != max(0.0, tc.cash-9.5e6)/10 {
 			t.Fatal(tc, advice)
@@ -1408,7 +1408,7 @@ func TestExplicitZeroLivingScenarios(t *testing.T) {
 	}
 	d.Preferences.PlanConfigured = true
 	r := get()
-	priceComparison(r, map[string]any{"purchasePrice": 12e5})
+	priceComparison(r, map[string]any{"purchasePrice": 12e5}, d.Preferences)
 	card := reportCard("analyze_spending_behavior", r, d)
 	if len(card.Rows) < 2 || card.Rows[1].Amount != 2e5 || !strings.Contains(card.Detail, "Không có thu nhập") {
 		t.Fatal(card)
@@ -1996,5 +1996,27 @@ func TestScenarioCardMinimums(t *testing.T) {
 	d.Debts = append(d.Debts, d.Debts[0])
 	if _, ok := trialMinimums(d, now, []any{row}, 12); ok {
 		t.Fatal("ambiguous card")
+	}
+}
+
+func TestPurchaseReserveNotImpliedByOtherAssumptions(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	args := map[string]any{"trialIncome": 12e6, "trialCash": 8e6, "trialEssentials": 3e6, "purchasePrice": 4e6}
+	for _, reserve := range []any{nil, 0.0, 2e6} {
+		if reserve != nil {
+			args["trialReserve"] = reserve
+		}
+		trial := purchaseScenario(d, now, args)
+		result := spendingBehaviorMCP(trial, now, 0).(map[string]any)
+		priceComparison(result, args, d.Preferences)
+		card := reportCard("analyze_spending_behavior", result, trial)
+		advice := result["purchaseAdvice"].(map[string]any)
+		if advice["needsReserve"] != (reserve == nil) || strings.Contains(card.Detail, planReserve) != (reserve == nil) || len(card.Rows) < 2 {
+			t.Fatal(reserve, card, advice)
+		}
+		if reserve == 2e6 && (card.Rows[1].Label != "Vượt trần" || card.Rows[1].Amount != 1e6) {
+			t.Fatal(card)
+		}
 	}
 }

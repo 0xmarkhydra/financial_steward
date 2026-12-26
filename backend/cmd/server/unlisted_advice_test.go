@@ -319,3 +319,36 @@ func TestUncertainCorrectionClearsZeroBills(t *testing.T) {
 		t.Fatal(reply.trial, prior)
 	}
 }
+
+func TestRecordedBudgetKeepsHistoryWithoutGivingPermissionToSpend(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, spendZone)
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-01", Amount: 20e6}
+	d.Preferences.MonthlyIncome = 20e6
+	d.Preferences.Essentials = 5e6
+	d.Budgets = []finance.Budget{{Category: "Ăn uống", Limit: 1e6}, {Category: "Ăn uống > Cafe", Limit: 5e5}}
+	d.Transactions = []finance.Transaction{
+		{ID: "a", Type: "expense", Category: "Ăn uống > Cafe", Amount: 2e5, Date: "2026-12-02", Need: "flexible"},
+		{ID: "b", Type: "expense", Category: "Ăn uống > Cafe", Amount: 1e5, Date: "2026-12-03", Need: "flexible"},
+		{ID: "c", Type: "expense", Category: "Ăn uống", Amount: 8e5, Date: "2026-12-04"},
+	}
+	out := recordedSpendingOnly(d, now)
+	if out["budgetCount"] != 2 || len(out["repeatedFlexible30d"].([]flexibleRepeat)) != 1 {
+		t.Fatal(out)
+	}
+	raw, _ := json.Marshal(out)
+	for _, key := range []string{"dailyCategoryCap", "oneTimeFlexibleCap", "recommendedDailyLimit", "purchaseAdvice"} {
+		if strings.Contains(string(raw), key) {
+			t.Fatal(key)
+		}
+	}
+	var result struct{ RecurringCategoryBudgets []budgetStatus }
+	if json.Unmarshal(raw, &result) != nil || len(result.RecurringCategoryBudgets) != 2 {
+		t.Fatal(string(raw))
+	}
+	for _, b := range result.RecurringCategoryBudgets {
+		if b.Shared != 0 || b.Category == "Ăn uống" && b.Remaining != -1e5 || b.Category == "Ăn uống > Cafe" && b.Remaining != 2e5 {
+			t.Fatal(b)
+		}
+	}
+}

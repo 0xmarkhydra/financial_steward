@@ -328,7 +328,13 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 				break
 			}
 			if !known {
-				result = mcpToolResult(recordedSpendingOnly(before, time.Now()), false)
+				focus, _ := budgetFocus(args)
+				recorded := recordedSpendingOnly(before, time.Now(), focus)
+				if len(args) == 0 {
+					result = cardResult(p.Name, recorded, &before)
+				} else {
+					result = mcpToolResult(recorded, false)
+				}
 				break
 			}
 			futureRequired := multiPeriodSpending(args, time.Now())

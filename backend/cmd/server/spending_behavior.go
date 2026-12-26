@@ -748,12 +748,22 @@ func currentDatedSpending(original, trial finance.Data, now time.Time, args map[
 	return trial, clean, true, true
 }
 
-func recordedSpendingOnly(d finance.Data, now time.Time) map[string]any {
-	all := mcpFinanceOutputAt(d, "analyze_spending_behavior", now).(map[string]any)
-	result := map[string]any{"assumptionsRequired": "unlistedBills", "message": "Chưa xác nhận các khoản phải trả ngoài sổ và ngoài sinh hoạt; chưa thể kết luận mức chi hoặc mua an toàn."}
-	for _, key := range []string{"asOf", "currency", "month", "monthComparison", "essentialSpentRecorded", "flexibleOrUnclassifiedSpent", "impulsiveOrEmotionDrivenSpent", "labeledTransactions", "expenseTransactions", "completeMonthsWithHistory", "recordedIncomeByMonth"} {
+func recordedSpendingOnly(d finance.Data, now time.Time, focus ...string) map[string]any {
+	all := mcpFinanceOutputAt(d, "analyze_spending_behavior", now, focus...).(map[string]any)
+	result := map[string]any{"assumptionsRequired": "unlistedBills", "message": "Hạn mức danh mục không phải số tiền có thể chi. Chỉ cần xác nhận hóa đơn ngoài sổ khi tính khả năng chi hoặc mua."}
+	for _, key := range []string{"asOf", "currency", "month", "monthComparison", "essentialSpentRecorded", "flexibleOrUnclassifiedSpent", "impulsiveOrEmotionDrivenSpent", "labeledTransactions", "expenseTransactions", "completeMonthsWithHistory", "recordedIncomeByMonth", "budgetCount", "moreBudgets", "categoryLimitTotal", "categoryLimitsAboveIncome", "repeatedFlexible30d"} {
 		result[key] = all[key]
 	}
+	// Keep category accounting separate from affordability and daily caps.
+	rows := []map[string]any{}
+	for _, b := range all["recurringCategoryBudgets"].([]budgetStatus) {
+		rows = append(rows, map[string]any{
+			"category": b.Category, "monthlyLimit": b.Limit, "remaining": b.Remaining,
+			"remainingWithinParents": b.Shared, "netSpendingDays": b.ActiveDays,
+			"projectedMonthSpend": b.Projected, "projectedOverBy": b.Excess,
+		})
+	}
+	result["recurringCategoryBudgets"] = rows
 	return result
 }
 

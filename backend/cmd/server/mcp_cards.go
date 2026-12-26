@@ -146,7 +146,11 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 		}
 		for _, v := range d.SpendingTransactions() {
 			if v.Spending() != 0 && v.Date >= date[:7]+"-01" && v.Date <= date {
-				totals[v.Category] += v.Spending()
+				label := v.Category
+				if secretChat.MatchString(label) {
+					label = "Danh mục đã ẩn"
+				}
+				totals[label] += v.Spending()
 				total += v.Spending()
 			}
 		}

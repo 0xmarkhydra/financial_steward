@@ -1640,13 +1640,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Expanded(child: txt(label, 20, ink, FontWeight.w700)),
-              IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(c), icon: const Icon(LucideIcons.x)),
+              IconButton(tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'), onPressed: () => Navigator.pop(c), icon: const Icon(LucideIcons.x)),
             ]),
             txt(period, 13, muted),
-            fit(rows.isNotEmpty && rows.every((r) => r.value == null) ? 'Chưa rõ' : cash(amount), 26, color ?? ink),
+            fit(rows.isNotEmpty && rows.every((r) => r.value == null) ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(amount), 26, color ?? ink),
             if (hint != null) txt(hint, 13, muted),
             gap(10),
-            if (rows.isEmpty) txt('Chưa có khoản nào trong kỳ này.', 14, muted)
+            if (rows.isEmpty) txt(tr('Chưa có khoản nào trong kỳ này.', 'No entries in this period.', '本期暂无记录。', 'За этот период записей нет.'), 14, muted)
             else Flexible(child: ListView.separated(
               shrinkWrap: true, itemCount: rows.length,
               separatorBuilder: (_, _) => Divider(height: 1, color: line),
@@ -1657,7 +1657,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     txt(row.name, 15, ink, FontWeight.w600), txt(row.detail, 12, muted),
                   ])),
                   const SizedBox(width: 8),
-                  Flexible(child: fit(row.value == null ? 'Chưa rõ' : cash(row.value), 15, row.value == null ? muted : color ?? ink)),
+                  Flexible(child: fit(row.value == null ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(row.value), 15, row.value == null ? muted : color ?? ink)),
                 ]));
               },
             )),
@@ -1678,20 +1678,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final debt = total(balances.values);
     final overdrawn = (balance ?? 0) < 0;
     final checkDue = due.any((x) => x.marker && x.reference! > 0);
-    final period = 'Tháng ${day.month}/${day.year}';
-    final today = 'Đến ${localDate(iso(b.today))}';
+    final period = appLanguage == 'vi' ? 'Tháng ${day.month}/${day.year}' : MaterialLocalizations.of(page).formatMonthYear(day);
+    final until = localDate(iso(b.today));
+    final today = tr('Đến $until', 'As of $until', '截至 $until', 'На $until');
     final edit = b.demo ? openingBalance : () => chatBalance();
     void cashDetails() {
       if (hide) return update(() => hide = false);
       if (balance == null) return edit();
       final opening = b.data['cashOpening'];
       final start = opening['date'] as String;
-      numberListSheet('Tiền thực tế', today, balance, [
-        (name: 'Số dư ban đầu', detail: localDate(start), value: numOf(opening['amount'])),
+      numberListSheet(tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги'), today, balance, [
+        (name: tr('Số dư ban đầu', 'Opening balance', '初始余额', 'Начальный баланс'), detail: localDate(start), value: numOf(opening['amount'])),
         for (final e in events.reversed)
           if (e.done && e.cashValue != 0 && e.day.compareTo(start) >= 0 && e.day.compareTo(iso(b.today)) <= 0)
             (name: e.name, detail: localDate(e.day), value: e.cashValue),
-      ], hint: 'Số dư ban đầu cộng tiền vào, trừ tiền ra đã ghi.', action: 'Cập nhật số dư', onAction: edit);
+      ], hint: tr('Số dư ban đầu cộng tiền vào, trừ tiền ra đã ghi.', 'Opening balance plus recorded money in, minus money out.', '初始余额加已记收入，减已记支出。', 'Начальный баланс плюс учтённые поступления минус расходы.'), action: tr('Cập nhật số dư', 'Update balance', '更新余额', 'Обновить баланс'), onAction: edit);
     }
 
     Widget metric(String label, Iterable<Event> entries, int? Function(Event) value, Color color,
@@ -1710,15 +1711,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ]),
           gap(2),
           // Color is for money that needs attention; nothing or unknown stays quiet.
-          fit(unknown ? 'Chưa rõ' : cash(amount), small ? 14 : 17, unknown || amount == 0 ? muted : color),
-          if (partial && amounts.isNotEmpty) txt('Chưa đủ lịch', 11, muted),
+          fit(unknown ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(amount), small ? 14 : 17, unknown || amount == 0 ? muted : color),
+          if (partial && amounts.isNotEmpty) txt(tr('Chưa đủ lịch', 'Incomplete schedule', '计划不完整', 'График неполный'), 11, muted),
         ]),
       ), () => numberListSheet(label, period, amount, [
         for (final e in rows)
           (name: (e.loan?['borrower'] ?? e.debt?['name'] ?? e.name).toString(),
            detail: localDate(e.day), value: value(e)),
-      ], color: color, hint: partial ? 'Chưa cộng các kỳ chưa tách được tiền lãi.' : hint,
-         action: 'Xem thu chi', onAction: more)));
+      ], color: color, hint: partial ? tr('Chưa cộng các kỳ chưa tách được tiền lãi.', 'Excludes payments whose interest is not yet known.', '未计入尚无法拆分利息的期数。', 'Без платежей, где проценты ещё не выделены.') : hint,
+         action: tr('Xem thu chi', 'View finances', '查看收支', 'Открыть финансы'), onAction: more)));
     }
 
     Widget pair(Widget left, Widget right) => Row(children: [
@@ -1742,44 +1743,44 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         Row(children: [
           // Interest and total debt stay folded so the whole month fits below.
           if (hasMore)
-            Tooltip(message: moreTotals ? 'Thu gọn số liệu' : 'Xem thêm số liệu',
+            Tooltip(message: moreTotals ? tr('Thu gọn số liệu', 'Show fewer figures', '收起数据', 'Скрыть детали') : tr('Xem thêm số liệu', 'Show more figures', '显示更多数据', 'Показать больше'),
               child: tap(title, () => update(() => moreTotals = !moreTotals)))
           else title,
           const SizedBox(width: 12),
           if (!hide && !checkDue && !overdrawn && (forecast ?? 0) < 0)
             Expanded(child: tap(Align(alignment: Alignment.centerRight,
-              child: fit('Thiếu hụt đến cuối tháng: ${cash(-forecast!)}', 12, red)), () => go(1, 2)))
+              child: fit(tr('Thiếu hụt đến cuối tháng: ${cash(-forecast!)}', 'Short by month end: ${cash(-forecast)}', '月底缺口：${cash(-forecast)}', 'Не хватит к концу месяца: ${cash(-forecast)}'), 12, red)), () => go(1, 2)))
           else if (!hide && balance != null && !overdrawn && (checkDue || forecast != null && forecast >= 0))
             Expanded(child: Align(alignment: Alignment.centerRight,
-              child: fit(checkDue ? 'Cần đối soát' : 'Cuối tháng ${cash(forecast)}', 12, muted))),
+              child: fit(checkDue ? tr('Cần đối soát', 'Check balance', '待核对', 'Нужна сверка') : tr('Cuối tháng ${cash(forecast)}', 'Month end ${cash(forecast)}', '月末 ${cash(forecast)}', 'Конец месяца ${cash(forecast)}'), 12, muted))),
         ]),
         if (moreTotals || !short) pair(
-          metric('Còn phải thu', due.where((e) => e.ledgerValue > 0), (e) => e.ledgerValue, incomeColor, more: () => go(1, 1)),
-          metric('Còn phải trả', due.where((e) => e.ledgerValue < 0), (e) => -e.ledgerValue, red, more: () => go(1, 2)),
+          metric(tr('Còn phải thu', 'To receive', '待收', 'К получению'), due.where((e) => e.ledgerValue > 0), (e) => e.ledgerValue, incomeColor, more: () => go(1, 1)),
+          metric(tr('Còn phải trả', 'To pay', '待付', 'К оплате'), due.where((e) => e.ledgerValue < 0), (e) => -e.ledgerValue, red, more: () => go(1, 2)),
         ),
         if (moreTotals && hasDebts) ...[
           Divider(height: 1, color: line),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            metric('Lãi phải trả', unpaid, interest, red, small: true, hint: 'Phần lãi còn thiếu theo lịch tháng này, không gồm gốc và phí.'),
+            metric(tr('Lãi phải trả', 'Interest due', '应付利息', 'Проценты к оплате'), unpaid, interest, red, small: true, hint: tr('Phần lãi còn thiếu theo lịch tháng này, không gồm gốc và phí.', 'Interest still due this month, without principal or fees.', '本月计划中未付的利息，不含本金和费用。', 'Неуплаченные проценты за месяц, без основного долга и комиссий.')),
             const SizedBox(width: 10),
-            metric('Lãi đã trả', paid, interest, ink, small: true, hint: 'Chỉ tính tiền lãi đã thanh toán trong tháng.'),
+            metric(tr('Lãi đã trả', 'Interest paid', '已付利息', 'Проценты уплачены'), paid, interest, ink, small: true, hint: tr('Chỉ tính tiền lãi đã thanh toán trong tháng.', 'Only interest paid this month.', '仅计本月已付的利息。', 'Только проценты, уплаченные в этом месяце.')),
             const SizedBox(width: 10),
-            metric('Lãi đã thu', received, interest, incomeColor, small: true, hint: 'Tiền lãi thực nhận từ các khoản cho vay.'),
+            metric(tr('Lãi đã thu', 'Interest earned', '已收利息', 'Проценты получены'), received, interest, incomeColor, small: true, hint: tr('Tiền lãi thực nhận từ các khoản cho vay.', 'Interest actually received on money you lent.', '借出款项实际收到的利息。', 'Фактически полученные проценты по выданным займам.')),
           ]),
         ],
         if (moreTotals && balances.isNotEmpty) ...[
           Divider(height: 1, color: line),
           tap(ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Row(children: [
-            txt('Dư nợ hiện tại', 13, muted),
+            txt(tr('Dư nợ hiện tại', 'Current debt', '当前欠款', 'Текущий долг'), 13, muted),
             const SizedBox(width: 12),
             Expanded(child: Align(alignment: Alignment.centerRight,
               child: fit(cash(debt), 16, debt > 0 ? red : ink))),
             Icon(LucideIcons.chevronRight, size: 18, color: muted),
-          ])), () => numberListSheet('Dư nợ hiện tại', today, debt, [
+          ])), () => numberListSheet(tr('Dư nợ hiện tại', 'Current debt', '当前欠款', 'Текущий долг'), today, debt, [
             for (final d in b.items('debts'))
               if (balances[d['id']] != 0)
-                (name: d['name'].toString(), detail: d['lender']?.toString() ?? 'Dư nợ', value: balances[d['id']]),
-          ], hint: 'Dư nợ tất cả các khoản, chưa cộng lãi tương lai.', action: 'Xem khoản nợ và lãi toàn kỳ', onAction: () => module('debts'))),
+                (name: d['name'].toString(), detail: d['lender']?.toString() ?? tr('Dư nợ', 'Debt', '欠款', 'Долг'), value: balances[d['id']]),
+          ], hint: tr('Dư nợ tất cả các khoản, chưa cộng lãi tương lai.', 'All debts, without future interest.', '所有欠款，不含未来利息。', 'Все долги без будущих процентов.'), action: tr('Xem khoản nợ và lãi toàn kỳ', 'View debts and full-term interest', '查看欠款及全期利息', 'Долги и проценты за весь срок'), onAction: () => module('debts'))),
         ],
     ]);
     return Container(
@@ -1807,9 +1808,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               Expanded(child: txt(tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги'), 14, muted)),
               Icon(LucideIcons.chevronRight, size: 18, color: green),
             ]),
-            fit(balance == null && !hide ? 'Thiết lập số dư' : cash(balance), compact ? 24 : 29, overdrawn && !hide ? red : ink),
+            fit(balance == null && !hide ? tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс') : cash(balance), compact ? 24 : 29, overdrawn && !hide ? red : ink),
             if (!hide && balance != null)
-              txt(overdrawn ? 'Sổ đang âm · Chạm để đối chiếu' : 'Theo sổ đến ${dm(b.today)}', 12, green),
+              txt(overdrawn ? tr('Sổ đang âm · Chạm để đối chiếu', 'Balance is negative · Tap to review', '账面为负 · 点按核对', 'Баланс отрицательный · Нажмите для сверки') : tr('Theo sổ đến ${dm(b.today)}', 'Recorded up to ${dm(b.today)}', '账目截至 ${dm(b.today)}', 'По записям на ${dm(b.today)}'), 12, green),
           ]),
         ), cashDetails),
         monthlyDetails,
@@ -1940,17 +1941,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: Wrap(
+                        spacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                             decoration: BoxDecoration(color: dueTone.withAlpha(28), borderRadius: BorderRadius.circular(5)),
                             child: txt(tr('Cần trả', 'Due', '待付', 'К оплате'), 12, dueTone, FontWeight.w600),
                           ),
-                          const SizedBox(width: 12),
                           txt(tr('− Chi', '− Expenses', '− 支出', '− Расходы'), 12, red),
-                          const SizedBox(width: 12),
                           txt(tr('+ Thu', '+ Income', '+ 收入', '+ Доходы'), 12, incomeColor),
                         ],
                       ),

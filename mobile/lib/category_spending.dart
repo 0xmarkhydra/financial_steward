@@ -36,7 +36,7 @@ const _categorySymbols = {
   'hưởng thụ': LucideIcons.treePalm,
   'vui chơi giải trí': LucideIcons.gamepad2,
   'du lịch': LucideIcons.plane,
-  'làm đẹp': LucideIcons.sparkles,
+  'làm đẹp': LucideIcons.scissors,
   'mỹ phẩm': LucideIcons.brush,
   'phim ảnh ca nhạc': LucideIcons.clapperboard,
   'con cái': LucideIcons.baby,

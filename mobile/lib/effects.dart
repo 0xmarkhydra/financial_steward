@@ -137,7 +137,7 @@ extension OwlEffects on Home {
     if (!MediaQuery.disableAnimationsOf(page)) update(() => spark++);
   }
 
-  Widget sparkle() => Positioned.fill(
+  Widget savedCoin() => Positioned.fill(
     child: IgnorePointer(
       child: ExcludeSemantics(
         child: SafeArea(
@@ -158,24 +158,6 @@ extension OwlEffects on Home {
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
-                        for (var i = 0; i < 8; i++)
-                          Transform.translate(
-                            offset: Offset.fromDirection(
-                              i * math.pi / 4,
-                              64 * progress,
-                            ),
-                            child: Transform.scale(
-                              scale: math.sin(v * math.pi),
-                              child: Icon(
-                                LucideIcons.sparkles,
-                                size: i.isEven ? 19 : 12,
-                                color:
-                                    i.isEven
-                                        ? const Color(0xffffba24)
-                                        : const Color(0xff7975ff),
-                              ),
-                            ),
-                          ),
                         Transform(
                           alignment: Alignment.center,
                           transform:

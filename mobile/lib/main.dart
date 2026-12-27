@@ -1100,7 +1100,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     child: Listener(onPointerDown: (_) => trackActivity(), child: child),
                   ),
                 ),
-              if (spark > 0 && active) sparkle(),
+              if (spark > 0 && active) savedCoin(),
               if (obscured || deviceLocked)
                 Positioned.fill(child: Material(child: privacyScreen())),
             ]),
@@ -2623,23 +2623,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                   coin(-.78, .23, .21, -.45),
                   coin(.82, -.32, .26, .56),
-                  for (final (x, y, s) in [
-                    (-.61, -.63, .15),
-                    (.62, .58, .12),
-                    (.32, -.87, .08),
-                    (-.9, -.26, .07),
-                  ])
-                    Align(
-                      alignment: Alignment(x, y),
-                      child: Transform.rotate(
-                        angle: math.pi * shine,
-                        child: Icon(
-                          LucideIcons.star,
-                          color: const Color(0xffffbe32),
-                          size: height * s * (1 + .2 * bob),
-                        ),
-                      ),
-                    ),
                   Transform.translate(
                     offset: Offset(0, height * ((land - 1) * .19 - .04 * bob)),
                     child: Transform.rotate(
@@ -3589,7 +3572,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           'caution' => (pending, LucideIcons.triangleAlert),
           'plan' => (planning, LucideIcons.calculator),
           'detail' => (design.accent, LucideIcons.chartColumn),
-          _ => (planning, LucideIcons.sparkles),
+          _ => (planning, LucideIcons.messageCircle),
         },
         _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
@@ -4221,7 +4204,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       composerFocus.unfocus();
       sheet('${e.name} · ${signed(e.value)}', [
         if (row['type'] == 'expense' && !b.demo) refundAction(e),
-        action('Sửa bằng AI', LucideIcons.sparkles, () {
+        action('Sửa bằng AI', LucideIcons.messageCircle, () {
           if (!current()) return;
           if (entryPhoto != null || loadingFile || chatFiles.isNotEmpty) {
             ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Hoàn tất ảnh hoặc tệp đang chọn trước khi sửa.')));

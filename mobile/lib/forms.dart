@@ -389,7 +389,7 @@ extension Panels on Home {
                   day = b.today;
                 });
               },
-              icon: const Icon(LucideIcons.sparkles),
+              icon: const Icon(LucideIcons.eye),
               label: Text(tr('Khám phá bằng dữ liệu mẫu', 'Explore demo', '体验示例数据', 'Открыть демоверсию')),
             ),
             Center(
@@ -557,7 +557,7 @@ extension Panels on Home {
     final tint = switch (icon) {
       LucideIcons.trash2 || LucideIcons.logOut => red,
       LucideIcons.wallet || LucideIcons.piggyBank || LucideIcons.clipboardCheck => incomeColor,
-      LucideIcons.messageCircle || LucideIcons.sparkles => dark ? const Color(0xffc9acff) : const Color(0xff7140c9),
+      LucideIcons.messageCircle => dark ? const Color(0xffc9acff) : const Color(0xff7140c9),
       LucideIcons.bell || LucideIcons.bellRing || LucideIcons.calendarClock => dark ? const Color(0xffffca75) : const Color(0xffa55408),
       LucideIcons.history || LucideIcons.pencil => muted,
       _ => design.accent,
@@ -1442,7 +1442,7 @@ extension Panels on Home {
           if (!b.demo)
             action(
               'Nhắc với Cú',
-              LucideIcons.sparkles,
+              LucideIcons.messageCircle,
               () => startTool('reminder'),
             ),
           action('Thêm lời nhắc', LucideIcons.plus, reminderForm),
@@ -3464,7 +3464,7 @@ extension Panels on Home {
                   'Cho Cú biết số kỳ, tiền trả cố định và phí.'),
             if (!b.demo && numOf(x['balance']) > 0) action(
               'Ghi trả nợ với Cú',
-              LucideIcons.sparkles,
+              LucideIcons.messageCircle,
               () => startTool('record_debt_payment', debt),
             ),
             action(
@@ -4378,7 +4378,7 @@ extension Panels on Home {
       if (!b.demo)
         action(
           'Thêm sao kê với Cú',
-          LucideIcons.sparkles,
+          LucideIcons.messageCircle,
           () => startTool('set_card_statement', x),
         ),
       button('Thêm kỳ sao kê', () {
@@ -4410,7 +4410,7 @@ extension Panels on Home {
         if (interest > 0) row(txt('Lãi đã thu', 13, muted), fit(cash(interest))),
       ]), color: bg),
       if (!shared || remaining > 0) ...[
-        if (!b.demo) action('Ghi với Cú', LucideIcons.sparkles, () => startTool('record_loan_repayment', loan)),
+        if (!b.demo) action('Ghi với Cú', LucideIcons.messageCircle, () => startTool('record_loan_repayment', loan)),
         action('Nhập thủ công', LucideIcons.pencil, () => loanReceipt(loan)),
       ],
       ...moneyHistory('thu', receipts.map((r) => loanReceiptEvent(loan, r)).toList()),
@@ -4562,7 +4562,7 @@ extension Panels on Home {
         row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)
             .map((e) => e.value.abs()))), 15, ink, FontWeight.w600)),
       if (open && !b.demo)
-        action('Ghi với Cú', LucideIcons.sparkles, () => startTool('record_phuong_entry', g)),
+        action('Ghi với Cú', LucideIcons.messageCircle, () => startTool('record_phuong_entry', g)),
       if (open) action('Nhập thủ công', LucideIcons.pencil, () => manage('phuongGroups', g)),
       if (!open) txt(g['status'] == 'draft' ? 'Dây chưa kích hoạt' : 'Dây đã kết thúc', 14, muted),
       for (final e in entries)

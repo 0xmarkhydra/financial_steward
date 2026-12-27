@@ -231,7 +231,7 @@ extension ReceiptConversation on Home {
             ChoiceChip(
               label: Text('${i + 1}', semanticsLabel: '${row["label"]}, ${cash(balance(row))}'),
               showCheckmark: false,
-              avatar: Icon(balance(row) < 0 ? Icons.warning_amber_rounded : balance(row) > 0 ? Icons.check_rounded : Icons.remove,
+              avatar: Icon(balance(row) < 0 ? LucideIcons.triangleAlert : balance(row) > 0 ? LucideIcons.check : LucideIcons.minus,
                   size: 16, color: tone(row)),
               labelStyle: TextStyle(color: tone(row), fontWeight: FontWeight.w700),
               selectedColor: tone(row).withAlpha(26),

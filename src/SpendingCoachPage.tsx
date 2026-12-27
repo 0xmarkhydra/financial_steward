@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, ClipboardList, PiggyBank, Plus, Sparkles, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, ClipboardList, PiggyBank, Plus, TrendingUp } from 'lucide-react';
 import type { FinanceData } from './types';
 import { money } from './finance';
 import { analyzeSpending } from './spendingCoach';
@@ -32,7 +32,7 @@ export default function SpendingCoachPage({data,onRecord,onSettings,onApplyBudge
       {!advice.configured&&<button type="button" className="btn outline" onClick={onSettings}><PiggyBank size={16}/> Thiết lập thu nhập và ngân sách <ArrowRight size={15}/></button>}
     </section>
     <section className="panel spending-main">
-      <div className="spending-heading"><div><div className="eyebrow">CỐ VẤN CHI TIÊU</div><h2>Gợi ý cần chú ý</h2></div><Sparkles size={22}/></div>
+      <div className="spending-heading"><div><div className="eyebrow">CỐ VẤN CHI TIÊU</div><h2>Gợi ý cần chú ý</h2></div><ClipboardList size={22}/></div>
       <div className="spending-findings">{advice.alerts.length?advice.alerts.map((alert,i)=><div className={'spending-finding '+alert.level} key={i}>
         {alert.level==='high'?<AlertTriangle size={19}/>:alert.level==='medium'?<CalendarClock size={19}/>:<CheckCircle2 size={19}/>}
         <div><strong>{alert.title}</strong><p>{alert.detail}</p></div>

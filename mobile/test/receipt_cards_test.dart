@@ -315,18 +315,23 @@ void main() {
       await t.pumpAndSettle();
       if (i == 1 || i == 3) {
         expect(revision, i);
-        await t.tap(find.text('Xác nhận lưu'));
+        h.sendFromComposer('ừ');
         await t.pumpAndSettle();
       }
       if (i == 2) {
         expect(revision, 2);
-        expect(find.textContaining('Trà sữa · 50.000 ₫'), findsOneWidget);
-        await t.tap(find.text('Hủy'));
+        expect(h.decisionQuestion, contains('Trà sữa · 50.000 ₫'));
+        h.sendFromComposer('không');
         await t.pumpAndSettle();
         expect(revision, 2);
         h.ask(inputs[i]);
         await t.pumpAndSettle();
-        await t.tap(find.text('Xác nhận xóa'));
+        h.sendFromComposer('lưu đi');
+        await t.pumpAndSettle();
+        expect(revision, 2, reason: '“lưu đi” không được coi là đồng ý xóa');
+        if (h.decision == null) h.ask(inputs[i]);
+        await t.pumpAndSettle();
+        h.sendFromComposer('ừ xóa đi');
         await t.pumpAndSettle();
       }
       await t.pump(const Duration(milliseconds:400));
@@ -342,8 +347,8 @@ void main() {
       }
       expect(t.takeException(), isNull);
     }
-    expect(requests.map((r) => r['messages'].last['content']), [inputs[0],inputs[1],inputs[2],inputs[2],inputs[3]]);
-    expect(requests.map((r) => r['lastReceiptId']), [null,'tea','tea',null,'tea']);
+    expect(requests.map((r) => r['messages'].last['content']), [inputs[0],inputs[1],inputs[2],inputs[2],'lưu đi',inputs[3]]);
+    expect(requests.map((r) => r['lastReceiptId']), [null,'tea','tea',null,null,'tea']);
     expect(book.items('transactions').last['amount'], 50000);
     book.revision++;
     h.ask('xóa khoản vừa rồi');

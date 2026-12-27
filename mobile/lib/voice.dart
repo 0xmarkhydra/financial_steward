@@ -153,7 +153,7 @@ extension ChatVoice on Home {
         ),
       ),
       onPointerDown: (e) {
-        if (dictating || aiBusy || busy || loadingFile) return;
+        if (dictating || replyBlocked || busy || loadingFile) return;
         dictate();
         micPress = (e.pointer, e.position.dy);
       },
@@ -167,9 +167,9 @@ extension ChatVoice on Home {
       child: ValueListenableBuilder<double>(
         valueListenable: voiceLevel,
         child: _VoiceHighlight(
-          enabled: !aiBusy && !busy && !cancelHold,
+          enabled: !replyBlocked && !busy && !cancelHold,
           onHold: (pointer, y) {
-            if (dictating || aiBusy || busy || loadingFile) return;
+            if (dictating || replyBlocked || busy || loadingFile) return;
             if (tab != 2) go(2);
             dictate();
             micPress = (pointer, y);
@@ -219,7 +219,11 @@ extension ChatVoice on Home {
         return;
       }
       HapticFeedback.lightImpact();
-      ask(words, voice: true);
+      if (decision != null || wantsExport(words) || wantsImport(words)) {
+        sendFromComposer(words);
+      } else {
+        ask(words, voice: true);
+      }
     } catch (_) {
       if (mounted && holdResult == pending) {
         voiceError('Chưa nhận được lời nói. Giữ Cú để thử lại.');
@@ -337,7 +341,7 @@ extension ChatVoice on Home {
   }
 
   Future<void> dictate() async {
-    if (dictating || holdResult != null || aiBusy || busy || loadingFile) return;
+    if (dictating || holdResult != null || replyBlocked || busy || loadingFile) return;
     composerFocus.unfocus();
     update(() {
       stopVoice();

@@ -958,6 +958,14 @@ extension Panels on Home {
       action('Xác minh email', LucideIcons.lock, () => emailRecovery(reset: false)),
     if (!b.demo && b.provider.isEmpty)
       action('Đổi mật khẩu', LucideIcons.lock, changePassword),
+    if (!b.demo) ...[
+      action(tr('Xuất dữ liệu (JSON)', 'Export data (JSON)', '导出数据 (JSON)', 'Экспорт данных (JSON)'), LucideIcons.download,
+          () => run(() async => exportJson()),
+          tr('Mang toàn bộ sổ, lời nhắc và trò chuyện đi nơi khác', 'Take your book, reminders and chats elsewhere', '带走全部账本、提醒和对话', 'Забрать книгу, напоминания и чаты')),
+      action(tr('Nhập dữ liệu (JSON)', 'Import data (JSON)', '导入数据 (JSON)', 'Импорт данных (JSON)'), LucideIcons.upload,
+          () => unawaited(importJson()),
+          tr('Từ tệp đã xuất', 'From an exported file', '从导出的文件', 'Из экспортированного файла')),
+    ],
     if (!b.demo) action('Đồng bộ', LucideIcons.refreshCw, () => run(b.reload)),
     action(
       b.demo ? tr('Quay lại đăng nhập', 'Back to sign in', '返回登录', 'Вернуться ко входу') : tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти'),
@@ -970,6 +978,132 @@ extension Panels on Home {
     if (!b.demo)
       action('Xóa tài khoản', LucideIcons.trash2, deleteAccount),
   ]);
+
+  Future<bool> exportJson() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    final backup = await b.api('backup');
+    if (!mounted || deviceLocked || obscured || !b.isReminderSession(generation, owner)) return false;
+    return shareJson('cu-quan-gia-${iso(DateTime.now())}.json', const JsonEncoder.withIndent('  ').convert(backup));
+  }
+
+  /// Reads a file made by [exportJson], asks in the chat, then replaces the book.
+  Future<void> importJson() async {
+    if (b.demo || aiBusy || busy || loadingFile || deviceLocked || obscured) return;
+    final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
+    bool current() => mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
+    final J backup;
+    update(() => loadingFile = true);
+    try {
+      final bytes = await pickJson();
+      if (bytes == null) return;
+      if (mounted && (obscured || deviceLocked)) {
+        final wait = fileReturn ??= Completer<void>();
+        await wait.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+        if (fileReturn == wait) fileReturn = null;
+      }
+      if (!current() || deviceLocked || obscured) return;
+      final Object? file;
+      try {
+        file = jsonDecode(utf8.decode(bytes));
+      } catch (_) {
+        throw 'Tệp này không phải JSON đọc được.';
+      }
+      if (file is! J || file['format'] != 'financial-steward-finance' || file['finance'] is! J) {
+        throw 'Tệp này không phải bản xuất của Cú Quản Gia. Chưa thay đổi gì.';
+      }
+      backup = file;
+      await b.reload();
+    } catch (e) {
+      if (current()) update(() => chat.add(e is String ? e : 'Cú chưa đọc được tệp. Chưa thay đổi gì.'));
+      return;
+    } finally {
+      if (mounted) update(() => loadingFile = false);
+    }
+    if (!current()) return;
+
+    String count(J source) => [
+      for (final (key, name) in const [('transactions', 'giao dịch'), ('debts', 'khoản nợ'), ('receivables', 'khoản cho vay')])
+        if (source[key] case final List rows when rows.isNotEmpty) '${rows.length} $name',
+    ].join(', ');
+    int extra(String key) => backup[key] is List ? (backup[key] as List).length : 0;
+    final revision = b.revision, now = count(b.data), next = count(backup['finance'] as J);
+    update(() {
+      tab = 2;
+      aiBusy = true;
+    });
+    final yes = await askInChat([
+      'Tệp có ${next.isEmpty ? 'sổ trống' : next}, ${extra('reminders')} lời nhắc, ${extra('chats')} cuộc trò chuyện.',
+      if (now.isNotEmpty) 'Sổ hiện tại ($now) sẽ được thay bằng sổ trong tệp. Muốn giữ bản cũ thì tải JSON trước.',
+      'Lời nhắc và trò chuyện đang có vẫn giữ nguyên.',
+      'Cú nhập nhé? Nhắn “ừ” để nhập, hoặc “thôi”.',
+    ].join('\n'), deletes: true);
+    if (!current()) return;
+    if (yes != true) {
+      update(() {
+        aiBusy = false;
+        chat.add('Chưa nhập tệp. Sổ vẫn như cũ.');
+      });
+      resumeQueue();
+      return;
+    }
+    await run(() async {
+      try {
+        final result = await b.api('backup', method: 'POST', body: {'owner': owner, 'revision': revision, 'backup': backup});
+        if (current()) {
+          update(() => chat.add('Đã nhập xong: ${next.isEmpty ? 'sổ trống' : next}, thêm ${result['reminders']} lời nhắc và ${result['chats']} cuộc trò chuyện.'));
+        }
+      } catch (e) {
+        // A clear refusal changed nothing. A lost reply or a 5xx may have been saved.
+        if (e is String || e is SessionApiError && e.status < 500) {
+          if (current()) update(() => chat.add('Chưa nhập được tệp. Sổ vẫn như cũ.'));
+          rethrow;
+        }
+        if (current()) update(() => chat.add('Mất kết nối khi đang nhập. Bạn xem lại sổ, nếu chưa có thì nhập lại tệp; Cú không ghi trùng.'));
+      } finally {
+        if (current()) update(() => aiBusy = false);
+      }
+      await b.reload(minimumRevision: revision);
+      await refreshNotifications();
+    });
+    if (current()) resumeQueue();
+  }
+
+  static const _please = r'^(?:cú(?: ơi)?[, ]+)?(?:hãy |(?:giúp|cho) (?:tôi|mình|em) )?';
+  static final _exportRequest = RegExp('$_please(?:tải|xuất|download|export)(?=[ ,]).*(?:json|dữ liệu|data)');
+  static final _importRequest = RegExp('$_please(?:nhập|import|khôi phục|restore)(?=[ ,]).*(?:json|dữ liệu|data)');
+
+  bool _command(String text, RegExp request) => !b.demo && !aiBusy && !busy && !loadingFile && chatFiles.isEmpty &&
+      entryScope == null && !text.contains(RegExp(r'[?？]')) && request.hasMatch(text.trim().toLowerCase());
+  bool wantsExport(String text) => _command(text, _exportRequest);
+  bool wantsImport(String text) => _command(text, _importRequest);
+
+  /// Handles "tải dữ liệu" and "nhập dữ liệu" without asking the AI.
+  bool moveData(String text) {
+    final saving = wantsExport(text);
+    if (!saving && !wantsImport(text)) return false;
+    update(() {
+      message.clear();
+      chat.add('Bạn · ${text.trim()}');
+    });
+    if (!saving) {
+      unawaited(importJson());
+      return true;
+    }
+    run(() async {
+      try {
+        final saved = await exportJson();
+        if (mounted) {
+          update(() => chat.add(saved
+              ? 'Đây là toàn bộ dữ liệu của bạn: sổ, lời nhắc và trò chuyện, dạng JSON. Tệp có thông tin tài chính, bạn giữ cẩn thận nhé.'
+              : 'Chưa tải dữ liệu. Khi cần bạn cứ nhắn “tải dữ liệu JSON”.'));
+        }
+      } catch (e) {
+        if (mounted) update(() => chat.add('Cú chưa tải được dữ liệu. Bạn thử lại nhé.'));
+        rethrow;
+      }
+    });
+    return true;
+  }
 
   void emailRecovery({required bool reset}) => run(() async {
     final owner = b.userId, generation = b.sessionGeneration;

@@ -218,14 +218,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    expect(find.text('Vượt dự kiến 500.000 ₫'), findsOneWidget);
+    expect(find.textContaining('Vượt dự kiến 500.000 ₫'), findsOneWidget);
     expect(find.textContaining('4.000.000'), findsOneWidget);
-    expect(t.getCenter(find.text('Đi lại')).dy, greaterThan(t.getCenter(find.text('Ăn uống')).dy));
+    expect(find.textContaining('Ăn uống: 4.000.000 ₫\nĐi lại: 900.000 ₫'), findsOneWidget);
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
     expect(find.textContaining('000 ₫'), findsNothing);
-    expect(find.text('Đi lại'), findsOneWidget);
-    await t.tap(find.text('Hủy'));
+    expect(find.textContaining('Đi lại: ••••'), findsOneWidget);
+    home.sendFromComposer('không');
     await t.pumpAndSettle();
     expect(home.chat.last, contains('Chưa ghi sổ'));
   });
@@ -1959,24 +1959,22 @@ void main() {
       ]});
       await t.pumpAndSettle();
       expect(find.text('Đang hỏi'), findsNothing);
-      expect(find.text('Thêm khoản nợ · Shinhan'), findsOneWidget);
+      expect(find.textContaining('Thêm khoản nợ · Shinhan'), findsOneWidget);
       expect(find.textContaining('Shinhan'), findsOneWidget);
-      expect(find.text('50.000.000 ₫'), hidden ? findsNothing : findsOneWidget);
+      expect(find.textContaining('50.000.000 ₫'), hidden ? findsNothing : findsOneWidget);
       if (hidden) {
-        expect(find.text('Lãi suất ≈ 14,63%/năm'), findsOneWidget);
+        expect(find.textContaining('Lãi suất ≈ 14,63%/năm'), findsOneWidget);
         expect(find.textContaining('10.000.000'), findsNothing);
       } else if (fixed) {
         expect(find.textContaining('Cố định 2.000.000 ₫/tháng'), findsOneWidget);
         expect(find.textContaining('Lãi còn lại: 10.000.000 ₫'), findsOneWidget);
-        expect(find.text('Lãi suất ≈ 14,63%/năm · Dư nợ giảm dần'), findsOneWidget);
-        expect(t.getTopLeft(find.textContaining('14,63%/năm')).dy,
-            lessThan(t.getTopLeft(find.textContaining('Lãi còn lại:')).dy));
+        expect(find.textContaining('Lãi suất ≈ 14,63%/năm · Dư nợ giảm dần'), findsOneWidget);
         expect(find.textContaining('Chưa rõ tiền lãi'), findsNothing);
       } else {
         expect(find.textContaining('Tối thiểu 2.000.000 ₫/tháng · Ngày 25'), findsOneWidget);
-        expect(find.text('Không tính lãi · 0%/năm'), findsOneWidget);
+        expect(find.textContaining('Không tính lãi · 0%/năm'), findsOneWidget);
       }
-      await t.tap(find.text('Hủy'));
+      home.sendFromComposer('không');
       await t.pumpAndSettle();
       expect(home.chat.last, contains('Chưa ghi sổ'));
     });
@@ -2021,9 +2019,9 @@ void main() {
     await t.pumpAndSettle();
     expect(requests.last['targetId'],'abc');
     expect(requests.last['entryTool'],'record_debt_payment');
-    expect(find.text('205.000 ₫'),findsOneWidget);
+    expect(find.textContaining('205.000 ₫'),findsOneWidget);
     expect(find.textContaining('Vay xe'),findsOneWidget);
-    await t.tap(find.text('Hủy'));
+    home.sendFromComposer('không');
     await t.pumpAndSettle();
     expect(home.entryScope, isNull);
     home.startTool('record_debt_payment',{'id':'abc','name':'Vay xe'});
@@ -2058,7 +2056,7 @@ void main() {
     expect(requests.last['targetId'],'abc');
     expect(requests.last['revision'],8);
     expect(requests.last['entryTool'],'record_debt_payment');
-    await t.tap(find.text('Hủy'));
+    home.sendFromComposer('không');
     await t.pumpAndSettle();
 
     home.message.text='Tú trả mình 1 triệu tiền vay';
@@ -2340,7 +2338,7 @@ void main() {
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
       if (!cancel) book.sample();
-      await t.tap(find.text(cancel ? 'Hủy' : 'Xác nhận lưu'));
+      home.sendFromComposer(cancel ? 'thôi' : 'ừ');
       await t.pumpAndSettle();
       expect(writes, 0);
     });
@@ -2366,7 +2364,9 @@ void main() {
     await t.pump();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Xác nhận lưu'));
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'ừ');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(writes, 1);
     expect(device.pending, isNotNull);
@@ -2397,8 +2397,11 @@ void main() {
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(writes, isEmpty);
-    expect(find.text('Xác nhận lưu'), findsOneWidget, reason: '${home.chat}');
-    await t.tap(find.text('Xác nhận lưu'));
+    expect(home.decision, isNotNull, reason: '${home.chat}');
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.enterText(find.byKey(const ValueKey('assistant-input')), 'Ừ, lưu đi');
+    await t.pump();
+    await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(find.text('So sánh tiền điện tháng trước'), findsOneWidget);
     expect(writes.single['monthly'], monthly ? true : null);
@@ -2463,16 +2466,16 @@ void main() {
         'Kỳ 12/2026','Dư gốc sau khi trả: 37.000.000 ₫'],
     }, book.sessionGeneration, 'owner', home.aiEpoch, null, null, 'Đáo thẻ', fromFile:false);
     await t.pumpAndSettle();
-    expect(find.text('Phí đáo thẻ'), findsOneWidget);
-    expect(find.text(name), findsOneWidget);
+    expect(find.textContaining('Phí đáo thẻ'), findsOneWidget);
+    expect(find.textContaining(name), findsOneWidget);
     expect(find.textContaining('670.000'), findsOneWidget);
     expect(find.textContaining('Kỳ 12/2026'), findsOneWidget);
     expect(find.textContaining('Dư gốc sau'), findsNothing);
-    expect(find.text('Lưu phí đáo'), findsOneWidget);
+    expect(find.textContaining('Nhắn “ừ”'), findsOneWidget);
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
     expect(find.textContaining('670.000'), findsNothing);
-    await t.tap(find.text('Hủy'));
+    home.sendFromComposer('không');
     await t.pumpAndSettle();
     await done;
     expect(home.decision, isNull);

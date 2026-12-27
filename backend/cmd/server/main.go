@@ -192,6 +192,8 @@ func run(host string) error {
 	mux.HandleFunc("POST /oauth/authorize", a.oauthAuthorize)
 	mux.HandleFunc("POST /oauth/token", a.oauthToken)
 	mux.HandleFunc("PUT /api/v1/state", a.withAuth(a.putState))
+	mux.HandleFunc("GET /api/v1/backup", a.withAuth(a.exportBackup))
+	mux.HandleFunc("POST /api/v1/backup", a.withAuth(a.importBackup))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Không tìm thấy API.") })
 	addr := host + ":" + getenv("PORT", "8080")
 	log.Printf("Financial Steward API listening on %s", addr)

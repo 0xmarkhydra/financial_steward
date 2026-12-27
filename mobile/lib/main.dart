@@ -4423,6 +4423,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return false;
   }
 
+  // "không cần đối chiếu" waives a check; it does not cancel the entry.
+  static final _skipCheck = RegExp(
+      r'(?:không|ko) cần(?: phải)? (?:đối chiếu|kiểm tra|phân tích|xác nhận|hỏi)(?: (?:lại|gì|thêm|nữa|đâu))*');
+
+  // A save command, or the purpose Cú just asked for. Amounts are not in the
+  // message, so this only allows a confirmation card, never a direct save.
+  bool canReviewExpenses(String text, List<J> rows) {
+    if (text.contains(RegExp(r'[?？]'))) return false;
+    if (RegExp(r'(?:^|[\s,.])(?:ghi|lưu)(?! chú| nhớ| ý)(?=[\s,.!]|$)').hasMatch(text)) {
+      return !RegExp(r'(?:^|[\s,.])(?:không|ko|k|kh|đừng|chớ|khoan|chưa|nếu)(?=[\s,.!]|$)').hasMatch(text);
+    }
+    final previous = chat.length < 2 ? '' : chat[chat.length - 2].toLowerCase();
+    return rows.length == 1 && previous.startsWith('chưa ghi sổ.') && previous.contains('việc gì') &&
+        mentionedAmounts(previous).contains(rows.single['amount']);
+  }
+
   Future<void> confirmFinance(
     J action,
     int generation,
@@ -4573,7 +4589,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (targetName != null && args['category'] != null)
         action['name'] == 'record_shared_expense' ? 'Danh mục: ${args["category"]}' : 'Danh mục mới: ${args["category"]}',
       for (final row in (args['items'] as List? ?? []))
-        "${row['date']} · ${row['wallet'] == null ? '' : "${row['wallet']} · "}${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}\n",
+        "${(row['date'] as String).split('-').reversed.join('/')} · ${row['wallet'] == null ? '' : "${row['wallet']} · "}${row['type'] == 'income' ? 'Thu' : 'Chi'} ${row['category']}: ${money(numOf(row['amount']))}",
+      for (final income in [false, true])
+        if ((args['items'] as List? ?? []).where((row) => (row['type'] == 'income') == income).toList() case final rows when rows.isNotEmpty)
+          'Tổng ${income ? 'thu' : 'chi'}: ${money(rows.fold(0, (sum, row) => sum + numOf(row['amount'])))}',
       for (final row in (args['installments'] as List? ?? []))
         "${row['date']} · Gốc ${money(numOf(row['principal']))} · Lãi ${money(numOf(row['interest']))} · Phí ${money(numOf(row['fee']))}",
       if (args['date'] != null && args['dueDate'] != null)
@@ -4587,7 +4606,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         'Lưu số tiền cố định đến khi bạn đổi. Không thay đổi số dư hay hạn mức từng nhóm.',
       for (final e in sums.entries)
         if (args[e.key] != null) '${e.value}: ${money(numOf(args[e.key]))}',
-    ].join(action['name'] == 'update_debt' || action['name'] == 'reconcile_debt_balance' || label == 'Ngân sách hằng tháng' ? '\n' : ' · ');
+    ].join(args['items'] != null || action['name'] == 'update_debt' || action['name'] == 'reconcile_debt_balance' || label == 'Ngân sách hằng tháng' ? '\n' : ' · ');
     final amount = action['name'] == 'record_loan_repayment'
         ? numOf(args['amount']) + numOf(args['interest'])
         : action['name'] == 'record_debt_payment'
@@ -4658,7 +4677,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ? <J>[{...args, 'type': 'expense'}]
         : single ? [args] : batch ? (args['items'] as List).cast<J>() : <J>[];
     final onlyExpenses = expenseRows.isNotEmpty && expenseRows.every((row) => row['type'] == 'expense');
-    final text = raw.trim().toLowerCase();
+    final text = raw.trim().toLowerCase().replaceAll(_skipCheck, '').trim();
     final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);
     if (photo != null && (!matchesPhoto ||
         (!uploaded && !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount'])) ||
@@ -4719,7 +4738,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final supplied = [...amounts];
     final unmatched = expenseRows.where((row) => !amounts.remove(row['amount'])).toList();
     final explicit = amounts.isEmpty && unmatched.isEmpty;
-    if (onlyExpenses && !fromFile && !matchesPhoto && !explicit) {
+    final review = onlyExpenses && !fromFile && photo == null && previousExpenses == null &&
+        (single || batch) && supplied.isEmpty && canReviewExpenses(text, expenseRows);
+    if (review) {
+      final existing = photoMatches(expenseRows);
+      if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
+        update(() => chat.add('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
+        return;
+      }
+    }
+    if (onlyExpenses && !fromFile && !matchesPhoto && !explicit && !review) {
       if (batch && amounts.isEmpty && unmatched.length == 1) {
         final known = expenseRows.where((row) => row != unmatched.single).toList();
         final inferred = expenseAmounts(text);
@@ -4762,7 +4790,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final clearIncome = single && args['type'] == 'income' && explicit &&
         !fromFile && photo == null && !correction &&
         RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(text);
-    final autoRecord = onlyExpenses || clearIncome;
+    final autoRecord = onlyExpenses && !review || clearIncome;
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => chat.add('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
       return;

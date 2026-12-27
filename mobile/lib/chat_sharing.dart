@@ -318,7 +318,7 @@ extension ChatSharing on Home {
     ]);
   }
 
-  void manageShares() => run(() async {
+  void manageShares() => load(() async {
     final generation = b.sessionGeneration, owner = b.userId;
     bool current() =>
         mounted &&

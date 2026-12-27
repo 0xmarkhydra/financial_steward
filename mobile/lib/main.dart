@@ -121,7 +121,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? reading;
   int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
-  bool dark = false, week = false, hide = false, busy = false;
+  bool dark = false, week = false, hide = false, busy = false, loading = false, openingLatest = false;
   AudioPlayer? player;
   bool soundOn = false, soundChanged = false;
   int spark = 0, soundEpoch = 0;
@@ -349,7 +349,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Future<void> syncProactive({DateTime? at}) async {
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
     bool blocked() => !mounted || !active || !b.isReminderSession(generation, owner) || epoch != aiEpoch ||
-        lifecycle != AppLifecycleState.resumed || deviceLocked || obscured || aiBusy || busy || viewingHistory;
+        lifecycle != AppLifecycleState.resumed || deviceLocked || obscured || aiBusy || busy || openingLatest || viewingHistory;
     final hour = (at ?? DateTime.now().toUtc().add(const Duration(hours: 7))).hour;
     if (checkingMessages || owner.isEmpty || b.demo || hour < 8 || hour >= 22 || blocked()) return;
     checkingMessages = true;
@@ -622,7 +622,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       if (restored) {
         checkChatDay();
-        unawaited(run(() => openChat("latest")).then((_) async {
+        unawaited(openLatest().then((_) async {
           await scanPhotos();
           await offerCheckIn();
         }));
@@ -1116,14 +1116,46 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return true;
   }
 
+  /// Saves something. Only another save has to wait; the app stays usable.
   Future<void> run(Future<void> Function() fn) async {
-    if (busy) return;
+    if (busy) {
+      if (active) {
+        ScaffoldMessenger.maybeOf(page)?.showSnackBar(const SnackBar(content: Text('Cú đang lưu việc trước. Bạn thử lại sau giây lát nhé.')));
+      }
+      return;
+    }
+    update(() => busy = true);
+    try {
+      await _guard(fn);
+    } finally {
+      update(() => busy = false);
+    }
+  }
+
+  /// Fetches something to show. Never blocks a touch; a second tap is ignored.
+  Future<void> load(Future<void> Function() fn) async {
+    if (loading) return;
+    update(() => loading = true);
+    try {
+      await _guard(fn);
+    } finally {
+      update(() => loading = false);
+    }
+  }
+
+  Future<void> openLatest() async {
+    openingLatest = true;
+    try {
+      await _guard(() => openChat('latest'));
+    } finally {
+      openingLatest = false;
+    }
+  }
+
+  Future<void> _guard(Future<void> Function() fn) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final startedSignedIn = active && !b.demo;
-    update(() {
-      busy = true;
-      error = '';
-    });
+    update(() => error = '');
     try {
       await fn();
     } catch (e) {
@@ -1147,10 +1179,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               : cause is String
               ? cause
               : 'Không thể kết nối. Kiểm tra mạng và đồng bộ trước khi thử lại.';
-    } finally {
-      update(() {
-        busy = false;
-      });
+      update(() {});
     }
   }
 
@@ -1214,11 +1243,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               : 760,
                     ),
                     child: AbsorbPointer(
-                      absorbing: busy,
-                      child: Column(
+                      // Only sign-in waits; everything else stays usable.
+                      absorbing: busy && !active,
+                      child: Stack(children: [Column(
                         children: [
                           if (showPatch && !deviceLocked && !obscured) patchNotice(),
-                          if (busy) const LinearProgressIndicator(),
                           if (error.isNotEmpty)
                             box(
                               row(
@@ -1297,6 +1326,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             menu(ctx),
                         ],
                       ),
+                      if ((busy || loading) && (ModalRoute.of(ctx)?.isCurrent ?? true))
+                        waitingNote(busy ? 'Đang lưu…' : 'Đang tải…'),
+                      ]),
                     ),
                   ),
                 ),
@@ -3400,7 +3432,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (!mounted ||
         epoch != aiEpoch ||
         !b.isReminderSession(generation, owner) ||
-        data.isEmpty)
+        data.isEmpty ||
+        // The person already started talking while this was loading.
+        id == 'latest' && (aiBusy || chat.isNotEmpty))
       return;
     final messages = (data['messages'] as List).cast<J>();
     final events = <String, List<Uint8List>>{};
@@ -3485,7 +3519,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  void history() => run(() async {
+  void history() => load(() async {
     final owner = b.userId, generation = b.sessionGeneration;
     bool current() => mounted && b.isReminderSession(generation, owner);
     if (b.supportsChatPhotos) await b.reconcileChatPhotoDeletes(owner, generation);
@@ -3493,6 +3527,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final result = await b.api('ai/chats?owner=$owner');
     if (!current()) return;
     final chats = (result['chats'] as List).cast<J>();
+    if (tab != 2) return; // The person moved on while it was loading.
     final choice = await showModalBottomSheet<({String id, bool delete})>(
       context: page,
       showDragHandle: true,

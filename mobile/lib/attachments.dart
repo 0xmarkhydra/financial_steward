@@ -613,8 +613,9 @@ extension Attachments on Home {
 
   Widget fileStrip(bool compact) {
     if (loadingFile)
-      return const LinearProgressIndicator(
-        semanticsLabel: 'Đang đọc tệp trên máy',
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Align(alignment: Alignment.centerLeft, child: owlPulse('Đang đọc tệp trên máy…', writing: true)),
       );
     if (chatFiles.isEmpty) return const SizedBox.shrink();
     if (photosOnly) return photoStrip();

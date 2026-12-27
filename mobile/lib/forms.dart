@@ -459,8 +459,9 @@ extension Panels on Home {
     checkChatDay();
     unawaited(refreshNotifications());
     unawaited(scanPhotos());
-    if (!create) await openChat('latest');
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(offerCheckIn()); });
+    unawaited((create ? Future<void>.value() : openLatest()).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(offerCheckIn()); });
+    }));
   });
   Future<void> exitAccount() async {
     active = false;
@@ -595,7 +596,7 @@ extension Panels on Home {
             : DateTime.parse(b.data['cashOpening']['date']),
   );
 
-  void mobileDevices() => run(() async {
+  void mobileDevices() => load(() async {
     final generation = b.sessionGeneration, owner = b.userId;
     final devices = (await b.api('auth/devices?all=1'))['devices'] as List;
     if (!mounted || !b.isReminderSession(generation, owner)) return;
@@ -677,7 +678,7 @@ extension Panels on Home {
     ]);
   });
 
-  void chatConnections() => run(() async {
+  void chatConnections() => load(() async {
     final generation = b.sessionGeneration, owner = b.userId;
     bool current() => mounted && active && !deviceLocked && !obscured &&
         b.isReminderSession(generation, owner);
@@ -911,7 +912,7 @@ extension Panels on Home {
           ]), r['group']),
       ]);
     }),
-    if (!b.demo) action('Cú chủ động hỏi', LucideIcons.messageCircle, () => run(() async {
+    if (!b.demo) action('Cú chủ động hỏi', LucideIcons.messageCircle, () => load(() async {
       final owner = b.userId;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || b.userId != owner) return;
@@ -937,7 +938,7 @@ extension Panels on Home {
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
     if (!b.demo)
-      action('Chia sẻ với AI', LucideIcons.messageCircle, () => run(() async {
+      action('Chia sẻ với AI', LucideIcons.messageCircle, () => load(() async {
         await aiSharing(settings: true);
       }), 'Xem bên nhận dữ liệu và thay đổi quyền trên thiết bị này'),
     if (!b.demo)
@@ -947,7 +948,7 @@ extension Panels on Home {
     action(
       'Hỗ trợ và quyền riêng tư',
       LucideIcons.circleHelp,
-      () => run(() async {
+      () => load(() async {
         final url = Uri.parse('https://quan-gia.codelocal.cloud/help.html');
         if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
           throw 'Mở $url trên trình duyệt để xem hướng dẫn.';
@@ -960,13 +961,13 @@ extension Panels on Home {
       action('Đổi mật khẩu', LucideIcons.lock, changePassword),
     if (!b.demo) ...[
       action(tr('Xuất dữ liệu (JSON)', 'Export data (JSON)', '导出数据 (JSON)', 'Экспорт данных (JSON)'), LucideIcons.download,
-          () => run(() async => exportJson()),
+          () => load(() async => exportJson()),
           tr('Mang toàn bộ sổ, lời nhắc và trò chuyện đi nơi khác', 'Take your book, reminders and chats elsewhere', '带走全部账本、提醒和对话', 'Забрать книгу, напоминания и чаты')),
       action(tr('Nhập dữ liệu (JSON)', 'Import data (JSON)', '导入数据 (JSON)', 'Импорт данных (JSON)'), LucideIcons.upload,
           () => unawaited(importJson()),
           tr('Từ tệp đã xuất', 'From an exported file', '从导出的文件', 'Из экспортированного файла')),
     ],
-    if (!b.demo) action('Đồng bộ', LucideIcons.refreshCw, () => run(b.reload)),
+    if (!b.demo) action('Đồng bộ', LucideIcons.refreshCw, () => load(b.reload)),
     action(
       b.demo ? tr('Quay lại đăng nhập', 'Back to sign in', '返回登录', 'Вернуться ко входу') : tr('Đăng xuất', 'Sign out', '退出登录', 'Выйти'),
       LucideIcons.logOut,
@@ -983,6 +984,7 @@ extension Panels on Home {
     final owner = b.userId, generation = b.sessionGeneration;
     final backup = await b.api('backup');
     if (!mounted || deviceLocked || obscured || !b.isReminderSession(generation, owner)) return false;
+    update(() => loading = false); // The share sheet is now in front.
     return shareJson('cu-quan-gia-${iso(DateTime.now())}.json', const JsonEncoder.withIndent('  ').convert(backup));
   }
 
@@ -1089,7 +1091,7 @@ extension Panels on Home {
       unawaited(importJson());
       return true;
     }
-    run(() async {
+    load(() async {
       try {
         final saved = await exportJson();
         if (mounted) {
@@ -1352,7 +1354,7 @@ extension Panels on Home {
     );
   }
 
-  void journal() => run(() async {
+  void journal() => load(() async {
     final records =
         b.demo
             ? b.items('transactions')
@@ -1454,7 +1456,7 @@ extension Panels on Home {
         : '${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]} ($zone)';
   }
 
-  void personalReminders([String? cursor]) => run(() async {
+  void personalReminders([String? cursor]) => load(() async {
     final owner = b.userId, generation = b.sessionGeneration;
     if (b.demo || owner.isEmpty) throw 'Hãy đăng nhập để xem lời nhắc.';
     final result = await b.api(
@@ -1607,7 +1609,7 @@ extension Panels on Home {
     }
   });
 
-  void notificationSettings({bool sync = false}) => run(() async {
+  void notificationSettings({bool sync = false}) => load(() async {
     final owner = b.userId, generation = b.sessionGeneration;
     final notification = await b.notificationStatus();
     if (!mounted || !b.isReminderSession(generation, owner)) return;
@@ -2985,7 +2987,7 @@ extension Panels on Home {
     ]);
   }
 
-  void categories() => run(() async {
+  void categories() => load(() async {
     final generation = b.sessionGeneration, owner = b.userId;
     final data = await b.api('state?view=categories&owner=$owner');
     if (!mounted || !b.isReminderSession(generation, owner)) return;

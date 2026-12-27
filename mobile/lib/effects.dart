@@ -1,6 +1,34 @@
 part of 'main.dart';
 
 extension OwlEffects on Home {
+  /// Floats over the page, so nothing moves, and only shows up when a wait is long.
+  Widget waitingNote(String label) => Positioned(
+    // Under the chat header, or above the menu where it hides no balance.
+    top: tab == 2 ? 64 : null, bottom: tab == 2 ? null : 84, left: 0, right: 0,
+    child: IgnorePointer(
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(label),
+        duration: const Duration(milliseconds: 900),
+        curve: const Interval(.75, 1),
+        tween: Tween(begin: 0, end: 1),
+        builder: (_, value, child) => Opacity(opacity: value, child: child),
+        child: Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: card,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 16, offset: Offset(0, 4))],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
+              child: owlPulse(label, writing: true),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget owlPulse(String label, {bool writing = false}) {
     final still = MediaQuery.disableAnimationsOf(page);
     return RepaintBoundary(

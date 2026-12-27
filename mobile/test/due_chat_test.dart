@@ -129,6 +129,21 @@ void main() {
     expect(b.dueNotice(day, prefs, dues), 'Ngày mai đến hạn Bank 21. Bạn chuẩn bị tiền chưa?');
   });
 
+  test('chạm thông báo thì hỏi lại đúng khoản đó, dù đã hỏi trong ngày', () async {
+    SharedPreferences.setMockInitialValues({});
+    final b = Book()..userId = 'user';
+    addTearDown(b.dispose);
+    b.data = debts();
+    final now = DateTime.utc(2026, 12, 20, 9), dues = b.dueWindow(now);
+    final prefs = await SharedPreferences.getInstance();
+    await b.markDueAsked(dues.first, now, prefs);
+    expect(b.dueNotice(now, prefs, dues), contains('Bank 20'));
+    expect(b.nextDue(dues, now, prefs)!.name, contains('Bank 21'));
+    expect(b.nextDue(dues, now, prefs, again: true)!.name, contains('Bank 20'));
+    await b.askDueLater(dues.first, '2026-12-21');
+    expect(b.nextDue(dues, now, prefs, again: true)!.name, contains('Bank 21'));
+  });
+
   testWidgets('gợi ý mở đầu chỉ điền vào ô nhập', (t) async {
     final paths = <String>[];
     final (h, _) = await open(t, MockClient((r) async {

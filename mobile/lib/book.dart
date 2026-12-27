@@ -1961,12 +1961,13 @@ class Book {
 
   /// Today's bills first, then the oldest overdue one, then what is coming up.
   /// An unanswered question returns in the evening; "chưa" waits for its date.
-  Event? nextDue(List<Event> dues, DateTime now, SharedPreferences prefs) {
+  /// [again] repeats one already asked today, for someone who tapped its notification.
+  Event? nextDue(List<Event> dues, DateTime now, SharedPreferences prefs, {bool again = false}) {
     final today = iso(now), later = _dueLater(prefs), asked = _dueAsked(now, prefs);
     final open = dues.where((e) {
       final key = _dueKey(e);
       return '${later[key] ?? ''}'.compareTo(today) <= 0 &&
-          (!asked.contains(key) || now.hour >= 18 && e.day.compareTo(today) <= 0 && !asked.contains('$key:2'));
+          (again || !asked.contains(key) || now.hour >= 18 && e.day.compareTo(today) <= 0 && !asked.contains('$key:2'));
     }).toList();
     return debtFocus(open, today);
   }

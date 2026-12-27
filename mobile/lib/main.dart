@@ -507,7 +507,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Future<void> offerCheckIn({DateTime? at, bool next = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     if (checkingIn || owner.isEmpty || b.demo || openingLatest) return;
-    next = next || _askOnOpen;
+    final opened = _askOnOpen;
+    next = next || opened;
     _askOnOpen = false;
     _checkInClock = at;
     final proactive = proactiveReplies.contains(chat.length - 1);
@@ -534,7 +535,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (blocked() || !next && (previous?.first == slot ||
           now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000)) return;
       final debts = b.dueWindow(now);
-      final focus = b.nextDue(debts, now, prefs);
+      final focus = b.nextDue(debts, now, prefs, again: opened);
       final remind = focus != null;
       if (!remind && (next || proactive)) return;
       int? trial;

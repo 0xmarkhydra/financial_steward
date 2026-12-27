@@ -805,7 +805,9 @@ void main() {
     home.photoRetry?.cancel();
     expect(cursors,[13600.0,13700.0,100040.0]);
     expect(home.pendingPhotos.single['asset'],'transfer');
-    final review = home.cleanScreens();
+    home.update(() => home.tab = 2);
+    await t.pumpAndSettle();
+    final review = home.cleanScreens(() => false);
     await t.pumpAndSettle();
     expect(find.text('other'),findsOneWidget);
     expect(find.text('unread'),findsNothing);
@@ -1085,7 +1087,9 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final review = home.cleanScreens();
+    home.update(() => home.tab = 2);
+    await t.pumpAndSettle();
+    final review = home.cleanScreens(() => false);
     await t.pumpAndSettle();
     expect(find.text('photo100'), findsOneWidget);
     expect(find.text('Tất cả 1 ảnh'), findsOneWidget);

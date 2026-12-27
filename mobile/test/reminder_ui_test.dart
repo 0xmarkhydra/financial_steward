@@ -799,6 +799,8 @@ void main() {
         apiUrl: 'https://api.example.test',
         deviceSession: ReminderTestDevice(),
         client: MockClient((request) async {
+          // Cú's own messages are only fetched during the day.
+          if (request.url.path.endsWith('/ai/chats/latest')) return http.Response('{"messages":[]}', 200);
           requests.add(request.url.path);
           if (request.url.path.endsWith('/state')) {
             return http.Response('{"revision":7,"data":{"debts":[{"id":"loan","name":"Loan","dueDay":1,"balance":1000,"minimum":100,"createdAt":"2025-01-01"}]}}', 200);

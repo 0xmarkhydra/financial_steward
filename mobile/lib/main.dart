@@ -100,8 +100,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   J receipts = {};
   bool scanning = false;
   Timer? photoRetry;
+  // Photo work runs beside the app: `busy` would block every touch.
+  String? photoTask;
+  int photoJob = 0;
+  VoidCallback? photoReady;
   bool scanAfterChat = false;
-  bool requestingPhotos = false, reviewingPhotos = false;
+  bool requestingPhotos = false;
   String? photoStatus;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
@@ -3829,7 +3833,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     onPressed: busy ? null : () {
                       update(stopVoice);
                       if (b.androidPhotos && receipts['tree'] == null) return photoSettings();
-                      run(cleanScreens);
+                      cleanPhotos();
                     },
                     icon: const Icon(LucideIcons.brushCleaning, size: 22),
                     color: chatInk,

@@ -428,6 +428,9 @@ extension Panels on Home {
     lockAt = null;
     receipts = {};
     photoStatus = null;
+    photoTask = null;
+    photoReady = null;
+    photoJob++;
     photoRetry?.cancel();
     scanAfterChat = false;
     password.clear();

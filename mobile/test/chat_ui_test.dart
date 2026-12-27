@@ -506,7 +506,10 @@ void main() {
     });
     h.go(0);
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Cập nhật số dư qua chat'));
+    await t.tap(find.text('Tiền thực tế'));
+    await t.pumpAndSettle();
+    expect(find.text('Số dư ban đầu'), findsOneWidget);
+    await t.tap(find.text('Cập nhật số dư'));
     await t.pumpAndSettle();
     expect(h.tab, 2);
     expect(h.message.text, 'Số dư hiện tại là ');
@@ -525,7 +528,10 @@ void main() {
     h.message.text = 'Bản nháp';
     h.go(0);
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Cập nhật số dư qua chat'));
+    await t.tap(find.text('Tiền thực tế'));
+    await t.pumpAndSettle();
+    expect(find.text('Số dư ban đầu'), findsOneWidget);
+    await t.tap(find.text('Cập nhật số dư'));
     await t.pumpAndSettle();
     expect(h.message.text, 'Bản nháp');
   });
@@ -2507,12 +2513,13 @@ void main() {
     expect(find.textContaining('1.000.000'), findsNothing);
   });
 
-  testWidgets('xếp tin khi Cú đang nghĩ, gửi nối tiếp và giữ nháp', (t) async {
+  testWidgets('gửi ngay tin mới, bỏ phản hồi cũ và giữ nháp', (t) async {
     final response = Completer<http.Response>();
+    final second = Completer<http.Response>();
     var requests = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) {
       requests++;
-      return response.future;
+      return requests == 1 ? response.future : second.future;
     }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
@@ -2530,16 +2537,19 @@ void main() {
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pump(const Duration(milliseconds: 250));
     expect(find.text('Gửi một lần'), findsNothing);
-    expect(requests, 1);
-    expect(home.queuedMessages, ['Nhắc tôi việc khác']);
+    expect(requests, 2);
+    expect(home.queuedMessages, isEmpty);
     expect(home.message.text, isEmpty);
     await t.enterText(find.byKey(const ValueKey('assistant-input')), 'đang viết');
-    response.complete(http.Response('{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}', 200));
+    second.complete(http.Response('{"proposal":{"message":"[positive] OK","title":"","dueAt":"","timeZone":""}}', 200));
+    await t.pumpAndSettle();
+    response.complete(http.Response('{"proposal":{"message":"OLD","title":"","dueAt":"","timeZone":""}}', 200));
     await t.pumpAndSettle();
     expect(requests, 2);
     expect(home.queuedMessages, isEmpty);
     expect(home.message.text, 'đang viết');
-    expect(home.chat, ['Bạn · Nhắc tôi trả tiền', 'OK', 'Bạn · Nhắc tôi việc khác', 'OK']);
+    expect(find.textContaining('[positive]', findRichText: true), findsNothing);
+    expect(home.chat, ['Bạn · Nhắc tôi trả tiền', 'Bạn · Nhắc tôi việc khác', '[positive] OK']);
   });
   testWidgets('hi, chào bạn, 5-1 gửi thẳng tới AI, giữ ngữ cảnh', (t) async {
     final requests = <List>[];

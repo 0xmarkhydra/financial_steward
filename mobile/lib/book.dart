@@ -205,6 +205,7 @@ class Event {
   final J raw;
   bool get estimated => !done && value < 0 && estimatedSuffix.hasMatch(name);
   bool get transfer => kind == 'transfers';
+  final int? interestDue;
   final int? reference;
   final int? statementRemaining;
   bool get marker => reference != null;
@@ -229,7 +230,7 @@ class Event {
     if (numOf(raw['fee']) == 0) return 'Ngân hàng > Lãi vay và thẻ';
     return 'Ngân hàng > Lãi và phí vay';
   }
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.reference, this.statementRemaining});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.interestDue, this.reference, this.statementRemaining});
 }
 
 class SessionApiError implements Exception {
@@ -795,6 +796,7 @@ class Book {
     J? body,
     void Function(String)? onDelta,
     void Function(String)? onTool,
+    Future<void>? abortTrigger,
   }) async {
     final generation = _sessionGeneration;
     final auth = const {'auth/register', 'auth/login', 'auth/social', 'auth/reset-password', 'auth/email-status'}.contains(path);
@@ -810,6 +812,7 @@ class Book {
       body: body,
       onDelta: onDelta,
       onTool: onTool,
+      abortTrigger: abortTrigger,
       bearer: auth ? '' : token,
     );
     try {
@@ -848,11 +851,12 @@ class Book {
     String bearer = '',
     void Function(String)? onDelta,
     void Function(String)? onTool,
+    Future<void>? abortTrigger,
   }) async {
     if (!apiUrl.startsWith('https://')) {
       throw 'Chưa cấu hình API HTTPS. Bạn có thể dùng bản trải nghiệm.';
     }
-    final req = http.Request(method, Uri.parse('$apiUrl/api/v1/$path'))
+    final req = http.AbortableRequest(method, Uri.parse('$apiUrl/api/v1/$path'), abortTrigger: abortTrigger)
       ..followRedirects = false;
     req.headers['Accept-Language'] = appLanguage;
     req.headers['Content-Type'] = 'application/json';
@@ -1571,8 +1575,9 @@ class Book {
       String day,
       int value, [
       bool done = true,
+      int? interestDue,
     ]) {
-      if (value != 0) out.add(Event(day, name, value, done, type, x));
+      if (value != 0) out.add(Event(day, name, value, done, type, x, interestDue: interestDue));
     }
 
     for (final x in items('transfers')) {
@@ -1751,7 +1756,7 @@ class Book {
               ? cardRolloverFeeRemaining(x, s, payments.paid) : minimum;
           if (left > 0) {
             out.add(Event(s['dueDate'], '${rollover ? "Phí đáo" : "Nạp tối thiểu"}: ${x["name"]}',
-                -left, false, 'debts', x,
+                -left, false, 'debts', x, interestDue: rollover ? 0 : null,
                 statementRemaining: rollover ? null : remaining));
           }
         }
@@ -1787,13 +1792,14 @@ class Book {
         for (final r in schedule.where(
           (r) => r['date'].toString().startsWith(prefix),
         )) {
+          final interest = max(0, numOf(r['interest']) - credit['interest']!);
           var remaining = 0;
           for (final key in credit.keys) {
             final due = numOf(r[key]);
             remaining += max(0, due - credit[key]!);
             credit[key] = max(0, credit[key]! - due);
           }
-          add(x, 'debts', x['name'], r['date'], -remaining, false);
+          add(x, 'debts', x['name'], r['date'], -remaining, false, interest);
         }
         continue;
       }
@@ -1840,7 +1846,11 @@ class Book {
       }
       final date = due(debtDueDay(x, month));
       if (remaining > 0 && date.compareTo(x['createdAt']) >= 0) {
-        add(x, 'debts', x['name'], date, -remaining, false);
+        final expected = numOf(x['interestExpected']);
+        final interest = x['interestFree'] == true ? 0
+            : x['repaymentType'] == 'interest_only' && next != prefix && x['fixedPlan'] == null ? remaining
+            : expected > 0 ? max(0, expected - total(paid.map((p) => numOf(p['interest'])))) : null;
+        add(x, 'debts', x['name'], date, -remaining, false, interest);
       }
       if (remaining <= 0 && x['interestDueDay'] != null &&
           due(x['interestDueDay']).compareTo(x['createdAt']) >= 0) {
@@ -1855,6 +1865,7 @@ class Book {
             due(x['interestDueDay']),
             -interest,
             false,
+            interest,
           );
         }
       }

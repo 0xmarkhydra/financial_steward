@@ -36,11 +36,12 @@ void main() {
     await h.refreshPatch(checkNetwork: true);
     await t.pump();
     expect(h.showPatch, isFalse);
+    h.update(() => h.active = true);
     engine.fail = false;
     await h.refreshPatch(checkNetwork: true);
     await t.pumpAndSettle();
-    expect(find.textContaining('Đã tải bản #131'), findsOneWidget);
-    await t.tap(find.byTooltip('Đóng'));
+    expect(find.textContaining('Bản #131 đã tải xong'), findsOneWidget);
+    await t.tap(find.text('Đã hiểu'));
     await h.refreshPatch();
     await t.pumpAndSettle();
     expect(h.showPatch, isFalse);

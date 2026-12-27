@@ -1,5 +1,5 @@
 import 'package:google_sign_in/google_sign_in.dart';
-import 'google_button.dart' if (dart.library.js_interop) 'package:google_sign_in_web/web_only.dart' as googleWeb;
+import 'google_button.dart' if (dart.library.js_interop) 'google_button_web.dart' as googleWeb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:async';
 import 'dart:collection';
@@ -85,7 +85,7 @@ class QueuedMessages extends ListBase<String> {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Future.wait([Book.detectNotifications(), Book.detectPhotos()]);
+  await Future.wait([Book.detectNotifications(), Book.detectPhotos(), loadLanguage()]);
   runApp(const Steward());
 }
 
@@ -1081,6 +1081,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cú Quản Gia Thu Chi',
+      locale: chosenLanguage == null ? null : Locale(chosenLanguage!),
       supportedLocales: supportedLanguages,
       localeListResolutionCallback: resolveLanguage,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

@@ -927,6 +927,8 @@ void main() {
       });
       home.settings();
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Thông báo iPhone'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Thông báo iPhone'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tắt thông báo iPhone'));
@@ -975,6 +977,8 @@ void main() {
       });
       home.settings();
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Thông báo iPhone'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Thông báo iPhone'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bật thông báo iPhone'));
@@ -1016,6 +1020,8 @@ void main() {
         home.active = true;
       });
       home.settings();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Thông báo iPhone'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Thông báo iPhone'));
       await tester.pumpAndSettle();

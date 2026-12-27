@@ -47,7 +47,7 @@ class _WebGoogleState extends State<_WebGoogle> {
       builder: (_, snapshot) {
         if (snapshot.hasError) return const Center(child: Text('Không tải được đăng nhập Google.'));
         if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        return Center(child: googleWeb.renderButton());
+        return Center(child: googleWeb.renderButton(appLanguage));
       },
     ),
   );
@@ -120,6 +120,28 @@ extension Panels on Home {
     firstDate: DateTime(1900),
     lastDate: DateTime(2200),
   );
+  Future<void> changeLanguage(String code) async {
+    update(() => chosenLanguage = code);
+    setDocumentLanguage(code);
+    if (!await saveLanguage(code) && mounted) {
+      update(() => error = tr(
+        'Ngôn ngữ chỉ áp dụng trong phiên này.',
+        'The language applies to this session only.',
+        '语言仅在本次会话有效。',
+        'Язык применяется только в этом сеансе.',
+      ));
+    }
+  }
+
+  void languageSettings() => sheet(tr('Ngôn ngữ', 'Language', '语言', 'Язык'), [
+    for (final MapEntry(key: code, value: name) in languageNames.entries)
+      action(
+        name,
+        code == appLanguage ? LucideIcons.check : LucideIcons.languages,
+        () => changeLanguage(code),
+      ),
+  ]);
+
   Widget login() => LayoutBuilder(
     builder: (context, size) {
       final wide = size.maxWidth >= 800;
@@ -132,7 +154,7 @@ extension Panels on Home {
               : compact
               ? 98.0
               : (size.maxHeight * .21).clamp(136.0, 245.0);
-      final story = Column(
+      final storyContent = Column(
         children: [
           gap(
             wide
@@ -235,6 +257,25 @@ extension Panels on Home {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      );
+      // Overlaid so the form keeps its place on small phones.
+      final story = Stack(
+        children: [
+          SizedBox(width: double.infinity, child: storyContent),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Tooltip(
+              message: tr('Đổi ngôn ngữ', 'Change language', '切换语言', 'Сменить язык'),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: languageSettings,
+                icon: const Icon(LucideIcons.languages, size: 18),
+                label: Text(wide ? languageNames[appLanguage]! : appLanguage.toUpperCase()),
+              ),
             ),
           ),
         ],
@@ -800,6 +841,12 @@ extension Panels on Home {
       dark ? LucideIcons.sun : LucideIcons.moon,
       () => update(() => dark = !dark),
       'Chuyển giao diện',
+    ),
+    action(
+      tr('Ngôn ngữ', 'Language', '语言', 'Язык'),
+      LucideIcons.languages,
+      languageSettings,
+      languageNames[appLanguage]!,
     ),
     action(
       'Số dư đầu kỳ',

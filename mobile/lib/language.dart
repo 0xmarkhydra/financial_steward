@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const supportedLanguages = [
   Locale('vi'),
@@ -16,7 +17,37 @@ Locale resolveLanguage(List<Locale>? preferences, Iterable<Locale> supported) {
   return supported.first;
 }
 
+const languageNames = {
+  'vi': 'Tiếng Việt',
+  'en': 'English',
+  'zh': '中文',
+  'ru': 'Русский',
+};
+
+const _languageKey = 'cu.language';
+
+/// The language picked in the app; null follows the device.
+String? chosenLanguage;
+
+Future<void> loadLanguage() async {
+  try {
+    final saved = (await SharedPreferences.getInstance()).getString(_languageKey);
+    if (languageNames.containsKey(saved)) chosenLanguage = saved;
+  } catch (_) {
+    // Storage may be disabled in private browsing.
+  }
+}
+
+Future<bool> saveLanguage(String code) async {
+  try {
+    return await (await SharedPreferences.getInstance()).setString(_languageKey, code);
+  } catch (_) {
+    return false;
+  }
+}
+
 String get appLanguage =>
+    chosenLanguage ??
     resolveLanguage(
       WidgetsBinding.instance.platformDispatcher.locales,
       supportedLanguages,

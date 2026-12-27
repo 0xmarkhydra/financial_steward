@@ -1,6 +1,10 @@
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+@JS('document.documentElement.lang')
+external set _documentLanguage(String code);
+void setDocumentLanguage(String code) => _documentLanguage = code;
+
 @JS('cuPaste')
 external set _paste(JSFunction? handler);
 @JS('cuClipboard')

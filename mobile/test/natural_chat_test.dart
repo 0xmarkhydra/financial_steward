@@ -278,4 +278,48 @@ void main() {
       await t.pumpWidget(const SizedBox());
     }
   });
+
+  testWidgets('dọn ảnh chạy nền: vẫn chạm được, dừng được, không che màn khác', (t) async {
+    final home = await open(t, MockClient((r) async => reply({})));
+    home.update(() => home.tab = 2);
+    await t.pumpAndSettle();
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var searches = 0;
+    var done = Completer<Object?>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'cleanup') return null;
+      searches++;
+      return done.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final found = [{'id': 'a', 'name': 'Screenshot 1', 'date': 96000.0}];
+
+    home.cleanPhotos();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Đang tìm ảnh chụp màn hình…'), findsOneWidget);
+    expect(home.busy, isFalse);
+    await t.enterText(find.byType(TextField).last, 'ăn sáng 30k');
+    expect(find.text('ăn sáng 30k'), findsOneWidget);
+    await t.tap(find.text('Dừng'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Đã dừng.'), findsOneWidget);
+
+    // Tapping again joins the search that is still running on the phone.
+    home.cleanPhotos();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(searches, 1);
+    home.update(() => home.tab = 0);
+    done.complete(found);
+    await t.pumpAndSettle();
+    expect(find.text('Dọn ảnh'), findsNothing);
+    home.update(() => home.tab = 2);
+    await t.pumpAndSettle();
+    expect(find.text('Tìm thấy 1 ảnh có thể dọn.'), findsOneWidget);
+    await t.tap(find.text('Xem'));
+    await t.pumpAndSettle();
+    expect(find.text('Dọn ảnh'), findsOneWidget);
+    home.close();
+    await t.pumpAndSettle();
+  });
 }

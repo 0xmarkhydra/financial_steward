@@ -898,7 +898,7 @@ extension AppDelegate {
     assets.enumerateObjects { asset, index, stop in
       guard let created = asset.creationDate?.timeIntervalSince1970 else { return }
       // Keep identical timestamps together: the next query is strictly newer.
-      if index >= 20 && created > cursor {
+      if index >= 5 && created > cursor {
         more = true
         stop.pointee = true
         return
@@ -924,6 +924,8 @@ extension AppDelegate {
         }
         if texts.count == before { unavailable.append(asset.localIdentifier) }
       }
+      // Text recognition saturates the chip; leave room for the interface.
+      Thread.sleep(forTimeInterval: ProcessInfo.processInfo.thermalState == .nominal ? 0.25 : 1)
     }
     return ["unavailable": unavailable, "cursor": more ? cursor : end.timeIntervalSince1970, "more": more, "texts": texts, "scanned": scanned,
             "limited": limited]
@@ -933,18 +935,17 @@ extension AppDelegate {
 extension AppDelegate {
   private static func clutter() -> [[String: Any]] {
     let options = PHFetchOptions()
+    // Let Photos filter: reading the name of every photo in a large library
+    // stalls the phone.
+    options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0",
+      PHAssetMediaSubtype.photoScreenshot.rawValue)
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
     let assets = PHAsset.fetchAssets(with: .image, options: options)
     var items = [[String: Any]]()
     assets.enumerateObjects { asset, _, _ in
       autoreleasepool {
         guard asset.canPerform(.delete) else { return }
-        let screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
-        let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? ""
-        let normalized = name.folding(options: [.diacriticInsensitive, .caseInsensitive],
-          locale: Locale(identifier: "vi_VN")).replacingOccurrences(of: #"[_ .-]+"#,
-            with: "", options: .regularExpression)
-        guard screenshot || normalized.hasPrefix("screen") || normalized.hasPrefix("chupmanhinh") else { return }
+        let name = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "Ảnh màn hình"
         items.append(["id": asset.localIdentifier, "name": name,
           "date": asset.creationDate?.timeIntervalSince1970 ?? 0])
       }

@@ -191,12 +191,91 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return file.readAsBytes();
   }
 
+  // Everything shown in the chat belongs to the conversation. The server stores its
+  // own replies; lines written on the device wait here until it has them too.
+  final _notes = <({String key, String role, String content, String thread, int epoch, int generation})>[];
+  bool _savingNotes = false;
+
+  /// Adds a line written on this device to the chat and to the saved conversation.
+  void tell(String line, {String? full}) {
+    chat.add(line);
+    noteChat(full ?? line);
+  }
+
+  void tellAll(List<String> lines) => lines.forEach(tell);
+
+  void noteChat(String line) {
+    if (b.demo || b.userId.isEmpty || line.trim().isEmpty) return;
+    final mine = line.startsWith('Bạn · ');
+    _notes.add((key: b.requestKey(), role: mine ? 'user' : 'assistant',
+        content: String.fromCharCodes((mine ? line.substring(6) : line).runes.take(5000)),
+        thread: conversationId, epoch: aiEpoch, generation: b.sessionGeneration));
+    scheduleMicrotask(() => unawaited(saveNotes()));
+  }
+
+  Future<void> saveNotes() async {
+    // A turn in progress is saved first, so the order stays as shown.
+    if (_savingNotes || aiBusy || openingLatest || !mounted) return;
+    _notes.removeWhere((n) => n.generation != b.sessionGeneration);
+    if (_notes.isEmpty) return;
+    _savingNotes = true;
+    try {
+      while (mounted && _notes.isNotEmpty && !aiBusy) {
+        final first = _notes.first;
+        final batch = _notes.takeWhile((n) => n.epoch == first.epoch && n.thread == first.thread).take(20).toList();
+        final thread = first.epoch == aiEpoch && conversationId.isNotEmpty ? conversationId : first.thread;
+        final result = await b.api('ai/chats', method: 'POST', body: {
+          'owner': b.userId, 'conversationId': thread, 'key': first.key,
+          'lines': [for (final n in batch) {'role': n.role, 'content': n.content}],
+        });
+        if (!mounted || first.generation != b.sessionGeneration) return;
+        _notes.removeWhere(batch.contains);
+        final saved = result['conversationId'];
+        if (saved is! String) continue;
+        for (final (i, n) in _notes.indexed) {
+          if (n.thread.isEmpty && n.epoch == first.epoch) {
+            _notes[i] = (key: n.key, role: n.role, content: n.content, thread: saved, epoch: n.epoch, generation: n.generation);
+          }
+        }
+        if (first.epoch == aiEpoch && conversationId.isEmpty) conversationId = saved;
+      }
+    } on SessionApiError catch (e) {
+      // The conversation was deleted, or an older server cannot store notes.
+      if (const {400, 404, 405, 413}.contains(e.status)) _notes.clear();
+    } catch (_) {
+      // Offline: kept in memory and retried.
+    } finally {
+      _savingNotes = false;
+    }
+  }
+
+  /// Puts the answer buttons back when the last saved line is still an open bill.
+  void restoreDueQuestion() {
+    final last = chat.lastOrNull;
+    if (last == null || !last.startsWith('Theo lịch, ')) return;
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final dues = b.dueWindow(now);
+    final focus = dues.where((e) => b.debtPrompt(e, now) == last).firstOrNull;
+    if (focus == null) return;
+    checkInPrompt = last;
+    reportCards[chat.length - 1] = {'type': 'debtWindow', 'date': iso(now), 'revision': b.revision,
+      ...debtWindowFunds(now), 'dues': dues, 'focus': focus};
+  }
+
   void sendFromComposer(String text) {
     if (answerDecision(text)) return;
     if (moveData(text)) return;
+    if (answerUnpaid(text)) return;
     submitText(text);
   }
 
+  /// Suggestions are a starting point: fill the composer so they can be edited first.
+  void draftPrompt(String text) {
+    if (message.text.isEmpty) {
+      message.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    }
+    composerFocus.requestFocus();
+  }
 
   void submitText(String text) {
     if (!aiBusy) return ask(text);
@@ -242,7 +321,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           pendingExpenses = item.pending;
           if (uncertain) {
             uncertainDraft = true;
-            chat.add('Chưa rõ yêu cầu này đã được xử lý đến đâu. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+            tell('Chưa rõ yêu cầu này đã được xử lý đến đâu. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
           }
           if (queuedMessages.isEmpty) queueNeedsReview = false;
         });
@@ -301,8 +380,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final reply = decisionReply;
     update(() {
       decision = null;
-      chat.add(maskMoney(question));
-      if (reply != null) chat.add('Bạn · $reply');
+      tell(maskMoney(question), full: question);
+      if (reply != null) tell('Bạn · $reply');
     });
     return reply == null ? null : yes;
   }
@@ -386,9 +465,52 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> offerCheckIn({DateTime? at}) async {
+  // Set while a due question is being answered, so Cú can move to the next one.
+  int? _dueRevision;
+  DateTime? _checkInClock;
+  bool _askOnOpen = false;
+
+  J? get dueCard {
+    final card = reportCards[chat.length - 1];
+    return checkInPrompt != null && chat.lastOrNull == checkInPrompt &&
+        card?['type'] == 'debtWindow' && card?['syncing'] == null ? card : null;
+  }
+  Event dueFocus(J card) => card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, card['date'])!;
+
+  static final _unpaid = RegExp(r'^(?:chưa|chưa trả|chưa thanh toán)(?: (?:nhé|nha|cú|ạ|đâu|khoản này))*$');
+
+  /// "Chưa" needs no AI: remember it, then ask about the next bill.
+  bool answerUnpaid(String text) {
+    final card = dueCard;
+    if (card == null || aiBusy || busy || deviceLocked || obscured || chatFiles.isNotEmpty || entryScope != null ||
+        entryPhoto != null || !_unpaid.hasMatch(text.trim().toLowerCase().replaceAll(RegExp(r'[\s.!,]+$'), ''))) return false;
+    final focus = dueFocus(card);
+    final today = card['date'] as String;
+    final tomorrow = iso(DateTime.parse('${today}T00:00:00Z').add(const Duration(days: 1)));
+    final until = focus.day.compareTo(tomorrow) > 0 ? focus.day : tomorrow;
+    final when = until == tomorrow ? 'ngày mai' : 'ngày ${dm(DateTime.parse(until))}';
+    update(() {
+      checkInPrompt = null;
+      message.clear();
+      tell('Bạn · ${text.trim()}');
+      tell('Cú nhớ là ${paymentName(focus.name)} chưa trả. Cú sẽ hỏi lại $when.');
+    });
+    unawaited(() async {
+      await b.askDueLater(focus, until);
+      await refreshNotifications();
+      await offerCheckIn(at: _checkInClock, next: true);
+    }());
+    return true;
+  }
+
+  /// [next] continues with another bill right after an answer, skipping the usual pause.
+  Future<void> offerCheckIn({DateTime? at, bool next = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
-    if (checkingIn || owner.isEmpty || b.demo || proactiveReplies.contains(chat.length - 1)) return;
+    if (checkingIn || owner.isEmpty || b.demo || openingLatest) return;
+    next = next || _askOnOpen;
+    _askOnOpen = false;
+    _checkInClock = at;
+    final proactive = proactiveReplies.contains(chat.length - 1);
     final now = at ?? DateTime.now().toUtc().add(const Duration(hours: 7));
     if (now.hour < 8 || now.hour >= 22) return;
     checkingIn = true;
@@ -406,15 +528,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         pendingExpenses != null || queuedMessages.isNotEmpty || loadingFile ||
         reportCards[chat.length - 1]?['syncing'] != null ||
         reportCards[chat.length - 1]?['type'] == 'photo_draft' ||
-        composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
+        !next && composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
       final slot = '${iso(now)}:${now.hour < 12 ? 0 : now.hour < 18 ? 1 : 2}';
       final previous = prefs.getString('$key.slot')?.split('|');
-      if (blocked() || previous?.first == slot ||
-          now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000) return;
-      final debts = b.debtWindow(now);
-      final focus = b.debtFocus(debts, iso(now));
-      final stamp = focus == null ? null : '${iso(now)}:${focus.raw["id"]}:${focus.day}';
-      final remind = focus != null && prefs.getString('$key.debt') != stamp;
+      if (blocked() || !next && (previous?.first == slot ||
+          now.millisecondsSinceEpoch - (prefs.getInt('$key.last') ?? 0) < 10800000)) return;
+      final debts = b.dueWindow(now);
+      final focus = b.nextDue(debts, now, prefs);
+      final remind = focus != null;
+      if (!remind && (next || proactive)) return;
       int? trial;
       if (!remind && now.hour >= 12 && aiGeneration == generation) {
         for (final card in reportCards.values.toList().reversed) {
@@ -448,12 +570,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             'type': 'debtWindow', 'date': iso(now), 'revision': revision,
             ...debtWindowFunds(now),
             'dues': debts,
+            'focus': focus,
           };
         }
         if (notice != null) reportCards[chat.length] = notice;
-        chat.add(prompt);
+        tell(prompt);
       });
-      if (remind) await prefs.setString('$key.debt', stamp!);
+      if (remind) await b.markDueAsked(focus, now, prefs);
       if (warning != null) await prefs.setString('$key.week', iso(now));
       if (notice != null) await prefs.setString('$key.savings', iso(now));
       await prefs.setString('$key.slot', now.hour < 12 && !remind && warning == null
@@ -486,16 +609,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (pending.isNotEmpty) {
           queuePaused = true;
           queueNeedsReview = true;
-          chat.add('Tin đang chờ thuộc ngày trước. Hãy xem lại ngữ cảnh và nội dung trước khi gửi.');
+          tell('Tin đang chờ thuộc ngày trước. Hãy xem lại ngữ cảnh và nội dung trước khi gửi.');
           if (pending.any((item) => item.uncertain)) {
-            chat.add('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+            tell('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
           }
         }
-        if (pendingDraft) chat.add('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
+        if (pendingDraft) tell('Có tin chưa rõ kết quả. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
       });
     }
     if (!aiBusy) chatDay = today;
     checkInTimer ??= Timer.periodic(const Duration(minutes: 5), (_) async {
+      await saveNotes();
       await syncProactive();
       await offerCheckIn();
     });
@@ -751,6 +875,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     try {
       final status = await b.notificationStatus();
       if (!b.isReminderSession(generation, owner)) return;
+      if (await b.notificationOpened() && mounted && b.isReminderSession(generation, owner)) {
+        // Tapping a message from Cú opens the chat on that question.
+        if (tab != 2) go(2);
+        _askOnOpen = true;
+        if (!openingLatest) unawaited(offerCheckIn());
+      }
       final remote = status['remoteOnly'] == true;
       final prefs = await b.checkInPreferences();
       if (!b.isReminderSession(generation, owner)) return;
@@ -1015,7 +1145,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final date = card['date'] as String;
     final now = DateTime.parse(date);
     final old = card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, date)!;
-    final dues = b.debtWindow(now);
+    final dues = b.dueWindow(now);
     final same = dues.where((e) => e.kind == old.kind && e.raw['id'] == old.raw['id'] &&
         e.day == old.day && e.name == old.name);
     // Never redirect a short answer to the next debt when the selected one disappears.
@@ -1023,13 +1153,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       reportCards.remove(chat.length - 1);
       checkInPrompt = null;
       chat.last = 'Lịch trả đã thay đổi. Cú đã bỏ nhắc khoản cũ.';
+      noteChat(chat.last);
       return;
     }
     card['dues'] = dues;
     card['focus'] = same.single;
     card['revision'] = b.revision;
     card.addAll(debtWindowFunds(now));
+    final shown = chat.last;
     chat.last = checkInPrompt = b.debtPrompt(same.single, now);
+    if (chat.last != shown) noteChat(chat.last);
   }
 
   Future<void> openLegacy() async {
@@ -1901,6 +2034,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(color: dueTone.withAlpha(28), borderRadius: BorderRadius.circular(5)),
+                            child: txt(tr('Cần trả', 'Due', '待付', 'К оплате'), 12, dueTone, FontWeight.w600),
+                          ),
+                          const SizedBox(width: 12),
                           txt(tr('− Chi', '− Expenses', '− 支出', '− Расходы'), 12, red),
                           const SizedBox(width: 12),
                           txt(tr('+ Thu', '+ Income', '+ 收入', '+ Доходы'), 12, incomeColor),
@@ -1955,14 +2094,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (due > 0 || expected > 0) ...[
                 gap(8),
                 Wrap(spacing: 12, children: [
-                  if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 13, muted),
+                  if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 14, dueTone, FontWeight.w600),
                   if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
                 ]),
               ],
               if (week || wide) ...[
                 gap(7),
                 if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () => startEntry(day)),
-                ...a.map(transaction),
+                ...a.where(needsPaying).map(transaction),
+                ...a.where((e) => !needsPaying(e)).map(transaction),
                 gap(6),
                 row(
                   txt(
@@ -1996,6 +2136,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       );
     },
   );
+  Color get dueTone => dark ? const Color(0xffffc474) : const Color(0xff954000);
+  bool needsPaying(Event e) => !e.done && !e.marker && !e.estimated && e.value < 0;
+
   Widget tile(DateTime d, bool compact) {
     final selected = DateUtils.isSameDay(day, d);
     final today = DateUtils.isSameDay(b.today, d);
@@ -2024,13 +2167,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final received = sum(recorded, 1);
     final spent = total(recorded.map((e) => e.spent));
     final income = received != 0 ? received : sum(pending, 1);
-    final expense = spent != 0 ? -spent : sum(pending, -1);
-    Widget amount(int n, Color color) => SizedBox(
-      height: compact ? 13 : 15,
+    final expense = -spent;
+    final due = sum(pending, -1);
+    final overdue = past && a.any(needsPaying);
+    final dueColor = selected ? const Color(0xffffd08a) : overdue ? red : dueTone;
+    // Days with all three amounts use slightly shorter lines so none is dropped.
+    final full = due != 0 && expense != 0 && income != 0;
+    // Money still owed has not left yet, so it carries no minus.
+    Widget amount(int n, Color color, {bool sign = true}) => SizedBox(
+      height: full ? (compact ? 8.5 : 11) : compact ? 13 : 15,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(
-          hide ? '•••' : short(n),
+          hide ? '•••' : sign ? short(n) : short(n).substring(1),
           style: TextStyle(
             fontSize: compact ? 11.5 : 12,
             height: 1.1,
@@ -2042,7 +2191,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
     return Semantics(
       label:
-          '${dm(d)}, $status${marker ? ', có mốc cần kiểm tra' : ''}${income != 0 ? ', ${received == 0 ? 'dự thu' : 'thu'} ${cash(income)}' : ''}${expense != 0 ? ', ${spent == 0 ? 'dự chi' : 'chi'} ${cash(-expense)}' : ''}',
+          '${dm(d)}, $status${marker ? ', có mốc cần kiểm tra' : ''}${income != 0 ? ', ${received == 0 ? 'dự thu' : 'thu'} ${cash(income)}' : ''}${due != 0 ? ', ${overdue ? 'quá hạn' : 'cần trả'} ${cash(-due)}' : ''}${expense != 0 ? ', chi ${cash(-expense)}' : ''}',
       selected: selected,
       child: tap(
         AnimatedContainer(
@@ -2089,14 +2238,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 height: compact ? 18 : 21,
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Flexible(child: fit('${d.day}', 15, dateColor)),
-                  if (marker) Icon(LucideIcons.bellRing, size: 11, color: selected ? Colors.white : green),
+                  // The unpaid amount below already explains itself; only checks without one need a dot.
+                  if (marker && due == 0)
+                    Container(width: 6, height: 6, margin: const EdgeInsets.only(left: 3),
+                        decoration: BoxDecoration(color: selected ? Colors.white : dueTone, shape: BoxShape.circle)),
                 ]),
               ),
               SizedBox(
-                height: compact ? 26 : 30,
+                height: full ? (compact ? 26 : 33) : compact ? 26 : 30,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    if (due != 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(color: dueColor.withAlpha(selected ? 40 : 28),
+                            borderRadius: BorderRadius.circular(5)),
+                        child: amount(due, dueColor, sign: false),
+                      ),
                     if (expense != 0)
                       amount(expense, selected ? const Color(0xffffe2d0) : red),
                     if (income != 0)
@@ -2180,6 +2339,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget transaction(Event e, {VoidCallback? onTap}) {
     final estimate = e.estimated;
     final positive = e.value > 0;
+    final late = needsPaying(e) ? DateUtils.dateOnly(b.today).difference(DateTime.parse(e.day)).inDays : 0;
     final color = estimate ? design.accent : e.marker || e.transfer ? ink : positive ? incomeColor : red;
     return tap(
       Container(
@@ -2211,9 +2371,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                         : estimate ? tr('Tạm tính', 'Estimate', '估算', 'Оценка')
                         : positive
                         ? tr('Chờ thu', 'Expected', '待收', 'К получению')
+                        : late > 0 ? tr('Quá hạn $late ngày', '$late days overdue', '逾期 $late 天', 'Просрочено: $late дн.')
                         : tr('Cần trả', 'Due', '待付', 'К оплате'),
                     11,
-                    muted,
+                    late > 0 ? red : muted,
                   ),
                   if (e.raw['cardMethod'] != 'rollover')
                     if ((e.kind == 'debts' ? e.raw : e.debt) case final debt?)
@@ -2965,7 +3126,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   onPressed:
-                                      dictating ? null : () => ask(prompt),
+                                      dictating ? null : () => draftPrompt(prompt),
                                 ),
                               ),
                             ),
@@ -3473,6 +3634,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           item['content'] = 'Đề xuất chưa có xác nhận lưu. Kiểm tra sổ trước khi ghi lại.';
         }
         final content = item['content'] as String;
+        if (item['note'] == true && content == '…') continue;
         if (item['role'] == 'user') {
           if (item['deviceEvent'] != true) {
             if (item['messageId'] is String) cached.add((index: chat.length, id: item['messageId'] as String));
@@ -3492,8 +3654,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           chat.add(content);
         }
       }
-      for (final item in messages.skip(
-        messages.length > 10 ? messages.length - 10 : 0,
+      if (id == 'latest') restoreDueQuestion();
+      final spoken = messages.where((item) => item['note'] != true).toList();
+      for (final item in spoken.skip(
+        spoken.length > 10 ? spoken.length - 10 : 0,
       )) {
         aiMessages.add({
           'role': item['role'],
@@ -3714,9 +3878,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() {});
               return;
             }
-            if (generated) {
-              message.value = TextEditingValue(text: label, selection: TextSelection.collapsed(offset: label.length));
-              composerFocus.requestFocus();
+            if (generated || reference > 0 && key == '$reference đồng') {
+              draftPrompt(generated ? label : key);
             } else {
               submitText(key);
             }
@@ -4670,11 +4833,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (photo != null && (!matchesPhoto ||
         (!uploaded && !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount'])) ||
         mentionedAmounts(text).any((amount) => amount != photo['amount']))) {
-      update(() => chat.add('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
+      update(() => tell('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
       return;
     }
     if (onlyExpenses && (correction || text.contains('?'))) {
-      update(() => chat.add('Mình chưa thêm khoản chi mới. Bạn muốn xem hay sửa khoản nào?'));
+      update(() => tell('Mình chưa thêm khoản chi mới. Bạn muốn xem hay sửa khoản nào?'));
       return;
     }
     if (onlyExpenses && expenseRows.any((row) =>
@@ -4687,7 +4850,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           entryPhoto = photo;
           entryDay = DateTime.parse(photo['date']);
         }
-        chat.add('Mình chưa ghi sổ. Bạn đã chi khoản này cho việc gì?');
+        tell('Mình chưa ghi sổ. Bạn đã chi khoản này cho việc gì?');
       });
       return;
     }
@@ -4708,7 +4871,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         remaining.removeAt(index);
       }
       if (remaining.isNotEmpty || expenseRows.length != previousExpenses.length) {
-        update(() => chat.add('Các khoản chưa khớp với câu trả lời của bạn. Cú chưa ghi sổ.'));
+        update(() => tell('Các khoản chưa khớp với câu trả lời của bạn. Cú chưa ghi sổ.'));
         return;
       }
       amounts.clear();
@@ -4718,7 +4881,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         amounts.isEmpty && matchesImageSummary(text, expenseRows)) {
       final existing = photoMatches(expenseRows);
       if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
-        update(() => chat.add('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
+        update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
         return;
       }
       amounts.addAll(expenseRows.map((row) => numOf(row['amount'])));
@@ -4731,7 +4894,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (trusted) {
       final existing = photoMatches(expenseRows);
       if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
-        update(() => chat.add('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
+        update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
         return;
       }
     }
@@ -4744,14 +4907,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         pendingExpenses = (known: known, missing: unmatched.single, inferred: suggest);
         if (suggest) {
           final summary = known.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(', ');
-          update(() => chat.add('$summary. Khoản ${unmatched.single["category"]} là ${cash(inferred.last)} đúng không?'));
+          update(() => tell('$summary. Khoản ${unmatched.single["category"]} là ${cash(inferred.last)} đúng không?'));
           return;
         }
       } else {
         pendingExpenses = null;
       }
       final missing = unmatched.map((row) => row['category']).join(', ');
-      update(() => chat.add(
+      update(() => tell(
         supplied.isEmpty && batch
             ? 'Cú chưa đối chiếu được từng khoản. Bạn gửi lại ảnh hoặc nhắn ngày và số tiền từng khoản nhé.'
             : amounts.isNotEmpty
@@ -4771,7 +4934,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           entryDay = DateTime.parse(photo['date']);
           entryPhoto = photo;
         }
-        chat.add(receiptQuestion(photo));
+        tell(receiptQuestion(photo));
       });
       return;
     }
@@ -4780,7 +4943,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(text);
     final autoRecord = onlyExpenses || clearIncome;
     if (autoRecord && (deviceLocked || obscured)) {
-      update(() => chat.add('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
+      update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
       return;
     }
     var confirmed = autoRecord;
@@ -4812,7 +4975,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (!current()) return;
     if (confirmed != true) {
-      update(() => chat.add('Đã hủy. Chưa ghi sổ.'));
+      update(() => tell('Đã hủy. Chưa ghi sổ.'));
       return;
     }
     var saved = false;
@@ -4856,7 +5019,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (e is SessionApiError && e.status == 401) rethrow;
       if (current()) {
         update(
-          () => chat.add(
+          () => tell(
             saved
                 ? 'Đã ghi sổ. Hãy tải lại để cập nhật số liệu.'
                 : e is SessionApiError && (e.status == 400 || e.status == 409) && e.message.isNotEmpty
@@ -5001,7 +5164,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         update(() {
           if (entryPhoto?['id'] == photo['id']) clearEntry();
           if (message.text == raw) message.clear();
-          chat.add('Cú đã bỏ qua ảnh này. Không ghi thêm giao dịch, ảnh gốc vẫn ở trên máy.');
+          tell('Cú đã bỏ qua ảnh này. Không ghi thêm giao dịch, ảnh gốc vẫn ở trên máy.');
         });
       });
       return;
@@ -5062,19 +5225,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
     void replyLocally(String answer) {
       consume();
-      update(() => chat.addAll(['Bạn · ${input.trim()}', answer]));
+      update(() => tellAll(['Bạn · ${input.trim()}', answer]));
     }
 
     if (scope != null && file == null &&
         const {'hủy', 'huỷ', 'hủy đi', 'huỷ đi', 'thôi', 'bỏ qua', 'không ghi', 'dừng lại'}
             .contains(raw.toLowerCase().trim().replaceFirst(RegExp(r'[.!]+$'), ''))) {
       consume();
-      update(() => chat.addAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
+      update(() => tellAll(['Bạn · ${raw.trim()}', 'Đã hủy. Chưa ghi sổ.']));
       return;
     }
     if (requestInput.runes.length > 5000) {
       update(
-        () => chat.add('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.'),
+        () => tell('Tin nhắn dài quá. Bạn rút gọn còn 5.000 ký tự nhé.'),
       );
       return;
     }
@@ -5227,6 +5390,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final prompt = checkInPrompt;
         final replying = prompt != null && chat.lastOrNull == prompt;
         final prior = reportCards[chat.length - 1];
+        if (replying && prior?['type'] == 'debtWindow') _dueRevision = b.revision;
         if (replying && prior?['syncing'] != null && file == null && scope == null && photo == null) {
           if (voice && message.text.isEmpty) message.text = raw;
           ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
@@ -5462,7 +5626,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (amounts.length > 1 || (amounts.isEmpty && !pending.inferred)) {
                 update(() {
                   pendingExpenses = pending;
-                  chat.add('Cú chưa ghi sổ. Bạn cho biết số tiền của khoản ${pending.missing["category"]} nhé.');
+                  tell('Cú chưa ghi sổ. Bạn cho biết số tiền của khoản ${pending.missing["category"]} nhé.');
                 });
                 return;
               }
@@ -5547,7 +5711,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 due.microsecond != 0 ||
                 !due.isAfter(DateTime.now())) {
               update(
-                () => chat.add(
+                () => tell(
                   'Không thể lưu thời gian này. Hãy tạo lời nhắc trong Nhắc hạn theo giờ Việt Nam.',
                 ),
               );
@@ -5561,7 +5725,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ? '$title\nNgày ${wall.day} hằng tháng lúc $time (giờ Việt Nam), từ ${wall.day}/${wall.month}/${wall.year}.${wall.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}\n\nCú đặt lịch nhắc nhé? Nhắn “ừ” là xong, hoặc nói chỗ cần sửa.'
                 : '$title\n${wall.day}/${wall.month}/${wall.year} lúc $time (giờ Việt Nam)\n\nCú đặt lời nhắc nhé? Nhắn “ừ” là xong, hoặc nói chỗ cần sửa.');
             if (confirmed == false && mounted && epoch == aiEpoch) {
-              update(() => chat.add('Đã hủy. Chưa lưu lời nhắc.'));
+              update(() => tell('Đã hủy. Chưa lưu lời nhắc.'));
             }
             if (confirmed != true ||
                 !mounted ||
@@ -5589,7 +5753,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               celebrate();
               update(() {
                 linkSuggestions(proposal);
-                chat.add(monthly
+                tell(monthly
                   ? 'Đã lưu lịch nhắc ngày ${wall.day} hằng tháng lúc $time: $title.'
                   : 'Đã lưu lời nhắc.');
               });
@@ -5599,7 +5763,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 b.isReminderSession(generation, owner) &&
                 epoch == aiEpoch) {
               update(
-                () => chat.add(
+                () => tell(
                   'Chưa xác nhận được kết quả. Lời nhắc có thể đã được lưu; mở Nhắc hạn để kiểm tra yêu cầu chờ và danh sách trước khi tạo lại.',
                 ),
               );
@@ -5671,7 +5835,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 if (!queued && (!typed || message.text.isEmpty || message.text == raw) && chat.isNotEmpty && chat.last == 'Bạn · ${file == null ? raw.trim() : input}') {
                   update(() => chat.removeLast());
                 } else if (typed && message.text.isNotEmpty && message.text != raw) {
-                  update(() => chat.add('Tin nhắn trên chưa được gửi. Bạn có thể sao chép và gửi lại sau.'));
+                  update(() => tell('Tin nhắn trên chưa được gửi. Bạn có thể sao chép và gửi lại sau.'));
                 }
                 ScaffoldMessenger.of(page)
                   ..hideCurrentSnackBar()
@@ -5695,8 +5859,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 '无法确定 Cú 已处理到哪一步。重新发送前，请检查聊天记录和账本，避免重复记账。',
                 'Неясно, насколько Cú обработал запрос. Проверьте историю чата и записи перед повторной отправкой, чтобы избежать дублирования.',
               );
+              // Refused before it was stored, so keep the person's line as well.
+              if (const {400, 409, 413, 422, 428}.contains(status) &&
+                  (chat.lastOrNull?.startsWith('Bạn · ') ?? false)) noteChat(chat.last);
               update(
-                () => chat.add(switch (status) {
+                () => tell(switch (status) {
                   428 => 'Dịch vụ AI đã thay đổi. Hãy gửi lại để xem quyền chia sẻ mới.',
                   413 => 'Tệp quá lớn. Hãy gửi ít ảnh hơn hoặc chia nhỏ tài liệu.',
                   422 when e is SessionApiError && e.message == 'context_length_exceeded' => tr(
@@ -5732,13 +5899,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (!answered && queuedMessages.isNotEmpty) queuePaused = true;
             if (answered && !queuePaused) sendNextText();
             if (!aiBusy && scanAfterChat) unawaited(scanPhotos());
+            unawaited(saveNotes());
+            if (!aiBusy && _dueRevision != null && _dueRevision != b.revision) {
+              _dueRevision = null;
+              unawaited(offerCheckIn(at: _checkInClock, next: true));
+            }
           }
         }
         return;
       }
       consume();
       update(
-        () => chat.addAll([
+        () => tellAll([
           'Bạn · $input',
           'Chưa kết nối AI để tạo lời nhắc qua chat. Hãy đăng nhập, mở Nhắc hạn và chọn Lời nhắc cá nhân để tạo thủ công.',
         ]),
@@ -5776,7 +5948,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         !s.contains('cuối tháng') &&
         !s.contains('lịch')) {
       update(
-        () => chat.addAll([
+        () => tellAll([
           'Bạn · $input',
           'Chưa rõ yêu cầu. Để ghi chi, thử “40k tiền cacao” hoặc “Ăn trưa 85k”.',
         ]),
@@ -5793,7 +5965,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               : x.value < 0),
     );
     update(
-      () => chat.addAll([
+      () => tellAll([
         'Bạn · $input',
         s.contains('cuối tháng')
             ? 'Dự kiến cuối tháng ${day.month} còn ${cash(b.cash(DateTime(day.year, day.month + 1, 0), events, forecast: true))}'

@@ -52,7 +52,7 @@ void main() {
     await t.pumpAndSettle();
     expect(h.on(january).single.value, -200000);
     expect(h.month, isEmpty);
-    expect(find.bySemanticsLabel(RegExp('1/1, .*chi 200.000')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('1/1, .*(cần trả|quá hạn) 200.000')), findsOneWidget);
     h.update(() {
       b.items('transactions').add({'date':'2025-12-31','amount':70000,'type':'expense','category':'Ăn'});
       b.revision++;

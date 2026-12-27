@@ -205,6 +205,7 @@ void main() {
       apiUrl: 'https://api.example.test',
       deviceSession: NoDevice(),
       client: MockClient((req) async {
+        if (req.method == 'POST' && req.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         http.Response response(J payload) => http.Response(
           jsonEncode(payload),
           200,

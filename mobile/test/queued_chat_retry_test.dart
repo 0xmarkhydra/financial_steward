@@ -31,6 +31,7 @@ void main() {
       var chatCalls = 0;
       var providerCalls = 0;
       final book = ClockBook(MockClient((req) async {
+        if (req.method == 'POST' && req.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         if (req.url.path.endsWith('/ai/provider')) { providerCalls++; throw TimeoutException('provider'); }
         if (req.url.path.endsWith('/ai/chat')) chatCalls++;
         return http.Response('{}', 200);
@@ -56,7 +57,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 409);
@@ -87,7 +89,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 409);
@@ -115,7 +118,8 @@ void main() {
     final second = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) {
+      if (request.url.path.endsWith('/ai/chats')) return Future.value(http.Response('{}', 200));
       calls++;
       return calls == 1 ? first.future : second.future;
     }));
@@ -142,7 +146,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 429);
@@ -170,7 +175,8 @@ void main() {
     String ok(String thread) => '{"conversationId":"$thread","proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
     const oldThread = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const newThread = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((_) async {
+    final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(), client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 409);
@@ -200,7 +206,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = ClockBook(MockClient((_) async {
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 409);
@@ -242,7 +249,8 @@ void main() {
     final second = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = ClockBook(MockClient((_) {
+    final book = ClockBook(MockClient((request) {
+      if (request.url.path.endsWith('/ai/chats')) return Future.value(http.Response('{}', 200));
       calls++;
       return calls == 1 ? first.future : second.future;
     }));
@@ -270,7 +278,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = ClockBook(MockClient((_) async {
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) return http.Response('{}', 409);
@@ -297,7 +306,8 @@ void main() {
 
   testWidgets('qua ngày giữ tệp PDF và nội dung đang nhập, không tự gửi', (t) async {
     var calls = 0;
-    final book = ClockBook(MockClient((_) async { calls++; return http.Response('{}', 500); }));
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200); calls++; return http.Response('{}', 500); }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
@@ -317,7 +327,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = ClockBook(MockClient((_) async {
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       throw TimeoutException('timeout');
@@ -347,7 +358,8 @@ void main() {
     final first = Completer<http.Response>();
     var calls = 0;
     const ok = '{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}';
-    final book = ClockBook(MockClient((_) async {
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       calls++;
       if (calls == 1) return first.future;
       if (calls == 2) throw TimeoutException('timeout');
@@ -402,7 +414,8 @@ void main() {
 
   testWidgets('qua ngày giữ ảnh chưa gửi cùng phiên nhưng không giữ khi đổi tài khoản', (t) async {
     var calls = 0;
-    final book = ClockBook(MockClient((_) async { calls++; return http.Response('{}', 500); }));
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200); calls++; return http.Response('{}', 500); }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
@@ -430,7 +443,8 @@ void main() {
 
   testWidgets('tin thường timeout giữ cảnh báo kiểm tra sổ sau qua ngày', (t) async {
     var calls = 0;
-    final book = ClockBook(MockClient((_) async { calls++; throw TimeoutException('timeout'); }));
+    final book = ClockBook(MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200); calls++; throw TimeoutException('timeout'); }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
@@ -472,6 +486,7 @@ void main() {
 
   testWidgets('mở lịch sử giữ cảnh báo của nháp chưa rõ kết quả', (t) async {
     final book = ClockBook(MockClient((req) async {
+        if (req.method == 'POST' && req.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       if (req.url.path.endsWith('/ai/chat')) throw TimeoutException('timeout');
       return http.Response('{"conversationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","messages":[{"role":"assistant","content":"History"}]}', 200);
     }));
@@ -601,7 +616,9 @@ void main() {
   testWidgets('không gửi lại thao tác nợ nếu dữ liệu đã thay đổi', (t) async {
     final response = Completer<http.Response>();
     var calls = 0;
-    final book = ClockBook(MockClient((_) { calls++; return response.future; }));
+    final book = ClockBook(MockClient((request) {
+      if (request.url.path.endsWith('/ai/chats')) return Future.value(http.Response('{}', 200));
+      calls++; return response.future; }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
@@ -651,7 +668,9 @@ void main() {
   testWidgets('không gửi thêm tệp khi còn tệp lỗi đang chờ xem lại', (t) async {
     final response = Completer<http.Response>();
     var calls = 0;
-    final book = ClockBook(MockClient((_) { calls++; return response.future; }));
+    final book = ClockBook(MockClient((request) {
+      if (request.url.path.endsWith('/ai/chats')) return Future.value(http.Response('{}', 200));
+      calls++; return response.future; }));
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));

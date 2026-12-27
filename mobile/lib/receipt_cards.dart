@@ -100,7 +100,8 @@ extension ReceiptConversation on Home {
     }
     final dues = report['dues'] as List<Event>;
     final today = report['date'] as String;
-    final focus = report['focus'] as Event? ?? b.debtFocus(dues, today)!;
+    final focus = dueFocus(report);
+    final answerable = latest && !aiBusy && !dictating && !viewingHistory && identical(dueCard, report);
     final selectable = latest && dues.length > 1 && !aiBusy && !dictating &&
         checkInPrompt != null && chat.lastOrNull == checkInPrompt;
     Widget row(Event debt) {
@@ -117,6 +118,7 @@ extension ReceiptConversation on Home {
           report['focus'] = debt;
           checkInPrompt = b.debtPrompt(debt, DateTime.parse(today));
           chat.last = checkInPrompt!;
+          noteChat(chat.last);
         });
       });
     }
@@ -182,6 +184,14 @@ extension ReceiptConversation on Home {
         txt(dues.length == 1 ? 'Bạn đã thanh toán khoản này chưa?' :
             'Bạn đã trả ${paymentName(focus.name)} ngày ${dm(DateTime.parse(focus.day))} chưa?',
             15, ink, FontWeight.w600),
+        if (answerable) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            FilledButton(onPressed: () => submitText('Đã trả'), child: const Text('Đã trả')),
+            OutlinedButton(onPressed: () => answerUnpaid('Chưa trả'), child: const Text('Chưa trả')),
+            OutlinedButton(onPressed: () => submitText('Trả một phần'), child: const Text('Trả một phần')),
+          ]),
+        ],
       ]),
     );
   }

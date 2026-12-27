@@ -164,6 +164,7 @@ func run(host string) error {
 	mux.HandleFunc("POST /api/v1/ai/shares", a.withAuth(a.chatShares))
 	mux.HandleFunc("DELETE /api/v1/ai/shares/{id}", a.withAuth(a.chatShares))
 	mux.HandleFunc("GET /api/v1/ai/chats", a.withAuth(a.chats))
+	mux.HandleFunc("POST /api/v1/ai/chats", a.withAuth(a.noteChat))
 	mux.HandleFunc("GET /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("DELETE /api/v1/ai/chats/{id}", a.withAuth(a.chats))
 	mux.HandleFunc("POST /api/v1/ai/receipt-turn", a.withAuth(a.receiptCommand))

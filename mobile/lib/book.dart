@@ -330,6 +330,8 @@ class Book {
   bool get supportsPhotoScan => androidPhotos ||
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && nativeSession;
 
+  String requestKey() => _secureUuid();
+
   String get notificationLease {
     if (_notificationLeaseGeneration != _sessionGeneration) {
       _notificationLeaseGeneration = _sessionGeneration;
@@ -530,17 +532,27 @@ class Book {
     if (prefs != null && prefs.getBool('cu.checkIn.$owner') != false) {
       final now = DateTime.now().toUtc();
       final vn = now.add(const Duration(hours: 7));
-      final dueDays = debtWindow(vn, days: 9, lookback: 0).map((e) => e.day).toSet()
+      final dues = dueWindow(vn, days: 9);
+      final dueDays = dues.where((e) => e.day.compareTo(iso(vn)) >= 0).map((e) => e.day).toSet()
         ..addAll(statementRisks(vn, days: 9).map((e) => e.day));
-      for (var i = 0; i < 7 && reminders.length < 50; i++) {
-        final early = [0, 1, 3].any((offset) =>
+      // iOS holds 64 at once and keeps the old ones until the new ones are in.
+      final limit = min(50, reminders.length + max(7, min(14, (64 - personal.length) ~/ 2)));
+      for (var i = 0; i < 7; i++) {
+        final day = DateTime.utc(vn.year, vn.month, vn.day + i);
+        final ask = dueNotice(day, prefs, dues);
+        final early = ask != null || [0, 1, 3].any((offset) =>
             dueDays.contains(iso(DateTime.utc(vn.year, vn.month, vn.day + i + offset))));
         final morning = DateTime.utc(vn.year, vn.month, vn.day + i, 2);
-        final at = early && morning.isAfter(now) ? morning : DateTime.utc(vn.year, vn.month, vn.day + i, 13);
-        if (!at.isAfter(now) || personal.any((r) =>
-            (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
-        reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
-          'dueAtMs': at.millisecondsSinceEpoch});
+        final night = DateTime.utc(vn.year, vn.month, vn.day + i, 13);
+        final useMorning = early && morning.isAfter(now);
+        // A bill due that day is asked about again in the evening.
+        for (final at in [if (useMorning) morning, if (!useMorning || dueDays.contains(iso(day))) night]) {
+          if (reminders.length >= limit || !at.isAfter(now) || personal.any((r) =>
+              (r['dueAtMs'] - at.millisecondsSinceEpoch).abs() < 3600000)) continue;
+          final body = dueNotice(day, prefs, dues, evening: at == night);
+          reminders.add({'id': 'c0ffee00-0000-4000-8000-${at.millisecondsSinceEpoch ~/ 10}',
+            'dueAtMs': at.millisecondsSinceEpoch, if (body != null) 'body': body});
+        }
       }
     }
     final result = await _notifications.invokeMethod<dynamic>('replace', {
@@ -1927,6 +1939,76 @@ class Book {
       final date = a.day.compareTo(b.day);
       return date != 0 ? date : a.value.compareTo(b.value);
     });
+  }
+
+  /// Bills to ask about: 28 days back so an old one is never silently dropped.
+  List<Event> dueWindow(DateTime now, {int days = 3}) => debtWindow(now, days: days, lookback: 28);
+
+  String _dueKey(Event e) => '${e.kind}:${e.raw["id"] ?? ""}:${e.day}:${e.name}';
+
+  Map<String, dynamic> _dueLater(SharedPreferences prefs) {
+    try {
+      return jsonDecode(prefs.getString('cu.checkIn.$userId.later') ?? '{}') as J;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  List<String> _dueAsked(DateTime now, SharedPreferences prefs) {
+    final asked = prefs.getStringList('cu.checkIn.$userId.asked') ?? const [];
+    return asked.firstOrNull == iso(now) ? asked : [iso(now)];
+  }
+
+  /// Today's bills first, then the oldest overdue one, then what is coming up.
+  /// An unanswered question returns in the evening; "chưa" waits for its date.
+  Event? nextDue(List<Event> dues, DateTime now, SharedPreferences prefs) {
+    final today = iso(now), later = _dueLater(prefs), asked = _dueAsked(now, prefs);
+    final open = dues.where((e) {
+      final key = _dueKey(e);
+      return '${later[key] ?? ''}'.compareTo(today) <= 0 &&
+          (!asked.contains(key) || now.hour >= 18 && e.day.compareTo(today) <= 0 && !asked.contains('$key:2'));
+    }).toList();
+    return debtFocus(open, today);
+  }
+
+  Future<void> markDueAsked(Event e, DateTime now, SharedPreferences prefs) async {
+    final asked = _dueAsked(now, prefs), key = _dueKey(e);
+    await prefs.setStringList('cu.checkIn.$userId.asked',
+        [...asked, if (!asked.contains(key)) key, if (now.hour >= 18) '$key:2']);
+  }
+
+  Future<void> askDueLater(Event e, String until) async {
+    final prefs = await checkInPreferences();
+    if (prefs == null) return;
+    final cutoff = iso(today.subtract(const Duration(days: 30)));
+    final later = _dueLater(prefs)..removeWhere((_, day) => '$day'.compareTo(cutoff) < 0);
+    later[_dueKey(e)] = until;
+    await prefs.setString('cu.checkIn.$userId.later', jsonEncode(later));
+  }
+
+  /// Reads like a message from Cú. No amounts: this can appear on the lock screen.
+  String? dueNotice(DateTime day, SharedPreferences prefs, List<Event> dues, {bool evening = false}) {
+    final date = iso(day), next = iso(day.add(const Duration(days: 1))), later = _dueLater(prefs);
+    final open = dues.where((e) => e.day.compareTo(next) <= 0 &&
+        '${later[_dueKey(e)] ?? ''}'.compareTo(date) <= 0).toList();
+    final first = debtFocus(open, date);
+    if (first == null) return null;
+    var name = first.name.replaceFirst(estimatedSuffix, '');
+    if (name.runes.length > 60) name = '${String.fromCharCodes(name.runes.take(59))}…';
+    final more = open.length > 1 ? ' Còn ${open.length - 1} khoản nữa cần xem.' : '';
+    if (first.day == next) return 'Ngày mai đến hạn $name. Bạn chuẩn bị tiền chưa?$more';
+    if (first.day == date && !evening) return 'Hôm nay đến hạn $name. Bạn trả chưa?$more';
+    return 'Bạn đã trả $name chưa?$more';
+  }
+
+  /// True once after the person taps one of Cú's notifications.
+  Future<bool> notificationOpened() async {
+    try {
+      return await _notifications.invokeMethod<dynamic>('opened',
+          {'owner': userId, 'session': notificationLease}) == true;
+    } catch (_) {
+      return false; // Older builds cannot tell.
+    }
   }
 
   Event? debtFocus(List<Event> debts, String today) =>

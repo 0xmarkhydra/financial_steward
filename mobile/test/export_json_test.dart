@@ -153,10 +153,24 @@ void main() {
       expect(home.chat.last, startsWith('Tệp này không phải'));
       expect(home.loadingFile, isFalse);
     }
+    expect(writes, isEmpty);
+  });
+
+  testWidgets('hủy chọn tệp: hỏi trong chat thì Cú báo, mở từ cài đặt thì thôi', (t) async {
+    final home = await open(t);
     home.picked = null;
     await say(t, home, 'nhập dữ liệu json');
+    expect(home.chat.last, startsWith('Bạn chưa chọn tệp nên Cú chưa nhập gì.'));
     expect(home.decision, isNull);
+    expect(home.loadingFile, isFalse);
+    final lines = home.chat.length;
+    await home.importJson();
+    await t.pumpAndSettle();
+    expect(home.chat, hasLength(lines));
     expect(writes, isEmpty);
+    home.picked = utf8.encode(jsonEncode(backup));
+    await say(t, home, 'nhập dữ liệu json');
+    expect(home.decisionQuestion, contains('Tệp có 1 giao dịch'));
   });
 
   testWidgets('máy chủ từ chối hoặc mất mạng thì không báo nhập xong', (t) async {

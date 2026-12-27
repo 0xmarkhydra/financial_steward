@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Build
 import io.flutter.plugin.common.MethodCall
 import java.util.UUID
+import org.json.JSONObject
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,7 +51,7 @@ class LocalReminders(private val context: Context) {
         key(call) == prefs.getString("key", null) && permission() == "notDetermined"
 
     private fun clear() {
-        val saved = prefs.edit().remove("key").remove("enabled").remove("times").commit()
+        val saved = prefs.edit().remove("key").remove("enabled").remove("times").remove("bodies").commit()
         alarms.cancel(alarm)
         notifications.cancel(1)
         check(saved)
@@ -88,14 +89,18 @@ class LocalReminders(private val context: Context) {
                 val rows = requireNotNull(call.argument<List<Map<String, Any>>>("reminders"))
                 require(rows.size <= 50)
                 val ids = mutableSetOf<UUID>()
+                val bodies = JSONObject()
                 val times = rows.map { row ->
                     val id = UUID.fromString(row["id"] as String)
                     require(ids.add(id))
                     val ms = row["dueAtMs"] as Long
                     require(ms > 0)
+                    (row["body"] as? String)?.let { bodies.put(ms.toString(), it.take(200)) }
                     if (id.toString().startsWith("c0ffee00-0000-4000-8000-")) -ms else ms
                 }
                 deliver(times)
+                // After delivery, so a late alarm still finds its own text.
+                check(prefs.edit().putString("bodies", bodies.toString()).commit())
             }
             else -> error("Unknown method")
         }
@@ -120,7 +125,9 @@ class LocalReminders(private val context: Context) {
         save(replacement?.filter { kotlin.math.abs(it) > now } ?: later)
         if (due.isEmpty() || permission() != "authorized") return
         val count = due.count { it > 0 }
-        val body = when (count) {
+        val asked = due.filter { it < 0 }.maxByOrNull { -it }
+            ?.let { JSONObject(prefs.getString("bodies", null) ?: "{}").optString((-it).toString()) }
+        val body = if (count == 0 && !asked.isNullOrEmpty()) asked else when (count) {
             // 02:00 UTC is the 09:00 Vietnam payment check-in.
             0 -> if (due.any { (-it / 3_600_000L) % 24L == 2L })
                 "Có lịch thanh toán sắp đến. Mở Cú để kiểm tra nhé."
@@ -129,14 +136,16 @@ class LocalReminders(private val context: Context) {
             else -> "Bạn có $count lời nhắc đến hạn. Mở ứng dụng để xem."
         }
         val open = PendingIntent.getActivity(context, 0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE)
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("cu.opened", count == 0),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel)
             else @Suppress("DEPRECATION") Notification.Builder(context).setDefaults(Notification.DEFAULT_ALL)
         try {
             notifications.notify(1, builder.setSmallIcon(R.drawable.ic_reminder)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentTitle("Cú Quản Gia").setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
                 .setContentIntent(open).setAutoCancel(true).build())
         } catch (_: SecurityException) {
             // Permission revoked between check and delivery.

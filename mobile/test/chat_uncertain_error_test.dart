@@ -17,7 +17,8 @@ void main() {
       web: false,
       apiUrl: 'https://api.example.test',
       deviceSession: NoDevice(),
-      client: MockClient((_) async {
+      client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         calls++;
         throw TimeoutException('response lost');
       }),
@@ -49,7 +50,8 @@ void main() {
       web: false,
       apiUrl: 'https://api.example.test',
       deviceSession: NoDevice(),
-      client: MockClient.streaming((_, __) async {
+      client: MockClient.streaming((request, __) async {
+        if (request.url.path.endsWith('/ai/chats')) return http.StreamedResponse(Stream.value(utf8.encode('{}')), 200);
         calls++;
         return http.StreamedResponse(chunks.stream, 200,
             headers: {'content-type': 'application/x-ndjson'});

@@ -50,6 +50,11 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -62,6 +67,11 @@ class MainActivity : FlutterFragmentActivity() {
         val reminders = LocalReminders(applicationContext)
         MethodChannel(messenger, "cloud.financialsteward.app/notifications")
             .setMethodCallHandler { call, result ->
+                if (call.method == "opened") {
+                    result.success(intent?.getBooleanExtra("cu.opened", false) == true)
+                    intent?.removeExtra("cu.opened")
+                    return@setMethodCallHandler
+                }
                 fun handle(granted: Boolean? = null) {
                     try {
                         if (call.method == "enable" && granted == null &&

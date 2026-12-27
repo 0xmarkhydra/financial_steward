@@ -1563,9 +1563,12 @@ void main() {
       };
     });
     await t.pumpAndSettle();
+    final before = sent.length;
     await t.tap(find.text('Thử 4.000.000 ₫'));
     await t.pumpAndSettle();
-    expect(sent.last, '4000000 đồng');
+    expect(sent, hasLength(before));
+    expect(home.message.text, '4000000 đồng');
+    home.message.clear();
     home.update(() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Thiếu cuối kỳ',
@@ -1984,6 +1987,7 @@ void main() {
     final requests = <Map>[];
     final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
       client: MockClient((r) async {
+        if (r.method == 'POST' && r.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
         if (requests.length == 1 || requests.length == 3 || requests.length == 5) {
           return http.Response(jsonEncode({'continueEntry':true,
@@ -2320,6 +2324,7 @@ void main() {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {
       var writes = 0;
       final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: ChatDevice(), client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         if (request.url.path.endsWith('/ai/chat')) {
           return http.Response(jsonEncode({'proposal': {'message': 'Kiểm tra lời nhắc', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
         }
@@ -2347,6 +2352,7 @@ void main() {
     final device = ChatDevice();
     var writes = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       if (request.url.path.endsWith('/ai/chat')) {
         return http.Response(jsonEncode({'proposal': {'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
@@ -2377,6 +2383,7 @@ void main() {
     final writes = <Map<String, dynamic>>[];
     final device = ChatDevice();
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: device, client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
       if (request.url.path.endsWith('/ai/chat')) {
         expect(jsonDecode(request.body)['monthlyReminders'], true);
         return http.Response(jsonEncode({'proposal': {'suggestions':['So sánh tiền điện tháng trước'], if (monthly) 'monthly': true, 'message': 'Bạn muốn nhắc việc này?', 'title': 'Trả tiền điện', 'dueAt': '2099-01-02T09:30:00+07:00', 'timeZone': 'Asia/Ho_Chi_Minh'}}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -2891,6 +2898,7 @@ void main() {
     final sent = <J>[];
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async {
+        if (r.method == 'POST' && r.url.path.endsWith('/ai/chats')) return http.Response('{}', 200);
         sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
         return http.Response('{"proposal":{"title":"","message":"OK","dueAt":"","timeZone":""}}',200);
       }));

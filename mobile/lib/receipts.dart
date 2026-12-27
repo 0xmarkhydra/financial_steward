@@ -634,7 +634,7 @@ extension Receipts on Home {
       if (pendingPhotos.isNotEmpty)
         'Còn ${pendingPhotos.length} ảnh chờ xử lý, Cú giữ lại.',
     ].join(' ');
-    update(() => chat.add(notice));
+    update(() => tell(notice));
     if (tab != 2 && !deviceLocked && !obscured) {
       ScaffoldMessenger.of(page).showSnackBar(SnackBar(content: Text(notice)));
     }
@@ -1002,7 +1002,7 @@ extension Receipts on Home {
     }
     if (!current() || b.revision != revision) return;
     if (verified.length != saved.length) {
-      update(() => chat.add('Cú giữ lại ${saved.length - verified.length} ảnh không còn khớp với sổ.'));
+      update(() => tell('Cú giữ lại ${saved.length - verified.length} ảnh không còn khớp với sổ.'));
     }
     final review = automatic ? verified.where((e) => e['kept'] != true).toList() : verified;
     if (review.isNotEmpty) await deleteRecorded(review);

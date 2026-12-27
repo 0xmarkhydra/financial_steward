@@ -1,4 +1,3 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:app/book.dart';
@@ -392,10 +391,14 @@ void main() {
   testWidgets('Mở chat buổi tối: ưu tiên nợ hôm nay, gom kỳ qua năm và báo thiếu', (t) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    final sent = <J>[];
+    final sent = <J>[], notes = <J>[];
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((r) async {
         if (r.url.path.endsWith('/ai/chat')) sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        if (r.method == 'POST' && r.url.path.endsWith('/ai/chats')) {
+          notes.add(jsonDecode(utf8.decode(r.bodyBytes)));
+          return http.Response('{"conversationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}', 200);
+        }
         return http.Response('{"proposal":{"message":"OK"}}', 200);
       }));
     await t.pumpWidget(AIChatApp(book));
@@ -432,7 +435,7 @@ void main() {
     expect(find.textContaining('Bạn đã trả Bank 30'), findsOneWidget);
     expect(find.textContaining('24%/năm'), findsOneWidget);
     expect(find.text('Ưu tiên 7 ngày'), findsNothing);
-    expect(find.text('Chưa trả'), findsNothing);
+    expect(find.text('Chưa trả'), findsOneWidget);
     await t.ensureVisible(find.text('Bank 2'));
     await t.tap(find.text('Bank 2'));
     await t.pumpAndSettle();
@@ -449,9 +452,20 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
-    expect(sent.single['checkIn'], selected);
-    expect(sent.single['messages'].last['content'], 'Chưa trả');
-    expect(find.byIcon(LucideIcons.circle), findsNothing);
+    // Answered on the device, then Cú moves on to the next bill by itself.
+    expect(sent, isEmpty);
+    expect(h.chat.take(2), [selected, 'Bạn · Chưa trả']);
+    expect(h.chat[2], contains('Cú nhớ là Bank 2 chưa trả'));
+    expect(h.checkInPrompt, isNot(selected));
+    expect(h.chat.last, h.checkInPrompt);
+    expect(book.items('payments'), isEmpty);
+    // Every line shown is stored in the same conversation, in order.
+    final lines = [for (final n in notes) for (final l in n['lines']) (l['role'] == 'user' ? 'Bạn · ' : '') + l['content']];
+    expect(lines.skip(lines.length - 3), h.chat.skip(1));
+    expect(lines, contains(selected));
+    expect(notes.first['conversationId'], '');
+    expect(notes.last['conversationId'], 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    expect(h.conversationId, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     h.update(() => h.hide = true);
     await t.pumpAndSettle();
     expect(find.text('Bank 2'), findsNothing);

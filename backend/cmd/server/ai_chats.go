@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"financialsteward/backend/internal/finance"
 )
@@ -67,10 +68,19 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 		aiMessage
 		chatReceipt
 		PendingKey string `json:"pendingKey"`
+		Note       bool   `json:"note"`
 	}
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		return nil, false, err
 	}
+	// Notes are kept for the reader. They must never drive an automatic write.
+	kept := saved[:0]
+	for _, m := range saved {
+		if !m.Note {
+			kept = append(kept, m)
+		}
+	}
+	saved = kept
 	turns := make([]aiMessage, 0, len(saved)+1)
 	for i, m := range saved {
 		if secretChat.MatchString(m.Content) || i%2 == 1 && secretChat.MatchString(saved[i-1].Content) {
@@ -112,7 +122,7 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, reference string
     ), turns AS (
       SELECT id,updated_at,selected,n,jsonb_array_length(messages) AS size,m->>'content' AS q,CASE WHEN messages->(n::int) ? 'pendingKey' THEN $5::text ELSE messages->(n::int)->>'content' END AS a
       FROM older CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)
-      WHERE m->>'role'='user'
+      WHERE m->>'role'='user' AND NOT m ? 'note'
     ), ranked AS (
       SELECT *,row_number() OVER (PARTITION BY id ORDER BY
         (selected AND n > size-4) DESC,
@@ -291,6 +301,94 @@ func (a *server) saveChatWithID(ctx context.Context, owner, thread, reference, q
 		return "", "", err
 	}
 	return thread, messageID, nil
+}
+
+const noteTitle = "Cú nhắn trong ứng dụng"
+
+// noteChat stores lines the app wrote itself, as plain text in turn pairs.
+// The client can never attach cards, actions or model history here.
+func (a *server) noteChat(w http.ResponseWriter, r *http.Request, s session) {
+	var in struct {
+		Owner        string      `json:"owner"`
+		Conversation string      `json:"conversationId"`
+		Key          string      `json:"key"`
+		Lines        []aiMessage `json:"lines"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Owner != s.user.ID {
+		fail(w, 409, "Tài khoản đã thay đổi.")
+		return
+	}
+	if !validReminderUUID(in.Key) || in.Conversation != "" && !validReminderUUID(in.Conversation) || len(in.Lines) == 0 || len(in.Lines) > 20 {
+		fail(w, 400, "Nội dung trò chuyện không hợp lệ.")
+		return
+	}
+	add := func(turns []map[string]any, role, content string) []map[string]any {
+		return append(turns, map[string]any{"role": role, "content": content, "note": true})
+	}
+	var turns []map[string]any
+	for _, line := range in.Lines {
+		if line.Role != "user" && line.Role != "assistant" || strings.TrimSpace(line.Content) == "" || utf8.RuneCountInString(line.Content) > 5000 {
+			fail(w, 400, "Nội dung trò chuyện không hợp lệ.")
+			return
+		}
+		if disclosedSecret.MatchString(line.Content) {
+			line.Content = "[ẩn thông tin bảo mật]"
+		}
+		// Older apps rely on user and assistant alternating.
+		if waiting := len(turns)%2 == 1; line.Role == "user" && waiting {
+			turns = add(turns, "assistant", "…")
+		} else if line.Role == "assistant" && !waiting {
+			turns = add(turns, "user", noteTitle)
+			turns[len(turns)-1]["deviceEvent"] = true
+		}
+		turns = add(turns, line.Role, line.Content)
+	}
+	if len(turns)%2 == 1 {
+		turns = add(turns, "assistant", "…")
+	}
+	turns[0]["messageId"] = in.Key
+	raw, err := json.Marshal(turns)
+	if err != nil {
+		fail(w, 503, "Chưa lưu được trò chuyện.")
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 503, "Chưa lưu được trò chuyện.")
+		return
+	}
+	defer tx.Rollback()
+	// A retry after a lost reply must not repeat the lines.
+	var thread string
+	_, err = tx.ExecContext(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", in.Key)
+	if err == nil {
+		err = tx.QueryRowContext(r.Context(), `SELECT id FROM ai_chats WHERE user_id=$1 AND updated_at > now()-interval '2 days'
+			AND messages @> jsonb_build_array(jsonb_build_object('messageId',$2::text)) LIMIT 1`, in.Owner, in.Key).Scan(&thread)
+	}
+	if err == nil {
+		response(w, 200, map[string]string{"conversationId": thread})
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		if in.Conversation != "" {
+			err = tx.QueryRowContext(r.Context(), `UPDATE ai_chats SET messages=messages || $3::jsonb,updated_at=greatest(updated_at,now())
+				WHERE user_id=$1 AND id=$2 RETURNING id`, in.Owner, in.Conversation, raw).Scan(&thread)
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, 404, "Không tìm thấy cuộc trò chuyện.")
+				return
+			}
+		} else if thread, err = id(); err == nil {
+			_, err = tx.ExecContext(r.Context(), "INSERT INTO ai_chats(id,user_id,messages,updated_at) VALUES($1,$2,$3,now())", thread, in.Owner, raw)
+		}
+	}
+	if err != nil || tx.Commit() != nil {
+		fail(w, 503, "Chưa lưu được trò chuyện.")
+		return
+	}
+	response(w, 200, map[string]string{"conversationId": thread})
 }
 
 // Keep the receipt context in the model history, but show only the user's reply.

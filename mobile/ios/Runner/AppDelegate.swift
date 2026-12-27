@@ -246,6 +246,17 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     }
   }
 
+  // Read once by the app so a tap lands on Cú's question.
+  var openedFromReminder = false
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if response.notification.request.identifier.contains(".c0ffee00-0000-4000-8000-") { openedFromReminder = true }
+    super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
+  }
+
   private var remoteRequest: (owner: String, session: String, id: UUID)?
   private var tokenReply: FlutterResult?
   private var proofReply: FlutterResult?
@@ -603,8 +614,16 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     } }
   }
 
+  private func reminderBody(_ id: String, _ ms: Double, _ bodies: [String: String]) -> String {
+    guard id.hasPrefix("c0ffee00-0000-4000-8000-") else { return "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem." }
+    if let body = bodies[id] { return body }
+    // 02:00 UTC is 09:00 in Vietnam, scheduled by Book.
+    return Int(ceil(ms / 1000)) / 3600 % 24 == 2
+      ? "Có lịch thanh toán sắp đến. Mở Cú để kiểm tra nhé." : "Mình cùng xem lại ngày hôm nay nhé?"
+  }
+
   private func replaceReminders(
-    _ owner: String, _ session: String, _ version: Int, _ reminders: [(String, Double)],
+    _ owner: String, _ session: String, _ version: Int, _ reminders: [(String, Double)], _ bodies: [String: String],
     _ center: ReminderNotificationCenter, _ result: @escaping FlutterResult,
     _ done: @escaping () -> Void
   ) {
@@ -636,7 +655,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
             guard !kept.contains(request.identifier), request.identifier.hasSuffix(".\(id)"),
                   let trigger = request.trigger as? UNCalendarNotificationTrigger, !trigger.repeats,
                   trigger.dateComponents.timeZone?.secondsFromGMT() == 0 else { return false }
-            return trigger.nextTriggerDate() == date
+            return trigger.nextTriggerDate() == date && self.reminderBody(id, ms, bodies) == request.content.body
           }) {
             kept.insert(same.identifier)
           } else {
@@ -716,11 +735,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           let content = UNMutableNotificationContent()
           let checkIn = id.hasPrefix("c0ffee00-0000-4000-8000-")
           content.title = checkIn ? "Cú Quản Gia" : "Nhắc nhở"
-          if checkIn && components.hour == 2 { // 09:00 in Vietnam, scheduled by Book.
-            content.body = "Có lịch thanh toán sắp đến. Mở Cú để kiểm tra nhé."
-          } else {
-            content.body = checkIn ? "Mình cùng xem lại ngày hôm nay nhé?" : "Bạn có một lời nhắc đến hạn. Mở ứng dụng để xem."
-          }
+          content.body = self.reminderBody(id, ms, bodies)
           content.sound = .default
           let request = UNNotificationRequest(identifier: batchPrefix + id, content: content,
                                               trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
@@ -752,6 +767,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     let defaults = UserDefaults.standard
     let center = reminderCenter
     var reminders: [(String, Double)] = []
+    var bodies: [String: String] = [:]
     if call.method == "replace" {
       guard let rows = args["reminders"] as? [[String: Any]], rows.count <= 50 else {
         result(reminderError("invalid-arguments", "Lời nhắc không hợp lệ."))
@@ -768,6 +784,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           return
         }
         reminders.append((id.uuidString.lowercased(), ms.doubleValue))
+        if let body = row["body"] as? String, !body.isEmpty { bodies[id.uuidString.lowercased()] = String(body.prefix(200)) }
       }
     }
 
@@ -787,6 +804,12 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     } else if defaults.string(forKey: leaseKey(owner)) != session {
       if call.method == "clear" || call.method == "disable" { result(false) }
       else { result(reminderError("stale-session", "Phiên thông báo đã thay đổi.")) }
+      return
+    }
+
+    if call.method == "opened" {
+      result(openedFromReminder)
+      openedFromReminder = false
       return
     }
 
@@ -868,7 +891,7 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
         } else if call.method == "enable" {
           self.enableReminder(owner, session, version, center, result, done)
         } else {
-          self.replaceReminders(owner, session, version, reminders, center, result, done)
+          self.replaceReminders(owner, session, version, reminders, bodies, center, result, done)
         }
       }
     }

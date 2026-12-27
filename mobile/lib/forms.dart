@@ -989,7 +989,7 @@ extension Panels on Home {
   }
 
   /// Reads a file made by [exportJson], asks in the chat, then replaces the book.
-  Future<void> importJson() async {
+  Future<void> importJson({bool asked = false}) async {
     if (b.demo || aiBusy || busy || loadingFile || deviceLocked || obscured) return;
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
     bool current() => mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
@@ -997,7 +997,13 @@ extension Panels on Home {
     update(() => loadingFile = true);
     try {
       final bytes = await pickJson();
-      if (bytes == null) return;
+      if (bytes == null) {
+        // Only a request made in chat needs an answer there.
+        if (asked && current()) {
+          update(() => tell('Bạn chưa chọn tệp nên Cú chưa nhập gì. Khi cần bạn cứ nhắn “nhập dữ liệu JSON”.'));
+        }
+        return;
+      }
       if (mounted && (obscured || deviceLocked)) {
         final wait = fileReturn ??= Completer<void>();
         await wait.future.timeout(const Duration(minutes: 2), onTimeout: () {});
@@ -1016,7 +1022,7 @@ extension Panels on Home {
       backup = file;
       await b.reload();
     } catch (e) {
-      if (current()) update(() => chat.add(e is String ? e : 'Cú chưa đọc được tệp. Chưa thay đổi gì.'));
+      if (current()) update(() => tell(e is String ? e : 'Cú chưa đọc được tệp. Chưa thay đổi gì.'));
       return;
     } finally {
       if (mounted) update(() => loadingFile = false);
@@ -1043,7 +1049,7 @@ extension Panels on Home {
     if (yes != true) {
       update(() {
         aiBusy = false;
-        chat.add('Chưa nhập tệp. Sổ vẫn như cũ.');
+        tell('Chưa nhập tệp. Sổ vẫn như cũ.');
       });
       resumeQueue();
       return;
@@ -1052,15 +1058,15 @@ extension Panels on Home {
       try {
         final result = await b.api('backup', method: 'POST', body: {'owner': owner, 'revision': revision, 'backup': backup});
         if (current()) {
-          update(() => chat.add('Đã nhập xong: ${next.isEmpty ? 'sổ trống' : next}, thêm ${result['reminders']} lời nhắc và ${result['chats']} cuộc trò chuyện.'));
+          update(() => tell('Đã nhập xong: ${next.isEmpty ? 'sổ trống' : next}, thêm ${result['reminders']} lời nhắc và ${result['chats']} cuộc trò chuyện.'));
         }
       } catch (e) {
         // A clear refusal changed nothing. A lost reply or a 5xx may have been saved.
         if (e is String || e is SessionApiError && e.status < 500) {
-          if (current()) update(() => chat.add('Chưa nhập được tệp. Sổ vẫn như cũ.'));
+          if (current()) update(() => tell('Chưa nhập được tệp. Sổ vẫn như cũ.'));
           rethrow;
         }
-        if (current()) update(() => chat.add('Mất kết nối khi đang nhập. Bạn xem lại sổ, nếu chưa có thì nhập lại tệp; Cú không ghi trùng.'));
+        if (current()) update(() => tell('Mất kết nối khi đang nhập. Bạn xem lại sổ, nếu chưa có thì nhập lại tệp; Cú không ghi trùng.'));
       } finally {
         if (current()) update(() => aiBusy = false);
       }
@@ -1085,22 +1091,22 @@ extension Panels on Home {
     if (!saving && !wantsImport(text)) return false;
     update(() {
       message.clear();
-      chat.add('Bạn · ${text.trim()}');
+      tell('Bạn · ${text.trim()}');
     });
     if (!saving) {
-      unawaited(importJson());
+      unawaited(importJson(asked: true));
       return true;
     }
     load(() async {
       try {
         final saved = await exportJson();
         if (mounted) {
-          update(() => chat.add(saved
+          update(() => tell(saved
               ? 'Đây là toàn bộ dữ liệu của bạn: sổ, lời nhắc và trò chuyện, dạng JSON. Tệp có thông tin tài chính, bạn giữ cẩn thận nhé.'
               : 'Chưa tải dữ liệu. Khi cần bạn cứ nhắn “tải dữ liệu JSON”.'));
         }
       } catch (e) {
-        if (mounted) update(() => chat.add('Cú chưa tải được dữ liệu. Bạn thử lại nhé.'));
+        if (mounted) update(() => tell('Cú chưa tải được dữ liệu. Bạn thử lại nhé.'));
         rethrow;
       }
     });

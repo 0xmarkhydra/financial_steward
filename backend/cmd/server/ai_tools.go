@@ -355,7 +355,7 @@ func loanChoices(loans []finance.Receivable, today string) string {
 		if l.BillID != "" {
 			kind = "Chia hóa đơn"
 		}
-		line := fmt.Sprintf("%s · %s · Gốc %s · Còn %s", kind, l.Date, vnd(l.Amount), vnd(progress.Remaining))
+		line := fmt.Sprintf("%s · %s · Gốc %s · Còn %s", kind, l.DateLabel(), vnd(l.Amount), vnd(progress.Remaining))
 		if l.DueDate != "" {
 			line += " · Hạn " + l.DueDate
 		}
@@ -1002,7 +1002,7 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			return "Khoản này còn có thể hoàn " + vnd(left) + ". Bạn thực nhận bao nhiêu?"
 		}
 	case "record_loan_given":
-		if due, _ := args["dueDate"].(string); due != "" && due < date {
+		if due, _ := args["dueDate"].(string); args["origin"] != "opening" && due != "" && due < date {
 			return "Hạn thu hồi đang trước ngày cho vay. Bạn kiểm tra lại ngày nào cần sửa nhé?"
 		}
 	case "record_loan_repayment", "set_loan_due_date":
@@ -1035,7 +1035,7 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if tool == "set_loan_due_date" {
 				date, _ = args["dueDate"].(string)
 			}
-			if date != "" && date < l.Date {
+			if l.Origin != "opening" && date != "" && date < l.Date {
 				return "Khoản cho " + l.Borrower + " vay bắt đầu ngày " + l.Date + ". Bạn kiểm tra lại ngày giúp mình nhé?"
 			}
 			if amount > left {
@@ -1160,7 +1160,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "manage_investment" || call.Name == "record_shared_expense" || call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "manage_investment" || call.Name == "record_shared_expense" || call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || (call.Name == "record_loan_given" && args["origin"] != "opening")) && args["date"] == nil {
 			args["date"] = today
 		}
 		var prefs finance.Preferences
@@ -1323,10 +1323,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				action.Preview = append(action.Preview, warning)
 			}
 		}
+		if call.Name == "record_loan_given" && args["origin"] == "opening" {
+			action.Preview = append(action.Preview, "Nợ từ trước · Không trừ ví")
+		}
 		if loan, ok := record.(finance.Receivable); ok && call.Name == "record_loan_repayment" {
 			args["date"] = loan.Receipts[len(loan.Receipts)-1].Date
 			if call.target != "" {
-				action.Preview = append(action.Preview, loan.Borrower+" · "+loan.Date+" · Gốc ban đầu "+vnd(loan.Amount))
+				action.Preview = append(action.Preview, loan.Borrower+" · "+loan.DateLabel()+" · Gốc ban đầu "+vnd(loan.Amount))
 			}
 			action.Preview = append(action.Preview, "Gốc còn phải thu sau lần này: "+vnd(loanProgress(loan, today).Remaining))
 		}

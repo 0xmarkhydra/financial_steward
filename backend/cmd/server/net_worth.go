@@ -168,7 +168,7 @@ func loanReply(d finance.Data, name, today string) aiProposal {
 			c.More++
 			continue
 		}
-		detail := "Cho vay · " + l.Date
+		detail := "Cho vay · " + l.DateLabel()
 		if l.BillID != "" {
 			detail = "Chia hóa đơn · " + l.Date
 		}

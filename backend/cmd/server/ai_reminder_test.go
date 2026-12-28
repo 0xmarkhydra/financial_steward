@@ -1087,7 +1087,7 @@ func TestChatMCPConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	payment := func(target string, revision int64) string {
-		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "entryTool": "record_debt_payment", "targetId": target, "revision": revision, "messages": []aiMessage{{"user", "Trả nợ: đã trả 2 triệu"}}})
+		msg, _ := json.Marshal(map[string]any{"owner": owner.ID, "mode": "chat", "consent": true, "entryTool": "record_debt_payment", "selectedSchedule": map[string]any{"date": "2026-12-19", "amount": 4000000}, "targetId": target, "revision": revision, "messages": []aiMessage{{"user", "Trả nợ: đã trả 2 triệu"}}})
 		return string(post("chat", string(msg), 200))
 	}
 	for _, resp := range []string{payment("removed", rev), payment(debtID, rev-1)} {
@@ -1095,7 +1095,11 @@ func TestChatMCPConfirm(t *testing.T) {
 			t.Fatal(resp)
 		}
 	}
-	a.aiClient = &http.Client{Transport: testRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(body, []byte("2026-12-19")) || !bytes.Contains(body, []byte("4000000")) {
+			t.Error("selected schedule missing from model request")
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"type":"function_call","name":"record_debt_payment","arguments":"{\"totalPaid\":2000000,\"interest\":3000000}"}]}`))}, nil
 	})}
 	if resp := payment(debtID, rev); !strings.Contains(resp, `"continueEntry":true`) || !strings.Contains(resp, "không khớp") || strings.Contains(resp, `"action":`) {

@@ -224,10 +224,14 @@ void main() {
     await t.pumpAndSettle();
     await home.syncProactive(at: DateTime.utc(2026, 12, 21, 23));
     expect(gets, 0);
+    home.conversationId = 'different';
+    await home.syncProactive(at: noon);
+    expect(home.chat.where((c) => c.contains('3.000.000')), isEmpty);
+    home.conversationId = thread;
     await home.syncProactive(at: noon);
     await home.syncProactive(at: noon);
     await t.pump();
-    expect(gets, 2);
+    expect(gets, 3);
     expect(home.chat.where((c) => c.contains('3.000.000')), hasLength(1));
     expect(home.unreadCu, isTrue);
     expect(find.text('Cú vừa nhắn cho bạn.'), findsOneWidget);

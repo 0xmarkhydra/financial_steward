@@ -178,13 +178,21 @@ void main() {
   });
 
   final income = [...today, {...expense('Lương', 5000000, '2026-12-27'), 'type': 'income'}];
-  for (final text in ['ừ', 'Ok lưu đi', 'đúng rồi, ghi đi nhé', 'Xác nhận']) {
-    testWidgets('nhắn "$text" là đồng ý, không cần nút', (t) async {
+  for (final text in ['Xác nhận lưu', 'ừ', 'Ok lưu đi', 'đúng rồi, ghi đi nhé', 'Xác nhận']) {
+    testWidgets('xác nhận đề xuất bằng "$text"', (t) async {
       final home = await open(t, unsaved, income);
       await say(t, 'lưu hết lại đi');
       expect(saved, isEmpty);
-      expect(find.byType(FilledButton), findsNothing);
-      await say(t, text);
+      final confirm = find.widgetWithText(FilledButton, 'Xác nhận lưu');
+      expect(confirm, findsOneWidget);
+      if (text == 'Xác nhận lưu') {
+        await t.ensureVisible(confirm);
+        await t.tap(confirm);
+        await t.pumpAndSettle();
+        expect(confirm, findsNothing);
+      } else {
+        await say(t, text);
+      }
       expect(saved, income);
       expect(home.chat, contains('Bạn · $text'));
       expect(home.chat.last, contains('Đã ghi sổ'));

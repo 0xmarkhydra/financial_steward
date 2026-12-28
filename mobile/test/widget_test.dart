@@ -11,6 +11,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.pumpAndSettle();
     final h = t.state<Home>(find.byType(Steward));
@@ -48,7 +49,10 @@ void main() {
         'balance':1000000,'createdAt':'2025-12-15'}],
       'transactions': <J>[],
     };
+    h.week = true;
     h.select(december);
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(h.on(january).single.value, -200000);
     expect(h.month, isEmpty);
@@ -421,6 +425,13 @@ void main() {
     final loans = h.b.items('receivables');
     expect(h.left(loans.first), 2000000);
     expect(h.left(loans.last), 1500000);
+    h.loanHistory(loans.last);
+    await t.pumpAndSettle();
+    await tap('Chuyển thành nợ từ trước');
+    await tap('Xác nhận chuyển');
+    expect(h.b.items('receivables').last['origin'], 'opening');
+    expect(h.b.events(h.b.today).where((e) => e.done && e.kind == 'receivables').single.raw['id'], 'a');
+    expect(second().value, 1525000);
     for (final choice in ['Hủy','Xóa']) {
       h.loanHistory(h.b.items('receivables').last);
       await t.pumpAndSettle();
@@ -951,6 +962,8 @@ void main() {
       await t.pumpAndSettle();
       expect(decoration('2026-12-12').border, isNotNull);
       expect(decoration('2026-12-11').color, const Color(0xff2055ce));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);
@@ -964,6 +977,8 @@ void main() {
       await t.tap(find.text('Xác nhận đã trả'));
       await t.pumpAndSettle();
       expect(find.text('17.575.000 ₫'), findsWidgets);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(find.text('Thu chi'));
       await t.pumpAndSettle();
       await t.tap(find.text('Khoản nợ'));

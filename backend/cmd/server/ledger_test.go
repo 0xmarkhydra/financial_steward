@@ -355,3 +355,27 @@ func TestBookAccountIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestOpeningReceivable(t *testing.T) {
+	const day = "2026-12-28"
+	d := finance.Empty()
+	d.Transactions = []finance.Transaction{{ID: "food", Date: day, Type: "expense", Category: "Ăn", Amount: 500000}}
+	_, err := applyMCPWrite(&d, "record_loan_given", map[string]any{"requestKey": "opening-test", "borrower": "Tú", "amount": 1.5e6, "origin": "opening", "dueDate": "2026-12-20"}, "loan", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finance.CashMovement(d, day, day).Net != -500000 || loanProgress(d.Receivables[0], day).Remaining != 1500000 || !reconciles(d, postings(d)) {
+		t.Fatal("opening changed cash or lost principal")
+	}
+	_, err = applyMCPWrite(&d, "record_loan_repayment", map[string]any{"requestKey": "receipt-test", "loanId": "loan", "amount": 5e5, "date": "2026-12-27"}, "receipt", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finance.CashMovement(d, "2026-12-27", day).Net != 0 || loanProgress(d.Receivables[0], day).Remaining != 1000000 || !reconciles(d, postings(d)) {
+		t.Fatal("receipt not counted once")
+	}
+	d.Receivables[0].Wallet = "Bank"
+	if d.Validate() == nil {
+		t.Fatal("opening accepted wallet")
+	}
+}

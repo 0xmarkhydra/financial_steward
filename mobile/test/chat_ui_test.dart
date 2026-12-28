@@ -1377,13 +1377,13 @@ void main() {
     home.conversationId = 'yesterday';
     home.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await t.pumpAndSettle();
-    expect(home.chat, isEmpty);
-    expect(home.aiMessages, isEmpty);
-    expect(home.conversationId, isEmpty);
+    expect(home.chat, ['Bạn · hi', '**Chào** bạn']);
+    expect(home.aiMessages, hasLength(2));
+    expect(home.conversationId, 'yesterday');
     expect(home.message.text, 'Tin nhắn đang viết');
   });
 
-  testWidgets('nói tiếp cuộc hôm qua chỉ giữ lượt mới trong chat hôm nay', (t) async {
+  testWidgets('nói tiếp cuộc hôm qua giữ nguyên hội thoại và lịch sử', (t) async {
     String? sentThread;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
       client: MockClient((req) async {
@@ -1397,7 +1397,7 @@ void main() {
         }
         sentThread = jsonDecode(utf8.decode(req.bodyBytes))['conversationId'];
         return http.Response.bytes(utf8.encode(jsonEncode({
-          'conversationId':'today',
+          'conversationId':'old',
           'proposal':{'message':'Có phí không?', 'title':'','dueAt':'','timeZone':''},
         })),200);
       }));
@@ -1411,10 +1411,14 @@ void main() {
     home.ask('Còn 30 kỳ');
     await t.pumpAndSettle();
     expect(sentThread, 'old');
-    expect(home.conversationId, 'today');
+    expect(home.conversationId, 'old');
     expect(home.viewingHistory, false);
-    expect(home.chat, ['Bạn · Còn 30 kỳ', 'Có phí không?']);
-    expect(home.aiMessages, hasLength(2));
+    expect(home.chat, ['Bạn · Vay SaoMai', 'Còn mấy kỳ?', 'Bạn · Còn 30 kỳ', 'Có phí không?']);
+    expect(home.aiMessages, hasLength(4));
+    home.chatDay = book.today.subtract(const Duration(days: 1));
+    home.checkChatDay();
+    expect(home.conversationId, 'old');
+    expect(home.chat, hasLength(4));
   });
 
   testWidgets('Đăng nhập: hỏi chi tiêu và hỏi tiếp qua AI, không gửi ghi chú riêng', (t) async {
@@ -2017,13 +2021,27 @@ void main() {
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
     home.update(() { home.active=true; book.token='test'; book.userId='test-user'; });
     home.message.text='Trả gốc 200k';
-    home.startTool('record_debt_payment',{'id':'abc','name':'Vay xe'});
+    final debt = <String,dynamic>{'id':'abc','name':'Vay xe','balance':500000000,'kind':'bank','apr':9.6,'dueDay':19,'createdAt':'2025-01-01'};
+    book.data['debts'] = [debt];
+    final event = Event('2026-12-19','Vay xe',-4000000,false,'debts',debt, interestDue:4000000);
+    home.showEvent(event);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Đã thanh toán'));
+    await t.pumpAndSettle();
+    expect(find.text('4.000.000'), findsOneWidget);
+    expect(book.items('payments'),isEmpty);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    home.showEvent(event);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Chat với Cú'));
     await t.pumpAndSettle();
     expect(home.message.text,startsWith('Trả gốc'));
     await t.tap(find.byTooltip('Gửi tin nhắn'));
     await t.pumpAndSettle();
     expect(requests.single['targetId'],'abc');
     expect(requests.single['entryTool'],'record_debt_payment');
+    expect(requests.single['selectedSchedule'], {'date':'2026-12-19','amount':4000000,'interest':4000000});
     expect(requests.single['messages'].toString(),isNot(contains('Vay xe')));
     expect(home.chat.last,'Cho Cú biết phần lãi và phí nhé.');
     expect(home.entryScope?.id, 'abc');
@@ -2033,6 +2051,7 @@ void main() {
     await t.pumpAndSettle();
     expect(requests.last['targetId'],'abc');
     expect(requests.last['entryTool'],'record_debt_payment');
+    expect(requests.last['selectedSchedule'],requests.first['selectedSchedule']);
     expect(find.textContaining('205.000 ₫'),findsOneWidget);
     expect(find.textContaining('Vay xe'),findsOneWidget);
     home.sendFromComposer('không');
@@ -2488,11 +2507,20 @@ void main() {
     expect(find.textContaining('670.000'), findsOneWidget);
     expect(find.textContaining('Kỳ 12/2026'), findsOneWidget);
     expect(find.textContaining('Dư gốc sau'), findsNothing);
-    expect(find.textContaining('Nhắn “ừ”'), findsOneWidget);
+    expect(find.text('Xác nhận lưu'), findsOneWidget);
+    await t.ensureVisible(find.text('Sửa'));
+    await t.tap(find.text('Sửa'));
+    await t.pumpAndSettle();
+    expect(home.composerFocus.hasFocus, isTrue);
+    expect(home.decision?.isCompleted, isFalse);
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
     expect(find.textContaining('670.000'), findsNothing);
-    home.sendFromComposer('không');
+    expect(find.text('Xác nhận lưu'), findsNothing);
+    home.update(() => home.hide = false);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Bỏ qua'));
+    await t.tap(find.text('Bỏ qua'));
     await t.pumpAndSettle();
     await done;
     expect(home.decision, isNull);

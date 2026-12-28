@@ -2670,7 +2670,7 @@ extension Panels on Home {
           gap(6),
           row(txt(localDate(e.day), 14, muted), fit(cash(e.value), 19)),
           gap(4),
-          txt('Khoản ${loan["billId"] == null ? "cho vay" : "chia hóa đơn"} ngày ${localDate(loan["date"])}', 13, muted),
+          txt(loan['origin'] == 'opening' ? 'Nợ từ trước' : 'Khoản ${loan["billId"] == null ? "cho vay" : "chia hóa đơn"} ngày ${localDate(loan["date"])}', 13, muted),
         ]), color: bg),
         gap(),
         txt('Gốc còn phải thu sau khi xóa: ${cash(left(loan) + (future ? 0 : numOf(e.raw["amount"])))}', 15, ink, FontWeight.w600),
@@ -2766,10 +2766,32 @@ extension Panels on Home {
     ]);
   }
 
+  Widget scheduleActions(Event e, VoidCallback record) {
+    final group = e.kind == 'phuongGroups';
+    final received = group && e.value >= 0;
+    final revision = b.revision, generation = b.sessionGeneration;
+    void open(VoidCallback fn) {
+      close();
+      if (revision != b.revision || generation != b.sessionGeneration) {
+        ScaffoldMessenger.of(page).showSnackBar(const SnackBar(content: Text('Sổ đã thay đổi. Bạn chọn lại kỳ nhé.')));
+        return;
+      }
+      fn();
+    }
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Column(children: [
+      button(received ? 'Đã lĩnh' : group ? 'Đã góp' : 'Đã thanh toán', () => open(record)),
+      if (!b.demo) SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        icon: const Icon(LucideIcons.messageCircle, size: 18),
+        label: const Text('Chat với Cú'),
+        onPressed: () => open(() => startTool(group ? 'record_phuong_entry' : 'record_debt_payment', e.raw, e)),
+      )),
+    ]));
+  }
+
   void showEvent(Event e) {
     if (Navigator.canPop(page)) close();
     if (e.kind == 'phuongGroups') {
-      phuongHistory(e.raw);
+      phuongHistory(e.raw, e);
       return;
     }
     if (e.marker) {
@@ -2789,6 +2811,7 @@ extension Panels on Home {
         (p['dueDate'] as String).compareTo(e.day) >= 0).toList();
     final revision = b.revision, generation = b.sessionGeneration;
     final pendingDebt = e.kind == 'debts' && !e.done && e.value < 0;
+    final overdue = needsPaying(e) && e.day.compareTo(iso(b.today)) < 0;
     final estimate = e.estimated;
     final note = (e.raw['note'] ?? '').toString().trim();
     sheet(paymentName(e.name), [
@@ -2805,7 +2828,7 @@ extension Panels on Home {
           Row(children: [
             Icon(LucideIcons.calendarClock, color: design.accent, size: 19),
             const SizedBox(width: 7),
-            Expanded(child: txt(estimate ? 'Dự phòng tạm tính' : 'Dự kiến trả', 14, design.accent, FontWeight.w600)),
+            Expanded(child: txt(estimate ? 'Dự phòng tạm tính' : overdue ? 'Quá hạn · Chưa ghi nhận trả' : 'Dự kiến trả', 14, overdue ? red : design.accent, FontWeight.w600)),
           ]),
           gap(8),
           fit(cash(e.value.abs()), 28, ink),
@@ -2829,9 +2852,11 @@ extension Panels on Home {
           gap(8),
           rateBadge(e.raw),
           ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: false),
-          if (!b.demo)
-            action('Ghi trả nợ với Cú', LucideIcons.messageCircle,
-                () => startTool('record_debt_payment', e.raw), 'Nhập số tiền và ngày thực trả'),
+          if (!estimate)
+            scheduleActions(e, () {
+              final statement = list(e.raw, 'cardStatements').where((s) => s['dueDate'] == e.day).firstOrNull;
+              debtPayment(e.raw, scheduled: e, statement: statement, rollover: statement?['method'] == 'rollover');
+            }),
           action('Xem lịch sử trả nợ', LucideIcons.history, () => sheet(paymentName(e.name), [
             ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: true),
             ...paymentHistory(e.raw),
@@ -2923,7 +2948,7 @@ extension Panels on Home {
             'Dư nợ hiện tại ${cash(currentDebt(debt))}'),
       if (e.loan case final loan?)
         action('Sửa lần thu', LucideIcons.pencil, () => loanReceipt(loan, old: e.raw),
-            'Khoản ngày ${localDate(loan["date"])}'),
+            loan['origin'] == 'opening' ? 'Nợ từ trước' : 'Khoản ngày ${localDate(loan["date"])}'),
       if (e.transfer)
         action('Sửa chuyển nội bộ', LucideIcons.pencil, () {
           form('Sửa chuyển nội bộ', {'from':'Từ ví', 'to':'Đến ví', 'amount':'Số tiền chuyển', 'fee':'Phí'}, (v, date, data) {
@@ -2965,9 +2990,9 @@ extension Panels on Home {
           LucideIcons.trash2,
           () => confirmDeletion(e),
         ),
-      if (pendingDebt)
+      if (pendingDebt && estimate)
         action('Nhập thanh toán thủ công', LucideIcons.pencil, () => manage(e.kind, e.raw))
-      else if (modulesMap.containsKey(e.kind))
+      else if (!pendingDebt && modulesMap.containsKey(e.kind))
         action('Quản lý', LucideIcons.folder, () => module(e.kind)),
       action(
         'Xem trên lịch',
@@ -4132,6 +4157,9 @@ extension Panels on Home {
             _ => 'set_budget',
           });
         }),
+      if (k == 'receivables')
+        action('Nợ từ trước', LucideIcons.history, () => create(k, opening: true),
+            'Chỉ ghi số còn phải thu, không trừ ví'),
       if (!b.demo && k == 'receivables')
         action('Chia hóa đơn', LucideIcons.messageCircle,
             () => chatBalance('Tôi đã trả cả hóa đơn '), 'Chỉ tính phần của bạn vào chi tiêu'),
@@ -4214,6 +4242,7 @@ extension Panels on Home {
     final sub = switch (k) {
       'receivables' when (x['note'] ?? '').toString().startsWith('Chia hóa đơn · ') =>
         '${x["note"]} · ${localDate(x["date"])}',
+      'receivables' when x['origin'] == 'opening' => 'Nợ từ trước',
       'receivables' => 'Cho vay ${localDate(x["date"])}',
       'phuongGroups' => [
         if ((x['organizer'] ?? '') != '') x['organizer'],
@@ -4254,7 +4283,7 @@ extension Panels on Home {
     );
   }
 
-  void create(String k) {
+  void create(String k, {bool opening = false}) {
     void add(J d, J x) {
       (d[k] ??= []).add({'id': id(), 'note': '', ...x});
     }
@@ -4294,11 +4323,14 @@ extension Panels on Home {
           },
         );
       case 'receivables':
-        form('Cho vay', {
+        form(opening ? 'Nợ từ trước · Không trừ ví' : 'Cho vay', {
           'borrower': 'Người vay',
-          'amount': 'Số tiền',
+          'amount': opening ? 'Số còn phải thu' : 'Số tiền',
           'note': 'Ghi chú',
-        }, (v, t, d) => add(d, {...v, 'date': iso(t), 'receipts': []}));
+        }, (v, t, d) => add(d, {
+          ...v, if (opening) 'origin': 'opening',
+          'date': iso(opening ? b.today : t), 'receipts': [],
+        }), date: !opening);
       case 'budgets':
         form('Ngân sách', {'category': 'Danh mục', 'limit': 'Hạn mức'}, (
           v,
@@ -4443,13 +4475,16 @@ extension Panels on Home {
     return current;
   }
 
-  void debtPayment(J debt, {J? old, J? statement, bool rollover = false}) {
+  void debtPayment(J debt, {J? old, Event? scheduled, J? statement, bool rollover = false}) {
     final generation = b.sessionGeneration, revision = b.revision;
     final feeOnly = old == null ? rollover : old['cardMethod'] == 'rollover';
     final card = debt['kind'] == 'card';
     final label = old != null ? 'Sửa lần trả' : feeOnly ? 'Ghi phí đáo' : card ? 'Nạp thẻ' : 'Thanh toán';
+    final amount = scheduled?.value.abs();
+    final interest = scheduled?.interestDue;
     form(
-      '$label · ${debt["name"]}',
+      scheduled == null ? '$label · ${debt["name"]}' : 'Xác nhận · ${debt["name"]}\n${scheduleLabel(scheduled)}',
+
       {
         if (!feeOnly) 'principal': card ? 'Gốc theo phân bổ' : 'Gốc',
         if (!feeOnly && (debt['interestFree'] != true || numOf(old?['interest']) > 0))
@@ -4460,7 +4495,8 @@ extension Panels on Home {
         if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Bạn chọn lại nhé.';
         final current = paymentOwner(data, debt);
         final date = iso(t);
-        if (date.compareTo(iso(b.today)) > 0 || date.compareTo(current['createdAt'] ?? '') < 0) {
+        if (date.compareTo(iso(b.today)) > 0) throw 'Ngày trả không được sau hôm nay.';
+        if (!(card && feeOnly) && date.compareTo(current['createdAt'] ?? '') < 0) {
           throw 'Ngày trả phải từ ngày bắt đầu khoản nợ đến hôm nay.';
         }
         final principal = numOf(v['principal']), interest = numOf(v['interest']), fee = numOf(v['fee']);
@@ -4471,6 +4507,7 @@ extension Panels on Home {
         if (old == null) {
           (data['payments'] ??= []).add({
             ...values, 'id': id(), 'debtId': debt['id'], 'note': '',
+            if (scheduled != null && statement == null) 'period': scheduled.day.substring(0, 7),
             if (statement != null) ...{
               'period': statement['period'], 'cardMethod': feeOnly ? 'rollover' : 'minimum',
             },
@@ -4484,8 +4521,13 @@ extension Panels on Home {
         }
         current['balance'] = balance;
       },
-      initial: {'principal': old?['principal'] ?? (card ? 0 : ''), 'interest': old?['interest'] ?? 0, 'fee': old?['fee'] ?? 0},
-      start: old == null ? b.today : DateTime.parse(old['date']),
+      initial: {
+        'principal': old?['principal'] ?? (debt['interestFree'] == true && amount != null ? amount : card || interest == amount && amount != null ? 0 : ''),
+        'interest': old?['interest'] ?? interest ?? 0,
+        'fee': old?['fee'] ?? (feeOnly ? amount : null) ?? 0,
+      },
+      start: old != null ? DateTime.parse(old['date']) : scheduled != null && scheduled.day.compareTo(iso(b.today)) <= 0 ? DateTime.parse(scheduled.day) : b.today,
+      submit: scheduled == null ? 'Lưu' : 'Xác nhận đã trả',
     );
   }
 
@@ -4632,6 +4674,7 @@ extension Panels on Home {
   }
 
   void loanHistory(J loan) {
+    final generation = b.sessionGeneration, revision = b.revision;
     final receipts = list(loan, 'receipts').reversed;
     final remaining = left(loan);
     final shared = loan['billId'] != null;
@@ -4640,7 +4683,7 @@ extension Panels on Home {
     final late = remaining > 0 && due.isNotEmpty && due.compareTo(iso(b.today)) < 0;
     sheet(loan['borrower'], [
       box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        txt('${shared ? "Chia hóa đơn" : "Cho vay"} · ${localDate(loan["date"])}', 13, muted),
+        txt(loan['origin'] == 'opening' ? 'Nợ từ trước · Không trừ ví' : '${shared ? "Chia hóa đơn" : "Cho vay"} · ${localDate(loan["date"])}', 13, muted),
         if ((loan['note'] ?? '').toString().trim().isNotEmpty) txt(loan['note'], 13, muted),
         gap(6),
         row(txt(remaining == 0 ? 'Đã thu đủ gốc' : 'Còn phải thu'),
@@ -4651,6 +4694,24 @@ extension Panels on Home {
         row(txt('Gốc đã thu', 13, muted), fit(cash(numOf(loan['amount']) - remaining))),
         if (interest > 0) row(txt('Lãi đã thu', 13, muted), fit(cash(interest))),
       ]), color: bg),
+      if (!shared && loan['cardId'] == null && loan['origin'] == null)
+        action('Chuyển thành nợ từ trước', LucideIcons.history, () {
+          sheet('Nợ từ trước · ${loan["borrower"]}', [
+            txt('Bỏ dòng tiền ra ${cash(numOf(loan["amount"]))} ngày ${localDate(loan["date"])}. Giữ nguyên các lần thu và số còn phải thu ${cash(remaining)}.'),
+            gap(),
+            button('Xác nhận chuyển', () {
+              close();
+              run(() async {
+                await b.edit((data) {
+                  if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Bạn chọn lại nhé.';
+                  final row = receiptOwner(data, loan);
+                  row.remove('wallet');
+                  row['origin'] = 'opening';
+                });
+              });
+            }),
+          ]);
+        }, 'Giữ các lần thu, bỏ dòng tiền ra'),
       if (!shared || remaining > 0) ...[
         if (!b.demo) action('Ghi với Cú', LucideIcons.messageCircle, () => startTool('record_loan_repayment', loan)),
         action('Nhập thủ công', LucideIcons.pencil, () => loanReceipt(loan)),
@@ -4722,7 +4783,8 @@ extension Panels on Home {
         if (generation != b.sessionGeneration || revision != b.revision) throw 'Sổ đã thay đổi. Bạn chọn lại nhé.';
         final row = receiptOwner(data, loan);
         final day = iso(date);
-        if (day.compareTo(row['date']) < 0 || day.compareTo(iso(b.today)) > 0) {
+        if (day.compareTo(iso(b.today)) > 0) throw 'Ngày thu không được sau hôm nay.';
+        if (row['origin'] != 'opening' && day.compareTo(row['date']) < 0) {
           throw 'Ngày thu phải từ ${localDate(row["date"])} đến hôm nay.';
         }
         final principal = numOf(v['principal']), interest = numOf(v['interest']);
@@ -4741,7 +4803,7 @@ extension Panels on Home {
     );
   }
 
-  void phuongEntry(J g, String kind, [J? old]) {
+  void phuongEntry(J g, String kind, [J? old, Event? scheduled]) {
     final payout = kind == 'payout';
     final shares = numOf(g['shareCount'] ?? 1);
     final generation = b.sessionGeneration, revision = b.revision;
@@ -4781,15 +4843,17 @@ extension Panels on Home {
       } else {
         list(data, 'phuongEntries').singleWhere((e) => e['id'] == old['id']).addAll(changes);
       }
-    }, start: old == null ? b.today : DateTime.parse(old['date']), initial: {
+    }, start: old != null ? DateTime.parse(old['date']) : scheduled != null && scheduled.day.compareTo(iso(b.today)) <= 0 ? DateTime.parse(scheduled.day) : b.today, initial: {
       if (kind == 'contribution') 'amount': b.phuongBase(g),
+      if (scheduled != null) 'round': scheduled.round,
+      if (scheduled != null && scheduled.value != 0) 'amount': scheduled.value.abs(),
       if (payout) 'withheldContribution': 0,
       if (payout) 'postPayoutIncrement': 0,
       ...?old,
     });
   }
 
-  void phuongHistory(J g) {
+  void phuongHistory(J g, [Event? scheduled]) {
     final entries = b.items('phuongEntries').where((e) => e['groupId'] == g['id'])
         .map(b.phuongEvent).toList()..sort((a, b) => b.day.compareTo(a.day));
     final today = iso(b.today);
@@ -4797,14 +4861,23 @@ extension Panels on Home {
     final shares = g['shareCount'] ?? 1;
     final open = g['status'] == 'active' || g['status'] == 'paused';
     sheet(g['name'], [
+      if (scheduled != null)
+        box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          txt('${scheduled.value < 0 ? scheduled.day.compareTo(today) < 0 ? "Quá hạn góp" : "Dự kiến góp" : "Dự kiến lĩnh"} · Kỳ ${scheduled.round} · ${localDate(scheduled.day)}', 14, design.accent, FontWeight.w600),
+          gap(6),
+          fit(scheduled.value == 0 ? 'Chưa rõ số tiền' : cash(scheduled.value.abs()), 26, ink),
+        ]), color: design.accent.withAlpha(14)),
+      gap(8),
       txt('Góp ban đầu · $shares suất × ${cash(numOf(g["contribution"]))}', 13, muted),
-      fit('${cash(b.phuongBase(g))} / kỳ', 23, ink),
+      if (scheduled == null) fit('${cash(b.phuongBase(g))} / kỳ', 23, ink),
       gap(),
       for (final item in const {'contribution':'Đã góp', 'payout':'Đã lĩnh', 'fee':'Phí'}.entries)
         row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)
             .map((e) => e.value.abs()))), 15, ink, FontWeight.w600)),
-      if (open && !b.demo)
-        action('Ghi với Cú', LucideIcons.messageCircle, () => startTool('record_phuong_entry', g)),
+      if (open && scheduled != null)
+        scheduleActions(scheduled, () => phuongEntry(g, scheduled.value < 0 ? 'contribution' : 'payout', null, scheduled))
+      else if (open && !b.demo)
+        action('Chat với Cú', LucideIcons.messageCircle, () => startTool('record_phuong_entry', g)),
       if (open) action('Nhập thủ công', LucideIcons.pencil, () => manage('phuongGroups', g)),
       if (!open) txt(g['status'] == 'draft' ? 'Dây chưa kích hoạt' : 'Dây đã kết thúc', 14, muted),
       for (final e in entries)

@@ -116,7 +116,7 @@ func (d Data) ForEachCashFlow(add func(date, wallet string, delta int64, borrowe
 		add(e.Date, e.Wallet, n, false)
 	}
 	for _, l := range d.Receivables {
-		if l.CardID == "" {
+		if l.CardID == "" && l.Origin != "opening" {
 			add(l.Date, l.Wallet, -int64(l.Amount), false)
 		}
 		for _, p := range l.Receipts {

@@ -248,7 +248,17 @@ type LoanReceipt struct {
 	Amount   float64 `json:"amount"`
 	Date     string  `json:"date"`
 }
+
+// For opening receivables Date tracks registration, not disbursement.
+func (l Receivable) DateLabel() string {
+	if l.Origin == "opening" {
+		return "Nợ từ trước"
+	}
+	return l.Date
+}
+
 type Receivable struct {
+	Origin   string        `json:"origin,omitempty"`
 	BillID   string        `json:"billId,omitempty"`
 	CardID   string        `json:"cardId,omitempty"`
 	Wallet   string        `json:"wallet,omitempty"`
@@ -742,12 +752,15 @@ func (d Data) Validate() error {
 				return errors.New("invalid shared bill link")
 			}
 		}
-		if !unique(ids, l.ID) || strings.TrimSpace(l.Borrower) == "" || len(l.Borrower) > 140 || !amount(l.Amount) || l.Amount <= 0 || !validDate(l.Date) || len(l.Note) > 2000 || (l.DueDate != "" && (!validDate(l.DueDate) || l.DueDate < l.Date)) || len(l.Receipts) > 10000 {
+		if l.Origin != "" && (l.Origin != "opening" || l.BillID != "" || l.CardID != "" || l.Wallet != "") {
+			return errors.New("invalid receivable origin")
+		}
+		if !unique(ids, l.ID) || strings.TrimSpace(l.Borrower) == "" || len(l.Borrower) > 140 || !amount(l.Amount) || l.Amount <= 0 || !validDate(l.Date) || len(l.Note) > 2000 || (l.DueDate != "" && (!validDate(l.DueDate) || (l.Origin != "opening" && l.DueDate < l.Date))) || len(l.Receipts) > 10000 {
 			return errors.New("invalid receivable")
 		}
 		left := l.Amount
 		for _, p := range l.Receipts {
-			if !unique(receiptIDs, p.ID) || !amount(p.Amount) || !amount(p.Interest) || !amount(p.Amount+p.Interest) || p.Amount+p.Interest == 0 || !validDate(p.Date) || p.Date < l.Date || p.Amount > left {
+			if !unique(receiptIDs, p.ID) || !amount(p.Amount) || !amount(p.Interest) || !amount(p.Amount+p.Interest) || p.Amount+p.Interest == 0 || !validDate(p.Date) || (l.Origin != "opening" && p.Date < l.Date) || p.Amount > left {
 				return errors.New("invalid loan receipt")
 			}
 			left -= p.Amount

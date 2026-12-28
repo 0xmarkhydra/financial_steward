@@ -126,7 +126,7 @@ func (a *server) chatMemory(ctx context.Context, owner, thread, reference string
     ), older AS (
       SELECT id,updated_at,messages,id IS NOT DISTINCT FROM parent AS selected
       FROM ai_chats CROSS JOIN source
-      WHERE user_id=$1 AND id::text<>$2 ORDER BY selected DESC,updated_at DESC,id LIMIT 10
+      WHERE user_id=$1 AND (id::text<>$2 OR id::text=$6) ORDER BY selected DESC,updated_at DESC,id LIMIT 10
     ), turns AS (
       SELECT id,updated_at,selected,n,jsonb_array_length(messages) AS size,m->>'content' AS q,CASE WHEN messages->(n::int) ? 'pendingKey' THEN $5::text ELSE messages->(n::int)->>'content' END AS a
       FROM older CROSS JOIN LATERAL jsonb_array_elements(messages) WITH ORDINALITY AS t(m,n)

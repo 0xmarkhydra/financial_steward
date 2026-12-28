@@ -1020,7 +1020,7 @@ extension Receipts on Home {
 
     for (final r in b.items('receivables')) {
       final amount = numOf(r['amount']);
-      check(r, amount);
+      if (r['origin'] != 'opening') check(r, amount);
       final bill = r['billId'];
       if (bill is String && days.contains(r['date'])) {
         shares[bill] = (shares[bill] ?? 0) + amount;

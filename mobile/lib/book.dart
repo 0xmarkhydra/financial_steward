@@ -190,7 +190,7 @@ class Event {
   final J raw;
   bool get estimated => !done && value < 0 && estimatedSuffix.hasMatch(name);
   bool get transfer => kind == 'transfers';
-  final int? interestDue;
+  final int? interestDue, round;
   final int? reference;
   final int? statementRemaining;
   bool get marker => reference != null;
@@ -216,7 +216,7 @@ class Event {
     if (numOf(raw['fee']) == 0) return 'Ngân hàng > Lãi vay và thẻ';
     return 'Ngân hàng > Lãi và phí vay';
   }
-  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.interestDue, this.reference, this.statementRemaining});
+  Event(this.day, this.name, this.value, this.done, this.kind, this.raw, {this.debt, this.loan, this.interestDue, this.round, this.reference, this.statementRemaining});
 }
 
 class SessionApiError implements Exception {
@@ -1621,8 +1621,8 @@ class Book {
       out.add(phuongEvent(x));
     }
     for (final x in items('receivables')) {
-      if (x['date'].compareTo(cutoff) > 0) continue;
-      add(
+      if (x['origin'] != 'opening' && x['date'].compareTo(cutoff) > 0) continue;
+      if (x['origin'] != 'opening') add(
         x,
         'receivables',
         (x['note'] ?? '').toString().startsWith('Chia hóa đơn · ')
@@ -1724,18 +1724,12 @@ class Book {
             amount -= numOf(p['expectedWithheld']);
             final payout = numOf(p['expectedNet']);
             out.add(Event(iso(t), 'Lĩnh ${g["name"]}', payout, false,
-                'phuongGroups', g, reference: payout == 0 ? 0 : null));
+                'phuongGroups', g, round: i, reference: payout == 0 ? 0 : null));
           }
         }
         if (!covered && amount > 0) {
-          add(
-            g,
-            'phuongGroups',
-            '${g["name"]} · Kỳ $i',
-            iso(t),
-            -amount,
-            false,
-          );
+          out.add(Event(iso(t), '${g["name"]} · Kỳ $i', -amount, false,
+              'phuongGroups', g, round: i));
         }
       }
     }

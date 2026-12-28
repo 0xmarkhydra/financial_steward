@@ -94,6 +94,9 @@ func postings(d finance.Data) book {
 	for _, v := range d.Receivables {
 		account := "receivable:" + v.ID
 		source := cash(v.Wallet)
+		if v.Origin == "opening" {
+			source = "equity:opening"
+		}
 		if v.CardID != "" {
 			source = "debt:" + v.CardID
 		}

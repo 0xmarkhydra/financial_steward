@@ -617,7 +617,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			if l.Date > today {
 				continue
 			}
-			if l.CardID == "" && len(l.Date) >= 7 && l.Date[:7] == month {
+			if l.Origin != "opening" && l.CardID == "" && len(l.Date) >= 7 && l.Date[:7] == month {
 				if l.BillID != "" {
 					sharedOut += l.Amount
 				} else {

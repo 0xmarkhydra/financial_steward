@@ -98,7 +98,7 @@ func mcpExtraTools() []any {
 		"debtId": str, "amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
 		"shares": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": str, "amount": money}, "required": []string{"name"}}},
 	}, []string{"amount", "category", "shares"}, true)
-	add("record_loan_given", "Record money already lent to another person. Omit unknown due date; not an expense or transfer.", map[string]any{"borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
+	add("record_loan_given", "Record actual lending with its date. For pre-existing outstanding money without a known disbursement use origin=opening, amount still owed, omit date and wallet (no cash flow). Never record a promise as payment. Omit unknown due date.", map[string]any{"origin": map[string]any{"type": "string", "enum": []string{"opening"}}, "borrower": str, "amount": money, "date": date, "dueDate": date, "note": str}, []string{"borrower", "amount"}, true)
 	add("record_loan_repayment", "Record one repayment. amount is principal only (0 for interest only); interest is income, never record it separately. Ask for the split if unclear. Resolve loan ID first.", map[string]any{"loanId": str, "interest": money, "amount": money, "date": date}, []string{"loanId", "amount"}, true)
 	add("estimate_installment_interest", "Calculate remaining interest and estimated nominal annual rate for monthly installments only from current principal (amount), fixed periodic payment, remaining count and total or flat monthly fees. For a full-term quote use initial principal and full monthly term without asking for confirmation. For a flat monthly fee pass quoted payments unchanged and periodicFee, never includedFees. No write. Omit unknown fields. Only omit lastPayment when the last installment is the same.", map[string]any{"amount": money}, []string{"amount"}, false)
 	add("record_debt", "Explicitly interest-free: interestExpected=0. For pay-when-able use repaymentType=flexible and omit dueDay. Ask about missing interest unless the user asks to save without it. Never infer zero from missing interest. For fixed monthly interest only use interestExpected (VND) and dueDay, never infer APR. Record a debt owed by the user. Legacy/opening debts create no cash. For a new cash loan explicitly provide origin=new_cash, actual disbursement date and cashReceived; loan cash is never income.", map[string]any{"name": str, "lender": str, "kind": enum("bank", "card", "personal", "installment", "other"), "amount": money, "minimum": money, "dueDate": date, "minimumDue": money, "interestExpected": money, "apr": map[string]any{"type": "number", "minimum": 0, "maximum": 1000}, "dueDay": integer, "date": date, "note": str, "origin": enum("opening_spent", "opening_remaining", "new_cash", "non_cash"), "cashReceived": money, "repaymentType": enum("interest_only", "installment", "flexible")}, []string{"name", "amount", "kind"}, true)
@@ -630,7 +630,10 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 	case "record_shared_expense":
 		return recordSharedBill(d, args, recordID, date)
 	case "record_loan_given":
-		v := finance.Receivable{Wallet: s("wallet"), ID: recordID, Borrower: s("borrower"), Amount: amount, Date: date, DueDate: s("dueDate"), Note: s("note"), Receipts: []finance.LoanReceipt{}}
+		if s("origin") == "opening" {
+			date = today
+		}
+		v := finance.Receivable{Origin: s("origin"), Wallet: s("wallet"), ID: recordID, Borrower: s("borrower"), Amount: amount, Date: date, DueDate: s("dueDate"), Note: s("note"), Receipts: []finance.LoanReceipt{}}
 		d.Receivables = append(d.Receivables, v)
 		output = v
 	case "record_loan_repayment":
@@ -2195,6 +2198,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		l := record.(finance.Receivable)
 		left := loanProgress(l, today).Remaining
 		text := "Đã ghi cho " + l.Borrower + " vay " + vnd(l.Amount) + " · " + l.Date
+		if l.Origin == "opening" {
+			text = "Đã ghi nợ từ trước: " + l.Borrower + " còn nợ " + vnd(left) + " · Không trừ ví"
+		}
 		if name == "record_loan_repayment" {
 			r := l.Receipts[len(l.Receipts)-1]
 			text = "Đã thu gốc từ " + l.Borrower + ": " + vnd(r.Amount)

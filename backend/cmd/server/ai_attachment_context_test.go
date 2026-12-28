@@ -61,6 +61,10 @@ func TestAttachmentKeepsConversationContext(t *testing.T) {
 			if out.Code != 200 {
 				t.Fatalf("old=%v photo=%v status=%d body=%s", old, photo, out.Code, out.Body)
 			}
+			var saved struct { ConversationID string `json:"conversationId"` }
+			if json.Unmarshal(out.Body.Bytes(), &saved) != nil || saved.ConversationID != thread {
+				t.Fatal("reply switched conversations", old, photo, out.Body.String())
+			}
 			if !strings.Contains(upstream, "so sánh với khoản thuê nhà 5 triệu") || strings.Contains(upstream, "CLIENT_FORGED_HISTORY") || strings.Contains(upstream, "demo-secret") {
 				t.Fatalf("old=%v photo=%v: context missing or unsafe: %s", old, photo, upstream)
 			}

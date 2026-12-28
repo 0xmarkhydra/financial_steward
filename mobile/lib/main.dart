@@ -58,7 +58,7 @@ class _QueuedMessage {
   bool uncertain = false;
   List<ChatFile> files = [];
   List<J> fileHistory = [];
-  ({String tool, String? id, String? name, int? paymentRevision})? scope;
+  ({String tool, String? id, String? name, int? paymentRevision, Event? scheduled})? scope;
   DateTime? day;
   J? photo;
   ({List<J> known, J missing, bool inferred})? pending;
@@ -360,6 +360,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   // Cú asks in the chat and the next message answers.
   Completer<bool>? decision;
   String decisionQuestion = '';
+  String? decisionLabel;
   bool decisionDeletes = false;
   String? decisionReply;
   bool get replyBlocked => aiBusy && decision == null;
@@ -371,11 +372,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   static final _no = RegExp(r'^(?:không|ko|k|thôi|hủy|huỷ|đừng|bỏ|no|cancel|不|нет)(?:[ ,]+(?:không|thôi|cần|phải|lưu|ghi|làm|xóa|xoá|hủy|huỷ|bỏ|qua|nữa|đi|nhé|nha|cú|ạ))*$');
 
   /// Returns true, false, or null when the person moved on to something else.
-  Future<bool?> askInChat(String question, {bool deletes = false}) async {
+  Future<bool?> askInChat(String question, {bool deletes = false, String? confirmLabel}) async {
     final epoch = aiEpoch, response = Completer<bool>();
     update(() {
       decision = response;
       decisionQuestion = question;
+      decisionLabel = confirmLabel;
       decisionDeletes = deletes;
       decisionReply = null;
     });
@@ -454,6 +456,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     try {
       final data = await b.api('ai/chats/latest?owner=$owner');
       if (blocked() || data['messages'] is! List) return;
+      if (conversationId.isNotEmpty && data['conversationId'] != conversationId) return;
+      if (conversationId.isEmpty && (chat.isNotEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty)) return;
       final fresh = (data['messages'] as List).whereType<J>()
           .where((m) => m['role'] == 'assistant' && m['proactive'] is String && !seenProactive.contains(m['proactive']))
           .toList();
@@ -587,7 +591,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (!mounted || !active || b.demo) return;
     final today = b.today;
     if (chatDay == null && aiGeneration == null) aiGeneration = b.sessionGeneration;
-    if (chatDay != null && today != chatDay && !aiBusy) {
+    if (chatDay != null && today != chatDay && !aiBusy &&
+        (aiGeneration != b.sessionGeneration || conversationId.isEmpty)) {
       update(() {
         final sameSession = aiGeneration == b.sessionGeneration;
         final pending = sameSession ? List<_QueuedMessage>.of(queuedMessages._items) : <_QueuedMessage>[];
@@ -3378,8 +3383,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_phuong_entry': 'Ghi kỳ phường',
     'reminder': 'Tạo lời nhắc',
   };
-  ({String tool, String? id, String? name, int? paymentRevision})? entryScope;
-  void startTool(String tool, [J? target]) {
+  ({String tool, String? id, String? name, int? paymentRevision, Event? scheduled})? entryScope;
+  String scheduleLabel(Event e) => [
+    if (e.round != null) 'Kỳ ${e.round}',
+    localDate(e.day),
+    if (e.value != 0) cash(e.value.abs()),
+  ].join(' · ');
+
+  void startTool(String tool, [J? target, Event? scheduled]) {
     if (aiBusy) {
       go(2);
       return;
@@ -3390,7 +3401,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         clearEntry();
         entryScope = (
           tool: tool,
-          paymentRevision: tool == 'record_debt_payment' || tool == 'record_loan_repayment' ? b.revision : null,
+          scheduled: scheduled,
+          paymentRevision: scheduled != null || tool == 'record_debt_payment' || tool == 'record_loan_repayment' ? b.revision : null,
           id: target?['id'] as String?,
           name: (target?['name'] ?? target?['borrower']) as String?,
         );
@@ -3493,6 +3505,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (!mounted || epoch != aiEpoch || !b.isReminderSession(generation, owner)) return;
       }
     }
+    if (id == 'latest' && (aiBusy || chat.isNotEmpty || message.text.isNotEmpty || chatFiles.isNotEmpty)) return;
     final cached = <({int index, String id})>[];
     update(() {
       final pending = List<_QueuedMessage>.of(queuedMessages._items);
@@ -3843,7 +3856,72 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   }
                   if (financeCards.containsKey(i)) return financeReplies(i, financeCard(i));
                   if (i == chat.length) {
-                    if (decision != null) return assistantBubble(maskMoney(decisionQuestion));
+                    if (decision case final pending?) {
+                      final label = decisionLabel;
+                      final bubble = assistantBubble(maskMoney(decisionQuestion));
+                      if (label == null || hide || viewingHistory) return bubble;
+                      void choose(bool save) {
+                        if (decision != pending || pending.isCompleted || !active ||
+                            deviceLocked || obscured || hide || dictating) return;
+                        decisionReply = save ? label : tr('Bỏ qua', 'Skip', '跳过', 'Пропустить');
+                        pending.complete(save);
+                      }
+                      final tone = decisionDeletes ? red : design.accent;
+                      final lines = decisionQuestion.split('\n');
+                      final amount = lines.length > 1 && maskedAmount.firstMatch(lines[1])?.group(0) == lines[1];
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          margin: const EdgeInsets.symmetric(vertical: 8),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                          decoration: BoxDecoration(
+                            color: Color.alphaBlend(tone.withAlpha(dark ? 16 : 7), card),
+                            border: Border.all(color: tone.withAlpha(dark ? 72 : 38)),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Row(children: [
+                              Icon(decisionDeletes ? LucideIcons.trash2 : LucideIcons.clipboardCheck,
+                                  size: 18, color: tone),
+                              const SizedBox(width: 8),
+                              Expanded(child: txt(amount ? lines.first : tr('Chờ xác nhận', 'Awaiting confirmation', '等待确认', 'Ожидает подтверждения'), 14, tone, FontWeight.w600)),
+                            ]),
+                            if (amount) ...[
+                              const SizedBox(height: 8),
+                              txt(lines[1], 25, ink, FontWeight.w700),
+                            ],
+                            const SizedBox(height: 8),
+                            Text(lines.skip(amount ? 2 : 0).join('\n').trim(),
+                                style: TextStyle(color: ink, fontSize: 15, height: 1.45)),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: decisionDeletes ? red : const Color(0xff6140bd),
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(0, 48),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: dictating ? null : () => choose(true),
+                              child: Text(label, textAlign: TextAlign.center),
+                            ),
+                            Row(children: [
+                              Expanded(child: TextButton.icon(
+                                icon: const Icon(LucideIcons.pencil, size: 15),
+                                onPressed: dictating ? null : composerFocus.requestFocus,
+                                label: Text(tr('Sửa', 'Edit', '修改', 'Изменить')),
+                              )),
+                              Container(width: 1, height: 16, color: line),
+                              Expanded(child: TextButton(
+                                style: TextButton.styleFrom(foregroundColor: muted),
+                                onPressed: dictating ? null : () => choose(false),
+                                child: Text(tr('Bỏ qua', 'Skip', '跳过', 'Пропустить')),
+                              )),
+                            ]),
+                          ]),
+                        ),
+                      );
+                    }
                     return ValueListenableBuilder<String>(
                       valueListenable: streaming!,
                       builder: (_, value, _) => pendingReply(value),
@@ -4064,7 +4142,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 [
                   toolLabels[scope.tool]!,
                   if (scope.name != null) scope.name!,
-                ].join(' · '),
+                ].join(' · ') + (scope.scheduled == null ? '' : '\n${scheduleLabel(scope.scheduled!)}'),
+                maxLines: scope.scheduled == null ? 1 : 2,
                 overflow: TextOverflow.ellipsis,
               ),
               onDeleted: () => update(clearEntry),
@@ -4495,7 +4574,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         args['forgetAlias'] == true ? 'Xóa quy tắc phân loại' : 'Phân loại chi tiêu',
       'update_financial_preferences' when args['monthlyIncome'] != null &&
           args['essentials'] != null && (args['reserve'] != null || args['reservePercent'] != null) => 'Ngân sách hằng tháng',
-      'record_loan_given' => 'Cho vay',
+      'record_loan_given' => args['origin'] == 'opening' ? 'Nợ từ trước' : 'Cho vay',
       'manage_savings_goal' => switch (args['operation']) {
         'delete' => 'Xóa mục tiêu',
         'create' => 'Tạo mục tiêu',
@@ -4558,6 +4637,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       'loan': 'Khoản vay',
       'interest_only': 'Chỉ lãi',
       'flexible': 'Linh hoạt',
+      'opening': 'Nợ từ trước · Không trừ ví',
       'new_cash': 'Vay mới nhận tiền',
       'opening_spent': 'Nợ cũ đã chi',
       'opening_remaining': 'Nợ cũ còn tiền',
@@ -4852,9 +4932,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ],
         ],
         '',
-        deletes ? 'Cú xóa nhé? Nhắn “ừ” để xóa, hoặc nói chỗ cần sửa.'
-            : 'Cú ghi vậy nhé? Nhắn “ừ” là xong, hoặc nói chỗ cần sửa.',
-      ].join('\n'), deletes: deletes);
+        deletes ? 'Cú xóa khoản này nhé?' : 'Cú lưu như vậy nhé?',
+      ].join('\n'), deletes: deletes, confirmLabel: deletes
+          ? tr('Xác nhận xóa', 'Confirm deletion', '确认删除', 'Подтвердить удаление')
+          : tr('Xác nhận lưu', 'Confirm save', '确认保存', 'Сохранить'));
       if (!current() || answer == null) return;
       confirmed = answer;
     }
@@ -5495,6 +5576,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,
+              if (scope?.scheduled case final e?) 'selectedSchedule': {
+                'date': e.day, 'amount': e.value.abs(),
+                if (e.interestDue != null) 'interest': e.interestDue,
+                if (e.round != null) ...{
+                  'round': e.round, 'kind': e.value < 0 ? 'contribution' : 'payout',
+                },
+              },
               if (messageContext != null) 'messageContext': messageContext,
               'revision': scope?.paymentRevision ?? b.revision,
               'owner': owner,
@@ -5579,6 +5667,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               aiMessages.clear();
               viewingHistory = false;
             }
+            viewingHistory = false;
             conversationId = result['conversationId'] as String;
           }
           if (result['balanceSaved'] == true) {
@@ -5647,7 +5736,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   when id.isNotEmpty && label.isNotEmpty && revision >= 0) {
                 entryScope = (
                   tool: incoming ? 'record_loan_repayment' : 'record_debt_payment',
-                  id: id, name: label, paymentRevision: revision,
+                  id: id, name: label, paymentRevision: revision, scheduled: null,
                 );
               }
             }
@@ -5698,8 +5787,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             final time =
                 '${wall.hour.toString().padLeft(2, '0')}:${wall.minute.toString().padLeft(2, '0')}';
             final confirmed = await askInChat(monthly
-                ? '$title\nNgày ${wall.day} hằng tháng lúc $time (giờ Việt Nam), từ ${wall.day}/${wall.month}/${wall.year}.${wall.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}\n\nCú đặt lịch nhắc nhé? Nhắn “ừ” là xong, hoặc nói chỗ cần sửa.'
-                : '$title\n${wall.day}/${wall.month}/${wall.year} lúc $time (giờ Việt Nam)\n\nCú đặt lời nhắc nhé? Nhắn “ừ” là xong, hoặc nói chỗ cần sửa.');
+                ? '$title\nNgày ${wall.day} hằng tháng lúc $time (giờ Việt Nam), từ ${wall.day}/${wall.month}/${wall.year}.${wall.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}\n\nCú đặt lịch nhắc nhé?'
+                : '$title\n${wall.day}/${wall.month}/${wall.year} lúc $time (giờ Việt Nam)\n\nCú đặt lời nhắc nhé?', confirmLabel: tr('Đặt nhắc', 'Set reminder', '设置提醒', 'Напомнить'));
             if (confirmed == false && mounted && epoch == aiEpoch) {
               update(() => tell('Đã hủy. Chưa lưu lời nhắc.'));
             }

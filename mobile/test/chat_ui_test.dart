@@ -2023,8 +2023,8 @@ void main() {
     home.message.text='Trả gốc 200k';
     final debt = <String,dynamic>{'id':'abc','name':'Vay xe','balance':500000000,'kind':'bank','apr':9.6,'dueDay':19,'createdAt':'2025-01-01'};
     book.data['debts'] = [debt];
-    final event = Event('2026-12-19','Vay xe',-4000000,false,'debts',debt, interestDue:4000000);
-    home.showEvent(event);
+    debt.addAll({'minimum':4000000,'repaymentType':'interest_only'});
+    home.select(DateTime(2026,12,19));
     await t.pumpAndSettle();
     await t.tap(find.text('Đã thanh toán'));
     await t.pumpAndSettle();
@@ -2032,7 +2032,7 @@ void main() {
     expect(book.items('payments'),isEmpty);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    home.showEvent(event);
+    home.select(DateTime(2026,12,19));
     await t.pumpAndSettle();
     await t.tap(find.text('Chat với Cú'));
     await t.pumpAndSettle();

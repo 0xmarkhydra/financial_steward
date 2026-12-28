@@ -2766,9 +2766,17 @@ extension Panels on Home {
     ]);
   }
 
-  Widget scheduleActions(Event e, VoidCallback record) {
+  Widget scheduleActions(Event e) {
     final group = e.kind == 'phuongGroups';
     final received = group && e.value >= 0;
+    void record() {
+      if (group) {
+        phuongEntry(e.raw, received ? 'payout' : 'contribution', null, e);
+        return;
+      }
+      final statement = list(e.raw, 'cardStatements').where((s) => s['dueDate'] == e.day).firstOrNull;
+      debtPayment(e.raw, scheduled: e, statement: statement, rollover: statement?['method'] == 'rollover');
+    }
     final revision = b.revision, generation = b.sessionGeneration;
     void open(VoidCallback fn) {
       close();
@@ -2852,11 +2860,7 @@ extension Panels on Home {
           gap(8),
           rateBadge(e.raw),
           ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: false),
-          if (!estimate)
-            scheduleActions(e, () {
-              final statement = list(e.raw, 'cardStatements').where((s) => s['dueDate'] == e.day).firstOrNull;
-              debtPayment(e.raw, scheduled: e, statement: statement, rollover: statement?['method'] == 'rollover');
-            }),
+          if (!estimate) scheduleActions(e),
           action('Xem lịch sử trả nợ', LucideIcons.history, () => sheet(paymentName(e.name), [
             ...debtCosts(e.raw, b.paymentsThrough(iso(b.today)).paid, detail: true),
             ...paymentHistory(e.raw),
@@ -4875,7 +4879,7 @@ extension Panels on Home {
         row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)
             .map((e) => e.value.abs()))), 15, ink, FontWeight.w600)),
       if (open && scheduled != null)
-        scheduleActions(scheduled, () => phuongEntry(g, scheduled.value < 0 ? 'contribution' : 'payout', null, scheduled))
+        scheduleActions(scheduled)
       else if (open && !b.demo)
         action('Chat với Cú', LucideIcons.messageCircle, () => startTool('record_phuong_entry', g)),
       if (open) action('Nhập thủ công', LucideIcons.pencil, () => manage('phuongGroups', g)),

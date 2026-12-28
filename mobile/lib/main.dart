@@ -1999,7 +1999,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ],
         gap(7),
         if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () { close(); startEntry(day); }),
-        ...a.where(needsPaying).map(item),
+        for (final e in a.where(needsPaying)) ...[
+          item(e),
+          if (e.kind == 'debts' || e.kind == 'phuongGroups' && const {'active', 'paused'}.contains(e.raw['status']))
+            scheduleActions(e),
+        ],
         ...a.where((e) => !needsPaying(e)).map(item),
         gap(6),
         row(

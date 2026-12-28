@@ -263,7 +263,7 @@ void main() {
       home.go(0);
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
-      expect(find.text('Tiền thực tế'), findsOneWidget);
+      expect(find.text('Tiền còn'), findsOneWidget);
       expect(find.text('Còn phải trả'), findsOneWidget);
       expect(find.text('Dư nợ hiện tại'), findsNothing);
       await t.tap(find.byTooltip('Xem thêm số liệu'));

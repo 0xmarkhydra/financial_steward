@@ -506,7 +506,7 @@ void main() {
     });
     h.go(0);
     await t.pumpAndSettle();
-    await t.tap(find.text('Tiền thực tế'));
+    await t.tap(find.text('Tiền còn'));
     await t.pumpAndSettle();
     expect(find.text('Số dư ban đầu'), findsOneWidget);
     await t.tap(find.text('Cập nhật số dư'));
@@ -528,7 +528,7 @@ void main() {
     h.message.text = 'Bản nháp';
     h.go(0);
     await t.pumpAndSettle();
-    await t.tap(find.text('Tiền thực tế'));
+    await t.tap(find.text('Tiền còn'));
     await t.pumpAndSettle();
     expect(find.text('Số dư ban đầu'), findsOneWidget);
     await t.tap(find.text('Cập nhật số dư'));

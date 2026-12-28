@@ -5140,8 +5140,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final multiple = picked.length > 1 && !queued && file == null && scope == null &&
         photo == null && date == null && pending == null && bankEmail == null;
     final input = multiple
-        ? [raw.trim(), 'Các khoản đã chọn trong lịch trả:', for (final e in picked)
-            jsonEncode({'khoản': e.name, 'hạn': e.day, 'số tiền': money(-e.value)})].join('\n')
+        ? [
+            raw.trim(),
+            'Các khoản đã chọn trong lịch trả:',
+            for (final e in picked)
+              jsonEncode({'khoản': e.name, 'hạn': e.day, 'số tiền': money(-e.value)}),
+            'Tổng đã chọn: ${money(-total(picked.map((e) => e.value)))}',
+          ].join('\n')
         : onlyPhotos && bankEmail == null && raw.trim().isEmpty
             ? '[Ảnh] $recordPhoto'
             : bankEmail != null

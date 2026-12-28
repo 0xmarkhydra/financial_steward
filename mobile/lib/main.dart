@@ -1676,6 +1676,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final due = month.where((e) => !e.done);
     final end = DateTime(day.year, day.month + 1, 0);
     final balance = b.cash(b.today, events);
+    final accounts = b.walletBalances(b.today, events);
+    final known = accounts.values.whereType<int>();
+    final walletTotal = known.isEmpty ? null : total(known);
+    final shown = walletTotal ?? balance;
+    final walletLabel = walletTotal == null
+        ? tr('Ví của tôi', 'My wallets', '我的钱包', 'Мои кошельки')
+        : tr('${known.length}/${accounts.length} ví', '${known.length}/${accounts.length} wallets', '${known.length}/${accounts.length} 个钱包', '${known.length}/${accounts.length} кошельков');
     final forecast = b.cash(end, events, forecast: true);
     final balances = b.paymentsThrough(iso(b.today)).balances;
     final debt = total(balances.values);
@@ -1690,7 +1697,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (balance == null) return edit();
       final opening = b.data['cashOpening'];
       final start = opening['date'] as String;
-      numberListSheet(tr('Tiền còn', 'Cash left', '剩余现金', 'Остаток денег'), today, balance, [
+      numberListSheet(tr('Số dư theo sổ', 'Ledger balance', '账面余额', 'Баланс по записям'), today, balance, [
         (name: tr('Số dư ban đầu', 'Opening balance', '初始余额', 'Начальный баланс'), detail: localDate(start), value: numOf(opening['amount'])),
         for (final e in events.reversed)
           if (e.done && e.cashValue != 0 && e.day.compareTo(start) >= 0 && e.day.compareTo(iso(b.today)) <= 0)
@@ -1809,13 +1816,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: txt(tr('Tiền còn', 'Cash left', '剩余现金', 'Остаток денег'), 14, muted)),
-              Icon(LucideIcons.chevronRight, size: 18, color: green),
+              tap(Row(mainAxisSize: MainAxisSize.min, children: [
+                txt(walletLabel, 13, green),
+                Icon(LucideIcons.chevronRight, size: 18, color: green),
+              ]), wallets),
             ]),
-            fit(balance == null && !hide ? tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс') : cash(balance), compact ? 24 : 29, overdrawn && !hide ? red : ink),
-            if (!hide && balance != null)
-              txt(overdrawn ? tr('Sổ đang âm · Chạm để đối chiếu', 'Balance is negative · Tap to review', '账面为负 · 点按核对', 'Баланс отрицательный · Нажмите для сверки') : tr('Tiền đang có · Không tính phải thu/phải trả', 'Money currently held · Excludes receivables/payables', '账上现有资金 · 不含应收应付', 'Деньги сейчас · Без дебиторки и долгов'), 12, green),
+            fit(shown == null && !hide ? tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс') : cash(shown), compact ? 24 : 29, !hide && (shown ?? 0) < 0 ? red : ink),
+            if (!hide)
+              tap(fit(tr('Theo sổ: ${cash(balance)} · Đối chiếu', 'Ledger: ${cash(balance)} · Review', '账面：${cash(balance)} · 核对', 'По записям: ${cash(balance)} · Сверить'), 12, green), cashDetails),
           ]),
-        ), cashDetails),
+        ), walletTotal == null || hide ? cashDetails : wallets),
         monthlyDetails,
       ]),
     );

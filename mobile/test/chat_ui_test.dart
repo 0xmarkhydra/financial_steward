@@ -526,9 +526,19 @@ void main() {
     expect(t.binding.hasScheduledFrame, isFalse);
     h.update(() => h.streaming = null);
     h.message.text = 'Bản nháp';
+    b.data['walletOpenings'] = [
+      {'name':'Liobank','date':iso(b.today),'amount':885027},
+      {'name':'Bank','date':iso(b.today),'amount':700000},
+    ];
     h.go(0);
     await t.pumpAndSettle();
+    expect(find.text(h.cash(1585027)), findsOneWidget);
     await t.tap(find.text('Tiền còn'));
+    await t.pumpAndSettle();
+    expect(find.text('Liobank'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Theo sổ:'));
     await t.pumpAndSettle();
     expect(find.text('Số dư ban đầu'), findsOneWidget);
     await t.tap(find.text('Cập nhật số dư'));

@@ -2220,7 +2220,7 @@ class Book {
         post(e.raw['from'], e.day, e.value - e.displayAmount);
         post(e.raw['to'], e.day, e.displayAmount);
       } else {
-        post(e.raw['wallet'], e.day, e.value);
+        post(e.raw['wallet'], e.day, e.cashValue);
       }
     }
     return balances;

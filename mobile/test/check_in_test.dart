@@ -443,6 +443,18 @@ void main() {
     expect(h.chat.single, h.checkInPrompt);
     expect(find.textContaining('Bạn đã trả Bank 2 ngày 2/1'), findsOneWidget);
     expect(find.textContaining('Bạn đã trả Bank 30'), findsNothing);
+    await t.ensureVisible(find.text('Chọn tất cả'));
+    await t.tap(find.text('Chọn tất cả'));
+    await t.pumpAndSettle();
+    expect(find.text('Bỏ chọn tất cả'), findsOneWidget);
+    expect(find.text('Đã trả'), findsNothing);
+    expect(h.answerUnpaid('Chưa trả'), isFalse);
+    await t.ensureVisible(find.text('Bỏ chọn tất cả'));
+    await t.tap(find.text('Bỏ chọn tất cả'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Bank 2'));
+    await t.tap(find.text('Bank 2'));
+    await t.pumpAndSettle();
     expect(book.items('payments'), isEmpty);
     await h.offerCheckIn(at: evening);
     expect(h.chat, hasLength(1));

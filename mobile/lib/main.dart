@@ -493,6 +493,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return checkInPrompt != null && chat.lastOrNull == checkInPrompt &&
         card?['type'] == 'debtWindow' && card?['syncing'] == null ? card : null;
   }
+  List<Event> selectedPayments(J? card) => card?['selectedDues'] as List<Event>? ?? const [];
   Event dueFocus(J card) => card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, card['date'])!;
 
   static final _unpaid = RegExp(r'^(?:chưa|chưa trả|chưa thanh toán)(?: (?:nhé|nha|cú|ạ|đâu|khoản này))*$');
@@ -500,7 +501,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   /// "Chưa" needs no AI: remember it, then ask about the next bill.
   bool answerUnpaid(String text) {
     final card = dueCard;
-    if (card == null || aiBusy || busy || deviceLocked || obscured || chatFiles.isNotEmpty || entryScope != null ||
+    if (card == null || selectedPayments(card).length > 1 || aiBusy || busy || deviceLocked || obscured || chatFiles.isNotEmpty || entryScope != null ||
         entryPhoto != null || !_unpaid.hasMatch(text.trim().toLowerCase().replaceAll(RegExp(r'[\s.!,]+$'), ''))) return false;
     final focus = dueFocus(card);
     final today = card['date'] as String;
@@ -1177,6 +1178,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       noteChat(chat.last);
       return;
     }
+    card.remove('selectedDues');
     card['dues'] = dues;
     card['focus'] = same.single;
     card['revision'] = b.revision;
@@ -5134,8 +5136,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (includeAmount) 'amount': row['amount'],
       if (row['wallet'] != null) 'wallet': row['wallet'],
     };
-    final input =
-        onlyPhotos && bankEmail == null && raw.trim().isEmpty
+    final picked = selectedPayments(dueCard);
+    final multiple = picked.length > 1 && !queued && file == null && scope == null &&
+        photo == null && date == null && pending == null && bankEmail == null;
+    final input = multiple
+        ? [raw.trim(), 'Các khoản đã chọn trong lịch trả:', for (final e in picked)
+            jsonEncode({'khoản': e.name, 'hạn': e.day, 'số tiền': money(-e.value)})].join('\n')
+        : onlyPhotos && bankEmail == null && raw.trim().isEmpty
             ? '[Ảnh] $recordPhoto'
             : bankEmail != null
             ? '[Tài liệu] Chỉ ghi dòng mới từ email ngân hàng'
@@ -5458,7 +5465,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'provider': provider,
               'mode': 'chat',
               'conversationId': conversationId,
-              if (file == null && scope == null && photo == null && replying)
+              if (file == null && scope == null && photo == null && replying && !multiple)
                 'checkIn': checkInPrompt,
               if (!replying && file == null && scope == null && photo == null && dueChoice != null)
                 'dueChoice': dueChoice,

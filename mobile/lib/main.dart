@@ -3762,11 +3762,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() {});
               return;
             }
-            if (generated || reference > 0 && key == tryIncome) {
-              draftPrompt(generated ? label : key);
-            } else {
-              submitText(key);
-            }
+            submitText(generated ? label : key);
           }
         },
         icon: Icon(icon, size: 17),

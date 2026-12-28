@@ -1026,8 +1026,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		found := false
 		for i := range d.Debts {
 			if d.Debts[i].ID == v.DebtID {
-				if date < d.Debts[i].CreatedAt {
-					return nil, fmt.Errorf("payment predates debt")
+				if !d.Debts[i].AllowsPaymentDate(date, v.CardMethod, today) {
+					return nil, fmt.Errorf("invalid payment date")
 				}
 				if statement := d.InstallmentStatements(today)[v.DebtID]; statement != nil && v.BeforePeriod(statement.NextDueDate) {
 					return nil, fmt.Errorf("payment: Kỳ này đã được đối soát. Bạn trả trước cho kỳ %s hay kỳ nào khác?", statement.NextDueDate[:7])

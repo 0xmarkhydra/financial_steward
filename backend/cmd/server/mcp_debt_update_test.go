@@ -553,6 +553,38 @@ func TestActualPaymentBoundary(t *testing.T) {
 	}
 }
 
+func TestHistoricalRollover(t *testing.T) {
+	const today = "2026-12-28"
+	d := finance.Empty()
+	d.CashOpening = &finance.CashOpening{Date: "2026-12-12", Amount: 700000}
+	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Name: "VIB", CreatedAt: "2026-12-12", Original: 30e6, Balance: 30e6, DueDay: 5}}
+	before := d
+	args := map[string]any{"requestKey": "historical-fee", "debtId": "card", "date": "2026-12-05", "cardMethod": "rollover", "fee": 540000.0}
+	if q := paymentQuestion(d, "record_debt_payment", args, today); q != "" {
+		t.Fatal(q)
+	}
+	if _, err := applyMCPWrite(&d, "record_debt_payment", args, "fee", today); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CheckPaymentChanges(before, today); err != nil {
+		t.Fatal(err)
+	}
+	if d.Payments[0].Period != "2026-12" || d.Debts[0].Balance != 30e6 || *finance.CurrentCash(d, today) != 700000 {
+		t.Fatal("historical fee changed opening balances or period")
+	}
+	for _, key := range []string{"principal", "interest"} {
+		args[key] = 1.0
+		if _, err := applyMCPWrite(&d, "record_debt_payment", args, key, today); err == nil {
+			t.Fatal(key)
+		}
+		delete(args, key)
+	}
+	args["date"] = "2026-12-29"
+	if _, err := applyMCPWrite(&d, "record_debt_payment", args, "future", today); err == nil {
+		t.Fatal("future fee")
+	}
+}
+
 func TestCardCostNotPrincipal(t *testing.T) {
 	d := finance.Empty()
 	d.Debts = []finance.Debt{{ID: "card", Kind: "card", Name: "Shinhan", CreatedAt: "2026-01-01", Original: 10000000, Balance: 10000000, DueDay: 15}}

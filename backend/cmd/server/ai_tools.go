@@ -1048,7 +1048,7 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 			if args["debtId"] != v.ID {
 				continue
 			}
-			if date < v.CreatedAt {
+			if method, _ := args["cardMethod"].(string); !v.AllowsPaymentDate(date, method, today) {
 				return "Ngày trả đang trước ngày bắt đầu khoản " + v.Name + ". Bạn trả ngày nào?"
 			}
 			if v.InterestFree {

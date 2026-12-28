@@ -852,6 +852,11 @@ func (d Data) InstallmentStatements(cutoff string) map[string]*DebtReconciliatio
 	return latest
 }
 
+// A rollover fee is an external service cost, not a change to opening principal.
+func (d Debt) AllowsPaymentDate(date, method, today string) bool {
+	return validDate(date) && date <= today && (date >= d.CreatedAt || d.Kind == "card" && method == "rollover")
+}
+
 // Check new payments without invalidating old statements when terms change.
 func (d Data) CheckPaymentChanges(previous Data, today string) error {
 	// Preserve old receipts on unrelated syncs, but do not create future income or charge interest on a split bill.
@@ -897,7 +902,7 @@ func (d Data) CheckPaymentChanges(previous Data, today string) error {
 		if debt == nil {
 			return errors.New("Không tìm thấy khoản nợ.")
 		}
-		badDate := p.Date < debt.CreatedAt || p.Date > today
+		badDate := !debt.AllowsPaymentDate(p.Date, p.CardMethod, today)
 		statement := statements[p.DebtID]
 		settled := statement != nil && p.BeforePeriod(statement.NextDueDate)
 		if !settled && !badDate && !(debt.InterestFree && p.Interest > 0) {

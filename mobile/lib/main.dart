@@ -5053,13 +5053,34 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (shouldScan) reviewToday();
       return;
     }
+    final canReply = showPendingPhotos && !scanning && typed && file == null && !busy && !aiBusy;
     final numbered = typed && file == null && pendingPhotos.isNotEmpty
-        ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
+        ? RegExp(r'^(?:ảnh\s*(?:số\s*|thứ\s*)?|khoản\s+(?:số|thứ)\s*)(\d{1,2}|nhất|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
             caseSensitive: false, dotAll: true).firstMatch(raw.trim())
         : null;
-    final index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? 0) - 1;
+    const ordinal = ['nhất','hai','ba','bốn','năm','sáu','bảy','tám','chín','mười'];
+    var index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? ordinal.indexOf(numbered[1]!.toLowerCase()) + 1) - 1;
     final purpose = numbered?[2]?.trim() ?? raw.trim();
-    final canReply = showPendingPhotos && !scanning && typed && file == null && !busy && !aiBusy;
+    if (canReply && numbered == null && RegExp(r'^(ảnh|khoản)\s+',caseSensitive:false).hasMatch(purpose)) {
+      final amounts = mentionedAmounts(purpose.toLowerCase());
+      final matches = <int>[];
+      for (final (i, item) in pendingPhotos.indexed) {
+        if (amounts.isNotEmpty) {
+          if (amounts.contains(item['amount'])) matches.add(i);
+        } else {
+          final category = photoHint(item)['suggestedCategory'];
+          if (category is String && _unaccented(purpose).contains(_unaccented(category))) matches.add(i);
+        }
+      }
+      if (matches.length > 1 || amounts.isNotEmpty && matches.isEmpty) {
+        message.clear();
+        update(() => tellAll(['Bạn · $purpose', matches.isEmpty
+            ? 'Không có ảnh đang chờ khớp số tiền này. Bạn muốn xem lại khoản nào trong sổ?'
+            : 'Có nhiều ảnh cùng khớp. Bạn nói rõ số ảnh giúp Cú nhé: ${matches.map((i) => "ảnh ${i+1}").join(", ")}.']));
+        return;
+      }
+      if (matches.length == 1) index = matches.single;
+    }
     if (numbered != null) {
       if (!canReply || index < 0 || index >= pendingPhotos.length ||
           RegExp(r'^(?:[&/+,\-]|\d|(?:và|với)\s+(?:ảnh|\d))', caseSensitive: false).hasMatch(purpose)) {
@@ -5444,7 +5465,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
                 if (draftPhoto['id'] case final String id when id.startsWith('photo-')) 'draftId': id,
                 ...photoHint(draftPhoto),
+                if (draftPhoto['id'] case final String id when id.startsWith('photo-'))
+                  'position': pendingPhotos.indexWhere((p) => p['id'] == id) + 1,
               },
+              if (photo != null && photo['id'] is String && photo['id'].startsWith('photo-') && pendingPhotos.length > 1)
+                'otherPhotos': [
+                  for (final (i, row) in pendingPhotos.indexed.take(12))
+                    if (row['id'] != photo['id'] && row['id'] is String && row['id'].startsWith('photo-'))
+                      {'draftId': row['id'], 'position': i+1, 'date': row['date'], 'amount': row['amount'],
+                       'outgoing': row['outgoing'] == true, ...photoHint(row)},
+                ],
               if (pending != null) 'pendingBatch': {
                 'known': [for (final row in pending.known) draft(row)],
                 'missing': draft(pending.missing, includeAmount: pending.inferred),
@@ -5610,7 +5640,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
             }
-            if (photo != null && (selectedPhoto != null || numbered != null)) {
+            if (photo != null && (selectedPhoto != null || numbered != null || index != 0)) {
               entryDay = DateTime.parse(photo['date']);
               entryPhoto = photo;
             }

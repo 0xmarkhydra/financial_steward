@@ -11,6 +11,7 @@ import (
 
 // Only the fields needed to bind a proposal. Never accept an image, OCR text or asset ID here.
 type pendingPhoto struct {
+	Position          int     `json:"position,omitempty"`
 	Amount            int64   `json:"amount"`
 	Date              string  `json:"date"`
 	Outgoing          bool    `json:"outgoing"`
@@ -23,13 +24,32 @@ type pendingPhoto struct {
 var photoID = regexp.MustCompile(`^photo-[0-9]{1,20}-[0-9]{1,8}$`)
 
 func (p pendingPhoto) valid() bool {
-	if !validDraftDate(p.Date) || p.Amount <= 0 || p.Amount > 9e15 || p.DraftID != "" && !photoID.MatchString(p.DraftID) {
+	if p.Position < 0 || p.Position > 100000 || !validDraftDate(p.Date) || p.Amount <= 0 || p.Amount > 9e15 || p.DraftID != "" && !photoID.MatchString(p.DraftID) {
 		return false
 	}
 	if p.SuggestedCategory == "" {
 		return p.Examples == 0 && p.Confidence == 0
 	}
 	return p.Outgoing && p.DraftID != "" && strings.TrimSpace(p.SuggestedCategory) != "" && utf8.RuneCountInString(p.SuggestedCategory) <= 100 && !strings.ContainsAny(p.SuggestedCategory, "\r\n") && !secretChat.MatchString(p.SuggestedCategory) && (p.Examples == 1 && p.Confidence == 0.65 || p.Examples >= 2 && p.Examples <= 8 && p.Confidence == 0.9)
+}
+
+func validPhotoContext(selected *pendingPhoto, others []pendingPhoto) bool {
+	if len(others) == 0 {
+		return true
+	}
+	if len(others) > 12 || selected == nil || selected.DraftID == "" || selected.Position < 1 {
+		return false
+	}
+	ids := map[string]bool{selected.DraftID: true}
+	positions := map[int]bool{selected.Position: true}
+	for _, p := range others {
+		if !p.valid() || p.DraftID == "" || ids[p.DraftID] || p.Position < 1 || positions[p.Position] {
+			return false
+		}
+		ids[p.DraftID] = true
+		positions[p.Position] = true
+	}
+	return true
 }
 
 type draftExpense struct {

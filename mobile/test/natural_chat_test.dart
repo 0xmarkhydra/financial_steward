@@ -197,9 +197,9 @@ void main() {
     });
     unawaited(home.scanPhotos());
     await t.pumpAndSettle();
-    // The original is only removed when the user agrees.
-    await t.tap(find.text('Giữ ảnh'));
-    await t.pumpAndSettle();
+    // Saving keeps original; user can delete later from chat.
+    expect(find.text('Giữ ảnh'), findsNothing);
+    expect(home.chat.last, contains('có thể xóa ảnh'));
     final bubble = home.chat.indexOf(transferBubble);
     expect(bubble, greaterThanOrEqualTo(0));
     expect(home.sentPhotos[bubble], [dot]);
@@ -287,47 +287,34 @@ void main() {
     }
   });
 
-  testWidgets('dọn ảnh chạy nền: vẫn chạm được, dừng được, không che màn khác', (t) async {
+  testWidgets('Gợi ý theo người nhận chỉ dựa vào sổ đã xác nhận', (t) async {
     final home = await open(t, MockClient((r) async => reply({})));
-    home.update(() => home.tab = 2);
-    await t.pumpAndSettle();
-    const channel = MethodChannel('cloud.financialsteward.app/receipts');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    var searches = 0;
-    var done = Completer<Object?>();
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method != 'cleanup') return null;
-      searches++;
-      return done.future;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final found = [{'id': 'a', 'name': 'Screenshot 1', 'date': 96000.0}];
-
+    final key = recipientKey('STK người nhận: 1234567890','owner');
+    expect(key, isNotNull);
+    expect(key, isNot(contains('1234567890')));
+    expect(recipientKey('STK người nhận: 9999567890','owner'), isNot(key));
+    expect(recipientKey('STK người nhận: 1234567890','other'), isNot(key));
+    expect(recipientKey('STK nguồn: 1234567890','owner'), isNull);
+    expect(recipientKey('STK người nhận: ****7890','owner'), isNull);
+    final item = <String,dynamic>{'id':'photo-1-1','recipient':key,'outgoing':true,'date':'2026-12-20','amount':85000};
+    home.receipts = {'pending':[item]};
+    final rows = <Map<String,dynamic>>[];
+    home.b.data['transactions'] = rows;
+    expect(home.photoHint(item), isEmpty);
+    for (var n = 1; n <= 2; n++) {
+      final row = <String,dynamic>{'id':'t$n','category':'Tiền nhà','type':'expense','amount':85000,'date':'2026-12-19'};
+      rows.add(row);
+      await home.dismissPhoto(item, result:{'record':row});
+      expect(home.photoHint(item)['examples'],n);
+    }
+    expect(home.photoHint(item)['confidence'],0.9);
+    rows.last['category']='Ăn uống';
+    expect(home.photoHint(item),isEmpty);
+    rows.removeAt(0);
+    expect(home.photoHint(item)['suggestedCategory'],'Ăn uống');
+    rows.clear();
+    expect(home.photoHint(item),isEmpty);
     home.cleanPhotos();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Đang tìm ảnh chụp màn hình…'), findsOneWidget);
-    expect(home.busy, isFalse);
-    await t.enterText(find.byType(TextField).last, 'ăn sáng 30k');
-    expect(find.text('ăn sáng 30k'), findsOneWidget);
-    await t.tap(find.text('Dừng'));
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Đã dừng.'), findsOneWidget);
-
-    // Tapping again joins the search that is still running on the phone.
-    home.cleanPhotos();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(searches, 1);
-    home.update(() => home.tab = 0);
-    done.complete(found);
-    await t.pumpAndSettle();
-    expect(find.text('Dọn ảnh'), findsNothing);
-    home.update(() => home.tab = 2);
-    await t.pumpAndSettle();
-    expect(find.text('Tìm thấy 1 ảnh có thể dọn.'), findsOneWidget);
-    await t.tap(find.text('Xem'));
-    await t.pumpAndSettle();
-    expect(find.text('Dọn ảnh'), findsOneWidget);
-    home.close();
-    await t.pumpAndSettle();
+    expect(home.chat.last,contains('Chưa có ảnh giao dịch'));
   });
 }

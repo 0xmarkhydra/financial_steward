@@ -285,6 +285,7 @@ extension Receipts on Home {
         }
         final queue = [...pendingPhotos],
             seen = List<String>.from(state['seen'] ?? []);
+        final financialAssets = Set<String>.from(state['financialAssets'] ?? []);
         final texts = batch['texts'] as List;
 
         final limited = batch['limited'] == true || state['limited'] == true &&
@@ -324,6 +325,7 @@ extension Receipts on Home {
             asset: image['asset'],
           );
           if (draft == null) continue;
+          if (image['asset'] case final String asset) financialAssets.add(asset);
           if (recordedAssets.contains(image['asset']) ||
               seen.contains(draft['key']) ||
               queue.any(
@@ -396,6 +398,7 @@ extension Receipts on Home {
               ? retryFrom ?? previousRetry : retryFrom,
           'enabledAt': state['enabledAt'] ?? oldCursor,
           'limited': limited,
+          'financialAssets': financialAssets.skip(math.max(0, financialAssets.length - 500)).toList(),
           if (todayOnly || newKeys.isNotEmpty)
             'report': [
               '${newKeys.length} giao dịch mới',

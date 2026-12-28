@@ -773,10 +773,8 @@ void main() {
     addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
     await home.scanPhotos(todayOnly:true);
     await t.pumpAndSettle();
-    expect(find.textContaining('Cú chỉ được xem một số ảnh'), findsOneWidget);
-    await t.tap(find.byTooltip('Đóng'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('Cú chỉ được xem một số ảnh'), findsNothing);
+    expect(home.chat.last, contains('Cú chỉ được xem một số ảnh'));
+    expect(home.photoStatus, isNull);
   });
   testWidgets('Mở rộng quyền Ảnh: nhận ảnh cũ một lần, không dọn ảnh chưa đọc', (t) async {
     final book = PhotoBook();
@@ -813,14 +811,12 @@ void main() {
     expect(home.pendingPhotos.single['asset'],'transfer');
     home.update(() => home.tab = 2);
     await t.pumpAndSettle();
-    final review = home.cleanScreens(() => false);
+    home.cleanPhotos();
     await t.pumpAndSettle();
-    expect(find.text('other'),findsOneWidget);
-    expect(find.text('unread'),findsNothing);
-    expect(find.text('Tất cả 1 ảnh'),findsOneWidget);
-    home.close();
-    await t.pumpAndSettle();
-    await review;
+    expect(home.chat.last, contains('Chưa có ảnh giao dịch'));
+    expect(find.text('Xóa ảnh'), findsNothing);
+    expect(await home.confirmPhotoDeletion(['other']), isFalse);
+    expect(jsonEncode(home.receipts), isNot(contains('other')));
   });
   testWidgets('ảnh chưa có dữ liệu trên máy được thử lại mà không lùi mốc quét', (t) async {
     final book = PhotoBook();
@@ -994,7 +990,7 @@ void main() {
     expect(home.receipts['cursor'],2.0);
     expect(home.receipts['report'],contains('10 đã thấy'));
     expect(home.receipts['report'],contains('1 không đọc được'));
-    expect(home.receipts['report'],contains('1 chưa nhận ra'));
+    expect(home.receipts['report'],contains('0 giao dịch mới'));
     expect(find.text('Phân loại'), findsWidgets);
     home.update(() => home.hide = true);
     await t.pumpAndSettle();
@@ -1095,16 +1091,11 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     home.update(() => home.tab = 2);
     await t.pumpAndSettle();
-    final review = home.cleanScreens(() => false);
+    home.cleanPhotos();
     await t.pumpAndSettle();
-    expect(find.text('photo100'), findsOneWidget);
-    expect(find.text('Tất cả 1 ảnh'), findsOneWidget);
-    await t.tap(find.text('Xóa 1 ảnh đã chọn'));
-    await t.pumpAndSettle();
-    await review;
-    home.receipts['savedAssets'] = <J>[{'asset':'id100','kept':true}];
-    await t.tap(find.text('Xóa ảnh'));
-    await t.pumpAndSettle();
+    expect(home.chat.last, contains('Chưa có ảnh giao dịch'));
+    expect(find.text('Xóa ảnh'), findsNothing);
+    expect(await home.confirmPhotoDeletion(['other']), isFalse);
     expect(deleted, isEmpty);
   });
   testWidgets('chỉ xóa ảnh sau khi ghi sổ thành công, giữ ảnh mơ hồ và trùng', (t) async {
@@ -1194,14 +1185,14 @@ void main() {
     await sent.future;
     await t.pumpAndSettle();
     expect(deleted,isEmpty);
+    await saving;
+    expect(find.text('Xóa ảnh'), findsNothing);
+    expect(home.chat.last, contains('có thể xóa ảnh'));
+    final manual = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
     await t.tap(find.text('Xóa ảnh'));
     await t.pumpAndSettle();
-    await saving;
-    final keeping = home.confirmPhotoDeletion(['keep']);
-    await t.pumpAndSettle();
-    await t.tap(find.text('Giữ ảnh'));
-    await t.pumpAndSettle();
-    expect(await keeping, false);
+    await manual;
     expect(deleted,['private-asset']);
     expect(home.conversationId, 'today');
     expect(home.chat, isNot(contains('Bạn · Tự nhận diện')));
@@ -1260,6 +1251,7 @@ void main() {
           writes++;
           throw http.ClientException('lost acknowledgement');
         }
+        if (req.method == 'POST' && req.url.path.endsWith('/ai/chats')) return http.Response('{}',200);
         reads++;
         if (reads == 2) return http.Response('{}',503);
         return http.Response.bytes(utf8.encode(jsonEncode({
@@ -1280,9 +1272,13 @@ void main() {
     await t.pumpAndSettle();
     expect(home.pendingPhotos,isEmpty);
     expect(home.savedPhotos.single['asset'],'local-only');
+    await saving;
+    expect(find.text('Xóa ảnh'), findsNothing);
+    final manual = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
     await t.tap(find.text('Xóa ảnh'));
     await t.pumpAndSettle();
-    await saving;
+    await manual;
     expect(home.error,contains('Chưa kiểm tra được sổ'));
     expect(home.savedPhotos,hasLength(1));
     final second = home.cleanSavedPhotos(refresh:false);
@@ -2210,7 +2206,7 @@ void main() {
     expect(sent.length, before);
     home.update(() => home.receipts['pending'] = home.pendingPhotos.reversed.toList());
     await t.pumpAndSettle();
-    await say('Ảnh số 2: ăn trưa');
+    await say('khoản thứ hai: ăn trưa');
     expect(sent.last, 'ăn trưa');
     expect(bodies.last['pendingPhoto'], {'amount':85000,'date':'2026-12-16','outgoing':true});
     expect(jsonEncode(bodies.last), isNot(contains('secret')));

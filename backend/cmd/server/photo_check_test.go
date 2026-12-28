@@ -236,3 +236,16 @@ func TestPhotoGroupingGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoContextIsolation(t *testing.T) {
+	a := pendingPhoto{DraftID: "photo-1-0", Position: 1, Amount: 20000, Date: "2026-12-20", Outgoing: true, SuggestedCategory: "Tiền nhà", Confidence: 0.9, Examples: 2}
+	b := a
+	b.DraftID, b.Position = "photo-1-1", 2
+	if !validPhotoContext(&a, []pendingPhoto{b}) || validPhotoContext(nil, []pendingPhoto{b}) || validPhotoContext(&a, []pendingPhoto{a}) {
+		t.Fatal("draft isolation")
+	}
+	b.SuggestedCategory = "OTP 123456"
+	if validPhotoContext(&a, []pendingPhoto{b}) {
+		t.Fatal("sensitive hint")
+	}
+}

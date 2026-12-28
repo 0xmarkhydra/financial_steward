@@ -27,7 +27,7 @@ func mcpExtraTools() []any {
 	enum := func(values ...string) any { return map[string]any{"type": "string", "enum": values} }
 	var tools []any
 	add := func(name, description string, props map[string]any, required []string, write bool) {
-		if name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" {
+		if name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" || name == "manage_investment" {
 			props["previewRevision"], props["previewToken"] = integer, str
 			description += " For corrections or deletions: first call with confirmed=false, show preview and wait for user confirmation. Repeat with confirmed=true, same requestKey and arguments, adding returned previewRevision and previewToken. If the book changes, preview again."
 		}
@@ -77,7 +77,7 @@ func mcpExtraTools() []any {
 		tools = append(tools, map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "annotations": map[string]any{"readOnlyHint": !write, "destructiveHint": name == "manage_category" || name == "manage_savings_goal" || name == "void_financial_record" || name == "correct_transaction" || name == "remove_duplicate_debt", "idempotentHint": true, "openWorldHint": false}})
 	}
 	add("list_financial_records", "List recorded data. Use card_costs or loan_costs for actual financing costs by product including closed accounts. Optional query matches name or lender; fromDate/toDate inclusive on payment date. Rollover fees are already in feesPaid. For debt or receivable the only optional filter is query (short name of lender, debt or borrower, accent-insensitive). Never filter these by payment amount or date. Use kind=category for defaults (standard expense, income and debt groups), personal (configured categories) and records (historical labels including archived and unused). List defaults and personal, not historical descriptions. Requires expanded consent. For receivable, use principalRemaining, principalReceived and interestReceived as of asOf. For debt, principalPaidRecorded is principal from recorded payments only. nonCashPrincipalReduction is a signed statement adjustment (positive reduces debt), never a payment, interest or fee. For debt, use annualRateLabel and plannedTotalRemaining (includes principal, interest and fees, not early payoff); absent remaining values are unknown. If requiresReconciliation, ask about payoff or a revised schedule before quoting totals. Only canReplaceExpiredPlan permits update_debt with replaceExpiredPlan=true. For kind=cash_plan, optionally filter by query (part of title, accent-insensitive), amount (exact scheduled amount, not a partial payment), inclusive fromDate/toDate on due date, direction (expense for out, income for in). Check status and ask if several plans match. For kind=transaction only: use filters to search ALL stored transactions, newest date first. query matches category hierarchy, card or shared bill borrower (accent-insensitive); wallet exact; amount exact VND (also gross shared bill); fromDate/toDate inclusive. Totals cover all matched personal transactions across pages. billTotal includes billShares. alreadyRefunded is lifetime refunded principal on an expense, omitted if zero. Repeat filters with afterId=nextAfterId to page. No filters returns only last 100 stored transactions. Use returned IDs for later writes.", map[string]any{
-		"kind":     enum("wallet", "debt", "card_costs", "loan_costs", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget", "category"),
+		"kind":     enum("investment", "wallet", "debt", "card_costs", "loan_costs", "receivable", "transfer", "transaction", "cash_plan", "phuong_group", "rollover", "payment", "phuong_entry", "preferences", "budget", "category"),
 		"fromDate": date, "toDate": date, "query": str, "wallet": str, "amount": money, "direction": enum("expense", "income", "refund"), "afterId": str,
 		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 25},
 	}, []string{"kind"}, false)
@@ -93,6 +93,7 @@ func mcpExtraTools() []any {
 		}},
 	}, []string{"items"}, true)
 	add("record_transaction", "Use existing category paths such as Ăn uống > Ăn tiệm. Never assume a drink was bought outside. Omit wallet if not named: today’s entries use the configured default wallet if any. Record cash or debit income or expense only; never credit card purchases; never use for internal transfers, refunds or loan principal. No bank transfer.", map[string]any{"type": enum("income", "expense"), "amount": money, "category": str, "date": date, "note": str, "need": need, "trigger": trigger}, []string{"type", "amount", "category"}, true)
+	add("manage_investment", "Actual investment cash only. Use same name for top-ups. invest: money out. recover: net received, principal first, no need for cost basis. interest: only explicitly identified gain included in amount (dividend: interest=amount). fee: separately paid only. close: explicit final sale, amount=0 if already recovered. opening: prior capital without cash movement. To reclassify an existing transaction pass its transactionId instead of amount after explicit request. undo: reverse latest named entry.", map[string]any{"operation": enum("invest", "recover", "fee", "close", "opening", "undo"), "name": str, "date": date, "wallet": str, "amount": money, "interest": money, "transactionId": str, "note": str, "confirmed": map[string]any{"type": "boolean"}}, []string{"operation", "name"}, true)
 	add("record_shared_expense", "One bill already paid in full by the user. For explicit credit card only, look up the card debtId and omit wallet. For cash/debit omit debtId. amount is gross; shares only lists others who owe reimbursement. For explicit equal split including user set equal=true and supply names only. Otherwise personalAmount and each other person's amount are required. Ask if payer, names or allocation unclear. Never also post a gross expense or loans.", map[string]any{
 		"debtId": str, "amount": money, "category": str, "date": date, "personalAmount": money, "equal": map[string]any{"type": "boolean"},
 		"shares": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": str, "amount": money}, "required": []string{"name"}}},
@@ -351,7 +352,7 @@ func validateExtra(name string, args map[string]any) error {
 						return fmt.Errorf("invalid financing cost filter")
 					}
 				}
-			} else if args["kind"] == "debt" || args["kind"] == "receivable" {
+			} else if args["kind"] == "investment" || args["kind"] == "debt" || args["kind"] == "receivable" {
 				if len(args) != 2 || args["query"] == nil {
 					return fmt.Errorf("only query can filter loans")
 				}
@@ -624,6 +625,8 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		v := finance.Transaction{OriginalCurrency: s("originalCurrency"), OriginalAmount: s("originalAmount"), Wallet: s("wallet"), ID: recordID, Type: s("type"), Amount: amount, Category: s("category"), Date: date, Note: s("note"), Need: s("need"), Trigger: s("trigger")}
 		d.Transactions = append(d.Transactions, v)
 		output = v
+	case "manage_investment":
+		return changeInvestment(d, finance.Investment{ID: recordID, Name: s("name"), Operation: s("operation"), Date: date, Wallet: s("wallet"), Amount: int64(amount), Interest: int64(n("interest")), Note: s("note")}, args, today)
 	case "record_shared_expense":
 		return recordSharedBill(d, args, recordID, date)
 	case "record_loan_given":
@@ -1764,7 +1767,7 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 		}
 		return readMCPRecords(d, name, args)
 	}
-	if name == "manage_category" || name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" && args["operation"] == "delete" {
+	if name == "manage_category" || name == "correct_transaction" || name == "void_financial_record" || name == "remove_duplicate_debt" || name == "manage_savings_goal" && args["operation"] == "delete" || name == "manage_investment" && (args["transactionId"] != nil || args["operation"] == "undo" || args["operation"] == "close") {
 		if a.aiKey == "" || args["confirmed"] == nil {
 			return nil, fmt.Errorf("explicit preview and confirmation required")
 		}
@@ -1786,7 +1789,14 @@ func (a *server) mcpExtra(ctx context.Context, userID, name string, args map[str
 				return nil, err
 			}
 			var preview string
-			if name == "manage_category" {
+			if name == "manage_investment" {
+				today := time.Now().In(spendZone).Format(time.DateOnly)
+				record, err := applyMCPWrite(&d, name, args, "preview", today)
+				if err != nil {
+					return nil, err
+				}
+				preview = investmentText(d, record.(finance.Investment), today)
+			} else if name == "manage_category" {
 				if err := checkCategoryRules(ctx, a.db, userID, args); err != nil {
 					return nil, err
 				}
@@ -2114,6 +2124,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 			break
 		}
 		result["debtReceipt"] = strings.TrimSpace("Đã đặt ngân sách tháng\n" + strings.Join(budgetLines(record), "\n") + "\n" + budgetPlanWarning(next))
+	case "manage_investment":
+		e := record.(finance.Investment)
+		result["debtReceipt"] = "Đã lưu · " + investmentText(next, e, today)
+		result["position"] = next.Positions(today)[e.Name]
 	case "manage_savings_goal":
 		g := record.(finance.SavingsGoal)
 		if args["operation"] == "delete" {
@@ -2338,6 +2352,9 @@ func readMCPRecords(d finance.Data, name string, args map[string]any) (any, erro
 	needle, _ := args["query"].(string)
 	needle = searchText(needle)
 	switch args["kind"] {
+	case "investment":
+		today := time.Now().In(spendZone).Format(time.DateOnly)
+		return investmentReport(d, needle, today), nil
 	case "card_costs", "loan_costs":
 		from, _ := args["fromDate"].(string)
 		to, _ := args["toDate"].(string)

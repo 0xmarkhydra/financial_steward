@@ -86,6 +86,11 @@ type CashMovementResult struct{ Net, Borrowed float64 }
 
 // ForEachCashFlow visits actual VND movements, including both sides of transfers.
 func (d Data) ForEachCashFlow(add func(date, wallet string, delta int64, borrowed bool)) {
+	for _, e := range d.Investments {
+		if e.Cash() != 0 {
+			add(e.Date, e.Wallet, e.Cash(), false)
+		}
+	}
 	for _, t := range d.Transactions {
 		if t.CardID != "" {
 			continue

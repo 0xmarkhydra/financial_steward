@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;
 import 'dart:convert';
+import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart'
@@ -362,7 +363,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   String? decisionReply;
   bool get replyBlocked => aiBusy && decision == null;
 
-  String maskMoney(String text) => hide ? text.replaceAll(RegExp(r'\d[\d.]* ?₫'), '••••') : text;
+  String maskMoney(String text) => hide ? text.replaceAll(maskedAmount, '••••') : text;
 
   static final _yes = RegExp(r'^(?:(?:ừ|ừm|ừa|uh|ờ|ok|oke|okay|okie|yes|yep|có|đồng ý|đúng|chuẩn|được|xác nhận|làm|lưu|ghi|是|好|да)(?: (?:lại|vào|sổ|rồi|đi|nhé|nha|luôn|cú|ạ))*(?:[ ,]+|$))+$');
   static final _yesDelete = RegExp(r'^(?:(?:ừ|ừm|ừa|uh|ờ|ok|oke|okay|okie|yes|yep|có|đồng ý|đúng|chuẩn|được|xác nhận|làm|xóa|xoá|是|好|да)(?: (?:rồi|đi|nhé|nha|luôn|cú|ạ))*(?:[ ,]+|$))+$');
@@ -1222,15 +1223,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     filter = f;
     query = '';
   });
-  void select(DateTime d) => update(() {
+  void select(DateTime d) {
     if (tab == 2) {
       stopVoice();
       composerFocus.unfocus();
     }
-    day = d;
-    week = true;
-    tab = 0;
-  });
+    update(() {
+      day = d;
+      tab = 0;
+    });
+    openDay();
+  }
 
   Future<bool> clearAndExit({
     String? notificationOwner,
@@ -1820,8 +1823,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   Widget calendar() => LayoutBuilder(
     builder: (c, size) {
-      final wide = size.maxWidth >= 720;
-      final width = wide ? size.maxWidth * .53 : size.maxWidth;
       final compact = !week && size.maxHeight < 660;
       final first = week ? day : DateTime(day.year, day.month);
       final start = DateTime(
@@ -1966,85 +1967,63 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         ],
       );
-      final a = on(day);
-      final recorded = a.where((e) => e.done);
-      final pending = a.where((e) => !e.done && !e.marker);
-      final due = -sum(pending, -1), expected = sum(pending, 1);
-      final income = sum(recorded, 1);
-      final spent = total(recorded.map((e) => e.spent));
-      Widget stat(String label, int v, Color col) => Expanded(
-        child: Column(
-          children: [txt(label, 11, muted), gap(4), fit(cash(v), 13, col)],
-        ),
-      );
-      final detail = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: box(
-          Column(
-            children: [
-              row(
-                fit(
-                  '${day == b.today ? tr("Hôm nay, ", "Today, ", "今天 ", "Сегодня, ") : ""}${dm(day)}  ·  ${tr("${a.length} khoản", "Items: ${a.length}", "${a.length} 笔", "Операций: ${a.length}")}',
-                  16,
-                ),
-                tap(
-                  txt(week ? tr('Cả tháng', 'Full month', '整月', 'За месяц') : tr('Chi tiết ›', 'Details ›', '详情 ›', 'Детали ›'), 13, green),
-                  () => update(() => week = !week),
-                ),
-              ),
-              gap(),
-              Row(
-                children: [
-                  stat(tr('Đã thu', 'Received', '已收', 'Получено'), income, green),
-                  stat(tr('Đã chi', 'Spent', '已支', 'Потрачено'), spent, red),
-                  stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), income - spent, ink),
-                ],
-              ),
-              if (due > 0 || expected > 0) ...[
-                gap(8),
-                Wrap(spacing: 12, children: [
-                  if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 14, dueTone, FontWeight.w600),
-                  if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
-                ]),
-              ],
-              if (week || wide) ...[
-                gap(7),
-                if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () => startEntry(day)),
-                ...a.where(needsPaying).map(transaction),
-                ...a.where((e) => !needsPaying(e)).map(transaction),
-                gap(6),
-                row(
-                  txt(
-                    pending.isEmpty
-                        ? tr('Dòng tiền trong ngày', 'Daily cash flow', '当日现金流', 'Денежный поток за день')
-                        : tr('Dự kiến trong ngày', 'Projected daily cash flow', '当日预计现金流', 'Прогноз потока за день'),
-                    12,
-                    muted,
-                  ),
-                  fit(cash(total(a.where((e) => !e.marker).map((e) => e.cashValue)))),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-      return ListView(
-        key: ValueKey((week, day.month)),
-        children:
-            wide
-                ? [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: width, child: panel),
-                      Expanded(child: detail),
-                    ],
-                  ),
-                ]
-                : [panel, detail, gap()],
-      );
+      return ListView(children: [panel]);
     },
   );
+
+  void openDay() {
+    _refreshCalendar();
+    final a = on(day);
+    final recorded = a.where((e) => e.done);
+    final pending = a.where((e) => !e.done && !e.marker);
+    final due = -sum(pending, -1), expected = sum(pending, 1);
+    final income = sum(recorded, 1);
+    final spent = total(recorded.map((e) => e.spent));
+    Widget stat(String label, int v, Color col) => Expanded(
+      child: Column(
+        children: [txt(label, 11, muted), gap(4), fit(cash(v), 13, col)],
+      ),
+    );
+    Widget item(Event e) => transaction(e, onTap: () {
+      close();
+      showEvent(e);
+    });
+    sheet(
+      '${day == b.today ? tr("Hôm nay, ", "Today, ", "今天 ", "Сегодня, ") : ""}${dm(day)}  ·  ${tr("${a.length} khoản", "Items: ${a.length}", "${a.length} 笔", "Операций: ${a.length}")}',
+      [
+        Row(
+          children: [
+            stat(tr('Đã thu', 'Received', '已收', 'Получено'), income, green),
+            stat(tr('Đã chi', 'Spent', '已支', 'Потрачено'), spent, red),
+            stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), income - spent, ink),
+          ],
+        ),
+        if (due > 0 || expected > 0) ...[
+          gap(8),
+          Wrap(spacing: 12, children: [
+            if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 14, dueTone, FontWeight.w600),
+            if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
+          ]),
+        ],
+        gap(7),
+        if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () { close(); startEntry(day); }),
+        ...a.where(needsPaying).map(item),
+        ...a.where((e) => !needsPaying(e)).map(item),
+        gap(6),
+        row(
+          txt(
+            pending.isEmpty
+                ? tr('Dòng tiền trong ngày', 'Daily cash flow', '当日现金流', 'Денежный поток за день')
+                : tr('Dự kiến trong ngày', 'Projected daily cash flow', '当日预计现金流', 'Прогноз потока за день'),
+            12,
+            muted,
+          ),
+          fit(cash(total(a.where((e) => !e.marker).map((e) => e.cashValue)))),
+        ),
+      ],
+    );
+  }
+
   Color get dueTone => dark ? const Color(0xffffc474) : const Color(0xff954000);
   bool needsPaying(Event e) => !e.done && !e.marker && !e.estimated && e.value < 0;
 
@@ -2618,6 +2597,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (!b.demo)
           ListTile(
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(LucideIcons.chartColumn),
+            title: Text(tr('Đầu tư', 'Investments', '投资', 'Инвестиции')),
+            trailing: const Icon(LucideIcons.chevronRight),
+            onTap: investments,
+          ),
+        if (!b.demo)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(LucideIcons.piggyBank),
             title: Text(tr('Mục tiêu tiết kiệm', 'Savings goals', '储蓄目标', 'Цели накоплений')),
             trailing: const Icon(LucideIcons.chevronRight),
@@ -3044,6 +3031,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                     ),
                   ],
+                  if (b.currencyOpen) TextButton.icon(
+                    onPressed: currencySettings,
+                    icon: const Icon(LucideIcons.coins, size: 18),
+                    label: Text(tr('Loại tiền: $ledgerCurrency', 'Currency: $ledgerCurrency', '货币：$ledgerCurrency', 'Валюта: $ledgerCurrency')),
+                  ),
                   gap(12),
                 ],
               ),
@@ -3284,7 +3276,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 caseSensitive: false,
                               ).hasMatch(value) &&
                               RegExp(
-                                r'khoản|giao dịch|₫|\d\s*đ',
+                                r'khoản|giao dịch|[₫$€¥₽]|\d\s*đ',
                                 caseSensitive: false,
                               ).hasMatch(value))
                             TextButton.icon(
@@ -3390,6 +3382,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_loan_given': 'Cho vay',
     'create_rollover': 'Lịch đáo hạn',
     'create_phuong_group': 'Tạo dây phường',
+    'manage_investment': 'Đầu tư',
     'manage_savings_goal': 'Mục tiêu tiết kiệm',
     'set_budget': 'Đặt ngân sách tháng',
     'set_card_statement': 'Sao kê thẻ',
@@ -3456,6 +3449,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         clearEntry();
         entryDay = date;
         entryPhoto = photo;
+        if (photo != null && message.text.isEmpty) {
+          final hint = photoHint(photo);
+          if (hint['confidence'] == 0.9 && !possibleDuplicate(photo)) message.text = hint['suggestedCategory'];
+        }
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3729,9 +3726,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
         ? numOf(report?['amount']) : 0;
     final recommended = suggestions[index] ?? const <String, String>{};
+    final tryIncome = hasCents ? money(reference) : '$reference đồng';
     final choices = {
       if (reference > 0)
-        '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
+        tryIncome: tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (currentMonthlyPlan(report))
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0 || numOf(report?['spendNext']) > 1)
@@ -3755,7 +3753,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           'detail' => (design.accent, LucideIcons.chartColumn),
           _ => (planning, LucideIcons.messageCircle),
         },
-        _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
+        _ when reference > 0 && key == tryIncome => (planning, LucideIcons.calculator),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
         'Xem tiếp' || 'Xem tiếp chi tiêu' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
@@ -3777,7 +3775,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() {});
               return;
             }
-            if (generated || reference > 0 && key == '$reference đồng') {
+            if (generated || reference > 0 && key == tryIncome) {
               draftPrompt(generated ? label : key);
             } else {
               submitText(key);
@@ -3869,7 +3867,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     );
                   }
                   final answer = financeReplies(i, assistantBubble(
-                    chat[i],
+                    maskMoney(chat[i]),
                     markdown: markdownReplies.contains(i),
                     index: i,
                   ));
@@ -4325,7 +4323,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     linkSuggestions(result['suggestions'] == null && result['proposal'] is Map ? result['proposal'] : result);
     if (result['report'] case final J report) {
-      if (report['version'] == 1 && report['currency'] == 'VND' &&
+      if (report['version'] == 1 && report['currency'] == ledgerCurrency &&
           const {'deadlines', 'spending_limit', 'spending', 'spendable', 'purchase', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
@@ -4348,7 +4346,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ).toList();
     }
     if (card is J && const {'transaction', 'debt', 'transfer'}.contains(card['type']) && card['version'] == 1 &&
-        card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
+        card['currency'] == ledgerCurrency && card['id'] is String && card['title'] is String &&
         card['amount'] is num && card['date'] is String && card['status'] is String) {
       receiptCards[chat.length] = card;
     }
@@ -4671,7 +4669,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
     final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
     final fixed = args['fixedPayment'] != null;
-    final summary = action['name'] == 'record_shared_expense' && hide
+    final summary = action['name'] == 'manage_investment'
+        ? (hide ? args['name'] as String : (action['preview'] as List).join('\n'))
+        : action['name'] == 'record_shared_expense' && hide
         ? args['category'] as String
         : action['name'] == 'manage_savings_goal' && hide ? args['name'] as String : debt == null ? title : [
       [
@@ -4837,9 +4837,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       return;
     }
+    final cents = centAmounts(text);
+    // The wording check below knows đồng units, so put a plain one in place.
+    final incomeText = cents.length == 1 ? text.replaceRange(cents.single.start, cents.single.end, '1k') : text;
     final clearIncome = single && args['type'] == 'income' && explicit &&
         !fromFile && photo == null && !correction &&
-        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(text);
+        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
     final autoRecord = onlyExpenses || clearIncome;
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
@@ -4913,6 +4916,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             financeCards[chat.length] = item;
           }
           chat.add(result['importSummary'] ?? result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
+          if (matchesPhoto && !uploaded && photo['asset'] != null) {
+            tell('Bạn kiểm tra xong thì có thể xóa ảnh giao dịch đã ghi sổ nhé.');
+          }
         });
     } catch (e) {
       if (e is SessionApiError && e.status == 401) rethrow;
@@ -5029,6 +5035,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     final typed = !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
+    if (!queued && file == null && scope == null && !aiBusy &&
+        RegExp(r'^(?:cú ơi[, ]+)?(?:hãy )?quét(?: lại)?(?: giúp (?:mình|tôi))? ảnh(?: chụp màn hình| thanh toán| chuyển khoản)?(?: hôm nay)?(?: giúp (?:mình|tôi))?(?: nhé| nha)?[.!]*$', caseSensitive: false).hasMatch(raw.trim())) {
+      if (typed) message.clear();
+      aiGeneration = b.sessionGeneration;
+      var shouldScan = false;
+      update(() {
+        tell('Bạn · ${raw.trim()}');
+        if (hasCents || !b.supportsPhotoScan || b.demo) {
+          tell('Cú chỉ quét tự động trên điện thoại với sổ VND đã đăng nhập. Bạn có thể gửi ảnh trực tiếp vào đây.');
+        } else if (receipts['cursor'] == null) {
+          tell('Bạn bật “Nhận diện ảnh thanh toán” trong mục đính kèm và cấp quyền đọc ảnh nhé. Cú sẽ quét ảnh hôm nay ngay khi bật.');
+        } else {
+          shouldScan = true;
+        }
+      });
+      if (shouldScan) reviewToday();
+      return;
+    }
     final numbered = typed && file == null && pendingPhotos.isNotEmpty
         ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
             caseSensitive: false, dotAll: true).firstMatch(raw.trim())
@@ -5058,7 +5082,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         photo['id'] != null && pendingPhotos.any((item) => item['id'] == photo['id'])) {
       final owner = b.userId, generation = b.sessionGeneration;
       await run(() async {
-        await dismissPhoto(photo, clean: false);
+        await dismissPhoto(photo);
         if (!mounted || !b.isReminderSession(generation, owner)) return;
         update(() {
           if (entryPhoto?['id'] == photo['id']) clearEntry();
@@ -5418,6 +5442,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (draftPhoto != null) 'pendingPhoto': {
                 'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
+                if (draftPhoto['id'] case final String id when id.startsWith('photo-')) 'draftId': id,
+                ...photoHint(draftPhoto),
               },
               if (pending != null) 'pendingBatch': {
                 'known': [for (final row in pending.known) draft(row)],
@@ -5525,6 +5551,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
           if (action != null) {
             final resolved = result['resolvedPending'];
+            if (resolved == 'photo' && result['draftId'] != null && result['draftId'] != draftPhoto?['id']) {
+              update(() => tell('Ảnh đã thay đổi. Bạn chọn lại ảnh nhé, Cú chưa ghi sổ.'));
+              return;
+            }
             List<J>? previousExpenses;
             if (resolved == 'batch' && pending != null) {
               final amounts = mentionedAmounts(raw.toLowerCase());
@@ -5830,7 +5860,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       r'^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)?$',
     ).firstMatch(first == null ? s : '${first[3]} ${first[1]}${first[2]}');
     consume();
-    if (m != null) {
+    if (hasCents) {
+      final named = centAmounts(s);
+      if (named.length == 1 && named.single.value > 0) {
+        final label = s.replaceRange(named.single.start, named.single.end, '').trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (label.isNotEmpty && !label.contains(RegExp('[?？]'))) {
+          entry(name: label.replaceFirst(RegExp(r'^(thu|chi|tiền)\s+'), ''), value: named.single.value, income: label.startsWith('thu '), date: b.today);
+          return;
+        }
+      }
+    } else if (m != null) {
       final amount =
           double.parse(m[2]!.replaceAll(',', '.')) *
           ({'k': 1000, 'tr': 1000000, 'triệu': 1000000}[m[3]] ?? 1);
@@ -5856,7 +5895,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(
         () => tellAll([
           'Bạn · $input',
-          'Chưa rõ yêu cầu. Để ghi chi, thử “40k tiền cacao” hoặc “Ăn trưa 85k”.',
+          hasCents ? 'Chưa rõ yêu cầu. Để ghi chi, thử “Ăn trưa ${money(1250)}”.' : 'Chưa rõ yêu cầu. Để ghi chi, thử “40k tiền cacao” hoặc “Ăn trưa 85k”.',
         ]),
       );
       return;

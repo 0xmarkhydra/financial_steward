@@ -90,6 +90,13 @@ func reportCard(name string, out map[string]any, d finance.Data) financeCard {
 			{"Dư nợ thẻ", 0 - out["cardBalance"].(float64), ""},
 		}
 		card.Detail = "Chỉ tính tiền và công nợ đã ghi. Chưa tính tài sản khác, dự thu hay lãi tương lai."
+		if n, _ := out["investmentCapital"].(float64); n > 0 {
+			card.Rows = append(card.Rows, cardRow{"Vốn chưa thu hồi", n, "Theo sổ"})
+			card.Detail = "Vốn đầu tư tính theo số chưa thu hồi, không phải giá thị trường."
+		}
+		if out["missingInvestmentCapital"] == true {
+			card.Status = "Tạm tính · Có khoản chưa rõ vốn"
+		}
 	case "suggest_spending_budget":
 		card = out["cashRoom"].(cashRoom).card(date, false)
 		if question, _ := out["monthlyPlanQuestion"].(string); question != "" && card.Amount != nil {

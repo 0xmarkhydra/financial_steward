@@ -104,6 +104,7 @@ var mcpTitles = map[string]string{
 	"estimate_debt_payoff":          "Ước tính tất toán",
 	"record_debt_payment":           "Trả nợ",
 	"create_cash_plan":              "Lập kế hoạch",
+	"manage_investment":             "Đầu tư",
 	"manage_savings_goal":           "Mục tiêu tiết kiệm",
 	"edit_category":                 "Sửa hạng mục",
 	"create_category":               "Tạo hạng mục",
@@ -174,6 +175,14 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		response(w, 400, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32600, "message": "Invalid Request"}})
 		return
 	}
+	var currency *bookCurrency
+	if req.Method == "tools/list" || req.Method == "tools/call" {
+		var err error
+		if currency, err = a.currencyFor(r.Context(), s.user.ID); err != nil {
+			fail(w, 500, "Không thể đọc dữ liệu.")
+			return
+		}
+	}
 	var result any
 	switch req.Method {
 	case "initialize":
@@ -235,6 +244,9 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32602, "message": "Invalid params"}})
 			return
+		}
+		if currency != nil && p.Arguments != nil {
+			currency.arguments(p.Arguments, "")
 		}
 		if isReminderTool(p.Name) {
 			if !oauthHasScope(s.scope, oauthReminderScope) {
@@ -435,6 +447,13 @@ func (a *server) mcp(w http.ResponseWriter, r *http.Request, s session) {
 		response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: map[string]any{"code": -32601, "message": "Method not found"}})
 		return
 	}
+	if currency != nil {
+		if raw, err := json.Marshal(result); err == nil {
+			if value, ok := decodeNumbers(raw); ok {
+				result = currency.outside(value, "")
+			}
+		}
+	}
 	response(w, 200, mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: result})
 }
 
@@ -624,6 +643,19 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			}
 		}
 		movement := finance.CashMovement(d, month+"-01", today)
+		var investmentIn, investmentOut, investmentResult int64
+		for _, e := range d.Investments {
+			if e.Date >= month+"-01" && e.Date <= today {
+				investmentIn += max(0, e.Cash())
+				investmentOut += max(0, -e.Cash())
+			}
+		}
+		for _, p := range d.Positions(today) {
+			investmentResult += p.Profit
+		}
+		for _, p := range d.Positions(month + "-00") {
+			investmentResult -= p.Profit
+		}
 		room := calculateRoom(d, now)
 		return map[string]any{
 			"cashBalanceRecorded": finance.CurrentCash(d, today), "cashOpening": d.CashOpening, "monthBorrowedCash": movement.Borrowed,
@@ -637,7 +669,7 @@ func mcpFinanceOutputAt(d finance.Data, tool string, now time.Time, focus ...str
 			"monthlyCardBankMinimumRemaining": cardBankMinimumRemaining, "monthlyCardPlannedCash": cardPlannedCash, "missingStatementCount": missingStatementCount,
 			"monthRefundsReceived": refunds, "monthExpenseRecorded": expense, "monthDebtPaid": principalPaid + costs.Total, "monthFinancingCosts": costs, "monthPrincipalPaid": principalPaid,
 			"phuongCashReceived": phuongIn, "phuongCashPaid": phuongOut,
-			"monthNetRecorded": movement.Net, "monthCardSpendingNet": cardSpend, "monthIncomeLessSpending": income - expense,
+			"monthInvestmentIn": investmentIn, "monthInvestmentOut": investmentOut, "monthInvestmentResult": investmentResult, "monthNetRecorded": movement.Net, "monthCardSpendingNet": cardSpend, "monthIncomeLessSpending": income - expense,
 			"note": "Cash balance is null until a user-confirmed start-of-day cash snapshot exists; calculated balance is not bank-verified.",
 		}
 	}

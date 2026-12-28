@@ -30,15 +30,23 @@ const add=(parent,tag,text,cls='')=>{
   const el=document.createElement(tag);
   el.className=cls; el.textContent=text; parent.append(el); return el;
 };
-const amount=n=>new Intl.NumberFormat('vi-VN').format(Math.abs(n))+' ₫';
+let currency='VND';
+const symbols={USD:'$',EUR:'€',CNY:'¥'};
+const amount=n=>{
+  n=Math.abs(n);
+  if(currency==='VND')return new Intl.NumberFormat('vi-VN').format(n)+' ₫';
+  const text=new Intl.NumberFormat('en-US',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2}).format(n);
+  return symbols[currency]?symbols[currency]+text:text+' ₽';
+};
 const date=s=>/^\d{4}-\d\d-\d\d$/.test(s)?s.split('-').reverse().join('/'):'';
 function render(result){
   const c=result?.structuredContent?.card;
   root.replaceChildren();
   if(result?.isError){root.textContent='Chưa xác nhận được kết quả.';return}
-  if(c?.version!==1 || c.currency!=='VND'){
+  if(c?.version!==1 || !['VND','USD','EUR','CNY','RUB'].includes(c.currency)){
     root.textContent=result?.structuredContent?.saved===true?'Đã cập nhật sổ.':'Xem kết quả trong cuộc trò chuyện.';return
   }
+  currency=c.currency;
   const header=add(root,'header','');
   add(header,'span',c.status,'status'); add(header,'time',date(c.date));
   add(root,'h1',c.title);

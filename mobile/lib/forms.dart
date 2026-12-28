@@ -142,6 +142,27 @@ extension Panels on Home {
       ),
   ]);
 
+  void currencySettings() {
+    if (!b.currencyOpen) return;
+    sheet(tr('Loại tiền của sổ', 'Book currency', '账本货币', 'Валюта книги'), [
+      txt(tr('Chọn trước khi ghi khoản đầu tiên. Khi sổ đã có số tiền thì không đổi được nữa.', 'Choose before the first entry. It cannot change once the book has amounts.', '请在记第一笔前选择。账本有金额后无法更改。', 'Выберите до первой записи. Когда в книге есть суммы, изменить нельзя.'), 14, muted),
+      gap(),
+      for (final code in ledgerCurrencies.keys)
+        action(
+          switch (code) {
+            'USD' => tr('Đô la Mỹ', 'US dollar', '美元', 'Доллар США'),
+            'EUR' => tr('Euro', 'Euro', '欧元', 'Евро'),
+            'CNY' => tr('Nhân dân tệ', 'Chinese yuan', '人民币', 'Юань'),
+            'RUB' => tr('Rúp Nga', 'Russian ruble', '俄罗斯卢布', 'Российский рубль'),
+            _ => tr('Đồng Việt Nam', 'Vietnamese dong', '越南盾', 'Вьетнамский донг'),
+          },
+          code == ledgerCurrency ? LucideIcons.check : LucideIcons.coins,
+          () => run(() => b.setCurrency(code)),
+          '$code · ${ledgerCurrencies[code]}',
+        ),
+    ]);
+  }
+
   Widget login() => LayoutBuilder(
     builder: (context, size) {
       final wide = size.maxWidth >= 800;
@@ -849,13 +870,20 @@ extension Panels on Home {
       languageSettings,
       languageNames[appLanguage]!,
     ),
+    if (b.currencyOpen)
+      action(tr('Loại tiền của sổ', 'Book currency', '账本货币', 'Валюта книги'), LucideIcons.coins, currencySettings, ledgerCurrency)
+    else if (!b.demo)
+      action(tr('Loại tiền của sổ', 'Book currency', '账本货币', 'Валюта книги'), LucideIcons.lock, () => sheet(tr('Loại tiền của sổ', 'Book currency', '账本货币', 'Валюта книги'), [
+        txt(tr('Sổ đang dùng $ledgerCurrency và đã có số tiền nên không đổi được.', 'This book uses $ledgerCurrency and already has amounts, so it cannot change.', '账本使用 $ledgerCurrency 且已有金额，无法更改。', 'Книга ведётся в $ledgerCurrency и уже содержит суммы, изменить нельзя.'), 15, muted),
+      ]), ledgerCurrency),
     action(
       'Số dư đầu kỳ',
       LucideIcons.piggyBank,
       openingBalance,
       'Thiết lập số tiền bắt đầu theo dõi',
     ),
-    if (kIsWeb)
+    // The old pages show every amount as đồng.
+    if (kIsWeb && !hasCents)
       action(
         'Bản tương thích',
         LucideIcons.externalLink,
@@ -2117,6 +2145,10 @@ extension Panels on Home {
     final v = <String, dynamic>{
       for (final k in fields.keys) k: initial?[k]?.toString() ?? '',
     };
+    for (final k in fields.keys.where(amountField)) {
+      final amount = int.tryParse(v[k]);
+      if (amount != null) v[k] = amountText(amount);
+    }
     for (final e in options.entries) {
       v[e.key] = e.value.first;
     }
@@ -2171,15 +2203,13 @@ extension Panels on Home {
                     )
                   else
                     TextFormField(
-                      initialValue:
-                          amountField(e.key) && int.tryParse(v[e.key]) != null
-                              ? digits(int.parse(v[e.key]))
-                              : v[e.key],
+                      initialValue: v[e.key],
                       inputFormatters:
                           amountField(e.key)
                               ? [
                                 TextInputFormatter.withFunction((old, next) {
                                   if (next.text.isEmpty) return next;
+                                  if (hasCents) return parseAmount(next.text) == null ? old : next;
                                   if (next.text.length < old.text.length &&
                                       next.text.replaceAll('.', '') ==
                                           old.text.replaceAll('.', ''))
@@ -2218,7 +2248,7 @@ extension Panels on Home {
                           ? const [AutofillHints.password]
                           : const [AutofillHints.newPassword],
                       keyboardType:
-                          e.key == 'apr'
+                          e.key == 'apr' || hasCents && amountField(e.key)
                               ? const TextInputType.numberWithOptions(
                                 decimal: true,
                               )
@@ -2229,7 +2259,7 @@ extension Panels on Home {
                         labelText: e.value,
                         filled: true,
                         fillColor: bg,
-                        suffixText: amountField(e.key) ? '₫' : null,
+                        suffixText: amountField(e.key) ? currencySymbol : null,
                       ),
                       onChanged: (x) => v[e.key] = x,
                     ),
@@ -2275,7 +2305,7 @@ extension Panels on Home {
                         clean[k] = rate;
                         continue;
                       }
-                      final n = int.tryParse(text.replaceAll('.', ''));
+                      final n = amountField(k) ? parseAmount(text) : int.tryParse(text.replaceAll('.', ''));
                       if (n == null ||
                           n < 0 ||
                           n > 999999999999 ||
@@ -2465,6 +2495,7 @@ extension Panels on Home {
 
   List<int> expenseAmounts(String text) {
     final amounts = mentionedAmounts(text);
+    if (hasCents) return amounts;
     // Chỉ kế thừa đơn vị nghìn khi câu kết bằng một khoản chi rõ ràng.
     final short = RegExp(r'(?:^|\s)(?:hết|tốn|mất|giá|chi|trả)\s+([1-9]\d{0,2})[.!]?$').firstMatch(text);
     if (short != null && amounts.isNotEmpty &&
@@ -2475,6 +2506,7 @@ extension Panels on Home {
   }
 
   List<int> mentionedAmounts(String query) {
+    if (hasCents) return [for (final amount in centAmounts(query)) amount.value];
     final moneyPattern = RegExp(
       r'(?:^|[^0-9.,])(\d{1,3}(?:[.,]\d{3})+|\d+[.,]\d{1,2}(?=\s*(?:tr|triệu|k|nghìn|ngàn))|\d+)\s*(nghìn|ngàn|triệu|tr|k|đồng|vnd|đ|₫)?(?![a-z0-9])',
     );
@@ -2942,6 +2974,74 @@ extension Panels on Home {
         LucideIcons.calendarDays,
         () => select(DateTime.parse(e.day)),
       ),
+    ]);
+  }
+
+  void investments() {
+    final groups = <String, List<J>>{};
+    for (final row in b.items('investments')) {
+      (groups[row['name']] ??= []).add(row);
+    }
+    void ask(String text) {close(); chatBalance(text);}
+    Widget position(String name, List<J> rows) {
+      int capital = 0, remaining = 0, received = 0, fees = 0;
+      final history = <Widget>[];
+      for (final x in rows) {
+        final amount = numOf(x['amount']);
+        final op = x['operation'];
+        var detail = '';
+        if (op == 'invest' || op == 'opening') {
+          capital += amount;
+          remaining += amount;
+        } else if (op == 'fee') {
+          fees += amount;
+        } else {
+          received += amount;
+          final principal = (amount - numOf(x['interest'])).clamp(0, remaining).toInt();
+          remaining -= principal;
+          if (capital > 0) {
+            detail = 'Hoàn vốn ${cash(principal)} · Lãi ${cash(amount - principal)}';
+          }
+          if (op == 'close') {
+            if (remaining > 0) detail += ' · Mất vốn ${cash(remaining)}';
+            remaining = 0;
+          }
+        }
+        history.add(ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('${investmentTitle(x)} · ${cash(amount)}'),
+          subtitle: Text([localDate(x['date']), x['wallet'], detail, x['note']]
+              .whereType<String>().where((s) => s.isNotEmpty).join(' · ')),
+        ));
+      }
+      final closed = rows.last['operation'] == 'close';
+      final result = received - capital + remaining - fees;
+      final rate = capital == 0 || hide ? '' : ' (${(100 * result / capital).toStringAsFixed(2).replaceAll('.', ',')}%)';
+      return box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        txt(name, 18, ink, FontWeight.w700),
+        txt(closed ? 'Đã kết thúc' : capital == 0 ? 'Chưa rõ vốn' :
+            remaining == 0 ? 'Đã hoàn vốn' : 'Vốn chưa thu hồi ${cash(remaining)}', 14, muted),
+        gap(8),
+        txt('Đã bỏ ${capital == 0 ? '—' : cash(capital)} · Đã nhận ${cash(received)}', 14, ink),
+        if (fees > 0) txt('Phí trả riêng ${cash(fees)}', 14, muted),
+        if (capital > 0) txt('${result < 0 ? 'Lỗ' : 'Lãi'} lũy kế ${cash(result.abs())}$rate',
+            16, result < 0 ? red : incomeColor, FontWeight.w700),
+        if (!closed) Wrap(children: [
+          TextButton(onPressed: () => ask('Thu hồi $name '), child: const Text('Thu hồi')),
+          TextButton(onPressed: () => ask('Đầu tư thêm vào $name '), child: const Text('Bỏ thêm')),
+          TextButton(onPressed: () => ask('Kết thúc khoản đầu tư $name, nhận thêm '), child: const Text('Kết thúc')),
+        ]),
+        ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Lịch sử'),
+          children: [...history.reversed, TextButton(
+            onPressed: () => ask('Hoàn tác lần ghi đầu tư gần nhất của $name'),
+            child: const Text('Hoàn tác lần gần nhất'))]),
+      ]));
+    }
+    sheet('Đầu tư', [
+      if (groups.isEmpty) txt('Chưa có khoản đầu tư. Có thể nhờ Cú chuyển giao dịch cũ thành vốn.', 14, muted),
+      for (final g in groups.entries) ...[position(g.key, g.value), gap()],
+      button('Thêm khoản đầu tư', () => ask('Đầu tư ')),
+      action('Ghi tiền thu hồi', LucideIcons.arrowDownLeft, () => ask('Thu hồi khoản đầu tư ')),
     ]);
   }
 

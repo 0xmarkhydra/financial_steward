@@ -5,6 +5,7 @@ String spokenReply(String text) =>
         .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]+\)'), (m) => m[1]!)
         .replaceAll(RegExp(r'[*#_`|~]'), '')
         .replaceAllMapped(RegExp(r'(\d)\.(?=\d{3}(?:\D|$))'), (m) => m[1]!)
+        .replaceAllMapped(RegExp(r'(\d),(?=\d{3}(?:\D|$))'), (m) => m[1]!)
         .replaceAll('₫', ' đồng')
         .trim();
 

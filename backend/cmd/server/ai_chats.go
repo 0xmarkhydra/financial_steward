@@ -43,6 +43,7 @@ type budgetSnapshot struct {
 }
 
 type chatReceipt struct {
+	scan        string
 	Snapshot    *budgetSnapshot    `json:"budgetSnapshot,omitempty"`
 	Trial       map[string]float64 `json:"budgetTrial,omitempty"`
 	Report      *financeCard       `json:"report,omitempty"`
@@ -73,11 +74,15 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		return nil, false, err
 	}
-	// Notes are kept for the reader. They must never drive an automatic write.
+	// Keep local notes out of executable turns. Only the latest scan in
+	// this thread is reference data for the model.
+	var scan string
 	kept := saved[:0]
 	for _, m := range saved {
 		if !m.Note {
 			kept = append(kept, m)
+		} else if m.Role == "assistant" && (strings.HasPrefix(m.Content, "Cú vừa đọc ") || strings.HasPrefix(m.Content, "Đã quét ") || strings.HasPrefix(m.Content, "Cú chưa quét ")) && !secretChat.MatchString(m.Content) {
+			scan = m.Content
 		}
 	}
 	saved = kept
@@ -102,6 +107,9 @@ func (a *server) chatTurns(ctx context.Context, owner, thread string, client []a
 			}
 		}
 		turns = append(turns, m.aiMessage)
+	}
+	if latest != nil {
+		latest.scan = scan
 	}
 	return append(turns, last...), true, nil
 }
@@ -336,6 +344,9 @@ func (a *server) noteChat(w http.ResponseWriter, r *http.Request, s session) {
 		}
 		if disclosedSecret.MatchString(line.Content) {
 			line.Content = "[ẩn thông tin bảo mật]"
+		}
+		if currency := currencyOf(r.Context()); currency != nil {
+			line.Content = currency.typed(line.Content, false)
 		}
 		// Older apps rely on user and assistant alternating.
 		if waiting := len(turns)%2 == 1; line.Role == "user" && waiting {

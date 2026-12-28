@@ -71,15 +71,21 @@ func balancesAt(d finance.Data, today string) (loans, cards, due float64, future
 func netWorth(d finance.Data, today string) map[string]any {
 	cash := finance.CurrentCash(d, today)
 	loans, cards, due, _ := balancesAt(d, today)
+	var capital float64
+	incomplete := false
+	for _, p := range d.Positions(today) {
+		capital += float64(p.Remaining)
+		incomplete = incomplete || !p.Known
+	}
 	var amount *float64
 	if cash != nil {
-		net := *cash + due - loans - cards
+		net := *cash + due + capital - loans - cards
 		amount = &net
 	}
 	return map[string]any{
 		"currency": "VND", "asOf": today, "cashBalanceRecorded": cash, "receivablePrincipal": due,
-		"loanPrincipal": loans, "cardBalance": cards, "netWorthRecorded": amount,
-		"note": "Recorded cash plus outstanding receivable principal minus loans and card balances. No other asset valuations, projected income, or future interest. Null means missing total cash.",
+		"investmentCapital": capital, "missingInvestmentCapital": incomplete, "loanPrincipal": loans, "cardBalance": cards, "netWorthRecorded": amount,
+		"note": "Recorded cash plus known unrecovered capital and outstanding receivable principal minus loans and card balances. No other asset valuations, projected income, or future interest. Null means missing total cash.",
 	}
 }
 

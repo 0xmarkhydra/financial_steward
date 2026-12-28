@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_photo_cache.dart';
+import 'currency.dart';
+export 'currency.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'device_session.dart';
@@ -35,28 +37,6 @@ String _secureUuid() {
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
-String digits(int x) => x.abs().toString().replaceAllMapped(
-  RegExp(r'(\d)(?=(\d{3})+$)'),
-  (m) => '${m[1]}.',
-);
-String money(int n) => '${n < 0 ? "−" : ""}${digits(n)} ₫';
-String short(int n) {
-  var x = n.abs();
-  final unit =
-      x >= 1000000000
-          ? 1000000000
-          : x >= 1000000
-          ? 1000000
-          : x >= 1000
-          ? 1000
-          : 1;
-  final amount = (x / unit)
-      .toStringAsFixed(3)
-      .replaceAll(RegExp(r'\.?0+$'), '')
-      .replaceAll('.', ',');
-  return '${n < 0 ? "−" : "+"}$amount${{1000000000: "tỷ", 1000000: "tr", 1000: "k", 1: ""}[unit]}';
-}
-
 int total(Iterable<int> values) => values.fold(0, (a, b) => a + b);
 int spending(J t) => t['refundOf'] != null ? -numOf(t['amount']) :
     t['type'] == 'expense' ? numOf(t['amount']) : 0;
@@ -180,6 +160,11 @@ int cardRolloverFeeRemaining(J debt, J statement, Iterable<J> payments) =>
           .where((p) => p['cardMethod'] == 'rollover')
           .map((p) => numOf(p['fee']))));
 
+String investmentTitle(J x) {
+  final label = const {'invest':'Bỏ vốn','recover':'Thu hồi','fee':'Phí','close':'Kết thúc','opening':'Vốn ban đầu'}[x['operation']];
+  return '$label · ${x["name"]}';
+}
+
 Event transferEvent(J x) => Event(x['date'], '${x["from"]} → ${x["to"]}',
     -numOf(x['fee']), true, 'transfers', x);
 
@@ -213,6 +198,7 @@ class Event {
   int get cashValue => onCard ? 0 : value;
   bool get cardPayment => debt?['kind'] == 'card';
   int get ledgerValue {
+    if (kind == 'investments') return 0;
     if (done && kind == 'receivables') return 0;
     if (kind == 'receipts') return numOf(raw['interest']);
     return cardPayment ? value + numOf(raw['principal']) : value;
@@ -606,7 +592,25 @@ class Book {
   }
   void dispose() => _client.close();
   List<J> categoryDefaults = [];
-  J data = {};
+  J _data = {};
+  J get data => _data;
+  set data(J value) {
+    _data = value;
+    final code = (value['preferences'] as Map?)?['currency'];
+    ledgerCurrency = ledgerCurrencies.containsKey(code) ? code as String : 'VND';
+  }
+
+  /// The currency can change only while no amount would change meaning.
+  bool get currencyOpen {
+    final p = data['preferences'];
+    return !demo && p is Map && data['cashOpening'] == null &&
+        const ['investments', 'savingsGoals', 'walletOpenings', 'transfers', 'receivables', 'debts', 'debtReconciliations', 'transactions',
+          'payments', 'budgets', 'periodBudgets', 'rollovers', 'phuongGroups', 'phuongEntries', 'cashPlans']
+            .every((k) => (data[k] as List? ?? const []).isEmpty) &&
+        const ['monthlyIncome', 'essentials', 'reserve'].every((k) => numOf(p[k]) == 0);
+  }
+
+  Future<void> setCurrency(String code) => edit((d) => d['preferences']['currency'] = code);
   int revision = 0;
   String provider = '';
   String token = '', email = '', userId = '';
@@ -1580,6 +1584,12 @@ class Book {
       if (value != 0) out.add(Event(day, name, value, done, type, x, interestDue: interestDue));
     }
 
+    for (final x in items('investments')) {
+      if (x['date'].compareTo(cutoff) > 0 || x['operation'] == 'opening') continue;
+      final amount = numOf(x['amount']);
+      add(x, 'investments', investmentTitle(x), x['date'],
+          ['invest', 'fee'].contains(x['operation']) ? -amount : amount);
+    }
     for (final x in items('transfers')) {
       if (x['date'].compareTo(cutoff) <= 0) out.add(transferEvent(x));
     }

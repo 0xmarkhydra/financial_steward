@@ -104,8 +104,19 @@ extension ReceiptConversation on Home {
     final answerable = latest && !aiBusy && !dictating && !viewingHistory && identical(dueCard, report);
     final selectable = latest && dues.length > 1 && !aiBusy && !dictating &&
         checkInPrompt != null && chat.lastOrNull == checkInPrompt;
+    final selectedIds = ((report['selectedDues'] as List?) ?? const []).cast<String>();
+    final allSelected = selectedIds.length == dues.length;
+    void toggle(Event debt) => update(() {
+      final ids = [...selectedIds];
+      final id = debt.raw['id'].toString();
+      ids.contains(id) ? ids.remove(id) : ids.add(id);
+      report['selectedDues'] = ids;
+    });
+    void toggleAll() => update(() => report['selectedDues'] = allSelected
+        ? <String>[]
+        : dues.map((e) => e.raw['id'].toString()).toList());
     Widget row(Event debt) {
-      final selected = debt == focus;
+      final selected = selectedIds.contains(debt.raw['id'].toString());
       final line = spendingLine({'label': debt.name, 'amount': -debt.value,
         if ((debt.statementRemaining ?? 0) > -debt.value)
           'detail': 'Trả hết sao kê: ${cash(debt.statementRemaining)} (đã gồm tối thiểu). Trả ít hơn có thể phát sinh lãi.',
@@ -114,12 +125,7 @@ extension ReceiptConversation on Home {
       if (!selectable) return line;
       return paymentChoice(line, selected, () {
         if (aiBusy || chat.lastOrNull != checkInPrompt || reportCards[chat.length - 1] != report) return;
-        update(() {
-          report['focus'] = debt;
-          checkInPrompt = b.debtPrompt(debt, DateTime.parse(today));
-          chat.last = checkInPrompt!;
-          noteChat(chat.last);
-        });
+        toggle(debt);
       });
     }
     final tomorrow = iso(DateTime.parse(today).add(const Duration(days: 1)));
@@ -156,6 +162,22 @@ extension ReceiptConversation on Home {
         ]),
         const SizedBox(height: 5),
         txt(cash(sum), 25, ink, FontWeight.w700),
+        if (selectable && dues.length > 1) ...[
+          Row(children: [
+            Checkbox(value: allSelected, onChanged: (_) => toggleAll()),
+            const Text('Chọn tất cả'),
+            const Spacer(),
+            if (selectedIds.isNotEmpty)
+              Text('${selectedIds.length} khoản · ${cash(-total(dues.where((e) => selectedIds.contains(e.raw['id'].toString())).map((e) => e.value)))}',
+                  style: TextStyle(color: design.accent, fontWeight: FontWeight.w700)),
+          ]),
+          if (selectedIds.isNotEmpty)
+            FilledButton.icon(
+              onPressed: () => submitText('Đã trả các khoản đã chọn: ${dues.where((e) => selectedIds.contains(e.raw['id'].toString())).map((e) => paymentName(e.name)).join(', ')}'),
+              icon: const Icon(LucideIcons.checkCheck),
+              label: const Text('Xác nhận các khoản đã chọn'),
+            ),
+        ],
         if (available == null)
           txt('Chưa có số dư để kiểm tra khả năng trả.', 13, muted)
         else if (shortDay != null)

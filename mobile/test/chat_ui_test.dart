@@ -536,7 +536,7 @@ void main() {
     await t.tap(find.text('Tiền còn'));
     await t.pumpAndSettle();
     expect(find.text('Liobank'), findsOneWidget);
-    await t.pageBack();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await t.tap(find.textContaining('Theo sổ:'));
     await t.pumpAndSettle();

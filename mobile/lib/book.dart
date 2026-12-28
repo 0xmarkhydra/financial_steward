@@ -1560,6 +1560,11 @@ class Book {
 
   int phuongBase(J g) => numOf(g['contribution']) * max(1, numOf(g['shareCount']));
 
+  ({int from, int amount}) phuongRate(J g, int round) {
+    final rate = list(g, 'rates').where((r) => numOf(r['round']) <= round).lastOrNull;
+    return (from: numOf(rate?['round'] ?? 1), amount: rate == null ? phuongBase(g) : numOf(rate['amount']));
+  }
+
   Event phuongEvent(J x) {
     final label = x['kind'] == 'payout' ? 'Lĩnh' : x['kind'] == 'fee' ? 'Phí' : 'Góp';
     final group = items('phuongGroups').where((g) => g['id'] == x['groupId']).firstOrNull;
@@ -1702,10 +1707,11 @@ class Book {
                   min(anchor.day, DateTime(anchor.year, m + 1, 0).day),
                 );
         if (!iso(t).startsWith(prefix)) continue;
-        int amount = phuongBase(g);
+        final rate = phuongRate(g, i);
+        int amount = rate.amount;
         bool covered = false;
         for (final e in logs) {
-          if (e['kind'] == 'payout' && e['round'] < i) {
+          if (e['kind'] == 'payout' && e['round'] >= rate.from && e['round'] < i) {
             amount += numOf(e['postPayoutIncrement']);
           }
           if (e['round'] == i) {
@@ -1718,7 +1724,7 @@ class Book {
         }
         amount = max(0, amount);
         for (final p in plans) {
-          if (p['round'] < i) amount += numOf(p['expectedIncrement']);
+          if (p['round'] >= rate.from && p['round'] < i) amount += numOf(p['expectedIncrement']);
           if (p['round'] == i) {
             covered |= p['coversRound'] == true;
             amount -= numOf(p['expectedWithheld']);

@@ -51,12 +51,16 @@ var entryTargets = map[string]string{
 	"set_wallet_balance":  "",
 	"correct_transaction": "transactionId", "record_refund": "transactionId",
 	"record_debt": "", "create_phuong_group": "", "record_debt_payment": "debtId",
-	"record_shared_expense": "debtId", "record_card_purchase": "debtId", "set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId",
+	"record_shared_expense": "debtId", "record_card_purchase": "debtId", "set_card_statement": "debtId", "create_rollover": "debtId", "record_loan_repayment": "loanId", "record_phuong_entry": "groupId", "set_phuong_contribution": "groupId",
 }
 
 func allowedEntry(name string) bool {
 	_, ok := entryTargets[name]
 	return ok || aiWritable(name)
+}
+
+func matchesEntry(scope, name string) bool {
+	return scope == name || (scope == "record_phuong_entry" && name == "set_phuong_contribution")
 }
 
 func aiTools(chat bool, scope string, lookedUp ...string) []any {
@@ -144,7 +148,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			}
 			kind["enum"] = remaining
 		}
-		if scope != "" && name != scope && !(scope == "import" && name == "record_transaction") {
+		if scope != "" && !matchesEntry(scope, name) && !(scope == "import" && name == "record_transaction") {
 			continue
 		}
 		if extended && name == "list_upcoming_payments" && slices.Contains(lookedUp, "paymentCheck") {
@@ -157,7 +161,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			schema["required"] = []string{}
 		}
 		if tool["annotations"] != nil && name != "query_spending" && name != "value_asset" {
-			if !extended && !aiWritable(name) && scope != name {
+			if !extended && !aiWritable(name) && !matchesEntry(scope, name) {
 				continue
 			}
 			props := schema["properties"].(map[string]any)
@@ -1298,6 +1302,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if call.Name == "set_phuong_contribution" {
+			action.Preview = []string{phuongRateText(record.(finance.PhuongGroup), int(args["round"].(float64)))}
+		}
 		if e, ok := record.(finance.Investment); ok {
 			action.Preview = strings.Split(investmentText(d, e, today), "\n")
 		}

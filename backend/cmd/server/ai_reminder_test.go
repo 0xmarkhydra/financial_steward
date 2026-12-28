@@ -1220,21 +1220,27 @@ func TestEntryScopes(t *testing.T) {
 	for name, field := range entryTargets {
 		for _, chat := range []bool{true, false} {
 			tools := aiTools(chat, name)
-			if len(tools) != 1 {
-				t.Fatal(name)
+			want := 1
+			if name == "record_phuong_entry" {
+				want = 2
 			}
-			f := tools[0].(map[string]any)
-			if chat {
-				f = f["function"].(map[string]any)
+			if len(tools) != want {
+				t.Fatal(name, len(tools))
 			}
-			schema := f["parameters"].(map[string]any)
-			props := schema["properties"].(map[string]any)
-			if f["name"] != name || props[field] != nil || props["requestKey"] != nil {
-				t.Fatal(name)
-			}
-			for _, key := range schema["required"].([]string) {
-				if props[key] == nil {
-					t.Fatal(key)
+			for _, raw := range tools {
+				f := raw.(map[string]any)
+				if chat {
+					f = f["function"].(map[string]any)
+				}
+				schema := f["parameters"].(map[string]any)
+				props := schema["properties"].(map[string]any)
+				if !matchesEntry(name, f["name"].(string)) || props[field] != nil || props["requestKey"] != nil {
+					t.Fatal(name)
+				}
+				for _, key := range schema["required"].([]string) {
+					if props[key] == nil {
+						t.Fatal(key)
+					}
 				}
 			}
 		}

@@ -3360,6 +3360,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'set_debt_payoff_terms': 'Phí tất toán',
     'activate_phuong_group': 'Kích hoạt dây phường',
     'set_phuong_payout_plan': 'Kế hoạch lĩnh phường',
+    'set_phuong_contribution': 'Đổi mức góp phường',
     'link_phuong_cash_plan': 'Liên kết kỳ phường',
     'update_rollover_status': 'Cập nhật đáo hạn',
     'settle_cash_plan': 'Hoàn tất kế hoạch',
@@ -4961,7 +4962,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       celebrate();
       await b.reload();
       if (!current()) return;
-      if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement'}.contains(action['name'])) {
+      if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement', 'set_phuong_contribution'}.contains(action['name'])) {
         unawaited(refreshNotifications());
       }
       if (matchesPhoto && !uploaded) {

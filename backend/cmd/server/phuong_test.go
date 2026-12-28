@@ -204,3 +204,31 @@ func TestPhuongV2MCPActivationAndActualGuards(t *testing.T) {
 		t.Fatal(d.PhuongEntries)
 	}
 }
+
+func TestPhuongRateWithoutPayout(t *testing.T) {
+	d := finance.Empty()
+	d.PhuongGroups = []finance.PhuongGroup{{ID: "g", Name: "Mai", Status: "active", Role: "member", Contribution: 500000, ShareCount: 2, StartDate: "2026-10-22", MonthlyDays: []int{2, 12, 22}, Cycle: "monthly", Rounds: 12}}
+	set := func(round, amount float64) error {
+		_, err := applyMCPWrite(&d, "set_phuong_contribution", map[string]any{"requestKey": "rate-test", "groupId": "g", "round": round, "amount": amount}, "rate", "2026-12-29")
+		return err
+	}
+	if set(13, 1e6) == nil || set(3, 0) == nil {
+		t.Fatal("invalid rate")
+	}
+	if set(8, 12e5) != nil || set(3, 115e4) != nil || set(3, 11e5) != nil {
+		t.Fatal("rate change failed")
+	}
+	g := d.PhuongGroups[0]
+	if len(g.Rates) != 2 || len(d.PhuongEntries) != 0 || phuongRoundAmount(g, nil, 2) != 1e6 || phuongRoundAmount(g, nil, 8) != 12e5 || monthlyPhuongCommitment(d, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) != 33e5 {
+		t.Fatal(g)
+	}
+	inc := 1e5
+	entries := []finance.PhuongEntry{{GroupID: "g", Kind: "payout", Round: 2, PostPayoutIncrement: &inc}, {GroupID: "g", Kind: "contribution", Round: 3, Amount: 4e5}}
+	if phuongProjectRound(g, entries, 3).ExpectedOut != 7e5 {
+		t.Fatal("double increment or partial payment lost")
+	}
+	entries = append(entries, finance.PhuongEntry{GroupID: "g", Kind: "payout", Round: 4, ShareIndex: 2, PostPayoutIncrement: &inc})
+	if phuongRoundAmount(g, entries, 5) != 12e5 {
+		t.Fatal("second share increment lost")
+	}
+}

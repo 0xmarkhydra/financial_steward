@@ -189,7 +189,13 @@ type PhuongPayoutPlan struct {
 	ExpectedWithheld  *float64 `json:"expectedWithheld,omitempty"`
 	CoversRound       bool     `json:"coversRound,omitempty"`
 }
+type PhuongRate struct {
+	Round  int     `json:"round"`
+	Amount float64 `json:"amount"`
+}
+
 type PhuongGroup struct {
+	Rates          []PhuongRate       `json:"rates,omitempty"`
 	ID             string             `json:"id"`
 	Name           string             `json:"name"`
 	Organizer      string             `json:"organizer"`
@@ -635,6 +641,13 @@ func (d Data) Validate() error {
 		}
 		if v.IntervalDays < 0 || v.IntervalDays > 3660 || v.IntervalMonths < 0 || v.IntervalMonths > 120 || (v.IntervalDays > 0 && v.IntervalMonths > 0) || v.ShareCount < 0 || v.ShareCount > 520 || (v.Rounds > 0 && v.ShareCount > v.Rounds) || !amount(v.Contribution*float64(max(1, v.ShareCount))) {
 			return errors.New("invalid phuong interval or shares")
+		}
+		lastRound := 0
+		for _, rate := range v.Rates {
+			if rate.Round <= lastRound || rate.Round > v.Rounds || !amount(rate.Amount) || rate.Amount <= 0 {
+				return errors.New("invalid phuong contribution schedule")
+			}
+			lastRound = rate.Round
 		}
 		if v.AnchorRound < 0 || v.AnchorRound > 520 || (v.Rounds > 0 && v.AnchorRound > v.Rounds) {
 			return errors.New("invalid phuong anchor")

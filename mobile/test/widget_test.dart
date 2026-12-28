@@ -906,6 +906,23 @@ void main() {
     expect(t.takeException(),isNull);
   });
 
+  test('Phường đổi mức từ kỳ 3, ghi bổ sung lần lĩnh không tăng hai lần', () {
+    final b = Book();
+    b.data['phuongGroups'] = [{
+      'id':'g','name':'Mai','status':'active','startDate':'2026-10-22',
+      'monthlyDays':[2,12,22], 'rounds':12, 'contribution':1000000,
+      'rates':[{'round':3,'amount':1100000}],
+    }];
+    List<int> dues() => b.events(DateTime(2026,11), asOf: DateTime(2026,12,29))
+        .where((e) => e.kind=='phuongGroups').map((e)=>e.value).toList();
+    expect(dues(), [-1000000,-1100000,-1100000]);
+    b.data['phuongEntries'] = [
+      {'groupId':'g','round':2,'kind':'payout','date':'2026-11-02','amount':9000000,'postPayoutIncrement':100000},
+      {'groupId':'g','round':3,'kind':'contribution','date':'2026-11-12','amount':400000},
+    ];
+    expect(dues(), [-1000000,-700000,-1100000]);
+  });
+
   test('totals', () {
     final b = Book()..sample();
     final data = b.events(b.today);

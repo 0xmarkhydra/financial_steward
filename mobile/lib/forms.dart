@@ -4240,7 +4240,7 @@ extension Panels on Home {
     }
     final value = switch (k) {
       'receivables' => left(x),
-      'phuongGroups' => b.phuongBase(x),
+      'phuongGroups' => b.phuongRate(x, numOf(x['rounds'])).amount,
       _ => numOf(x['amount']),
     };
     final sub = switch (k) {
@@ -4251,6 +4251,7 @@ extension Panels on Home {
       'phuongGroups' => [
         if ((x['organizer'] ?? '') != '') x['organizer'],
         '${x["shareCount"] ?? 1} suất', '${x["rounds"]} kỳ',
+        if (list(x, 'rates').isNotEmpty) 'Mức từ kỳ ${list(x, "rates").last["round"]}',
       ].join(' · '),
       _ => x['status'] == 'planned' ? 'Chờ xử lý' : 'Đã xử lý',
     };
@@ -4824,11 +4825,12 @@ extension Panels on Home {
       if (round > g['rounds']) throw 'Kỳ vượt giới hạn.';
       final rows = data['phuongEntries'] ??= <J>[];
       final others = list(data, 'phuongEntries').where((e) => e['groupId'] == g['id'] && e['id'] != old?['id']);
-      var left = b.phuongBase(g);
+      final rate = b.phuongRate(g, round);
+      var left = rate.amount;
       for (final e in others) {
         if (e['kind'] == 'payout') {
           if (payout && (e['shareIndex'] ?? 1) == (v['shareIndex'] ?? 1)) throw 'Suất này đã lĩnh.';
-          if (e['round'] < round) left += numOf(e['postPayoutIncrement']);
+          if (e['round'] >= rate.from && e['round'] < round) left += numOf(e['postPayoutIncrement']);
           if (e['round'] == round) left -= e['coversRound'] == true ? left : numOf(e['withheldContribution']);
         } else if (e['round'] == round && e['kind'] == 'contribution') {
           left -= numOf(e['amount']);
@@ -4873,7 +4875,9 @@ extension Panels on Home {
         ]), color: design.accent.withAlpha(14)),
       gap(8),
       txt('Góp ban đầu · $shares suất × ${cash(numOf(g["contribution"]))}', 13, muted),
-      if (scheduled == null) fit('${cash(b.phuongBase(g))} / kỳ', 23, ink),
+      if (scheduled == null && list(g, 'rates').isEmpty) fit('${cash(b.phuongBase(g))} / kỳ', 23, ink),
+      for (final rate in list(g, 'rates'))
+        txt('Từ kỳ ${rate["round"]} · ${cash(numOf(rate["amount"]))}/kỳ', 15, ink, FontWeight.w600),
       gap(),
       for (final item in const {'contribution':'Đã góp', 'payout':'Đã lĩnh', 'fee':'Phí'}.entries)
         row(txt(item.value, 14, muted), txt(cash(total(paid.where((e) => e.raw['kind'] == item.key)

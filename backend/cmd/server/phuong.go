@@ -63,11 +63,23 @@ func phuongDate(g finance.PhuongGroup, round int, loc *time.Location) (time.Time
 	return time.Date(y, m, min(sd, last), 12, 0, 0, 0, loc), nil
 }
 
-// Only confirmed payout events change future dues; planned payouts never do.
+// Each rate is the total across all shares, including increases before its start.
+func phuongRate(g finance.PhuongGroup, round int) finance.PhuongRate {
+	rate := finance.PhuongRate{Round: 1, Amount: g.Contribution * float64(max(1, g.ShareCount))}
+	for _, r := range g.Rates {
+		if r.Round > round {
+			break
+		}
+		rate = r
+	}
+	return rate
+}
+
 func phuongRoundAmount(g finance.PhuongGroup, entries []finance.PhuongEntry, round int) float64 {
-	result := g.Contribution * float64(max(1, g.ShareCount))
+	rate := phuongRate(g, round)
+	result := rate.Amount
 	for _, e := range entries {
-		if e.GroupID == g.ID && e.Kind == "payout" && e.Round < round && e.PostPayoutIncrement != nil {
+		if e.GroupID == g.ID && e.Kind == "payout" && e.Round >= rate.Round && e.Round < round && e.PostPayoutIncrement != nil {
 			result += *e.PostPayoutIncrement
 		}
 	}
@@ -136,7 +148,7 @@ func phuongProjectRound(g finance.PhuongGroup, entries []finance.PhuongEntry, ro
 	withheld := 0.0
 	covered := false
 	for _, p := range phuongPendingPlans(g, entries) {
-		if p.Round < round {
+		if p.Round >= phuongRate(g, round).Round && p.Round < round {
 			if p.ExpectedIncrement != nil {
 				result.ScenarioGross += *p.ExpectedIncrement
 			} else {
@@ -196,4 +208,9 @@ func phuongCommitments(d finance.Data, now time.Time) (amount [3]float64) {
 		}
 	}
 	return amount
+}
+
+func phuongRateText(g finance.PhuongGroup, round int) string {
+	start, _ := phuongDate(g, round, spendZone)
+	return fmt.Sprintf("%s · Từ kỳ %d (%s): tổng %s/kỳ. Giữ nguyên các lần đã góp, không ghi thu chi.", g.Name, round, start.Format("02/01/2006"), vnd(phuongRate(g, round).Amount))
 }

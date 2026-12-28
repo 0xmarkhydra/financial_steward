@@ -122,6 +122,7 @@ func mcpExtraTools() []any {
 			"type": "object", "additionalProperties": false, "properties": map[string]any{"category": str, "amount": money}, "required": []string{"category", "amount"},
 		}},
 	}, []string{}, true)
+	add("set_phuong_contribution", "Change total VND due per round across ALL shares from round inclusive until the next rate change. No payment or payout. For an existing group after receiving at round N, use round N+1 and the new TOTAL, not the increment. No payout amount needed. Only on explicit correction, never for a one-off payment.", map[string]any{"groupId": str, "round": integer, "amount": money}, []string{"groupId", "round", "amount"}, true)
 	add("record_phuong_entry", "Record actual contribution, net payout or fee. For multi-share payout provide shareIndex (1-based), confirmed postPayoutIncrement per future round, and withheldContribution if already deducted. Resolve group ID first.", map[string]any{"groupId": str, "round": integer, "kind": enum("contribution", "payout", "fee"), "amount": money, "date": date, "note": str, "shareIndex": integer, "postPayoutIncrement": money, "withheldContribution": money, "coversRound": map[string]any{"type": "boolean"}}, []string{"groupId", "round", "kind", "amount"}, true)
 	add("create_phuong_group", "Record a phuong arrangement. Contribution is per share when shareCount is supplied. Prefer intervalDays for exact day intervals or intervalMonths for calendar months; cycle is the legacy fallback. Never guess rounds or schedule.", map[string]any{"name": str, "organizer": str, "role": enum("member", "organizer"), "contribution": money, "cycle": enum("daily", "weekly", "monthly"), "intervalDays": integer, "intervalMonths": integer, "shareCount": integer, "anchorRound": integer, "monthlyDays": map[string]any{"type": "array", "items": integer, "minItems": 1, "maxItems": 28}, "status": enum("draft", "active"), "startDate": date, "rounds": integer, "payoutRound": integer, "payoutExpected": money, "note": str}, []string{"name", "role", "contribution", "cycle"}, true)
 	add("activate_phuong_group", "Complete a draft with confirmed anchor date, anchor round and total rounds. Optional legacyPlanLinks atomically supersede exact matching manual plans before activation. No cash movement.", map[string]any{"groupId": str, "startDate": date, "anchorRound": integer, "rounds": integer, "legacyPlanLinks": map[string]any{"type": "array", "minItems": 1, "maxItems": 520, "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"planId": str, "round": integer, "shareIndex": integer}, "required": []string{"planId", "round"}}}}, []string{"groupId", "startDate", "anchorRound", "rounds"}, true)
@@ -1104,6 +1105,30 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 		output = changes[0]
 		if batch {
 			output = changes
+		}
+	case "set_phuong_contribution":
+		round := int(n("round"))
+		for i, g := range d.PhuongGroups {
+			if g.ID != s("groupId") {
+				continue
+			}
+			if (g.Status != "active" && g.Status != "paused") || round < 1 || round > g.Rounds || amount <= 0 {
+				return nil, fmt.Errorf("Kiểm tra lại trạng thái dây, kỳ bắt đầu và tổng mức góp.")
+			}
+			g.Rates = slices.Clone(g.Rates)
+			j := 0
+			for j < len(g.Rates) && g.Rates[j].Round < round {
+				j++
+			}
+			rate := finance.PhuongRate{Round: round, Amount: amount}
+			if j < len(g.Rates) && g.Rates[j].Round == round {
+				g.Rates[j] = rate
+			} else {
+				g.Rates = slices.Insert(g.Rates, j, rate)
+			}
+			d.PhuongGroups[i] = g
+			output = g
+			break
 		}
 	case "record_phuong_entry":
 		v := finance.PhuongEntry{Wallet: s("wallet"), ID: recordID, GroupID: s("groupId"), Round: int(n("round")), Kind: s("kind"), Amount: amount, Date: date, Note: s("note"), ShareIndex: int(n("shareIndex")), WithheldContribution: n("withheldContribution"), CoversRound: args["coversRound"] == true}
@@ -2194,6 +2219,8 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	case "record_shared_expense":
 		result["debtReceipt"] = "Đã chia hóa đơn · " + bill.Personal.Category + " · " + vnd(args["amount"].(float64)) + "\n" + bill.summary()
+	case "set_phuong_contribution":
+		result["debtReceipt"] = "Đã đổi mức góp · " + phuongRateText(record.(finance.PhuongGroup), int(args["round"].(float64)))
 	case "record_loan_given", "record_loan_repayment", "set_loan_due_date":
 		l := record.(finance.Receivable)
 		left := loanProgress(l, today).Remaining

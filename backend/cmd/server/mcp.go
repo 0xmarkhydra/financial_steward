@@ -113,6 +113,7 @@ var mcpTitles = map[string]string{
 	"record_phuong_entry":           "Ghi kỳ phường",
 	"create_phuong_group":           "Tạo dây phường",
 	"activate_phuong_group":         "Kích hoạt dây phường",
+	"set_phuong_contribution":       "Đổi mức góp phường",
 	"set_phuong_payout_plan":        "Kế hoạch lĩnh phường",
 	"link_phuong_cash_plan":         "Liên kết kỳ phường",
 	"get_phuong_projection":         "Dự tính kỳ phường",

@@ -314,7 +314,8 @@ extension ChatVoice on Home {
     if (holdResult != null) {
       if (!holdResult!.isCompleted) holdResult!.complete('');
       holdResult = null;
-      message.clear();
+      if (!feedbackMic) message.clear();
+      feedbackMic = false;
     }
     voiceEpoch++;
     if (dictating) {
@@ -341,13 +342,15 @@ extension ChatVoice on Home {
     );
   }
 
-  Future<void> dictate() async {
+  Future<void> dictate({bool feedback = false}) async {
     if (dictating || holdResult != null || replyBlocked || busy || loadingFile) return;
     composerFocus.unfocus();
     update(() {
       stopVoice();
-      message.clear();
+      if (!feedback) message.clear();
       dictatedText = null;
+      feedbackWords = '';
+      feedbackMic = feedback;
       holdResult = Completer<String>();
       cancelHold = released = micReady = false;
       voiceLevel.value = 0;
@@ -377,7 +380,7 @@ extension ChatVoice on Home {
         onStatus: (status) {
           if (mounted && dictating && status == SpeechToText.doneStatus &&
               holdResult?.isCompleted == false) {
-            holdResult!.complete(message.text.trim());
+            holdResult!.complete(feedbackMic ? feedbackWords : message.text.trim());
           }
         },
       );
@@ -404,7 +407,9 @@ extension ChatVoice on Home {
         onResult: (result) {
           if (!current()) return;
           final words = result.recognizedWords.trim();
-          if (words.isNotEmpty) {
+          if (feedback) {
+            if (words.isNotEmpty) feedbackWords = words;
+          } else if (words.isNotEmpty) {
             dictatedText = words;
             message.value = TextEditingValue(
               text: words,
@@ -412,7 +417,7 @@ extension ChatVoice on Home {
             );
           }
           if (result.finalResult && holdResult?.isCompleted == false) {
-            holdResult!.complete(message.text.trim());
+            holdResult!.complete(feedbackMic ? feedbackWords : message.text.trim());
           }
         },
       );

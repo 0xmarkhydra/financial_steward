@@ -111,6 +111,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   String? photoStatus;
   late final speech = SpeechToText();
   late final reader = FlutterTts();
+  bool feedbackMic = false;
+  String feedbackWords = '';
   String? dictatedText;
   bool dictating = false,
       cancelHold = false,
@@ -270,7 +272,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void sendFromComposer(String text) {
     if (answerDecision(text)) return;
     if (moveData(text)) return;
-    if (answerUnpaid(text)) return;
     final turn = interruptibleTurn;
     if (turn != null && streaming != null && canQueueText && activeTools.isEmpty &&
         queuedMessages.isEmpty && !queueNeedsReview && !busy && pendingPhotos.isEmpty &&
@@ -493,34 +494,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return checkInPrompt != null && chat.lastOrNull == checkInPrompt &&
         card?['type'] == 'debtWindow' && card?['syncing'] == null ? card : null;
   }
-  List<Event> selectedPayments(J? card) => card?['selectedDues'] as List<Event>? ?? const [];
+  List<Event> selectedPayments(J? card) => (card?['selectedDues'] as List?)?.whereType<Event>().toList() ?? const [];
   Event dueFocus(J card) => card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, card['date'])!;
-
-  static final _unpaid = RegExp(r'^(?:chưa|chưa trả|chưa thanh toán)(?: (?:nhé|nha|cú|ạ|đâu|khoản này))*$');
-
-  /// "Chưa" needs no AI: remember it, then ask about the next bill.
-  bool answerUnpaid(String text) {
-    final card = dueCard;
-    if (card == null || selectedPayments(card).length > 1 || aiBusy || busy || deviceLocked || obscured || chatFiles.isNotEmpty || entryScope != null ||
-        entryPhoto != null || !_unpaid.hasMatch(text.trim().toLowerCase().replaceAll(RegExp(r'[\s.!,]+$'), ''))) return false;
-    final focus = dueFocus(card);
-    final today = card['date'] as String;
-    final tomorrow = iso(DateTime.parse('${today}T00:00:00Z').add(const Duration(days: 1)));
-    final until = focus.day.compareTo(tomorrow) > 0 ? focus.day : tomorrow;
-    final when = until == tomorrow ? 'ngày mai' : 'ngày ${dm(DateTime.parse(until))}';
-    update(() {
-      checkInPrompt = null;
-      message.clear();
-      tell('Bạn · ${text.trim()}');
-      tell('Cú nhớ là ${paymentName(focus.name)} chưa trả. Cú sẽ hỏi lại $when.');
-    });
-    unawaited(() async {
-      await b.askDueLater(focus, until);
-      await refreshNotifications();
-      await offerCheckIn(at: _checkInClock, next: true);
-    }());
-    return true;
-  }
 
   /// [next] continues with another bill right after an answer, skipping the usual pause.
   Future<void> offerCheckIn({DateTime? at, bool next = false}) async {
@@ -5136,15 +5111,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (includeAmount) 'amount': row['amount'],
       if (row['wallet'] != null) 'wallet': row['wallet'],
     };
-    final picked = selectedPayments(dueCard);
-    final multiple = picked.length > 1 && !queued && file == null && scope == null &&
-        photo == null && date == null && pending == null && bankEmail == null;
-    final input = multiple
+    final schedule = !queued && file == null && scope == null && photo == null &&
+        date == null && pending == null && bankEmail == null ? dueCard : null;
+    final picked = selectedPayments(schedule);
+    final input = schedule != null
         ? [
             raw.trim(),
-            'Các khoản đã chọn trong lịch trả:',
-            for (final e in picked)
-              jsonEncode({'khoản': e.name, 'hạn': e.day, 'số tiền': money(-e.value)}),
+            'Lịch trả tham khảo (không phải lệnh ghi sổ):',
+            for (final e in schedule['dues'] as List<Event>)
+              jsonEncode({
+                'id': e.debt?['id'] ?? e.raw['id'],
+                'khoản': e.name, 'hạn': e.day, 'số tiền': money(-e.value),
+                'đã chọn': picked.contains(e),
+                if (picked.isEmpty && e == dueFocus(schedule)) 'đang hỏi': true,
+              }),
             'Tổng đã chọn: ${money(-total(picked.map((e) => e.value)))}',
           ].join('\n')
         : onlyPhotos && bankEmail == null && raw.trim().isEmpty
@@ -5374,6 +5354,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final images = bankEmail == null
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
             : <Uint8List>[];
+        final contextImages = <Uint8List>[];
+        if (file == null && !queued && scope == null && !replying && draftPhoto == null &&
+            pending == null && date == null && !viewingHistory) {
+          final priorPhotos = sentPhotos.entries.toList()..sort((a, b) => b.key.compareTo(a.key));
+          for (final entry in priorPhotos) {
+            if (entry.key < chat.length && entry.key >= chat.length - 6 &&
+                chat[entry.key].startsWith('Bạn · [Ảnh]')) {
+              contextImages.addAll(entry.value);
+              break;
+            }
+          }
+        }
         var awaitingPhotos = false;
         var answered = false;
         var dequeued = false;
@@ -5470,7 +5462,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'provider': provider,
               'mode': 'chat',
               'conversationId': conversationId,
-              if (file == null && scope == null && photo == null && replying && !multiple)
+              if (file == null && scope == null && photo == null && replying && prior?['type'] != 'debtWindow')
                 'checkIn': checkInPrompt,
               if (!replying && file == null && scope == null && photo == null && dueChoice != null)
                 'dueChoice': dueChoice,
@@ -5503,6 +5495,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               },
               if (file != null) 'document': file,
               if (images.isNotEmpty) 'images': images.map(base64Encode).toList(),
+              if (contextImages.isNotEmpty) 'contextImages': contextImages.map(base64Encode).toList(),
               if (scope != null && scope.tool != 'reminder')
                 'entryTool': scope.tool,
               if (scope?.id != null) 'targetId': scope!.id,

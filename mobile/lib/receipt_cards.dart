@@ -206,7 +206,7 @@ extension ReceiptConversation on Home {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 4, children: [
             FilledButton(onPressed: () => submitText('Đã trả'), child: const Text('Đã trả')),
-            OutlinedButton(onPressed: () => answerUnpaid('Chưa trả'), child: const Text('Chưa trả')),
+            OutlinedButton(onPressed: () => submitText('Chưa trả'), child: const Text('Chưa trả')),
             OutlinedButton(onPressed: () => submitText('Trả một phần'), child: const Text('Trả một phần')),
           ]),
         ],

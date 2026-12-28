@@ -33,7 +33,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 	unavailable := func() { fail(w, 503, "Chưa thể quản lý liên kết. Vui lòng thử lại.") }
 	if r.Method == http.MethodDelete {
 		key := r.PathValue("id")
-		err := a.db.QueryRowContext(ctx, "DELETE FROM chat_shares WHERE user_id=$1 AND id::text=$2 AND report->>'feedbackOnly' IS DISTINCT FROM 'true' RETURNING id", owner, key).Scan(&key)
+		err := a.db.QueryRowContext(ctx, "DELETE FROM chat_shares WHERE user_id=$1 AND id::text=$2 RETURNING id", owner, key).Scan(&key)
 		if err == sql.ErrNoRows {
 			fail(w, 404, "Liên kết không tồn tại.")
 			return
@@ -46,7 +46,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		rows, err := a.db.QueryContext(ctx, `SELECT id,left(report->>'feedback',100),created_at,expires_at FROM chat_shares WHERE user_id=$1 AND expires_at>now() AND report->>'feedbackOnly' IS DISTINCT FROM 'true' ORDER BY created_at DESC`, owner)
+		rows, err := a.db.QueryContext(ctx, `SELECT id,CASE WHEN report ? 'diagnostics' THEN 'Góp ý kèm dữ liệu' ELSE left(report->>'feedback',100) END,created_at,expires_at FROM chat_shares WHERE user_id=$1 AND expires_at>now() AND (report->>'feedbackOnly' IS DISTINCT FROM 'true' OR report ? 'diagnostics') ORDER BY created_at DESC`, owner)
 		if err != nil {
 			unavailable()
 			return
@@ -70,6 +70,7 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	var in struct {
+		Diagnostics    bool   `json:"diagnostics"`
 		ConversationID string `json:"conversationId"`
 		shareReport
 	}
@@ -112,7 +113,31 @@ func (a *server) chatShares(w http.ResponseWriter, r *http.Request, s session) {
 		unavailable()
 		return
 	}
-	data, err := json.Marshal(in.shareReport)
+	var snapshot json.RawMessage
+	if in.Diagnostics {
+		if !in.FeedbackOnly {
+			fail(w, 400, "Chỉ đính kèm dữ liệu cho góp ý riêng.")
+			return
+		}
+		if err = a.db.QueryRowContext(ctx, "SELECT data FROM financial_states WHERE user_id=$1", owner).Scan(&snapshot); err != nil {
+			unavailable()
+			return
+		}
+		var tree any
+		if json.Unmarshal(snapshot, &tree) != nil {
+			unavailable()
+			return
+		}
+		snapshot, err = json.Marshal(maskDiagnostic(tree))
+		if err != nil {
+			unavailable()
+			return
+		}
+	}
+	data, err := json.Marshal(struct {
+		shareReport
+		Snapshot json.RawMessage `json:"diagnostics,omitempty"`
+	}{in.shareReport, snapshot})
 	if err != nil {
 		unavailable()
 		return
@@ -163,7 +188,10 @@ func (a *server) sharedChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Liên kết không tồn tại hoặc đã hết hạn.")
 		return
 	}
-	var report shareReport
+	var report struct {
+		shareReport
+		Snapshot json.RawMessage `json:"diagnostics,omitempty"`
+	}
 	if err != nil || json.Unmarshal(data, &report) != nil {
 		fail(w, 503, "Chưa thể mở liên kết.")
 		return
@@ -175,6 +203,29 @@ func (a *server) sharedChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response(w, 200, result)
+}
+
+func maskDiagnostic(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, item := range x {
+			switch strings.ToLower(k) {
+			case "agentchat", "note", "password", "token", "apikey", "otp", "secret", "authorization":
+				delete(x, k)
+			default:
+				x[k] = maskDiagnostic(item)
+			}
+		}
+	case []any:
+		for i, item := range x {
+			x[i] = maskDiagnostic(item)
+		}
+	case string:
+		if disclosedSecret.MatchString(x) || sharePrivate.MatchString(x) {
+			return "[đã ẩn]"
+		}
+	}
+	return v
 }
 
 // Only explicitly submitted reports. A private share never enters this feed.
@@ -192,6 +243,7 @@ func (a *server) agentFeedback(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Cần khóa chỉ đọc FEEDBACK_READ_KEY.")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	after := time.Unix(0, 0)
 	last := "00000000-0000-0000-0000-000000000000"
 	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
@@ -221,7 +273,10 @@ func (a *server) agentFeedback(w http.ResponseWriter, r *http.Request) {
 		}
 		var expires time.Time
 		var raw []byte
-		var report shareReport
+		var report struct {
+			shareReport
+			Snapshot json.RawMessage `json:"diagnostics,omitempty"`
+		}
 		if rows.Scan(&last, &after, &expires, &raw) != nil || json.Unmarshal(raw, &report) != nil {
 			unavailable()
 			return

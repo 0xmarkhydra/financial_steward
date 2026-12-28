@@ -159,7 +159,7 @@ void main() {
     expect(roots['lương'], isNull);
   });
 
-  testWidgets('Gợi ý AI theo lượt: chọn để soạn, không tự gửi hay ghi đè nháp', (t) async {
+  testWidgets('Gợi ý AI theo lượt: gửi ngay khi ô trống, không ghi đè nháp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     var requests = 0;
     final book = Book(web: false, apiUrl: 'https://api.example.test', deviceSession: NoDevice(),
@@ -186,11 +186,14 @@ void main() {
     expect(find.text('Khác'), findsOneWidget);
     await t.tap(find.text('Nếu nghỉ việc?'));
     await t.pumpAndSettle();
-    expect(home.message.text, 'Nếu nghỉ việc?');
+    expect(home.message.text, isEmpty);
+    expect(requests, 2);
+    home.message.text = 'Đang soạn';
+    await t.pumpAndSettle();
     await t.tap(find.text('Đổi sang kỳ lương hai tuần'));
     await t.pumpAndSettle();
-    expect(home.message.text, 'Nếu nghỉ việc?');
-    expect(requests, 1);
+    expect(home.message.text, 'Đang soạn');
+    expect(requests, 2);
   });
   testWidgets('Ngân sách tháng: tách nhóm, giữ cảnh báo và ẩn tiền ở màn hình hẹp', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -1511,14 +1514,12 @@ void main() {
     expect(sent, ['Chưa trả']);
     expect(choices.single, rent);
     expect(find.text('Khác'), findsNothing);
-    Future<void> chooseDraft(String label) async {
+    Future<void> tapSuggestion(String label) async {
       final count = sent.length;
       await t.tap(find.text(label));
       await t.pumpAndSettle();
-      expect(home.message.text, label);
-      expect(sent, hasLength(count));
-      await t.tap(find.byTooltip('Gửi tin nhắn'));
-      await t.pumpAndSettle();
+      expect(home.message.text, isEmpty);
+      expect(sent, hasLength(count + 1));
       expect(sent.last, label);
     }
     home.update(() {
@@ -1531,7 +1532,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mức chi mỗi ngày'), findsOneWidget);
     expect(find.text('Khác'), findsOneWidget);
-    await chooseDraft('Lập ngân sách tháng này');
+    await tapSuggestion('Lập ngân sách tháng này');
     home.update(() {
       home.suggestions[home.chat.length - 1] = {'Cân đối nhóm ăn uống':'plan'};
       home.reportCards[home.chat.length - 1] = {
@@ -1546,7 +1547,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('02/12'), findsOneWidget);
     expect(find.text('01/12'), findsOneWidget);
-    await chooseDraft('Cân đối nhóm ăn uống');
+    await tapSuggestion('Cân đối nhóm ăn uống');
     home.update(() {
       home.linkReport({
         'suggestions': ['明天上午提醒我', 'Напомни завтра'],
@@ -1559,7 +1560,7 @@ void main() {
     expect(find.text('明天上午提醒我'), findsOneWidget);
     expect(find.widgetWithIcon(OutlinedButton, LucideIcons.circleCheck), findsOneWidget);
     expect(find.widgetWithIcon(OutlinedButton, LucideIcons.chartColumn), findsOneWidget);
-    await chooseDraft('Напомни завтра');
+    await tapSuggestion('Напомни завтра');
     home.update(() {
       home.linkReport({'suggestions': ['Thử 17% thu nhập', 'Khác']});
       home.chat.add('Tháng này bạn muốn để riêng bao nhiêu dự phòng?');
@@ -1567,7 +1568,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Khác'), findsOneWidget);
     expect(find.text('20% thu nhập'), findsNothing);
-    await chooseDraft('Thử 17% thu nhập');
+    await tapSuggestion('Thử 17% thu nhập');
     home.update(() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Sinh hoạt thiết yếu tham khảo', 'amount':4000000,
@@ -1578,9 +1579,9 @@ void main() {
     final before = sent.length;
     await t.tap(find.text('Thử 4.000.000 ₫'));
     await t.pumpAndSettle();
-    expect(sent, hasLength(before));
-    expect(home.message.text, '4000000 đồng');
-    home.message.clear();
+    expect(sent, hasLength(before + 1));
+    expect(sent.last, '4000000 đồng');
+    expect(home.message.text, isEmpty);
     home.update(() {
       home.reportCards[home.chat.length - 1] = {
         'type':'spendable', 'title':'Thiếu cuối kỳ',
@@ -1688,10 +1689,7 @@ void main() {
     expect(find.text('Thử số khác'), findsNothing);
     home.update(() => home.suggestions[home.chat.length - 1] = {'Nếu giảm chi linh hoạt?':'plan'});
     await t.pumpAndSettle();
-    await t.tap(find.text('Nếu giảm chi linh hoạt?'));
-    await t.pumpAndSettle();
-    expect(home.message.text, 'Nếu giảm chi linh hoạt?');
-    expect(sent, hasLength(beforeEdit));
+    await tapSuggestion('Nếu giảm chi linh hoạt?');
   });
   for (final kind in ['purchase', 'savings', 'spendable']) {
   testWidgets('Mở lại tư vấn $kind: giữ lời Cú và ẩn cả lời lẫn thẻ khi ẩn tiền', (t) async {

@@ -43,6 +43,26 @@ func postings(d finance.Data) book {
 		}
 		put("transaction", t.ID, "amount", t.Date, debit, credit, int64(t.Amount))
 	}
+	positions := map[string]finance.Position{}
+	for _, e := range d.Investments {
+		p := positions[e.Name]
+		principal, gain, loss := p.Apply(e)
+		positions[e.Name] = p
+		asset, w := "investment:"+e.Name, cash(e.Wallet)
+		switch e.Operation {
+		case "opening":
+			put("investment", e.ID, "opening", e.Date, asset, "equity:opening", e.Amount)
+		case "invest":
+			put("investment", e.ID, "fund", e.Date, asset, w, e.Amount)
+		case "fee":
+			put("investment", e.ID, "fee", e.Date, "fee:investment", w, e.Amount)
+		default:
+			put("investment", e.ID, "principal", e.Date, w, asset, principal)
+			put("investment", e.ID, "profit", e.Date, w, "income:investment", gain)
+			put("investment", e.ID, "pending", e.Date, w, "pending:investment", e.Amount-principal-gain)
+			put("investment", e.ID, "loss", e.Date, "loss:investment", asset, loss)
+		}
+	}
 	for _, t := range d.Transfers {
 		put("transfer", t.ID, "amount", t.Date, cash(t.To), cash(t.From), t.Amount)
 		put("transfer", t.ID, "fee", t.Date, "fee:transfer", cash(t.From), t.Fee)

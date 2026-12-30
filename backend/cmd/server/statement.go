@@ -47,14 +47,15 @@ func statementAmount(raw string) (int64, bool) {
 }
 
 type statement struct {
-	refs    []string
-	fields  [][]string
-	linked  map[string]string
-	tagged  map[string]bool
-	rows    []movement
-	lines   []int
-	invalid []int
-	special map[int]string
+	currency *bookCurrency
+	refs     []string
+	fields   [][]string
+	linked   map[string]string
+	tagged   map[string]bool
+	rows     []movement
+	lines    []int
+	invalid  []int
+	special  map[int]string
 }
 
 func parseMovement(day, debit, credit, amount, kind string) (movement, bool) {
@@ -129,8 +130,16 @@ var statementExceptions = []struct {
 	{regexp.MustCompile(`\b(?:chuyen (?:khoan )?noi bo|chuyen giua (?:hai |cac )?(?:vi|tai khoan)|rut tien (?:mat|atm)|rut tien tai atm|nap vi|internal transfer|atm withdrawal)\b`), "chuyển tiền, cần xác định ví"},
 }
 
-func parseStatement(doc string) (statement, bool) {
-	result := statement{special: map[int]string{}}
+func parseStatement(doc string, in ...*bookCurrency) (statement, bool) {
+	var currency *bookCurrency
+	if len(in) > 0 {
+		currency = in[0]
+	}
+	code := "VND"
+	if currency != nil {
+		code = currency.code
+	}
+	result := statement{special: map[int]string{}, currency: currency}
 	doc = strings.Trim(strings.TrimPrefix(doc, "\ufeff"), " \r\n")
 	first, _, _ := strings.Cut(doc, "\n")
 	excel := sheetName.MatchString(strings.TrimSpace(first))
@@ -187,7 +196,7 @@ func parseStatement(doc string) (statement, bool) {
 	cols := map[string]string{}
 	for i, h := range table[0] {
 		var key string
-		switch strings.TrimSuffix(spendKey(h), " (vnd)") {
+		switch strings.TrimSuffix(spendKey(h), " ("+strings.ToLower(code)+")") {
 		case "ngày", "ngày giao dịch", "ngày gd", "date", "transaction date":
 			key = "date"
 		case "ghi nợ", "nợ", "tiền ra", "số tiền ghi nợ", "debit", "chi":
@@ -232,8 +241,8 @@ func parseStatement(doc string) (statement, bool) {
 		result.fields = append(result.fields, fields)
 	}
 	movementFor := func(row map[string]string) (movement, bool) {
-		m, ok := parseMovement(row[cols["date"]], row[cols["out"]], row[cols["in"]], row[cols["amount"]], row[cols["kind"]])
-		return m, ok && (cols["currency"] == "" || strings.EqualFold(row[cols["currency"]], "VND"))
+		m, ok := parseMovement(row[cols["date"]], currency.cell(row[cols["out"]]), currency.cell(row[cols["in"]]), currency.cell(row[cols["amount"]]), row[cols["kind"]])
+		return m, ok && (cols["currency"] == "" || strings.EqualFold(row[cols["currency"]], code))
 	}
 	invalidRefs := map[string]bool{}
 	if refCol != "" {
@@ -293,7 +302,11 @@ func (s statement) document() string {
 			details = append(details, i)
 		}
 	}
-	w.Write([]string{"Dòng nguồn", "Ngày", "Loại", "Số tiền VND", "Nội dung"})
+	code := "VND"
+	if s.currency != nil {
+		code = s.currency.code
+	}
+	w.Write([]string{"Dòng nguồn", "Ngày", "Loại", "Số tiền " + code, "Nội dung"})
 	for i, line := range s.lines {
 		kind, amount := "Thu", s.rows[i].delta
 		if amount < 0 {
@@ -305,7 +318,11 @@ func (s statement) document() string {
 				parts = append(parts, value)
 			}
 		}
-		w.Write([]string{strconv.Itoa(i + 1), s.rows[i].day, kind, strconv.FormatInt(amount, 10), strings.Join(parts, " · ")})
+		units := strconv.FormatInt(amount, 10)
+		if s.currency != nil {
+			units, _ = majorNumber(units)
+		}
+		w.Write([]string{strconv.Itoa(i + 1), s.rows[i].day, kind, units, strings.Join(parts, " · ")})
 	}
 	w.Flush()
 	return buf.String()

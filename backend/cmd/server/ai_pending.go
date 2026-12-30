@@ -11,9 +11,25 @@ import (
 
 // Only the fields needed to bind a proposal. Never accept an image, OCR text or asset ID here.
 type pendingPhoto struct {
-	Amount   int64  `json:"amount"`
-	Date     string `json:"date"`
-	Outgoing bool   `json:"outgoing"`
+	Amount            int64   `json:"amount"`
+	Date              string  `json:"date"`
+	Outgoing          bool    `json:"outgoing"`
+	DraftID           string  `json:"draftId,omitempty"`
+	SuggestedCategory string  `json:"suggestedCategory,omitempty"`
+	Examples          int     `json:"examples,omitempty"`
+	Confidence        float64 `json:"confidence,omitempty"`
+}
+
+var photoID = regexp.MustCompile(`^photo-[0-9]{1,20}-[0-9]{1,8}$`)
+
+func (p pendingPhoto) valid() bool {
+	if !validDraftDate(p.Date) || p.Amount <= 0 || p.Amount > 9e15 || p.DraftID != "" && !photoID.MatchString(p.DraftID) {
+		return false
+	}
+	if p.SuggestedCategory == "" {
+		return p.Examples == 0 && p.Confidence == 0
+	}
+	return p.Outgoing && p.DraftID != "" && strings.TrimSpace(p.SuggestedCategory) != "" && utf8.RuneCountInString(p.SuggestedCategory) <= 100 && !strings.ContainsAny(p.SuggestedCategory, "\r\n") && !secretChat.MatchString(p.SuggestedCategory) && (p.Examples == 1 && p.Confidence == 0.65 || p.Examples >= 2 && p.Examples <= 8 && p.Confidence == 0.9)
 }
 
 type draftExpense struct {

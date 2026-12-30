@@ -163,15 +163,15 @@ func run(host string) error {
 	mux.HandleFunc("GET /api/v1/ai/shares", a.withAuth(a.chatShares))
 	mux.HandleFunc("POST /api/v1/ai/shares", a.withAuth(a.chatShares))
 	mux.HandleFunc("DELETE /api/v1/ai/shares/{id}", a.withAuth(a.chatShares))
-	mux.HandleFunc("GET /api/v1/ai/chats", a.withAuth(a.chats))
-	mux.HandleFunc("POST /api/v1/ai/chats", a.withAuth(a.noteChat))
-	mux.HandleFunc("GET /api/v1/ai/chats/{id}", a.withAuth(a.chats))
+	mux.HandleFunc("GET /api/v1/ai/chats", a.withAuth(a.inCurrency(a.chats)))
+	mux.HandleFunc("POST /api/v1/ai/chats", a.withAuth(a.inCurrency(a.noteChat)))
+	mux.HandleFunc("GET /api/v1/ai/chats/{id}", a.withAuth(a.inCurrency(a.chats)))
 	mux.HandleFunc("DELETE /api/v1/ai/chats/{id}", a.withAuth(a.chats))
-	mux.HandleFunc("POST /api/v1/ai/receipt-turn", a.withAuth(a.receiptCommand))
-	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.confirmAIAction))
+	mux.HandleFunc("POST /api/v1/ai/receipt-turn", a.withAuth(a.inCurrency(a.receiptCommand)))
+	mux.HandleFunc("POST /api/v1/ai/confirm", a.withAuth(a.inCurrency(a.confirmAIAction)))
 	mux.HandleFunc("GET /api/v1/ai/provider", a.withAuth(a.showAIProvider))
-	mux.HandleFunc("POST /api/v1/ai/chat", a.withAuth(a.aiReminderProposal))
-	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.aiReminderProposal))
+	mux.HandleFunc("POST /api/v1/ai/chat", a.withAuth(a.inCurrency(a.aiReminderProposal)))
+	mux.HandleFunc("POST /api/v1/ai/reminder-proposal", a.withAuth(a.inCurrency(a.aiReminderProposal)))
 	mux.HandleFunc("GET /api/v1/reminders", a.withAuth(a.listReminders))
 	mux.HandleFunc("GET /api/v1/reminders/notification-snapshot", a.withAuth(a.reminderNotificationSnapshot))
 	mux.HandleFunc("POST /api/v1/reminders", a.withAuth(a.createReminder))
@@ -180,7 +180,7 @@ func run(host string) error {
 	mux.HandleFunc("DELETE /api/v1/reminders/{id}", a.withAuth(a.deleteReminder))
 	mux.HandleFunc("GET /api/v1/proactive", a.withAuth(a.proactiveSetting))
 	mux.HandleFunc("PUT /api/v1/proactive", a.withAuth(a.proactiveSetting))
-	mux.HandleFunc("GET /api/v1/journal", a.withAuth(a.getJournal))
+	mux.HandleFunc("GET /api/v1/journal", a.withAuth(a.inCurrency(a.getJournal)))
 	mux.HandleFunc("GET /api/v1/mcp/status", a.withAuth(a.mcpOAuthStatus))
 	mux.HandleFunc("POST /api/v1/mcp/revoke", a.withAuth(a.revokeMCPAccess))
 	mux.HandleFunc("POST /mcp", a.mcpWithAuth(a.mcp))
@@ -192,7 +192,7 @@ func run(host string) error {
 	mux.HandleFunc("GET /oauth/authorize", a.oauthAuthorize)
 	mux.HandleFunc("POST /oauth/authorize", a.oauthAuthorize)
 	mux.HandleFunc("POST /oauth/token", a.oauthToken)
-	mux.HandleFunc("PUT /api/v1/state", a.withAuth(a.putState))
+	mux.HandleFunc("PUT /api/v1/state", a.withAuth(a.inCurrency(a.putState)))
 	mux.HandleFunc("GET /api/v1/backup", a.withAuth(a.exportBackup))
 	mux.HandleFunc("POST /api/v1/backup", a.withAuth(a.importBackup))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Không tìm thấy API.") })
@@ -1027,10 +1027,21 @@ func (a *server) putState(w http.ResponseWriter, r *http.Request, s session) {
 		}
 	}
 	// Older clients omit unknown collections. Only an explicit [] clears them.
+	data.Investments = previous.Investments
 	// Only the signed category change flow may change the catalog.
 	data.Preferences.Categories = previous.Preferences.Categories
 	if err := checkArchived(previous, data); err != nil {
 		fail(w, 400, err.Error())
+		return
+	}
+	// Older clients omit the currency, so only an explicit code changes it.
+	if data.Preferences.Currency == "" {
+		data.Preferences.Currency = previous.Preferences.Currency
+	} else if data.Preferences.Currency == "VND" {
+		data.Preferences.Currency = ""
+	}
+	if data.Preferences.Currency != previous.Preferences.Currency && previous.HasMoney() {
+		fail(w, 409, "Sổ đã có số tiền nên không thể đổi loại tiền.")
 		return
 	}
 	if data.Preferences.ExpenseAliases == nil && previous.Preferences.ExpenseAliases != nil || data.SavingsGoals == nil || data.PeriodBudgets == nil || data.Receivables == nil || data.Transfers == nil || data.WalletOpenings == nil || data.CashPlans == nil || data.Preferences.DefaultWallet == "" && previous.Preferences.DefaultWallet != "" {

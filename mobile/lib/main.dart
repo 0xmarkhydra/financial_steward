@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math' as math;
 import 'dart:convert';
+import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart'
@@ -121,6 +122,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? reading;
   int voiceEpoch = 0;
   int tab = 0, filter = 0, beforeChat = 0;
+  bool moreTotals = false;
   bool dark = false, week = false, hide = false, busy = false, loading = false, openingLatest = false;
   AudioPlayer? player;
   bool soundOn = false, soundChanged = false;
@@ -165,6 +167,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   // A message keeps its own attachments, so the composer is free while Cú answers.
   bool get canQueue => entryPhoto == null && entryDay == null && entryScope == null &&
       !loadingFile && !deviceLocked && !obscured && !viewingHistory;
+
+  Completer<void>? interruptibleTurn;
+
   /// Opens the system share sheet; false when the person closes it.
   Future<bool> shareJson(String name, String text) async {
     final box = page.findRenderObject() as RenderBox?;
@@ -266,6 +271,19 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (answerDecision(text)) return;
     if (moveData(text)) return;
     if (answerUnpaid(text)) return;
+    final turn = interruptibleTurn;
+    if (turn != null && streaming != null && canQueueText && activeTools.isEmpty &&
+        queuedMessages.isEmpty && !queueNeedsReview && !busy && pendingPhotos.isEmpty &&
+        text.trim().isNotEmpty && text.trim().runes.length <= 5000) {
+      turn.complete();
+      interruptibleTurn = null;
+      aiEpoch++;
+      update(() {
+        streaming = null;
+        aiBusy = false;
+      });
+    }
+    followChat.value = true;
     submitText(text);
   }
 
@@ -338,29 +356,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void resumeQueue() {
     if (mounted && queuedMessages.isNotEmpty && !queuePaused && !queueNeedsReview) sendNextText();
   }
-  Completer<bool>? decision;
-  ({List<J> known, J missing, bool inferred})? pendingExpenses;
-  final suggestions = <int, Map<String, String>>{};
-  final reportCards = <int, J>{};
-  final receiptCards = <int, J>{};
-  final spendWarnings = <int, List<J>>{};
-  final transactionCards = <int, List<String>>{};
-  final importSummaries = <int, String>{};
-  final financeCards =
-      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets, J? payment})>{};
-  final chatScroll = ScrollController(keepScrollOffset: false);
-  final followChat = ValueNotifier(true);
-  ValueNotifier<String>? streaming;
-  final markdownReplies = <int>{};
-  final usedTools = <int, String>{};
   // Cú asks in the chat and the next message answers.
-  final activeTools = <String>{};
+  Completer<bool>? decision;
   String decisionQuestion = '';
   bool decisionDeletes = false;
   String? decisionReply;
   bool get replyBlocked => aiBusy && decision == null;
 
-  String maskMoney(String text) => hide ? text.replaceAll(RegExp(r'\d[\d.]* ?₫'), '••••') : text;
+  String maskMoney(String text) => hide ? text.replaceAll(maskedAmount, '••••') : text;
 
   static final _yes = RegExp(r'^(?:(?:ừ|ừm|ừa|uh|ờ|ok|oke|okay|okie|yes|yep|có|đồng ý|đúng|chuẩn|được|xác nhận|làm|lưu|ghi|是|好|да)(?: (?:lại|vào|sổ|rồi|đi|nhé|nha|luôn|cú|ạ))*(?:[ ,]+|$))+$');
   static final _yesDelete = RegExp(r'^(?:(?:ừ|ừm|ừa|uh|ờ|ok|oke|okay|okie|yes|yep|có|đồng ý|đúng|chuẩn|được|xác nhận|làm|xóa|xoá|是|好|да)(?: (?:rồi|đi|nhé|nha|luôn|cú|ạ))*(?:[ ,]+|$))+$');
@@ -401,6 +404,21 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     pending.complete(false);
     return false;
   }
+  ({List<J> known, J missing, bool inferred})? pendingExpenses;
+  final suggestions = <int, Map<String, String>>{};
+  final reportCards = <int, J>{};
+  final receiptCards = <int, J>{};
+  final spendWarnings = <int, List<J>>{};
+  final transactionCards = <int, List<String>>{};
+  final importSummaries = <int, String>{};
+  final financeCards =
+      <int?, ({String label, String title, String date, int amount, String? debt, List<J> budgets, J? payment})>{};
+  final chatScroll = ScrollController(keepScrollOffset: false);
+  final followChat = ValueNotifier(true);
+  ValueNotifier<String>? streaming;
+  final markdownReplies = <int>{};
+  final usedTools = <int, String>{};
+  final activeTools = <String>{};
   bool lastWasSpending = false;
   final chatFiles = <ChatFile>[];
   final sentPhotos = <int, List<Uint8List>>{};
@@ -637,6 +655,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Timer? patchCheck, patchFade;
   int? runningPatch, readyPatch;
   bool checkingPatch = false, downloadingPatch = false, showPatch = false;
+  bool patchModalShown = false;
   DateTime? lastPatchCheck;
 
   int? aiGeneration;
@@ -657,6 +676,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     followChat.value = true;
     stopVoice();
     aiEpoch++;
+    interruptibleTurn = null;
     queuedMessages.clear();
     queueNeedsReview = false;
     uncertainDraft = false;
@@ -1080,10 +1100,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       letterSpacing: -.18,
     ),
   );
-  Widget fit(String x, [double size = 14, Color? c]) => FittedBox(
+  Widget fit(String x, [double size = 14, Color? c, FontWeight weight = FontWeight.w700]) => FittedBox(
     fit: BoxFit.scaleDown,
     alignment: Alignment.centerLeft,
-    child: txt(x, size, c, FontWeight.w700),
+    child: txt(x, size, c, weight),
   );
   Widget box(Widget child, {double pad = 14, Color? color}) => Container(
     padding: EdgeInsets.all(pad),
@@ -1203,15 +1223,17 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     filter = f;
     query = '';
   });
-  void select(DateTime d) => update(() {
+  void select(DateTime d) {
     if (tab == 2) {
       stopVoice();
       composerFocus.unfocus();
     }
-    day = d;
-    week = true;
-    tab = 0;
-  });
+    update(() {
+      day = d;
+      tab = 0;
+    });
+    openDay();
+  }
 
   Future<bool> clearAndExit({
     String? notificationOwner,
@@ -1321,6 +1343,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (active && b.lockEnabled && !deviceLocked && !obscured && lockAt == null) trackActivity();
     _refreshCalendar();
+    if (active && readyPatch != null && !patchModalShown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !deviceLocked && !obscured) showPatchRestartModal();
+      });
+    }
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cú Quản Gia Thu Chi',
@@ -1381,7 +1408,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       absorbing: busy && !active,
                       child: Stack(children: [Column(
                         children: [
-                          if (showPatch && !deviceLocked && !obscured) patchNotice(),
+                          if (showPatch && (!active || readyPatch == null) && !deviceLocked && !obscured) patchNotice(),
                           if (error.isNotEmpty)
                             box(
                               row(
@@ -1428,20 +1455,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     : !active
                                     ? login()
                                     : AnimatedSwitcher(
-                                      duration:
-                                          MediaQuery.disableAnimationsOf(ctx)
-                                              ? Duration.zero
-                                              : const Duration(
-                                                milliseconds: 240,
-                                              ),
-                                      reverseDuration:
-                                          MediaQuery.disableAnimationsOf(ctx)
-                                              ? Duration.zero
-                                              : const Duration(
-                                                milliseconds: 140,
-                                              ),
-                                      transitionBuilder:
-                                          StewardDesign.transition,
+                                      duration: Duration.zero,
+                                      reverseDuration: Duration.zero,
+                                      transitionBuilder: (child, _) => child,
                                       switchInCurve: Curves.easeOutCubic,
                                       switchOutCurve: Curves.easeIn,
                                       child: KeyedSubtree(
@@ -1475,10 +1491,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget menu(BuildContext context) {
-    final duration =
-        MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 320);
+    const duration = Duration.zero;
     Widget menuIcon(int index, {bool raised = false}) {
       if (index == 1) {
         final size = raised ? 42.0 : 32.0;
@@ -1503,7 +1516,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     const tabs = [0, 2, 1];
     final selected = tabs.indexOf(tab);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+      padding: EdgeInsets.fromLTRB(14, 0, 14, MediaQuery.paddingOf(context).bottom > 0 ? 5 : 2),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: TweenAnimationBuilder<double>(
@@ -1515,11 +1528,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 builder: (_, size) {
                   final center = size.maxWidth * (position + .5) / 3;
                   return SizedBox(
-                    height: 80,
+                    height: 68,
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          top: 18,
+                            top: 12,
                           child: PhysicalShape(
                             clipper: _MenuCurve(center),
                             color: card,
@@ -1528,10 +1541,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             child: const SizedBox.expand(),
                           ),
                         ),
-                        Positioned.fill(top: 18, child: child!),
+                        Positioned.fill(top: 12, child: child!),
                         Positioned(
                           left: center - 23,
-                          top: 1,
+                          top: 0,
                           child: IgnorePointer(
                             child: ExcludeSemantics(
                               child: Container(
@@ -1578,12 +1591,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 },
               ),
           child: NavigationBar(
-            height: 62,
+            height: 56,
             backgroundColor: Colors.transparent,
             indicatorColor: Colors.transparent,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            animationDuration: duration,
+            animationDuration: Duration.zero,
             selectedIndex: selected,
             onDestinationSelected: (i) {
               if (i != selected) go(tabs[i]);
@@ -1617,306 +1630,200 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ),
         icon: Icon(icon, size: 22),
       );
+  void numberListSheet(String label, String period, int amount,
+      List<({String name, String detail, int? value})> rows,
+      {Color? color, String? action, VoidCallback? onAction, String? hint}) {
+    showModalBottomSheet<void>(
+      context: page, showDragHandle: true, useSafeArea: true, isScrollControlled: true,
+      backgroundColor: card, constraints: const BoxConstraints(maxWidth: 640),
+      builder: (c) => SafeArea(child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .66),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: txt(label, 20, ink, FontWeight.w700)),
+              IconButton(tooltip: tr('Đóng', 'Close', '关闭', 'Закрыть'), onPressed: () => Navigator.pop(c), icon: const Icon(LucideIcons.x)),
+            ]),
+            txt(period, 13, muted),
+            fit(rows.isNotEmpty && rows.every((r) => r.value == null) ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(amount), 26, color ?? ink),
+            if (hint != null) txt(hint, 13, muted),
+            gap(10),
+            if (rows.isEmpty) txt(tr('Chưa có khoản nào trong kỳ này.', 'No entries in this period.', '本期暂无记录。', 'За этот период записей нет.'), 14, muted)
+            else Flexible(child: ListView.separated(
+              shrinkWrap: true, itemCount: rows.length,
+              separatorBuilder: (_, _) => Divider(height: 1, color: line),
+              itemBuilder: (_, i) {
+                final row = rows[i];
+                return Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    txt(row.name, 15, ink, FontWeight.w600), txt(row.detail, 12, muted),
+                  ])),
+                  const SizedBox(width: 8),
+                  Flexible(child: fit(row.value == null ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(row.value), 15, row.value == null ? muted : color ?? ink)),
+                ]));
+              },
+            )),
+            if (action != null && onAction != null)
+              TextButton(onPressed: () { Navigator.pop(c); onAction(); }, child: Text(action)),
+          ]),
+        ),
+      )),
+    );
+  }
+
   Widget hero(bool compact) {
-    final due = month.where((x) => !x.done);
+    final due = month.where((e) => !e.done);
     final end = DateTime(day.year, day.month + 1, 0);
     final balance = b.cash(b.today, events);
     final forecast = b.cash(end, events, forecast: true);
-    final debt = total(b.paymentsThrough(iso(b.today)).balances.values);
-    final hasDebts = b.items('debts').isNotEmpty;
+    final balances = b.paymentsThrough(iso(b.today)).balances;
+    final debt = total(balances.values);
     final overdrawn = (balance ?? 0) < 0;
     final checkDue = due.any((x) => x.marker && x.reference! > 0);
-    Widget metric(int sign) => Expanded(
-      child: tap(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  sign > 0
-                      ? LucideIcons.arrowDownLeft
-                      : LucideIcons.arrowUpRight,
-                  size: 15,
-                  color: sign > 0 ? incomeColor : red,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    sign > 0 ? 'Còn phải thu' : 'Còn phải trả',
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
-                ),
-              ],
-            ),
-            gap(3),
-            fit(cash(sum(due, sign).abs()), 16, ink),
-          ],
-        ),
-        () => go(1, sign > 0 ? 1 : 2),
-      ),
-    );
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, compact ? 2 : 6, 12, compact ? 6 : 14),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(23),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors:
-              dark
-                  ? const [
-                    Color(0xff252050),
-                    Color(0xff393374),
-                    Color(0xff643b66),
-                  ]
-                  : const [
-                    Color(0xffe1e8ff),
-                    Color(0xffeee5ff),
-                    Color(0xffffdfeb),
-                  ],
-        ),
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              compact ? 1 : 6,
-              8,
-              compact ? 4 : 10,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: settings,
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            foregroundColor: ink,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: fit(
-                                  compact ? tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги') : 'Cú Quản Gia',
-                                  compact ? 13 : 15,
-                                  ink,
-                                ),
-                              ),
-                              const Icon(LucideIcons.chevronDown, size: 18),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (compact)
-                      IconButton(
-                        tooltip: hide ? tr('Hiện số dư', 'Show balance', '显示余额', 'Показать баланс') : tr('Ẩn số dư', 'Hide balance', '隐藏余额', 'Скрыть баланс'),
-                        onPressed: () => update(() => hide = !hide),
-                        icon: Icon(
-                          hide
-                              ? LucideIcons.eyeOff
-                              : LucideIcons.eye,
-                          size: 19,
-                          color: ink,
-                        ),
-                      ),
-                    circle(LucideIcons.bell, reminders),
-                    circle(LucideIcons.plus, () => startEntry(day), primary: true),
-                  ],
-                ),
+    final period = appLanguage == 'vi' ? 'Tháng ${day.month}/${day.year}' : MaterialLocalizations.of(page).formatMonthYear(day);
+    final until = localDate(iso(b.today));
+    final today = tr('Đến $until', 'As of $until', '截至 $until', 'На $until');
+    final edit = b.demo ? openingBalance : () => chatBalance();
+    void cashDetails() {
+      if (hide) return update(() => hide = false);
+      if (balance == null) return edit();
+      final opening = b.data['cashOpening'];
+      final start = opening['date'] as String;
+      numberListSheet(tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги'), today, balance, [
+        (name: tr('Số dư ban đầu', 'Opening balance', '初始余额', 'Начальный баланс'), detail: localDate(start), value: numOf(opening['amount'])),
+        for (final e in events.reversed)
+          if (e.done && e.cashValue != 0 && e.day.compareTo(start) >= 0 && e.day.compareTo(iso(b.today)) <= 0)
+            (name: e.name, detail: localDate(e.day), value: e.cashValue),
+      ], hint: tr('Số dư ban đầu cộng tiền vào, trừ tiền ra đã ghi.', 'Opening balance plus recorded money in, minus money out.', '初始余额加已记收入，减已记支出。', 'Начальный баланс плюс учтённые поступления минус расходы.'), action: tr('Cập nhật số dư', 'Update balance', '更新余额', 'Обновить баланс'), onAction: edit);
+    }
 
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 65,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (!compact)
-                            tap(
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: txt(
-                                      tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги'),
-                                      13,
-                                      muted,
-                                      FontWeight.w400,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Icon(
-                                    hide
-                                        ? LucideIcons.eyeOff
-                                        : LucideIcons.eye,
-                                    size: 17,
-                                    color: ink,
-                                  ),
-                                ],
-                              ),
-                              () => update(() => hide = !hide),
-                            ),
-                          Tooltip(
-                            message:
-                                hide
-                                    ? tr('Hiện số dư', 'Show balance', '显示余额', 'Показать баланс')
-                                    : b.demo
-                                    ? tr('Ẩn số dư', 'Hide balance', '隐藏余额', 'Скрыть баланс')
-                                    : tr('Cập nhật số dư qua chat', 'Update balance in chat', '在聊天中更新余额', 'Изменить баланс в чате'),
-                            child: tap(
-                              fit(
-                                (balance ?? 0) < 0 && !hide ? tr('Cần đối chiếu', 'Needs review', '待核对', 'Нужна сверка') : cash(balance),
-                                compact ? 27 : 32,
-                                dark ? ink : const Color(0xff382079),
-                              ),
-                              hide || b.demo
-                                  ? () => update(() => hide = !hide)
-                                  : chatBalance,
-                            ),
-                          ),
-                          if (balance == null && !hide)
-                            TextButton(
-                              onPressed: b.demo ? openingBalance : chatBalance,
-                              child: Text(
-                                tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс'),
-                                style: TextStyle(color: ink),
-                              ),
-                            )
-                          else if (overdrawn)
-                            Text('Khoản chi đã ghi nhiều hơn tiền bạn có. Cập nhật lại số tiền thực tế.',
-                              style: TextStyle(color: muted, fontSize: 12, height: 1.3))
-                          else if (checkDue || (forecast ?? 0) >= 0)
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                children: [
-                                  txt(
-                                    tr('Cuối tháng  ', 'Month end  ', '月末  ', 'Конец месяца  '),
-                                    12,
-                                    muted,
-                                    FontWeight.w400,
-                                  ),
-                                  txt(
-                                    checkDue ? tr('Cần đối soát', 'Check balance', '待核对', 'Нужна сверка') : cash(forecast),
-                                    13,
-                                    ink,
-                                    FontWeight.w600,
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      flex: 35,
-                      child: Semantics(
-                        label: tr('Trò chuyện với Cú', 'Chat with Cú', '与 Cú 聊天', 'Чат с Cú'),
-                        button: true,
-                        child: holdOwl(
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: SizedBox(
-                              width: compact ? 158 : 142,
-                              child: owlFlight(compact ? 66 : 106),
-                            ),
-                          ),
-                          () => go(2),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (hasDebts) ...[
-                  gap(compact ? 2 : 8),
-                  tap(
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: compact
-                          ? Row(children: [
-                              Text(tr('Tổng nợ', 'Total debt', '总债务', 'Общий долг'), style: TextStyle(fontSize: 13, color: muted)),
-                              const SizedBox(width: 10),
-                              Expanded(child: fit(cash(debt), 24, debt > 0 ? red : ink)),
-                            ])
-                          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(tr('Tổng nợ', 'Total debt', '总债务', 'Общий долг'), style: TextStyle(fontSize: 13, color: muted)),
-                              fit(cash(debt), 32, debt > 0 ? red : ink),
-                              gap(8),
-                              interestRow(),
-                            ]),
-                    ),
-                    () => module('debts'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (!checkDue && !overdrawn && (forecast ?? 0) < 0)
-            Padding(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, compact ? 4 : 8),
-              child: Material(
-                color: red.withAlpha(dark ? 46 : 26),
-                borderRadius: BorderRadius.circular(17),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(17),
-                  onTap: () => go(1, 2),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 5 : 10),
-                    child: Row(children: [
-                      Icon(LucideIcons.triangleAlert, size: 18, color: red),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(tr('Thiếu hụt đến cuối tháng ${end.month}', 'Shortfall by month end', '月底资金缺口', 'Нехватка к концу месяца'),
-                          style: TextStyle(fontSize: 13, color: ink))),
-                      const SizedBox(width: 8),
-                      Flexible(child: fit(cash(-forecast!), 16, red)),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-          Container(
-            margin: EdgeInsets.fromLTRB(8, 0, 8, compact ? 4 : 8),
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: compact ? 4 : 10,
-            ),
-            decoration: BoxDecoration(
-              color: card.withAlpha(dark ? 164 : 190),
-              borderRadius: BorderRadius.circular(17),
-            ),
-            child: Row(
-              children: [
-                metric(1),
-                Container(
-                  width: 1,
-                  height: 30,
-                  color: line,
-                  margin: const EdgeInsets.symmetric(horizontal: 14),
-                ),
-                metric(-1),
-              ],
-            ),
-          ),
+    Widget metric(String label, Iterable<Event> entries, int? Function(Event) value, Color color,
+        {String? hint, VoidCallback? more, bool small = false}) {
+      final rows = entries.toList();
+      final amounts = rows.map(value).whereType<int>();
+      final amount = total(amounts);
+      final partial = amounts.length != rows.length;
+      final unknown = partial && amounts.isEmpty;
+      return Expanded(child: tap(Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(child: small ? fit(label, 12, muted, FontWeight.w400) : txt(label, 13, muted)),
+            if (!small) Icon(LucideIcons.chevronRight, size: 14, color: muted),
+          ]),
+          gap(2),
+          // Color is for money that needs attention; nothing or unknown stays quiet.
+          fit(unknown ? tr('Chưa rõ', 'Unknown', '未知', 'Неизвестно') : cash(amount), small ? 14 : 17, unknown || amount == 0 ? muted : color),
+          if (partial && amounts.isNotEmpty) txt(tr('Chưa đủ lịch', 'Incomplete schedule', '计划不完整', 'График неполный'), 11, muted),
+        ]),
+      ), () => numberListSheet(label, period, amount, [
+        for (final e in rows)
+          (name: (e.loan?['borrower'] ?? e.debt?['name'] ?? e.name).toString(),
+           detail: localDate(e.day), value: value(e)),
+      ], color: color, hint: partial ? tr('Chưa cộng các kỳ chưa tách được tiền lãi.', 'Excludes payments whose interest is not yet known.', '未计入尚无法拆分利息的期数。', 'Без платежей, где проценты ещё не выделены.') : hint,
+         action: tr('Xem thu chi', 'View finances', '查看收支', 'Открыть финансы'), onAction: more)));
+    }
+
+    Widget pair(Widget left, Widget right) => Row(children: [
+      left, Container(width: 1, height: 32, color: line, margin: const EdgeInsets.symmetric(horizontal: 12)), right,
+    ]);
+    int? interest(Event e) => e.done ? numOf(e.raw['interest']) : e.interestDue;
+    final paid = month.where((e) => e.done && e.kind == 'payments' && interest(e)! > 0);
+    final received = month.where((e) => e.done && e.kind == 'receipts' && interest(e)! > 0);
+    final unpaid = due.where((e) => e.kind == 'debts' && !e.marker && interest(e) != 0);
+    final short = MediaQuery.sizeOf(page).height < 620;
+    final hasDebts = balances.isNotEmpty || b.items('receivables').isNotEmpty || paid.isNotEmpty;
+    final hasMore = short || hasDebts;
+    final title = ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Row(mainAxisSize: MainAxisSize.min, children: [
+      txt(period, 14, ink, FontWeight.w700),
+      if (hasMore) ...[
+        const SizedBox(width: 4),
+        Icon(moreTotals ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 18, color: green),
+      ],
+    ]));
+    final monthlyDetails = Column(children: [
+        Row(children: [
+          // Interest and total debt stay folded so the whole month fits below.
+          if (hasMore)
+            Tooltip(message: moreTotals ? tr('Thu gọn số liệu', 'Show fewer figures', '收起数据', 'Скрыть детали') : tr('Xem thêm số liệu', 'Show more figures', '显示更多数据', 'Показать больше'),
+              child: tap(title, () => update(() => moreTotals = !moreTotals)))
+          else title,
+          const SizedBox(width: 12),
+          if (!hide && !checkDue && !overdrawn && (forecast ?? 0) < 0)
+            Expanded(child: tap(Align(alignment: Alignment.centerRight,
+              child: fit(tr('Thiếu hụt đến cuối tháng: ${cash(-forecast!)}', 'Short by month end: ${cash(-forecast)}', '月底缺口：${cash(-forecast)}', 'Не хватит к концу месяца: ${cash(-forecast)}'), 12, red)), () => go(1, 2)))
+          else if (!hide && balance != null && !overdrawn && (checkDue || forecast != null && forecast >= 0))
+            Expanded(child: Align(alignment: Alignment.centerRight,
+              child: fit(checkDue ? tr('Cần đối soát', 'Check balance', '待核对', 'Нужна сверка') : tr('Cuối tháng ${cash(forecast)}', 'Month end ${cash(forecast)}', '月末 ${cash(forecast)}', 'Конец месяца ${cash(forecast)}'), 12, muted))),
+        ]),
+        if (moreTotals || !short) pair(
+          metric(tr('Còn phải thu', 'To receive', '待收', 'К получению'), due.where((e) => e.ledgerValue > 0), (e) => e.ledgerValue, incomeColor, more: () => go(1, 1)),
+          metric(tr('Còn phải trả', 'To pay', '待付', 'К оплате'), due.where((e) => e.ledgerValue < 0), (e) => -e.ledgerValue, red, more: () => go(1, 2)),
+        ),
+        if (moreTotals && hasDebts) ...[
+          Divider(height: 1, color: line),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            metric(tr('Lãi phải trả', 'Interest due', '应付利息', 'Проценты к оплате'), unpaid, interest, red, small: true, hint: tr('Phần lãi còn thiếu theo lịch tháng này, không gồm gốc và phí.', 'Interest still due this month, without principal or fees.', '本月计划中未付的利息，不含本金和费用。', 'Неуплаченные проценты за месяц, без основного долга и комиссий.')),
+            const SizedBox(width: 10),
+            metric(tr('Lãi đã trả', 'Interest paid', '已付利息', 'Проценты уплачены'), paid, interest, ink, small: true, hint: tr('Chỉ tính tiền lãi đã thanh toán trong tháng.', 'Only interest paid this month.', '仅计本月已付的利息。', 'Только проценты, уплаченные в этом месяце.')),
+            const SizedBox(width: 10),
+            metric(tr('Lãi đã thu', 'Interest earned', '已收利息', 'Проценты получены'), received, interest, incomeColor, small: true, hint: tr('Tiền lãi thực nhận từ các khoản cho vay.', 'Interest actually received on money you lent.', '借出款项实际收到的利息。', 'Фактически полученные проценты по выданным займам.')),
+          ]),
         ],
-      ),
+        if (moreTotals && balances.isNotEmpty) ...[
+          Divider(height: 1, color: line),
+          tap(ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Row(children: [
+            txt(tr('Dư nợ hiện tại', 'Current debt', '当前欠款', 'Текущий долг'), 13, muted),
+            const SizedBox(width: 12),
+            Expanded(child: Align(alignment: Alignment.centerRight,
+              child: fit(cash(debt), 16, debt > 0 ? red : ink))),
+            Icon(LucideIcons.chevronRight, size: 18, color: muted),
+          ])), () => numberListSheet(tr('Dư nợ hiện tại', 'Current debt', '当前欠款', 'Текущий долг'), today, debt, [
+            for (final d in b.items('debts'))
+              if (balances[d['id']] != 0)
+                (name: d['name'].toString(), detail: d['lender']?.toString() ?? tr('Dư nợ', 'Debt', '欠款', 'Долг'), value: balances[d['id']]),
+          ], hint: tr('Dư nợ tất cả các khoản, chưa cộng lãi tương lai.', 'All debts, without future interest.', '所有欠款，不含未来利息。', 'Все долги без будущих процентов.'), action: tr('Xem khoản nợ và lãi toàn kỳ', 'View debts and full-term interest', '查看欠款及全期利息', 'Долги и проценты за весь срок'), onAction: () => module('debts'))),
+        ],
+    ]);
+    return Container(
+      margin: EdgeInsets.fromLTRB(12, 4, 12, compact ? 6 : 12),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Semantics(label: tr('Trò chuyện với Cú', 'Chat with Cú', '与 Cú 聊天', 'Чат с Cú'),
+            button: true, child: holdOwl(SizedBox(width: 44, child: owlFlight(40)), () => go(2))),
+          Expanded(child: TextButton(onPressed: settings,
+            style: TextButton.styleFrom(alignment: Alignment.centerLeft, padding: EdgeInsets.zero),
+            child: Row(children: [Flexible(child: fit('Cú Quản Gia', 15, ink)), Icon(LucideIcons.chevronDown, size: 16, color: ink)]))),
+          IconButton(tooltip: hide ? tr('Hiện số dư', 'Show balance', '显示余额', 'Показать баланс') : tr('Ẩn số dư', 'Hide balance', '隐藏余额', 'Скрыть баланс'),
+            onPressed: () => update(() => hide = !hide), icon: Icon(hide ? LucideIcons.eyeOff : LucideIcons.eye, size: 19)),
+          circle(LucideIcons.bell, reminders),
+          circle(LucideIcons.plus, () => startEntry(day), primary: true),
+        ]),
+        tap(Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 8 : 12),
+          decoration: BoxDecoration(color: green.withAlpha(dark ? 25 : 15), borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: txt(tr('Tiền thực tế', 'Actual cash', '实际现金', 'Реальные деньги'), 14, muted)),
+              Icon(LucideIcons.chevronRight, size: 18, color: green),
+            ]),
+            fit(balance == null && !hide ? tr('Thiết lập số dư', 'Set balance', '设置余额', 'Указать баланс') : cash(balance), compact ? 24 : 29, overdrawn && !hide ? red : ink),
+            if (!hide && balance != null)
+              txt(overdrawn ? tr('Sổ đang âm · Chạm để đối chiếu', 'Balance is negative · Tap to review', '账面为负 · 点按核对', 'Баланс отрицательный · Нажмите для сверки') : tr('Theo sổ đến ${dm(b.today)}', 'Recorded up to ${dm(b.today)}', '账目截至 ${dm(b.today)}', 'По записям на ${dm(b.today)}'), 12, green),
+          ]),
+        ), cashDetails),
+        monthlyDetails,
+      ]),
     );
   }
 
   Widget calendar() => LayoutBuilder(
     builder: (c, size) {
-      final wide = size.maxWidth >= 720;
-      final width = wide ? size.maxWidth * .53 : size.maxWidth;
       final compact = !week && size.maxHeight < 660;
-      final height = compact ? 50.0 : 62.0;
       final first = week ? day : DateTime(day.year, day.month);
       final start = DateTime(
         first.year,
@@ -1932,6 +1839,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           7)
                       .ceil() *
                   7;
+      // Six-week months use shorter rows so the last week stays on screen.
+      final tight = compact || cells > 35 && size.maxHeight < 780;
+      final height = tight ? 50.0 : 62.0;
       final panel = Column(
         children: [
           hero(compact),
@@ -2005,7 +1915,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                     ),
                                   ),
                           padding: EdgeInsets.symmetric(
-                            vertical: compact ? 1 : 2,
+                            vertical: tight ? 1 : 2,
                           ),
                           child: Row(
                             children: [
@@ -2017,7 +1927,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                       start.month,
                                       start.day + r + i,
                                     ),
-                                    compact,
+                                    tight,
                                   ),
                                 ),
                             ],
@@ -2032,17 +1942,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: Wrap(
+                        spacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                             decoration: BoxDecoration(color: dueTone.withAlpha(28), borderRadius: BorderRadius.circular(5)),
                             child: txt(tr('Cần trả', 'Due', '待付', 'К оплате'), 12, dueTone, FontWeight.w600),
                           ),
-                          const SizedBox(width: 12),
                           txt(tr('− Chi', '− Expenses', '− 支出', '− Расходы'), 12, red),
-                          const SizedBox(width: 12),
                           txt(tr('+ Thu', '+ Income', '+ 收入', '+ Доходы'), 12, incomeColor),
                         ],
                       ),
@@ -2058,85 +1967,63 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
         ],
       );
-      final a = on(day);
-      final recorded = a.where((e) => e.done);
-      final pending = a.where((e) => !e.done && !e.marker);
-      final due = -sum(pending, -1), expected = sum(pending, 1);
-      final income = sum(recorded, 1);
-      final spent = total(recorded.map((e) => e.spent));
-      Widget stat(String label, int v, Color col) => Expanded(
-        child: Column(
-          children: [txt(label, 11, muted), gap(4), fit(cash(v), 13, col)],
-        ),
-      );
-      final detail = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: box(
-          Column(
-            children: [
-              row(
-                fit(
-                  '${day == b.today ? tr("Hôm nay, ", "Today, ", "今天 ", "Сегодня, ") : ""}${dm(day)}  ·  ${tr("${a.length} khoản", "Items: ${a.length}", "${a.length} 笔", "Операций: ${a.length}")}',
-                  16,
-                ),
-                tap(
-                  txt(week ? tr('Cả tháng', 'Full month', '整月', 'За месяц') : tr('Chi tiết ›', 'Details ›', '详情 ›', 'Детали ›'), 13, green),
-                  () => update(() => week = !week),
-                ),
-              ),
-              gap(),
-              Row(
-                children: [
-                  stat(tr('Đã thu', 'Received', '已收', 'Получено'), income, green),
-                  stat(tr('Đã chi', 'Spent', '已支', 'Потрачено'), spent, red),
-                  stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), income - spent, ink),
-                ],
-              ),
-              if (due > 0 || expected > 0) ...[
-                gap(8),
-                Wrap(spacing: 12, children: [
-                  if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 14, dueTone, FontWeight.w600),
-                  if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
-                ]),
-              ],
-              if (week || wide) ...[
-                gap(7),
-                if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () => startEntry(day)),
-                ...a.where(needsPaying).map(transaction),
-                ...a.where((e) => !needsPaying(e)).map(transaction),
-                gap(6),
-                row(
-                  txt(
-                    pending.isEmpty
-                        ? tr('Dòng tiền trong ngày', 'Daily cash flow', '当日现金流', 'Денежный поток за день')
-                        : tr('Dự kiến trong ngày', 'Projected daily cash flow', '当日预计现金流', 'Прогноз потока за день'),
-                    12,
-                    muted,
-                  ),
-                  fit(cash(total(a.where((e) => !e.marker).map((e) => e.cashValue)))),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-      return ListView(
-        key: ValueKey((week, day.month)),
-        children:
-            wide
-                ? [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: width, child: panel),
-                      Expanded(child: detail),
-                    ],
-                  ),
-                ]
-                : [panel, detail, gap()],
-      );
+      return ListView(children: [panel]);
     },
   );
+
+  void openDay() {
+    _refreshCalendar();
+    final a = on(day);
+    final recorded = a.where((e) => e.done);
+    final pending = a.where((e) => !e.done && !e.marker);
+    final due = -sum(pending, -1), expected = sum(pending, 1);
+    final income = sum(recorded, 1);
+    final spent = total(recorded.map((e) => e.spent));
+    Widget stat(String label, int v, Color col) => Expanded(
+      child: Column(
+        children: [txt(label, 11, muted), gap(4), fit(cash(v), 13, col)],
+      ),
+    );
+    Widget item(Event e) => transaction(e, onTap: () {
+      close();
+      showEvent(e);
+    });
+    sheet(
+      '${day == b.today ? tr("Hôm nay, ", "Today, ", "今天 ", "Сегодня, ") : ""}${dm(day)}  ·  ${tr("${a.length} khoản", "Items: ${a.length}", "${a.length} 笔", "Операций: ${a.length}")}',
+      [
+        Row(
+          children: [
+            stat(tr('Đã thu', 'Received', '已收', 'Получено'), income, green),
+            stat(tr('Đã chi', 'Spent', '已支', 'Потрачено'), spent, red),
+            stat(tr('Chênh lệch', 'Net', '结余', 'Итог'), income - spent, ink),
+          ],
+        ),
+        if (due > 0 || expected > 0) ...[
+          gap(8),
+          Wrap(spacing: 12, children: [
+            if (due > 0) txt('${pending.any((e) => e.estimated) ? tr("Dự kiến trả", "Projected", "预计付款", "План") : tr("Cần trả", "Due", "待付", "К оплате")} · ${cash(due)}', 14, dueTone, FontWeight.w600),
+            if (expected > 0) txt('${tr("Chờ thu", "Expected", "待收", "К получению")} · ${cash(expected)}', 13, muted),
+          ]),
+        ],
+        gap(7),
+        if (a.isEmpty) button(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), () { close(); startEntry(day); }),
+        ...a.where(needsPaying).map(item),
+        ...a.where((e) => !needsPaying(e)).map(item),
+        gap(6),
+        row(
+          txt(
+            pending.isEmpty
+                ? tr('Dòng tiền trong ngày', 'Daily cash flow', '当日现金流', 'Денежный поток за день')
+                : tr('Dự kiến trong ngày', 'Projected daily cash flow', '当日预计现金流', 'Прогноз потока за день'),
+            12,
+            muted,
+          ),
+          fit(cash(total(a.where((e) => !e.marker).map((e) => e.cashValue)))),
+        ),
+      ],
+    );
+  }
+
   Color get dueTone => dark ? const Color(0xffffc474) : const Color(0xff954000);
   bool needsPaying(Event e) => !e.done && !e.marker && !e.estimated && e.value < 0;
 
@@ -2710,6 +2597,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (!b.demo)
           ListTile(
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(LucideIcons.chartColumn),
+            title: Text(tr('Đầu tư', 'Investments', '投资', 'Инвестиции')),
+            trailing: const Icon(LucideIcons.chevronRight),
+            onTap: investments,
+          ),
+        if (!b.demo)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(LucideIcons.piggyBank),
             title: Text(tr('Mục tiêu tiết kiệm', 'Savings goals', '储蓄目标', 'Цели накоплений')),
             trailing: const Icon(LucideIcons.chevronRight),
@@ -3136,6 +3031,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       ),
                     ),
                   ],
+                  if (b.currencyOpen) TextButton.icon(
+                    onPressed: currencySettings,
+                    icon: const Icon(LucideIcons.coins, size: 18),
+                    label: Text(tr('Loại tiền: $ledgerCurrency', 'Currency: $ledgerCurrency', '货币：$ledgerCurrency', 'Валюта: $ledgerCurrency')),
+                  ),
                   gap(12),
                 ],
               ),
@@ -3226,6 +3126,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int? expandedReply;
 
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
+    if (markdown || !value.startsWith('Bạn · ')) {
+      value = value.replaceFirst(RegExp(r'^\s*(?:\[(?:positive|detail|plan|caution)\](?!\()\s*)+', caseSensitive: false), '');
+    }
     if (hide && value.startsWith('Trong 7 ngày tới, ')) value = 'Cảnh báo thanh toán · ••••';
     if (hide && proactiveReplies.contains(index)) value = 'Cú vừa nhắn bạn · ••••';
     if (hide && value.startsWith('Đã đặt ngân sách tháng')) value = 'Đã đặt ngân sách tháng · ••••';
@@ -3288,7 +3191,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               style: style,
             );
     return Padding(
-      padding: EdgeInsets.only(bottom: mine ? 18 : 14),
+      padding: EdgeInsets.only(bottom: mine ? 12 : 10),
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child:
@@ -3297,28 +3200,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   padding: const EdgeInsets.only(left: 44),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: dark
-                            ? const [Color(0xff493885), Color(0xff49316c)]
-                            : const [Color(0xffeeeaff), Color(0xfff9e7f6)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x106340da),
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
+                      color: dark ? const Color(0xff343164) : const Color(0xfff0edff),
                       borderRadius: const BorderRadius.all(
-                        Radius.circular(22),
-                      ).copyWith(bottomRight: const Radius.circular(6)),
+                        Radius.circular(20),
+                      ).copyWith(bottomRight: const Radius.circular(7)),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
+                        horizontal: 15,
+                        vertical: 11,
                       ),
                       child: images != null ? Column(
                         mainAxisSize: MainAxisSize.min,
@@ -3386,7 +3276,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 caseSensitive: false,
                               ).hasMatch(value) &&
                               RegExp(
-                                r'khoản|giao dịch|₫|\d\s*đ',
+                                r'khoản|giao dịch|[₫$€¥₽]|\d\s*đ',
                                 caseSensitive: false,
                               ).hasMatch(value))
                             TextButton.icon(
@@ -3492,6 +3382,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     'record_loan_given': 'Cho vay',
     'create_rollover': 'Lịch đáo hạn',
     'create_phuong_group': 'Tạo dây phường',
+    'manage_investment': 'Đầu tư',
     'manage_savings_goal': 'Mục tiêu tiết kiệm',
     'set_budget': 'Đặt ngân sách tháng',
     'set_card_statement': 'Sao kê thẻ',
@@ -3558,6 +3449,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         clearEntry();
         entryDay = date;
         entryPhoto = photo;
+        if (photo != null && message.text.isEmpty) {
+          final hint = photoHint(photo);
+          if (hint['confidence'] == 0.9 && !possibleDuplicate(photo)) message.text = hint['suggestedCategory'];
+        }
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3831,9 +3726,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final reference = const {'Thu nhập tham khảo', 'Sinh hoạt thiết yếu tham khảo'}.contains(report?['title'])
         ? numOf(report?['amount']) : 0;
     final recommended = suggestions[index] ?? const <String, String>{};
+    final tryIncome = hasCents ? money(reference) : '$reference đồng';
     final choices = {
       if (reference > 0)
-        '$reference đồng': tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
+        tryIncome: tr('Thử ${cash(reference)}', 'Try ${cash(reference)}', '试算 ${cash(reference)}', 'Рассчитать ${cash(reference)}'),
       if (currentMonthlyPlan(report))
         'Áp dụng kế hoạch này cho các tháng': tr('Dùng hằng tháng', 'Use monthly', '每月使用', 'Применять ежемесячно'),
       if ((schedule && numOf(report?['more']) > 0) || numOf(report?['dueNext']) > 0 || numOf(report?['spendNext']) > 1)
@@ -3857,7 +3753,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           'detail' => (design.accent, LucideIcons.chartColumn),
           _ => (planning, LucideIcons.messageCircle),
         },
-        _ when reference > 0 && key == '$reference đồng' => (planning, LucideIcons.calculator),
+        _ when reference > 0 && key == tryIncome => (planning, LucideIcons.calculator),
         'Áp dụng kế hoạch này cho các tháng' => (success, LucideIcons.calendarSync),
         'Xem tiếp' || 'Xem tiếp chi tiêu' => (design.accent, LucideIcons.chevronDown),
         '' => (muted, LucideIcons.pencil),
@@ -3879,7 +3775,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() {});
               return;
             }
-            if (generated || reference > 0 && key == '$reference đồng') {
+            if (generated || reference > 0 && key == tryIncome) {
               draftPrompt(generated ? label : key);
             } else {
               submitText(key);
@@ -3971,7 +3867,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     );
                   }
                   final answer = financeReplies(i, assistantBubble(
-                    chat[i],
+                    maskMoney(chat[i]),
                     markdown: markdownReplies.contains(i),
                     index: i,
                   ));
@@ -4439,7 +4335,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   void linkReport(J result) {
     linkSuggestions(result['suggestions'] == null && result['proposal'] is Map ? result['proposal'] : result);
     if (result['report'] case final J report) {
-      if (report['version'] == 1 && report['currency'] == 'VND' &&
+      if (report['version'] == 1 && report['currency'] == ledgerCurrency &&
           const {'deadlines', 'spending_limit', 'spending', 'spendable', 'purchase', 'net_worth', 'savings', 'budgets', 'photo_draft', 'transaction_choice'}.contains(report['type'])) {
         reportCards[chat.length] = report;
       }
@@ -4462,7 +4358,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ).toList();
     }
     if (card is J && const {'transaction', 'debt', 'transfer'}.contains(card['type']) && card['version'] == 1 &&
-        card['currency'] == 'VND' && card['id'] is String && card['title'] is String &&
+        card['currency'] == ledgerCurrency && card['id'] is String && card['title'] is String &&
         card['amount'] is num && card['date'] is String && card['status'] is String) {
       receiptCards[chat.length] = card;
     }
@@ -4804,7 +4700,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final debt = action['name'] == 'record_debt' ? args['name'] as String? : null;
     final monthly = args['repaymentType'] == 'interest_only' ? 0 : numOf(args['minimum']);
     final fixed = args['fixedPayment'] != null;
-    final summary = action['name'] == 'record_shared_expense' && hide
+    final summary = action['name'] == 'manage_investment'
+        ? (hide ? args['name'] as String : (action['preview'] as List).join('\n'))
+        : action['name'] == 'record_shared_expense' && hide
         ? args['category'] as String
         : action['name'] == 'manage_savings_goal' && hide ? args['name'] as String : debt == null ? title : [
       [
@@ -4970,9 +4868,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       return;
     }
+    final cents = centAmounts(text);
+    // The wording check below knows đồng units, so put a plain one in place.
+    final incomeText = cents.length == 1 ? text.replaceRange(cents.single.start, cents.single.end, '1k') : text;
     final clearIncome = single && args['type'] == 'income' && explicit &&
         !fromFile && photo == null && !correction &&
-        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(text);
+        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
     if (scan.isNotEmpty && !single && !batch && action['name'] != 'record_transfer') {
       update(() => tell('Hãy tạm dừng nhóm ảnh trước khi thực hiện thao tác khác.'));
       return;
@@ -5057,6 +4958,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             financeCards[chat.length] = item;
           }
           chat.add(result['importSummary'] ?? result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
+          if (matchesPhoto && !uploaded && photo['asset'] != null) {
+            tell('Bạn kiểm tra xong thì có thể xóa ảnh giao dịch đã ghi sổ nhé.');
+          }
         });
     } catch (e) {
       if (e is SessionApiError && e.status == 401) rethrow;
@@ -5174,6 +5078,24 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     final typed = !autoScan && !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
+    if (!queued && file == null && scope == null && !aiBusy &&
+        RegExp(r'^(?:cú ơi[, ]+)?(?:hãy )?quét(?: lại)?(?: giúp (?:mình|tôi))? ảnh(?: chụp màn hình| thanh toán| chuyển khoản)?(?: hôm nay)?(?: giúp (?:mình|tôi))?(?: nhé| nha)?[.!]*$', caseSensitive: false).hasMatch(raw.trim())) {
+      if (typed) message.clear();
+      aiGeneration = b.sessionGeneration;
+      var shouldScan = false;
+      update(() {
+        tell('Bạn · ${raw.trim()}');
+        if (hasCents || !b.supportsPhotoScan || b.demo) {
+          tell('Cú chỉ quét tự động trên điện thoại với sổ VND đã đăng nhập. Bạn có thể gửi ảnh trực tiếp vào đây.');
+        } else if (receipts['cursor'] == null) {
+          tell('Bạn bật “Nhận diện ảnh thanh toán” trong mục đính kèm và cấp quyền đọc ảnh nhé. Cú sẽ quét ảnh hôm nay ngay khi bật.');
+        } else {
+          shouldScan = true;
+        }
+      });
+      if (shouldScan) reviewToday();
+      return;
+    }
     var scan = file == null && scope == null && entryDay == null && pendingExpenses == null &&
         !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
@@ -5192,7 +5114,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
       final owner = b.userId, generation = b.sessionGeneration;
       await run(() async {
-        await dismissPhoto(target, clean: false);
+        await dismissPhoto(target);
         if (!mounted || !b.isReminderSession(generation, owner)) return;
         update(() {
           if (entryPhoto?['id'] == target['id']) clearEntry();
@@ -5522,8 +5444,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       10000)) {
             turns.removeRange(0, 2);
           }
+          if (!queued && file == null && scope == null && date == null &&
+              draftPhoto == null && pending == null && !replying && dueChoice == null) {
+            interruptibleTurn = Completer<void>();
+          }
           final result = await b.api(
             'ai/chat?turn=long',
+            abortTrigger: interruptibleTurn?.future,
             onTool: (tool) {
               if (mounted &&
                   streaming == partial &&
@@ -5575,6 +5502,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (draftPhoto != null) 'pendingPhoto': {
                 'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
+                if (draftPhoto['id'] case final String id when id.startsWith('photo-')) 'draftId': id,
+                ...photoHint(draftPhoto),
               },
               if (pending != null) 'pendingBatch': {
                 'known': [for (final row in pending.known) draft(row)],
@@ -5594,6 +5523,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               ],
             },
           );
+          if (epoch == aiEpoch) interruptibleTurn = null;
           if (result['balanceSaved'] == true &&
               mounted &&
               b.isReminderSession(generation, owner)) {
@@ -5686,6 +5616,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
           if (action != null) {
             final resolved = result['resolvedPending'];
+            if (resolved == 'photo' && result['draftId'] != null && result['draftId'] != draftPhoto?['id']) {
+              update(() => tell('Ảnh đã thay đổi. Bạn chọn lại ảnh nhé, Cú chưa ghi sổ.'));
+              return;
+            }
             List<J>? previousExpenses;
             if (resolved == 'batch' && pending != null) {
               final amounts = mentionedAmounts(raw.toLowerCase());
@@ -5961,6 +5895,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         } finally {
           if (mounted && epoch == aiEpoch)
             update(() {
+              interruptibleTurn = null;
               streaming = null;
               aiBusy = false;
             });
@@ -5996,7 +5931,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       r'^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(k|tr|triệu|đ|₫)?$',
     ).firstMatch(first == null ? s : '${first[3]} ${first[1]}${first[2]}');
     consume();
-    if (m != null) {
+    if (hasCents) {
+      final named = centAmounts(s);
+      if (named.length == 1 && named.single.value > 0) {
+        final label = s.replaceRange(named.single.start, named.single.end, '').trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (label.isNotEmpty && !label.contains(RegExp('[?？]'))) {
+          entry(name: label.replaceFirst(RegExp(r'^(thu|chi|tiền)\s+'), ''), value: named.single.value, income: label.startsWith('thu '), date: b.today);
+          return;
+        }
+      }
+    } else if (m != null) {
       final amount =
           double.parse(m[2]!.replaceAll(',', '.')) *
           ({'k': 1000, 'tr': 1000000, 'triệu': 1000000}[m[3]] ?? 1);
@@ -6022,7 +5966,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(
         () => tellAll([
           'Bạn · $input',
-          'Chưa rõ yêu cầu. Để ghi chi, thử “40k tiền cacao” hoặc “Ăn trưa 85k”.',
+          hasCents ? 'Chưa rõ yêu cầu. Để ghi chi, thử “Ăn trưa ${money(1250)}”.' : 'Chưa rõ yêu cầu. Để ghi chi, thử “40k tiền cacao” hoặc “Ăn trưa 85k”.',
         ]),
       );
       return;

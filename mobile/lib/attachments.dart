@@ -59,10 +59,11 @@ extension Attachments on Home {
         () => pick(() => readFile()),
         'Excel, CSV, PDF, Word, TXT · 10 MB · Email ngân hàng (.eml) · 1 MB',
       ),
-      if (!b.demo)
+      // Bank emails and transfer screenshots are read as đồng only.
+      if (!b.demo && !hasCents)
         action(tr('Dán email ngân hàng', 'Paste bank email', '粘贴银行邮件', 'Вставить письмо банка'), LucideIcons.clipboardPaste,
             () => pick(bankEmailSheet), tr('Đọc trên máy · Không truy cập hộp thư', 'On device · No inbox access', '本地读取 · 不访问邮箱', 'На устройстве · Без доступа к почте')),
-      if (b.supportsPhotoScan && !b.demo)
+      if (b.supportsPhotoScan && !b.demo && !hasCents)
         action(
           receipts['cursor'] == null
               ? tr('Nhận diện ảnh thanh toán', 'Scan payment photos', '识别付款截图', 'Сканировать платежи')
@@ -196,6 +197,7 @@ extension Attachments on Home {
         return;
       }
       if (ext == 'eml') {
+        if (hasCents) throw 'Cú mới đọc được email ngân hàng bằng VND. Hãy dùng tệp sao kê CSV hoặc Excel.';
         if (await picked.single.length() > 1 << 20) throw 'Email vượt quá 1 MB. Hãy dán thông báo giao dịch.';
         final notice = await readBankEmail(await read(picked.single), b.today);
         if (!await ready()) return;

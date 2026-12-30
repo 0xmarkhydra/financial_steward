@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -139,6 +140,8 @@ type Category struct {
 	MergedInto string `json:"mergedInto,omitempty"`
 }
 type Preferences struct {
+	// Empty means VND. Amounts are whole smallest units: đồng, or cents.
+	Currency       string         `json:"currency,omitempty"`
 	Categories     []Category     `json:"categories,omitempty"`
 	ExpenseAliases []ExpenseAlias `json:"expenseAliases,omitempty"`
 	DefaultWallet  string         `json:"defaultWallet,omitempty"`
@@ -270,6 +273,7 @@ type Transfer struct {
 	Date   string `json:"date"`
 }
 type Data struct {
+	Investments         []Investment         `json:"investments,omitempty"`
 	DebtReconciliations []DebtReconciliation `json:"debtReconciliations,omitempty"`
 	SavingsGoals        []SavingsGoal        `json:"savingsGoals,omitempty"`
 	WalletOpenings      []WalletOpening      `json:"walletOpenings,omitempty"`
@@ -288,6 +292,16 @@ type Data struct {
 	AgentChat           []AgentMessage       `json:"agentChat,omitempty"`
 	CashPlans           []CashPlan           `json:"cashPlans,omitempty"`
 	Preferences         Preferences          `json:"preferences"`
+}
+
+// BookCurrencies lists what a whole book may be kept in.
+var BookCurrencies = []string{"VND", "USD", "EUR", "CNY", "RUB"}
+
+// HasMoney reports whether any amount would change meaning in another currency.
+func (d Data) HasMoney() bool {
+	return d.CashOpening != nil || len(d.Investments)+len(d.SavingsGoals)+len(d.WalletOpenings)+len(d.Transfers)+len(d.Receivables)+len(d.Debts)+len(d.DebtReconciliations)+
+		len(d.Transactions)+len(d.Payments)+len(d.Budgets)+len(d.PeriodBudgets)+len(d.Rollovers)+len(d.PhuongGroups)+len(d.PhuongEntries)+len(d.CashPlans) > 0 ||
+		d.Preferences.MonthlyIncome+d.Preferences.Essentials+d.Preferences.Reserve > 0
 }
 
 func Empty() Data {
@@ -383,6 +397,9 @@ func (d Data) Validate() error {
 		return err
 	}
 	p := d.Preferences
+	if p.Currency != "" && !slices.Contains(BookCurrencies, p.Currency) {
+		return errors.New("invalid currency")
+	}
 	if len(p.Categories) > 2000 {
 		return errors.New("too many managed categories")
 	}
@@ -502,6 +519,9 @@ func (d Data) Validate() error {
 			(v.Trigger != "" && (v.Spending() == 0 || (v.Trigger != "planned" && v.Trigger != "impulse" && v.Trigger != "promotion" && v.Trigger != "emotion" && v.Trigger != "social"))) {
 			return errors.New("invalid transaction record")
 		}
+	}
+	if err := d.validateInvestments(ids); err != nil {
+		return err
 	}
 	if len(d.Transfers) > 10000 {
 		return errors.New("too many transfers")

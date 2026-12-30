@@ -79,7 +79,13 @@ extension PatchNotice on Home {
         update(() {
           readyPatch = next;
           showPatch = true;
+          patchModalShown = false;
         });
+        if (active) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !deviceLocked && !obscured) showPatchRestartModal();
+          });
+        }
       }
     } catch (_) {
       // Offline or engine unavailable: never block login or claim success.
@@ -93,6 +99,32 @@ extension PatchNotice on Home {
         });
       }
     }
+  }
+
+  void showPatchRestartModal() {
+    if (readyPatch == null || patchModalShown || !mounted) return;
+    patchModalShown = true;
+    showDialog<void>(
+      context: page,
+      barrierDismissible: false,
+      builder: (dialog) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          icon: const Icon(LucideIcons.refreshCw, size: 32, color: Color(0xff6342da)),
+          title: const Text('Cú vừa có bản cập nhật mới'),
+          content: Text('Bản #$readyPatch đã tải xong.\n\nHãy đóng hoàn toàn ứng dụng rồi mở lại để sử dụng phiên bản mới nhất.\n\nTrên iPhone: vuốt lên để mở đa nhiệm rồi vuốt Cú lên.\nTrên Android: mở ứng dụng gần đây rồi vuốt Cú ra khỏi danh sách.'),
+          actions: [
+            Tooltip(
+              message: 'Đóng',
+              child: FilledButton(
+                onPressed: () { update(() => showPatch = false); Navigator.pop(dialog); },
+                child: const Text('Đã hiểu'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget patchNotice() => Material(

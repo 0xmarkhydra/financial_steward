@@ -264,6 +264,11 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.text('Tiền thực tế'), findsOneWidget);
+      expect(find.text('Còn phải trả'), findsOneWidget);
+      expect(find.text('Dư nợ hiện tại'), findsNothing);
+      await t.tap(find.byTooltip('Xem thêm số liệu'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
       final debt = t.widget<Text>(find.text('14.000.000 ₫'));
       expect(debt.style!.color, home.red);
       expect(find.textContaining('Thiếu hụt đến cuối tháng'), findsOneWidget);
@@ -272,8 +277,11 @@ void main() {
       if (size.height > 700) {
         expect(find.text('Lãi phải trả'), findsOneWidget);
         expect(find.text('Lãi đã trả'), findsOneWidget);
-        expect(find.text('Lãi còn phải trả'), findsOneWidget);
-        expect(find.text('Chưa gồm lãi của 1 khoản chưa rõ lịch trả.'), findsOneWidget);
+        expect(find.text('Lãi đã thu'), findsOneWidget);
+        await t.tap(find.text('Lãi đã trả'));
+        await t.pumpAndSettle();
+        expect(find.text('Chưa có khoản nào trong kỳ này.'), findsOneWidget);
+        expect(find.text('100.000 ₫'), findsNothing);
       }
       await t.pumpWidget(const SizedBox());
     }

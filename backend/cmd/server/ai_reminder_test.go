@@ -216,7 +216,7 @@ func TestAIReminderEndpointUsesAccountQuotaBeforeUpstream(t *testing.T) {
 			payload["checkIn"] = "Tiết kiệm · Học phí. Bạn đã dành thêm chưa?"
 		}
 		if q == "Hôm nay chi bao nhiêu?" {
-			payload["pendingPhoto"] = pendingPhoto{87500, time.Now().In(spendZone).Format(time.DateOnly), true}
+			payload["pendingPhoto"] = pendingPhoto{Amount: 87500, Date: time.Now().In(spendZone).Format(time.DateOnly), Outgoing: true}
 			payload["revision"] = 0
 		}
 		raw, _ := json.Marshal(payload)
@@ -982,7 +982,7 @@ func TestChatMCPConfirm(t *testing.T) {
 		return string(post("chat", string(msg), 200))
 	}
 	day := time.Now().In(spendZone).Format(time.DateOnly)
-	photo := pendingPhoto{87500, day, true}
+	photo := pendingPhoto{Amount: 87500, Date: day, Outgoing: true}
 	for text, want := range map[string]string{"Chuyển 90k sang ví tiền mặt": "tiền gốc", "Tổng 90k chia đôi với Lan": "phần của từng người"} {
 		raw := pending(text, photo, nil, rev)
 		if strings.Contains(raw, `"action":`) || strings.Contains(raw, "resolvedPending") || !strings.Contains(raw, want) {

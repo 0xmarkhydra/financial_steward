@@ -1163,7 +1163,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			args["confirmed"] = true
 		}
 		today := now.Format("2006-01-02")
-		if (call.Name == "record_shared_expense" || call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
+		if (call.Name == "manage_investment" || call.Name == "record_shared_expense" || call.Name == "record_card_purchase" || call.Name == "set_wallet_balance" || call.Name == "record_transaction" || call.Name == "record_transfer" || call.Name == "record_refund" || call.Name == "record_loan_given") && args["date"] == nil {
 			args["date"] = today
 		}
 		var prefs finance.Preferences
@@ -1269,6 +1269,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 		}
 		label := deletionLabel(d, call.Name, args)
 		record, err := applyMCPWrite(&d, call.Name, args, key, today)
+		if call.Name == "manage_investment" && err != nil {
+			return aiProposal{Message: err.Error()}, nil
+		}
 		if call.Name == "manage_category" {
 			if err != nil {
 				return aiProposal{Message: err.Error()}, nil
@@ -1298,6 +1301,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 		}
 		action := aiAction{Revision: call.revision, Name: call.Name, Args: args, Expires: now.Add(5 * time.Minute).Unix()}
+		if e, ok := record.(finance.Investment); ok {
+			action.Preview = strings.Split(investmentText(d, e, today), "\n")
+		}
 		if row, ok := record.(finance.DebtReconciliation); ok {
 			for _, debt := range d.Debts {
 				if debt.ID == row.DebtID {

@@ -3907,7 +3907,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
-    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? (visionEnabled ? 1 : pendingPhotos.length) : 0);
+    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? 1 : 0);
     final still = MediaQuery.disableAnimationsOf(page);
     return Stack(
       children: [
@@ -3944,7 +3944,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 itemCount: count,
                 itemBuilder: (context, i) {
                   if (showPhoto && i >= chat.length) {
-                    return AbsorbPointer(absorbing: aiBusy || scanning, child: visionEnabled ? scanStatus() : photoQuestion(i - chat.length));
+                    return AbsorbPointer(absorbing: aiBusy || scanning, child: photoQuestion());
                   }
                   if (reportCards[i] case final report?) {
                     if (report['type'] == 'purchase' || report['showAdvice'] == true) {
@@ -5174,45 +5174,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     final typed = !autoScan && !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
-    var scan = visionEnabled && file == null && scope == null && entryDay == null && pendingExpenses == null &&
-        (autoScan || (receipts['scanThread'] != null && receipts['paused'] != true && !viewingHistory))
+    var scan = file == null && scope == null && entryDay == null && pendingExpenses == null &&
+        !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
-    if (autoScan && scan.isEmpty) return;
-    final numbered = !visionEnabled && typed && file == null && pendingPhotos.isNotEmpty
-        ? RegExp(r'^ảnh\s*(?:số\s*)?(\d+)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
-            caseSensitive: false, dotAll: true).firstMatch(raw.trim())
-        : null;
-    final index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? 0) - 1;
-    final purpose = numbered?[2]?.trim() ?? raw.trim();
-    final canReply = !visionEnabled && showPendingPhotos && !scanning && typed && file == null && !busy && !aiBusy;
-    if (numbered != null) {
-      if (!canReply || index < 0 || index >= pendingPhotos.length ||
-          RegExp(r'^(?:[&/+,\-]|\d|(?:và|với)\s+(?:ảnh|\d))', caseSensitive: false).hasMatch(purpose)) {
-        ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
-          content: Text('Chưa ghi sổ. Chọn một ảnh đang chờ rồi cho Cú biết khoản đó dùng vào việc gì.'),
-        ));
+    if (autoScan && (!visionEnabled || scan.isEmpty)) return;
+    final purpose = raw.trim();
+    final photo = typed && file == null ? entryPhoto : null;
+    // Only discard an explicitly identified duplicate. Other replies belong to the whole group.
+    final skip = RegExp(r'^(?:ảnh\s*(?:số\s*)?(\d+)\s*[:,.-]?\s*)?(?:ảnh trùng|ảnh này trùng rồi|trùng rồi|không phải khoản mới|đừng ghi ảnh này)[.!]*$', caseSensitive: false).firstMatch(purpose);
+    if (skip != null && (photo != null || scan.isNotEmpty) && !busy && !aiBusy && !scanning && !deviceLocked && !obscured) {
+      final n = int.tryParse(skip[1] ?? '');
+      final target = skip[1] == null ? photo ?? (scan.length == 1 ? scan.first : null)
+          : n != null && n > 0 && n <= scan.length ? scan[n - 1] : null;
+      if (target == null) {
+        update(() => tell('Bạn muốn bỏ qua ảnh số mấy?'));
         return;
       }
-      if (purpose.isEmpty) {
-        final J selected = pendingPhotos[index];
-        message.clear();
-        startEntry(DateTime.parse(selected['date']), photo: selected);
-        return;
-      }
-    }
-    final J? photo = canReply ? pendingPhotos[index]
-        : typed && file == null ? entryPhoto : null;
-    if (photo != null && !busy && !aiBusy && !scanning && !deviceLocked && !obscured &&
-        RegExp(r'^(?:ảnh trùng|ảnh này trùng rồi|trùng rồi|không phải khoản mới|đừng ghi ảnh này)[.!]*$', caseSensitive: false).hasMatch(purpose) &&
-        photo['id'] != null && pendingPhotos.any((item) => item['id'] == photo['id'])) {
       final owner = b.userId, generation = b.sessionGeneration;
       await run(() async {
-        await dismissPhoto(photo, clean: false);
+        await dismissPhoto(target, clean: false);
         if (!mounted || !b.isReminderSession(generation, owner)) return;
         update(() {
-          if (entryPhoto?['id'] == photo['id']) clearEntry();
+          if (entryPhoto?['id'] == target['id']) clearEntry();
           if (message.text == raw) message.clear();
-          tell('Cú đã bỏ qua ảnh này. Không ghi thêm giao dịch, ảnh gốc vẫn ở trên máy.');
+          tell('Đã bỏ qua ảnh này. Ảnh gốc vẫn ở trên máy.');
         });
       });
       return;
@@ -5475,7 +5460,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (replying && prompt != checkInPrompt) return;
           if (provider == null || !queued && !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
-          if (scan.isNotEmpty) {
+          if (autoScan) {
             bool valid() => mounted && active && !deviceLocked && !obscured && epoch == aiEpoch &&
                 b.isReminderSession(generation, owner) && visionEnabled && receipts['visionProvider'] == provider;
             if (!valid()) return;
@@ -5489,12 +5474,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               if (size > 2500 * 1024) break;
               images.add(data);
             }
-            if (images.isEmpty || (!autoScan && images.length != scan.length)) throw const FormatException();
+            if (images.isEmpty) throw const FormatException();
             scan = scan.take(images.length).toList();
-            if (autoScan) {
-              await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
-              if (!valid()) return;
-            }
+            await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
+            if (!valid()) return;
           }
           if (queued) {
             if (queuedMessages.isEmpty || !identical(queuedMessages._items.first, queuedItem) ||
@@ -5580,6 +5563,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'recommendations': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null) 'agent': true,
+              if (scan.isNotEmpty) 'scanItems': [
+                for (final item in scan) {
+                  if (item['date'] != null) 'date': item['date'],
+                  if (item['amount'] != null) 'amount': item['amount'],
+                  if (item['time'] != null) 'time': item['time'],
+                },
+              ],
               if (scan.isNotEmpty && !autoScan && receipts['scanQuestion'] is String)
                 'scanQuestion': receipts['scanQuestion'],
               if (draftPhoto != null) 'pendingPhoto': {
@@ -5757,7 +5747,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
             }
-            if (photo != null && (selectedPhoto != null || numbered != null)) {
+            if (photo != null && (selectedPhoto != null)) {
               entryDay = DateTime.parse(photo['date']);
               entryPhoto = photo;
             }

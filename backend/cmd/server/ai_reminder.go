@@ -333,10 +333,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	scanCount := max(len(input.Images), len(input.ScanItems))
-	scan := scanCount > 0 && !document
-	if input.ScanItems != nil && (!scan || !validScanItems(input.ScanItems) || len(input.Images) > 0 && len(input.Images) != len(input.ScanItems)) ||
-		input.ScanQuestion != "" && (!scan || utf8.RuneCountInString(input.ScanQuestion) > 1500 || secretChat.MatchString(input.ScanQuestion)) ||
-		scan && (!input.Agent || input.Mode != "chat" || input.Revision == nil || input.Photo != nil || input.Batch != nil || input.EntryTool != "" || input.CheckIn != "" || input.MessageContext != nil || input.DueChoice != nil) ||
+	scan := len(input.Images) > 0 && !document
+	scanIndex := len(input.ScanItems) > 0 && !document
+	scanContext := scan || scanIndex
+	if input.ScanItems != nil && (!scanContext || !validScanItems(input.ScanItems) || len(input.Images) > 0 && len(input.Images) != len(input.ScanItems)) ||
+		input.ScanQuestion != "" && (!scanContext || utf8.RuneCountInString(input.ScanQuestion) > 1500 || secretChat.MatchString(input.ScanQuestion)) ||
+		scanContext && (!input.Agent || input.Mode != "chat" || input.Revision == nil || input.Photo != nil || input.Batch != nil || input.EntryTool != "" || input.CheckIn != "" || input.MessageContext != nil || input.DueChoice != nil) ||
 		len(input.Images) > 0 && !validChatImages(input.Images) {
 		fail(w, 400, "Ảnh không hợp lệ hoặc quá lớn.")
 		return
@@ -562,7 +564,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			return
 		}
 	}
-	if card := latest.Report; !scan && card != nil && card.Type == "transaction_choice" && card.Amount != nil && input.Mode == "chat" && input.Agent && input.EntryTool == "" && input.CheckIn == "" && input.Photo == nil && input.Batch == nil && !document {
+	if card := latest.Report; !scanContext && card != nil && card.Type == "transaction_choice" && card.Amount != nil && input.Mode == "chat" && input.Agent && input.EntryTool == "" && input.CheckIn == "" && input.Photo == nil && input.Batch == nil && !document {
 		if n := transactionNumber(last); n != 0 {
 			if !loadBook() {
 				return
@@ -712,7 +714,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		financeContext[0] = "Mua ngày " + original.Date + " với giá " + vnd(original.Amount) + ". Còn có thể hoàn " + vnd(left) + ". Chỉ khi người dùng nói đã nhận hoàn hết mới dùng số còn lại, nếu chưa rõ số tiền thực nhận thì hỏi."
 	}
 	cash, save, clarify := contextualCash(input.Messages)
-	if scan {
+	if scanContext {
 		save, clarify = false, false
 	}
 	dueQuestion := input.CheckIn
@@ -760,7 +762,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	chatWrite := input.Mode == "chat" && r.URL.Path == "/api/v1/ai/chat"
 	if chatWrite && !document && input.EntryTool == "" {
 		// A short reply must not silently set cash against a different question on another device.
-		if !scan && clientTurns != nil && input.CheckIn == "" {
+		if !scanContext && clientTurns != nil && input.CheckIn == "" {
 			local, localSave, _ := contextualCash(clientTurns)
 			if !clarify && (save != localSave || save && cash != local) {
 				finish(aiProposal{Message: "Lịch sử trên hai thiết bị chưa khớp. Cú chưa đổi số dư. Bạn nhắn rõ “Số dư hiện tại là …” kèm số tiền nhé."}, false)
@@ -874,7 +876,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	reminding, recurring := reminderThread(input.Messages)
-	reminding = !scan && reminding && chatWrite && !document && input.EntryTool == ""
+	reminding = !scanContext && reminding && chatWrite && !document && input.EntryTool == ""
 	if input.Agent && reminding {
 		if cmd, ok := parseSpend(last); ok && (cmd.op == "set" || cmd.op == "stop" || cmd.op == "help") {
 			reminding = false
@@ -886,7 +888,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	extended := !reminding && input.Agent && chatWrite && !document && input.EntryTool == ""
 	if extended {
 		financeContext = []string{"", "agent"}
-		if scan {
+		if scanContext {
 			financeContext = append(financeContext, "scan")
 			if len(input.ScanItems) > 0 {
 				items, _ := json.Marshal(input.ScanItems)
@@ -1007,7 +1009,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var goalArgs map[string]any
 	var previousSavings map[string]any
 	goalNotice := strings.HasPrefix(input.CheckIn, "Tiết kiệm · ")
-	goalContext := !scan && extended && input.Photo == nil && input.Batch == nil &&
+	goalContext := !scanContext && extended && input.Photo == nil && input.Batch == nil &&
 		(goalNotice || input.CheckIn == "" && latest.Report != nil && latest.Report.Type == "savings")
 	amount, bare := chatVND(question, true)
 	if goalContext {
@@ -1067,7 +1069,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		(strings.Contains(question, "khoản") || strings.Contains(question, "nợ") || latest.Report != nil && (latest.Report.Title == "Tiền dư trước khi trả thêm" || latest.Report.Title == "Dư nợ theo sổ"))
 	var debtCash, debtLiving, debtReserve *float64
 	var debtBills []any
-	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil && !document && !scan {
+	if extended && input.Photo == nil && input.CheckIn == "" && input.Batch == nil && !document && !scanContext {
 		debtCash, debtLiving = debtTrialAnswers(input.Messages)
 		snap := latest.Snapshot
 		var confirmed bool
@@ -1132,7 +1134,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	room := statementReview || extraDebt || roomQuestion.MatchString(question)
 	monthly := monthlyQuestion.MatchString(question)
 	var monthlyCash, monthlyLiving *float64
-	if !scan && extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+	if !scanContext && extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
 		monthlyCash, monthlyLiving = monthlyAnswers(input.Messages)
 		monthly = monthly || monthlyCash != nil || monthlyLiving != nil
 	}
@@ -1147,7 +1149,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	var priorBills []float64
 	var contribution aiProposal
 	var salaryInputs salaryAssumptions
-	if !scan && extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
+	if !scanContext && extended && input.Photo == nil && input.Batch == nil && input.CheckIn == "" {
 		if question == "áp dụng kế hoạch này cho các tháng" {
 			if !loadBook() {
 				return
@@ -1433,7 +1435,7 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		arrears, dailyInputs = dailyArrearsThread(input.Messages)
 	}
 	var billAnswer map[string]any
-	if previousScenario != nil && !document && !scan && !strings.ContainsAny(last, "?？") {
+	if previousScenario != nil && !document && !scanContext && !strings.ContainsAny(last, "?？") {
 		prompt, key := unlistedGuardQuestion, "unlistedBills"
 		if future := futureObligationsQuestion(previousScenario, sentAt); strings.HasSuffix(previous, future) {
 			prompt, key = future, "futureUnlistedBills"

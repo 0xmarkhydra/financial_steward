@@ -2349,3 +2349,26 @@ func TestScanImageAgent(t *testing.T) {
 		t.Fatal("no model request")
 	}
 }
+
+func TestScanIndexContextAndImageKeepsAgentToolTurns(t *testing.T) {
+	pixel, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	var got map[string]any
+	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return nil, io.EOF
+	})}
+	loop := &agentLoop{turns: []any{map[string]any{"role": "tool", "content": "đã đọc sổ"}}}
+	_, _ = aiConversation(context.WithValue(context.Background(), agentLoopKey{}, loop), client,
+		"https://example.invalid/chat/completions", "test", "test",
+		[]aiMessage{{Role: "user", Content: "cà phê"}}, nil, "", [][]byte{pixel},
+		`Danh sách ảnh chuyển khoản theo STT: [{"amount":55000}]`, "agent", "scan")
+	messages, ok := got["messages"].([]any)
+	if !ok || len(messages) < 3 {
+		t.Fatalf("tool history dropped: %#v", got["messages"])
+	}
+	if _, ok := messages[len(messages)-1].(map[string]any)["content"]; !ok {
+		t.Fatalf("last message missing: %#v", messages)
+	}
+}

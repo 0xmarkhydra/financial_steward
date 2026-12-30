@@ -193,6 +193,14 @@ extension Attachments on Home {
           receipts['cursor'] == null ? photoSettings : reviewToday,
           tr('Đọc ảnh chụp màn hình ngay trên máy', 'Read screenshots on device', '在设备上读取截图', 'Снимки обрабатываются на устройстве'),
         ),
+      if (b.supportsPhotoScan && !b.demo && !hide && !viewingHistory &&
+          !busy && !scanning && !aiBusy && savedPhotos.isNotEmpty)
+        action(
+          tr('Xóa ảnh đã ghi sổ', 'Delete recorded photos', '删除已记账的照片', 'Удалить учтённые фото'),
+          LucideIcons.trash2,
+          () => pick(b.androidPhotos && receipts['tree'] == null ? photoSettings : cleanPhotos),
+          tr('Chọn ảnh để xóa khỏi thư viện. Giao dịch vẫn còn trong sổ.', 'Choose photos to delete. Entries stay in your ledger.', '选择要删除的照片，保留账目。', 'Выберите фото для удаления. Записи останутся.'),
+        ),
       action(tr('Thêm giao dịch', 'Add transaction', '添加交易', 'Добавить операцию'), LucideIcons.plus, () => startEntry(b.today)),
     ]).then((_) async {
       if (pending == null) return;

@@ -3092,35 +3092,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       _ => toolLabels[tool] ?? 'Kiểm tra thông tin',
     }).toSet().join(' · ');
 
-  Widget toolLine(String label, {bool running = false}) {
-    final color = chatMuted;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(running ? LucideIcons.refreshCw : LucideIcons.circleCheck, size: 14, color: color),
-            const SizedBox(width: 6),
-            Flexible(child: txt(label, 12, color, FontWeight.w600)),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget pendingReply(String value) {
     final tool = activeTools.lastOrNull;
     // A streamed amount may not yet include the currency sign needed to mask it.
     if (value.isNotEmpty && !hide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (tool != null) toolLine(toolSummary(), running: true),
-          assistantBubble(value, markdown: true),
-        ],
-      );
+      return assistantBubble(value, markdown: true);
     }
     final prompt = chat.lastOrNull ?? '';
     final label =
@@ -3185,7 +3161,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final images = sentPhotos[index];
     final style = TextStyle(
       fontSize: 16,
-      height: mine ? 1.4 : 1.5,
+      height: mine ? 1.35 : 1.45,
       color: chatInk,
     );
     // Fold reports only at a paragraph boundary. Keep questions and lists intact.
@@ -3226,7 +3202,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   color:
                       dark ? const Color(0xffcfc3ff) : const Color(0xff5836bc),
                 ),
-                blockSpacing: 12,
+                blockSpacing: 8,
               ),
             )
             : SelectableText(
@@ -3260,7 +3236,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 15,
-                        vertical: 11,
+                        vertical: 9,
                       ),
                       child: images != null ? Column(
                         mainAxisSize: MainAxisSize.min,
@@ -3392,10 +3368,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             },
                           ),
                           if (!b.demo && !hide)
-                            TextButton.icon(
+                            IconButton(
+                              tooltip: tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'),
                               onPressed: () => sendProductFeedback(through: index),
-                              icon: const Icon(LucideIcons.messageSquareText, size: 16),
-                              label: Text(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв')),
+                              icon: Icon(LucideIcons.messageSquareText, size: 18, color: chatMuted),
                             ),
                         ],
                       ),
@@ -3608,7 +3584,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (item['note'] == true && item['role'] == 'assistant' &&
             (content == '…' ||
              content == 'Cú giữ lại ảnh chưa đối chiếu được với bản gốc trong thư viện.' ||
-             RegExp(r'^Cú giữ lại \d+ ảnh không còn khớp với sổ\.$').hasMatch(content))) continue;
+             RegExp(r'^Cú giữ lại \d+ ảnh không còn khớp với sổ\.$').hasMatch(content))) {
+          continue;
+        }
         if (item['role'] == 'user') {
           if (item['deviceEvent'] != true) {
             if (content == scanPrompt) _lastScanMessage = item['messageId'] is String ? item['messageId'] : null;
@@ -4087,9 +4065,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     markdown: markdownReplies.contains(i),
                     index: i,
                   ));
-                  final tool = usedTools[i];
-                  if (tool != null)
-                    return Column(children: [toolLine(tool), answer]);
                   if (still ||
                       i != chat.length - 1 ||
                       markdownReplies.contains(i))
@@ -4147,15 +4122,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
       decision == null && streaming == null && pendingExpenses == null && entryDay == null && entryScope == null && chatFiles.isEmpty;
 
-  Widget chatButtonIcon(IconData icon, Color tint) => Container(
-    width: 34, height: 34,
-    decoration: BoxDecoration(
-      color: tint.withAlpha(dark ? 52 : 24),
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Icon(icon, size: 20, color: dark ? Color.lerp(tint, Colors.white, .55) : tint),
-  );
-
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -4166,7 +4132,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final reviewing = showPhoto && (scanPaused || chat.isNotEmpty &&
           receipts['scanIds'] != null && receipts['scanThread'] == conversationId);
       final previewScan = showPhoto && !reviewing && !(visionEnabled && (scanning || aiBusy));
-      final savedPhotoCount = savedPhotos.map((e) => e['asset']).whereType<String>().toSet().length;
       return Column(
         children: [
           Padding(
@@ -4224,28 +4189,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               update(stopVoice);
                               history();
                             },
-                    icon: chatButtonIcon(LucideIcons.history, const Color(0xff6552bb)),
-                    color: chatInk,
-                  ),
-                if (!b.demo && b.supportsPhotoScan)
-                  IconButton(
-                    tooltip: savedPhotoCount > 0 ? 'Xóa ảnh đã ghi sổ ($savedPhotoCount)' :
-                        tr('Dọn ảnh chụp màn hình', 'Clean up screenshots', '清理截图', 'Очистить скриншоты'),
-                    onPressed: busy || aiBusy || scanning || viewingHistory ? null : () {
-                      update(stopVoice);
-                      if (b.androidPhotos && receipts['tree'] == null) return photoSettings();
-                      cleanPhotos();
-                    },
-                    icon: Badge.count(count: savedPhotoCount, isLabelVisible: savedPhotoCount > 0,
-                      child: chatButtonIcon(LucideIcons.brushCleaning, const Color(0xff137f77))),
-                    color: chatInk,
+                    icon: Icon(LucideIcons.history, size: 21, color: chatInk),
                   ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: tr('Cuộc trò chuyện mới', 'New chat', '新对话', 'Новый чат'),
                     onPressed: newChat,
-                    icon: chatButtonIcon(LucideIcons.notebookPen, const Color(0xffb75338)),
-                    color: chatInk,
+                    icon: Icon(LucideIcons.notebookPen, size: 21, color: chatInk),
                   ),
                 IconButton(
                   tooltip: tr('Cài đặt', 'Settings', '设置', 'Настройки'),
@@ -4253,7 +4203,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     update(stopVoice);
                     settings();
                   },
-                  icon: chatButtonIcon(LucideIcons.ellipsis, const Color(0xff6a5889)),
+                  icon: Icon(LucideIcons.ellipsis, size: 21, color: chatInk),
                 ),
               ],
             )),

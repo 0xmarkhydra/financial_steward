@@ -777,7 +777,7 @@ void main() {
     home.update(() { home.active=true; home.tab=2; book.token='test'; book.userId='user'; });
     await t.pumpAndSettle();
     expect(find.text('Thiết lập'), findsNothing);
-    expect(find.byTooltip('Dọn ảnh chụp màn hình'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.brushCleaning), findsNothing);
     FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

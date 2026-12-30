@@ -4,7 +4,9 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract as Docs
 import android.provider.DocumentsContract.Document as Doc
 import com.google.android.gms.tasks.Tasks
@@ -12,6 +14,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.Normalizer
 
 // Only direct children of a local Screenshots folder. Never accept a cloud provider.
@@ -86,12 +91,37 @@ internal class ScreenshotFolder(private val resolver: ContentResolver, private v
         }
     }
 
-    fun thumbnail(key: String): ByteArray? {
+    private fun photo(key: String): Photo? {
         val id = key.split(':', limit = 3).getOrNull(2) ?: return null
         if (!id.startsWith("$root/") || '/' in id.removePrefix("$root/")) return null
         val uri = Docs.buildDocumentUriUsingTree(tree, id)
-        val photo = photos(uri).singleOrNull { it.key == key } ?: return null
-        val image = bitmap(photo, 960)
+        return photos(uri).singleOrNull { it.key == key }
+    }
+
+    fun receiptImage(key: String): ByteArray? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val photo = photo(key) ?: return null
+        if (photo.size !in 1L..(10L * 1024 * 1024)) return null
+        val bytes = ByteArray(photo.size.toInt())
+        try {
+            DataInputStream(resolver.openInputStream(document(photo)) ?: return null).use {
+                it.readFully(bytes)
+                if (it.read() != -1) return null
+            }
+            // Validate a sampled decode, but keep the exact bytes for viewing and deletion checks.
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                val size = info.size
+                val longest = maxOf(size.width, size.height)
+                if (info.isAnimated || longest > 32768 || size.width.toLong() * size.height !in 1L..16_000_000L)
+                    throw IOException("Invalid screenshot")
+                decoder.setTargetSampleSize((longest + 959) / 960)
+            }.recycle()
+        } catch (_: IOException) { return null }
+        return bytes
+    }
+
+    fun thumbnail(key: String): ByteArray? {
+        val image = bitmap(photo(key) ?: return null, 960)
         return try {
             val bytes = ByteArrayOutputStream()
             check(image.compress(Bitmap.CompressFormat.JPEG, 85, bytes))

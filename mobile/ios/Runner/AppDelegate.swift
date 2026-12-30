@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import CoreImage
 import Photos
 import PDFKit
 import CryptoKit
@@ -470,6 +471,9 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
     FlutterMethodChannel(name: "cloud.financialsteward.app/receipts",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setMethodCallHandler { call, result in
+      if call.method == "buildNumber" {
+        result(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion")); return
+      }
       if call.method == "pasteImage" {
         guard let data = UIPasteboard.general.image?.pngData(), data.count <= 10485760 else {
           result(nil); return
@@ -499,6 +503,16 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           }
           let output = text
           DispatchQueue.main.async { result(output) }
+        }
+        return
+      }
+      if call.method == "receiptImage" {
+        guard #available(iOS 14, *), let id = call.arguments as? String, !id.isEmpty else {
+          result(nil); return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let data = Self.receiptImage(id)
+          DispatchQueue.main.async { result(data.map { FlutterStandardTypedData(bytes: $0) }) }
         }
         return
       }
@@ -539,7 +553,8 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           result(nil); return
         }
         let options = PHImageRequestOptions()
-        options.deliveryMode = .fastFormat
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
         options.isNetworkAccessAllowed = false
         PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 540, height: 720),
           contentMode: .aspectFit, options: options) { image, _ in
@@ -899,6 +914,43 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
 }
 
 extension AppDelegate {
+  @available(iOS 14, *)
+  private static func receiptImage(_ id: String) -> Data? {
+    let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    guard status == .authorized || status == .limited,
+          let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+          asset.mediaType == .image, asset.mediaSubtypes.contains(.photoScreenshot) else { return nil }
+    let options = PHImageRequestOptions()
+    options.version = .current // Keep the user's edits, including redactions.
+    options.isSynchronous = true
+    options.isNetworkAccessAllowed = false
+    options.deliveryMode = .highQualityFormat
+    var image: Data?
+    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) {
+      data, _, orientation, info in
+      guard let data, info?[PHImageErrorKey] == nil,
+            info?[PHImageCancelledKey] as? Bool != true,
+            info?[PHImageResultIsDegradedKey] as? Bool != true else { return }
+      image = receiptBytes(data, orientation: orientation)
+    }
+    return image
+  }
+
+  static func receiptBytes(_ data: Data, orientation: CGImagePropertyOrientation) -> Data? {
+    // ponytail: cap decoded pixels at 16 MP; larger captures need tiled decoding.
+    let limit = 10 * 1024 * 1024
+    guard data.count <= limit, let source = CGImageSourceCreateWithData(data as CFData, nil),
+          CGImageSourceGetStatus(source) == .statusComplete,
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          image.width <= 16_000_000 / max(image.height, 1) else { return nil }
+    let type = CGImageSourceGetType(source) as String?
+    if orientation == .up && (type == "public.png" || type == "public.jpeg") { return data }
+    let upright = CIImage(cgImage: image).oriented(orientation)
+    guard let png = CIContext().pngRepresentation(of: upright, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),
+          png.count <= limit else { return nil }
+    return png
+  }
+
   private static func receipts(after since: Double, limited: Bool, retry: [String]? = nil) -> [String: Any] {
     let options = PHFetchOptions()
     let end = Date()

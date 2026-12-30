@@ -666,6 +666,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   ShorebirdUpdater? updater;
   Timer? patchCheck, patchFade;
   int? runningPatch, readyPatch;
+  String? installedBuild;
   bool checkingPatch = false, downloadingPatch = false, showPatch = false;
   bool patchModalShown = false;
   DateTime? lastPatchCheck;

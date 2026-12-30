@@ -382,9 +382,18 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(called)
   }
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  func testReceiptKeepsOriginalPixelsAndAppliesPhotoOrientation() throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 1300), format: format)
+      .image { $0.fill(CGRect(x: 0, y: 0, width: 600, height: 1300)) }
+    let png = try XCTUnwrap(image.pngData())
+    let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 1))
+    XCTAssertEqual(AppDelegate.receiptBytes(png, orientation: .up), png)
+    XCTAssertEqual(AppDelegate.receiptBytes(jpeg, orientation: .up), jpeg)
+    let rotated = try XCTUnwrap(AppDelegate.receiptBytes(png, orientation: .right))
+    XCTAssertEqual(UIImage(data: rotated)?.size, CGSize(width: 1300, height: 600))
+    XCTAssertNil(AppDelegate.receiptBytes(Data([1, 2, 3]), orientation: .up))
   }
 
 }

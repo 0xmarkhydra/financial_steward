@@ -31,6 +31,11 @@ extension PatchNotice on Home {
     if (engine == null || !engine.isAvailable || checkingPatch) return;
     checkingPatch = true;
     try {
+      if (defaultTargetPlatform == TargetPlatform.iOS && installedBuild == null) {
+        try {
+          installedBuild = await _photos.invokeMethod<String>('buildNumber');
+        } on MissingPluginException { /* Legacy releases display only their patch. */ }
+      }
       final current = (await engine.readCurrentPatch())?.number;
       var next = (await engine.readNextPatch())?.number;
       if (!mounted) return;
@@ -38,7 +43,7 @@ extension PatchNotice on Home {
       if (next == null || next == current) {
         if (current != null) {
           final prefs = await SharedPreferences.getInstance();
-          const key = 'cu.lastShownPatch';
+          final key = installedBuild == null ? 'cu.lastShownPatch' : 'cu.lastShownPatch.$installedBuild';
           if (!mounted) return;
           if (prefs.getInt(key) != current) {
             update(() => showPatch = true);

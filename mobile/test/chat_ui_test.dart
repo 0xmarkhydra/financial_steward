@@ -1004,11 +1004,12 @@ void main() {
     expect(group, findsNothing);
     home.update(() => home.viewingHistory = false);
     await t.pumpAndSettle();
+    SharedPreferences.setMockInitialValues({});
     await t.ensureVisible(find.text('Cho Cú đọc ảnh'));
     await t.pumpAndSettle();
     await t.tap(find.text('Cho Cú đọc ảnh'));
     await t.pumpAndSettle();
-    expect(find.text('Tự gửi ảnh giao dịch?'), findsOneWidget);
+    expect(find.text('Tự gửi ảnh giao dịch?'), findsOneWidget, reason: 'busy=${home.busy}, scanning=${home.scanning}, error=${home.error}');
     await t.tap(find.descendant(of:find.byType(AlertDialog), matching:find.text('Để sau')));
     await t.pumpAndSettle();
     expect(home.visionEnabled, isFalse);
@@ -2133,8 +2134,10 @@ void main() {
       expect(body['mode'], 'chat');
       bodies.add(body);
       sent.add(body['messages'].last['content']);
-      final report = sent.last == 'Báo cáo tháng này';
+      final source = switch(sent.last) {'Ảnh số 2: ăn trưa' => 2, 'cà phê' => 1, _ => null};
+      final report = sent.last == 'Báo cáo tháng này' || body['scanItems'] != null && source == null;
       return http.Response(jsonEncode({
+        if (body['scanItems'] != null && source != null) 'imageSources':[source],
         if (body['pendingBatch'] != null) 'resolvedPending':'batch',
         if (body['pendingPhoto'] != null && !report && !sent.last.startsWith('sửa khoản')) 'resolvedPending':'photo',
         'proposal': {'message': report ? 'Tổng chi tháng này' : 'Check', 'title': '', 'dueAt': '', 'timeZone': '', if (!report) 'action': action}
@@ -2207,8 +2210,9 @@ void main() {
       {'id': 'other', 'amount': 35000, 'date': '2026-12-16', 'time':'14:20'},
     ]});
     await t.pumpAndSettle();
-    expect(find.textContaining('Ảnh 1/2 · Khoản'), findsOneWidget);
-    expect(find.textContaining('lúc 12:10'), findsOneWidget);
+    expect(find.text('2 ảnh chuyển khoản'), findsOneWidget);
+    expect(find.text('Trả lời cả nhóm'), findsOneWidget);
+    expect(find.textContaining('12:10'), findsOneWidget);
     final before = sent.length;
     home.update(() => home.pendingPhotos.add({
       'id':'duplicate','asset':'keep','amount':85000,'date':'2026-12-16',
@@ -2220,22 +2224,30 @@ void main() {
     expect(home.message.text,isEmpty);
     expect(sent.length,before);
     expect(writes,1);
-    await say('ảnh 3 ăn trưa');
-    expect(sent.length, before);
-    await say('ảnh 2 và ảnh 1 ăn trưa');
-    await say('ảnh 1,2 ăn trưa');
-    expect(sent.length, before);
+    for (final text in ['ảnh 3 ăn trưa', 'ảnh 2 và ảnh 1 ăn trưa', 'ảnh 1,2 ăn trưa', '1 tiền nhà, 2 cà phê']) {
+      await say(text);
+      expect(sent.last, text);
+      expect(bodies.last['pendingPhoto'], isNull);
+      expect(bodies.last['images'], isNull);
+      expect(bodies.last['scanItems'], [
+        {'amount':85000,'date':'2026-12-16','time':'12:10'},
+        {'amount':35000,'date':'2026-12-16','time':'14:20'},
+      ]);
+      expect(writes,1);
+    }
     home.update(() => home.receipts['pending'] = home.pendingPhotos.reversed.toList());
     await t.pumpAndSettle();
     await say('Ảnh số 2: ăn trưa');
-    expect(sent.last, 'ăn trưa');
-    expect(bodies.last['pendingPhoto'], {'amount':85000,'date':'2026-12-16','outgoing':true});
+    expect(sent.last, 'Ảnh số 2: ăn trưa');
+    expect(bodies.last['scanItems'][1]['amount'],85000);
     expect(jsonEncode(bodies.last), isNot(contains('secret')));
+    expect(writes,1);
+    expect(home.decision, isNotNull);
+    expect(home.pendingPhotos, hasLength(2));
+    await say('ừ');
     expect(writes, 2);
-
-
     expect(home.pendingPhotos.single['id'], 'other');
-    expect(find.textContaining('lúc 14:20'), findsOneWidget);
+    expect(find.textContaining('14:20'), findsOneWidget);
     await say('Báo cáo tháng này');
     expect(home.chat.last,'Tổng chi tháng này');
     expect(home.entryPhoto,isNull);
@@ -2244,7 +2256,7 @@ void main() {
     expect(sent.last,'sửa khoản vừa rồi thành 85k');
     expect(writes, 2);
     await say('cà phê');
-    expect(bodies.last['pendingPhoto']['amount'],35000);
+    expect(bodies.last['scanItems'].single['amount'],35000);
     expect(writes, 2, reason:'Không lưu khi AI trả sai số tiền trên ảnh');
     expect(home.pendingPhotos.single['id'],'other');
     expect(book.revision, 2);

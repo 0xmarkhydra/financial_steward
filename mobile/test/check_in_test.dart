@@ -508,9 +508,6 @@ void main() {
     h.reportCards[h.chat.length - 1] = {'type':'photo_draft','amount':85000};
     await h.offerCheckIn(at: noon);
     h.reportCards.clear();
-    h.pendingExpenses = (known: [], missing: {'category':'Ăn uống'}, inferred:false);
-    await h.offerCheckIn(at: noon);
-    h.pendingExpenses = null;
     h.queuedMessages.add('Ăn tối');
     await h.offerCheckIn(at: noon);
     expect(requests, 0);

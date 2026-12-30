@@ -1048,6 +1048,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 			return nil, fmt.Errorf("debt not found")
 		}
 		d.Payments = append(d.Payments, v)
+		closeDebtPlan(d, v)
 		output = v
 	case "create_cash_plan":
 		v := finance.CashPlan{ID: recordID, Title: s("title"), Direction: s("direction"), Amount: amount, DueDate: s("dueDate"), Status: "planned", Note: s("note")}
@@ -1578,6 +1579,7 @@ func applyMCPWrite(d *finance.Data, name string, args map[string]any, recordID, 
 					}
 					output = v
 					d.Payments = append(d.Payments[:i], d.Payments[i+1:]...)
+					reopenDebtPlan(d, v.ID)
 					break
 				}
 			}
@@ -1981,6 +1983,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		if err != nil {
 			return nil, fmt.Errorf("cannot restore: verify last deletion and unchanged book")
 		}
+	} else if name == stewardClose {
+		links, _ := args["links"].([]stewardLink)
+		record, err = linkPaidPlans(&next, links, today)
 	} else if action != nil {
 		record, err = applyChatWrite(&next, name, args, recordID, today)
 	} else {
@@ -2148,6 +2153,11 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		}
 	}
 	switch name {
+	case stewardClose:
+		message, _ := args["message"].(string)
+		if err = stewardNote(ctx, tx, userID, strings.TrimSpace(closedPlansMessage(record.([]finance.CashPlan))+"\n\n"+message)); err != nil {
+			return nil, fmt.Errorf("cannot save report")
+		}
 	case "set_budget":
 		if period, _ := args["period"].(string); period == "day" || period == "week" {
 			result["debtReceipt"] = "Đã đặt ngân sách " + budgetFrequency[period] + "\n" + strings.Join(budgetLines(record), "\n")
@@ -2314,6 +2324,9 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 				}
 				break
 			}
+		}
+		if closed := closedDebtPlan(next, payment.ID); closed != "" && result["debtReceipt"] != nil {
+			result["debtReceipt"] = result["debtReceipt"].(string) + "\n" + closed
 		}
 	case "create_cash_plan", "cancel_cash_plan":
 		if rows, ok := record.([]finance.CashPlan); ok {

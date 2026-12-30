@@ -69,11 +69,10 @@ internal class ScreenshotFolder(private val resolver: ContentResolver, private v
         mapOf("id" to it.key, "name" to it.name, "date" to it.seconds)
     }
 
-    fun selected(keys: Set<String>): List<Uri> {
+    // Photos already removed elsewhere are left out instead of blocking the rest.
+    fun selected(keys: Set<String>): Map<String, Uri> {
         require(keys.isNotEmpty() && keys.size <= 2000)
-        val rows = photos().filter { it.key in keys }
-        require(rows.size == keys.size)
-        return rows.map { document(it) }
+        return photos().filter { it.key in keys }.associate { it.key to document(it) }
     }
 
     private fun bitmap(photo: Photo, limit: Int): Bitmap {

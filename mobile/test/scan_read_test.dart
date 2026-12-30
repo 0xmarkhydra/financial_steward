@@ -172,4 +172,36 @@ void main() {
     expect(h.receipts['scanIds'],isNull);
     expect(h.receipts['seen'],contains('a'));
   });
+
+  testWidgets('Ảnh mới không phải chờ câu hỏi cũ, kể cả ở cuộc trò chuyện khác', (t) async {
+    final asked = <J>[];
+    final h = await _open(t, {
+      'pending':[
+        {'id':'a','asset':'a','date':'2026-12-26','vision':true,'waited':true,'reading':{..._reading,'status':'unclear'}},
+        {'id':'b','asset':'b','date':'2026-12-27','vision':true},
+      ],
+      'scanIds':['a'], 'scanThread':'yesterday', 'scanMessage':'m', 'scanQuestion':'Ảnh 1 là gì?',
+    }, MockClient((req) async {
+      if (!req.url.path.endsWith('ai/chat')) return http.Response('{}', 200);
+      final body = jsonDecode(utf8.decode(req.bodyBytes)) as J;
+      if (body['readReceipts'] == true) return http.Response(jsonEncode({'readings':[_reading]}), 200);
+      asked.add(body);
+      return http.Response('{}', 500);
+    }), (call) async {
+      if (call.method=='scan') return {'cursor':2.0,'texts':[]};
+      if (call.method!='receiptImage') throw StateError(call.method);
+      return _png;
+    });
+    h.message.clear();
+    await t.runAsync(() async {
+      await h.scanPhotos(retry:true);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    });
+    expect((h.receipts['scanIds'] as List?) ?? h.scanGroup.map((e) => e['id']).toList(), ['b','a']);
+    expect(h.scanPaused, false);
+    expect(h.pendingPhotos, hasLength(2));
+    // The same group is not raised again until another photo arrives.
+    if (h.receipts['scanIds'] != null) expect(h.pendingPhotos.every((e) => e['waited'] == true), true);
+    expect(asked.length, lessThanOrEqualTo(1));
+  });
 }

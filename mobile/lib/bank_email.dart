@@ -237,8 +237,7 @@ extension BankEmail on Home {
       message.text.isEmpty &&
       entryPhoto == null &&
       entryScope == null &&
-      entryDay == null &&
-      pendingExpenses == null;
+      entryDay == null;
 
   void bankEmailSheet({BankNotice? initial}) {
     if (!canSendBankEmail) {

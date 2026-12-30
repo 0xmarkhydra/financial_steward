@@ -61,7 +61,6 @@ class _QueuedMessage {
   ({String tool, String? id, String? name, int? paymentRevision, Event? scheduled})? scope;
   DateTime? day;
   J? photo;
-  ({List<J> known, J missing, bool inferred})? pending;
 }
 
 class QueuedMessages extends ListBase<String> {
@@ -321,7 +320,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (mounted && active && !aiBusy && !busy &&
         queuedMessages.isNotEmpty && aiGeneration == b.sessionGeneration) {
       if (queueNeedsReview) {
-        if (!canQueueText || message.text.isNotEmpty || pendingExpenses != null) {
+        if (!canQueueText || message.text.isNotEmpty) {
           ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
             content: Text('Hãy xử lý nội dung, tệp hoặc ngữ cảnh đang soạn trước khi xem tin chờ.')));
           return;
@@ -338,7 +337,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           entryScope = item.scope;
           entryDay = item.day;
           entryPhoto = item.photo;
-          pendingExpenses = item.pending;
           if (uncertain) {
             uncertainDraft = true;
             tell('Chưa rõ yêu cầu này đã được xử lý đến đâu. Hãy kiểm tra lịch sử và sổ trước khi gửi lại để tránh ghi trùng.');
@@ -412,7 +410,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     pending.complete(false);
     return false;
   }
-  ({List<J> known, J missing, bool inferred})? pendingExpenses;
   final suggestions = <int, Map<String, String>>{};
   final reportCards = <int, J>{};
   final receiptCards = <int, J>{};
@@ -444,7 +441,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   int aiEpoch = 0;
   String conversationId = '';
   DateTime? chatDay;
-  Timer? midnight, checkInTimer;
+  Timer? midnight, checkInTimer, reviewTimer;
   String? checkInPrompt;
   bool viewingHistory = false;
 
@@ -469,6 +466,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           .where((m) => m['role'] == 'assistant' && m['proactive'] is String && !seenProactive.contains(m['proactive']))
           .toList();
       if (fresh.isEmpty) return;
+      // Cú may have tidied the book itself; show the numbers it is talking about.
+      try { await b.reload(); } catch (_) {}
+      if (blocked()) return;
       update(() {
         if (conversationId.isEmpty && chat.isEmpty && data['conversationId'] is String) {
           conversationId = data['conversationId'];
@@ -492,6 +492,57 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       // Quiet background check; the next one retries.
     } finally {
       checkingMessages = false;
+    }
+  }
+
+  // The server's AI reads the book again shortly after each save.
+  void awaitReview() {
+    reviewTimer?.cancel();
+    reviewTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      if (timer.tick >= 4) timer.cancel();
+      unawaited(syncProactive());
+    });
+  }
+
+  // Reading the book while the user is away needs its own permission.
+  Future<void> offerSteward({bool settings = false}) async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() => mounted && active && !deviceLocked && !obscured && lifecycle == AppLifecycleState.resumed &&
+        b.isReminderSession(generation, owner);
+    if (!current() || owner.isEmpty || b.demo || !settings && (aiBusy || busy || ModalRoute.of(page)?.isCurrent != true)) return;
+    final prefs = await SharedPreferences.getInstance();
+    final asked = 'cu.steward.v1.${b.apiUrl}.$owner';
+    final shared = prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner');
+    if (!settings && (shared == null || prefs.getString(asked) == shared)) return;
+    try {
+      final allowed = (await b.api('proactive'))['ai'];
+      if (allowed is! String) {
+        if (settings && current()) update(() => tell('Máy chủ chưa hỗ trợ Cú tự soát sổ.'));
+        return;
+      }
+      if (!settings && allowed == shared) return;
+      final provider = settings && allowed.isNotEmpty ? allowed : (await b.api('ai/provider'))['provider'];
+      if (!current() || provider is! String || provider.isEmpty || !settings && (provider != shared || aiBusy || busy)) return;
+      final on = settings && allowed.isNotEmpty;
+      final ok = await showDialog<bool>(context: page, builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(on ? 'Tắt Cú tự soát sổ?' : 'Cho Cú tự soát sổ?'),
+        content: Text(on
+            ? 'Cú sẽ không tự đọc sổ và không tự báo khoản lệch nữa. Sổ của bạn giữ nguyên.'
+            : 'Cú dùng AI tự đọc sổ của bạn trên máy chủ, sau khi bạn lưu và mỗi ngày, cả khi bạn không mở app.\n\n'
+              'Thấy lịch đã trả mà chưa đóng, Cú tự đóng rồi báo lại. Khoản nghi ghi trùng, quá hạn hay lệch số, Cú nhắn hỏi bạn. Cú không tự đổi số tiền.\n\n'
+              'Sổ thu chi, khoản nợ và đoạn chat gần đây được gửi đến $provider. Bạn tắt được trong Cài đặt.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(on ? 'Giữ nguyên' : 'Để sau')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(on ? 'Tắt' : 'Cho phép')),
+        ],
+      ));
+      if (!current() || ok == null) return;
+      if (ok) await b.api('proactive', method: 'PUT', body: {'ai': on ? '' : provider});
+      if (!on && shared != null) await prefs.setString(asked, provider);
+    } catch (_) {
+      if (settings) rethrow;
+      // Asked again the next time the app opens.
     }
   }
 
@@ -557,7 +608,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         busy || aiBusy || deviceLocked || obscured || hide || viewingHistory ||
         tab != 2 || dictating || message.text.isNotEmpty || entryScope != null ||
         entryDay != null || chatFiles.isNotEmpty || pendingPhotos.isNotEmpty ||
-        pendingExpenses != null || queuedMessages.isNotEmpty || loadingFile ||
+        queuedMessages.isNotEmpty || loadingFile ||
         reportCards[chat.length - 1]?['syncing'] != null ||
         reportCards[chat.length - 1]?['type'] == 'photo_draft' ||
         !next && composerFocus.hasFocus || ModalRoute.of(page)?.isCurrent != true;
@@ -705,7 +756,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     decisionPhotos = const {};
     clearChatCards();
     sentPhotos.clear();
-    pendingExpenses = null;
     checkInPrompt = null;
     viewingHistory = false;
     conversationId = '';
@@ -818,6 +868,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     fileReturn = null;
     photoRetry?.cancel();
     checkInTimer?.cancel();
+    reviewTimer?.cancel();
     resolveSharing(false);
     if (decision?.isCompleted == false) decision!.complete(false);
     stopVoice();
@@ -872,7 +923,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       resumeFile();
       unawaited(refreshNotifications(verifyDevice: true));
       unawaited(scanPhotos());
-      unawaited(syncProactive().then((_) => resumeCheckIn()));
+      unawaited(syncProactive().then((_) => resumeCheckIn()).then((_) => offerSteward()));
       resumeQueue();
     }
   }
@@ -3791,7 +3842,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             TextButton.icon(
               icon: const Icon(LucideIcons.trash2, size: 17),
               label: Text('Xóa ảnh đã ghi sổ (${photos.length})'),
-              onPressed: busy || scanning ? null : () => cleanPhotos(only: photos),
+              onPressed: busy || scanning ? null : () => openSavedPhotos(only: photos),
             ),
           ]);
         }
@@ -3805,7 +3856,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           checkInPrompt != blocked && reportCards[index]?['type'] != 'photo_draft' &&
           !busy && !aiBusy && !scanning && !dictating && !loadingFile && decision == null && streaming == null &&
           queuedMessages.isEmpty && message.text.isEmpty && chatFiles.isEmpty && entryDay == null &&
-          entryPhoto == null && entryScope == null && pendingExpenses == null &&
+          entryPhoto == null && entryScope == null &&
           !scanPaused && receipts['visionProvider'] == provider &&
           conversationId.isNotEmpty && receipts['scanThread'] == conversationId &&
           (visionEnabled ? _lastScanMessage != null && receipts['scanMessage'] == _lastScanMessage :
@@ -4127,7 +4178,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   bool get showPendingPhotos => reportCards[chat.length - 1]?['type'] != 'photo_draft' &&
       pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
-      decision == null && streaming == null && pendingExpenses == null && entryDay == null && entryScope == null && chatFiles.isEmpty;
+      decision == null && streaming == null && entryDay == null && entryScope == null && chatFiles.isEmpty;
 
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
@@ -4226,7 +4277,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
           if (!b.demo && b.supportsPhotoScan && !compact && !dictating &&
-              !viewingHistory && !hasReply && pendingExpenses == null &&
+              !viewingHistory && !hasReply &&
               entryScope == null && entryDay == null && chatFiles.isEmpty && !aiBusy)
             photoBar(),
           if (reviewing && !compact && !dictating)
@@ -4328,7 +4379,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
                 child: Column(children: [
-                  Text('Để trả lời, $_aiProvider sẽ nhận tin nhắn, lịch sử liên quan, dữ liệu tài chính cần thiết và ảnh, nội dung tệp bạn gửi. Có thể tắt trong Cài đặt.',
+                  Text('Để trả lời và tự soát sổ giúp bạn cả khi bạn không mở app, Cú gửi tin nhắn, lịch sử liên quan, dữ liệu tài chính cần thiết và ảnh, nội dung tệp bạn gửi đến $_aiProvider. Có thể tắt trong Cài đặt.',
                     style: TextStyle(color: chatInk, fontSize: 13, height: 1.35)),
                   Wrap(spacing: 10, children: [
                     TextButton(onPressed: () => resolveSharing(false), child: const Text('Để sau')),
@@ -4639,106 +4690,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     );
   }
 
-  // Reopened chats retain text, not the image. Never cross a receipt or topic change.
-  bool matchesImageSummary(String text, List<J> rows) {
-    final save = RegExp(r'^(?:(?:thì|đúng rồi|oke?|vậy) )?(?:lưu|ghi sổ)(?: lại)?(?: đi| nhé| nha)?[.!]*$');
-    final group = RegExp(r'^(?:ghi |lưu )?(?:tổng tất cả|gộp tất cả|ghi tổng|gộp lại|tổng hết) (?:là|vào|thành) ([\p{L} >-]+)[.!]*$', unicode: true).firstMatch(text);
-    if (rows.isEmpty || (group == null && !save.hasMatch(text))) return false;
-    if (group != null && (rows.length != 1 || rows.single['type'] != 'expense' ||
-        (rows.single['category'] as String?)?.toLowerCase().split(' > ').last != group[1]!.trim())) return false;
-    for (var i = chat.length - 2; i >= 1; i -= 2) {
-      final question = chat[i - 1], answer = chat[i];
-      if (group != null && i == chat.length - 2 &&
-          (answer.startsWith('Cú chưa đối chiếu được từng khoản.') ||
-           answer.startsWith('Đề xuất chưa có xác nhận lưu.')) &&
-          question.toLowerCase().endsWith('ghi vào')) continue;
-      if ((answer.startsWith('Cú chưa ghi thêm khoản nào.') ||
-          answer.startsWith('Đề xuất chưa có xác nhận lưu.')) &&
-          save.hasMatch(question.replaceFirst('Bạn · ', '').toLowerCase())) continue;
-      if (!question.startsWith('Bạn · [Ảnh] ') ||
-          transactionCards.containsKey(i) || receiptCards.containsKey(i) ||
-          RegExp(r'đã (?:ghi|lưu)|trùng|hoàn tiền|thu nhập|dự kiến|\?', caseSensitive: false).hasMatch(answer)) return false;
-      final dates = RegExp(r'(\d{1,2})/(\d{1,2})/(\d{4})').allMatches(answer);
-      if (dates.length != 1) return false;
-      final date = dates.single;
-      final day = [date[3]!,date[2]!.padLeft(2,'0'),date[1]!.padLeft(2,'0')].join('-');
-      if (rows.any((row) => row['date'] != day)) return false;
-      final amounts = mentionedAmounts(answer.toLowerCase().replaceFirst(date[0]!, ''));
-      if (group != null) {
-        if (!RegExp(r'(?:^| )(?:ghi vào|ghi sổ|lưu đi|lưu vào)[.!]*$').hasMatch(question.toLowerCase()) ||
-            RegExp(r'không|đừng|chưa|nếu|[?？]').hasMatch(question.toLowerCase()) ||
-            amounts.length < 3 || amounts.length > 13) return false;
-        final sum = numOf(rows.single['amount']);
-        if (!amounts.remove(sum) || total(amounts) != sum) return false;
-        final existing = photoMatches(rows);
-        return !amounts.any((amount) => existing.contains((day, amount)));
-      }
-      if (amounts.length > 1 && answer.toLowerCase().contains('tổng')) {
-        final sum = amounts.removeLast();
-        if (sum != total(amounts)) return false;
-      }
-      return amounts.length == rows.length && rows.every((row) => amounts.remove(row['amount']));
-    }
-    return false;
-  }
-
-  // "không cần đối chiếu" waives a check; it does not cancel the entry.
-  static final _skipCheck = RegExp(
-      r'(?:không|ko) cần(?: phải)? (?:đối chiếu|kiểm tra|phân tích|xác nhận|hỏi)(?: (?:lại|gì|thêm|nữa|đâu))*');
-
-  // A different wording can justify a preview, never an automatic write.
-  bool _reviewExpenseReply(String text, J row) {
-    final i = chat.length - 2;
-    if (i < 0 || transactionCards.containsKey(i) || receiptCards.containsKey(i) ||
-        financeCards.containsKey(i) || reportCards.containsKey(i)) return false;
-    final prompt = chat[i].toLowerCase().replaceAll('*', '').trim();
-    if (prompt.startsWith('bạn · ') || !prompt.endsWith('?') ||
-        RegExp(r'đã (?:ghi|lưu)|trùng|hoàn tiền|thu nhập|dự kiến').hasMatch(prompt)) return false;
-    final category = (row['category'] as String).split('>').last.trim().toLowerCase();
-    final purpose = spendingPath(category).last;
-    final answer = text.replaceAll(RegExp(r'[\s.!,]+$'), '');
-    if (_yes.hasMatch(answer)) {
-      if (!prompt.contains(category) && !prompt.contains(purpose)) return false;
-    } else {
-      final reply = answer.replaceFirst(RegExp(r'^(?:(?:đúng|ừ|ok|chuẩn)(?: rồi)?,? )?(?:là )?(?:tiền )?'), '');
-      if (spendingPath(reply).last != purpose) return false;
-    }
-    final dates = RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b').allMatches(prompt);
-    if (dates.isEmpty) return listEquals(mentionedAmounts(prompt), [row['amount']]);
-    return _matchesDatedAmount(prompt, dates, row);
-  }
-
-  // A save command, or the purpose Cú just asked for. Amounts are not in the
-  // message; they come from Cú's proposal and the user corrects any mistake.
-  bool trustsProposal(String text, List<J> rows) {
-    if (text.contains(RegExp(r'[?？]'))) return false;
-    if (RegExp(r'(?:^|[\s,.])(?:ghi|lưu)(?! chú| nhớ| ý)(?=[\s,.!]|$)').hasMatch(text)) {
-      return !RegExp(r'(?:^|[\s,.])(?:không|ko|k|kh|đừng|chớ|khoan|chưa|nếu)(?=[\s,.!]|$)').hasMatch(text);
-    }
-    final previous = chat.length < 2 ? '' : chat[chat.length - 2].toLowerCase();
-    if (rows.length != 1 || previous.startsWith('bạn · ')) return false;
-    final row = rows.single;
-    if (previous.startsWith('chưa ghi sổ.') && previous.contains('việc gì')) {
-      return mentionedAmounts(previous).contains(row['amount']);
-    }
-    final reply = RegExp(r'^đúng(?: rồi)?,? (?:tiền )?([\p{L} ]+)[.!]*$', unicode: true).firstMatch(text);
-    if (reply == null || !previous.contains('chưa ghi sổ') ||
-        row['type'] != 'expense' || row['category'] is! String) return false;
-    final prompt = previous.replaceAll('*', '').trim();
-    final purpose = reply[1]!.trim();
-    if (!prompt.endsWith('xác nhận đây là tiền $purpose nhé?') ||
-        spendingPath(row['category']).last != spendingPath(purpose).last) return false;
-    return _matchesDatedAmount(prompt, RegExp(r'ngày (\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b').allMatches(prompt), row);
-  }
-
-  bool _matchesDatedAmount(String prompt, Iterable<RegExpMatch> dates, J row) {
-    if (dates.length != 1) return false;
-    final date = dates.single;
-    final day = DateTime.tryParse(row['date'] as String? ?? '');
-    final amounts = mentionedAmounts(prompt.replaceFirst(date[0]!, ''));
-    return day != null && day.day == int.parse(date[1]!) && day.month == int.parse(date[2]!) &&
-        (date[3] == null || day.year == int.parse(date[3]!)) &&
-        amounts.length == 1 && amounts.single == row['amount'];
+  // The model picked the amount. It must come from something the user can see.
+  // Ten times a known amount is a slipped zero, not a quantity.
+  bool amountShown(num amount, String text) {
+    final said = {...mentionedAmounts(text), ...expenseAmounts(text)};
+    final seen = {
+      ...said,
+      for (final line in chat.reversed.take(12)) ...mentionedAmounts(line.toLowerCase()),
+    }..remove(0);
+    return seen.contains(amount) || said.length > 1 && total(said.toList()) == amount ||
+        seen.any((n) => seen.contains(amount - n) || amount > n && amount % n == 0 && amount ~/ n < 10);
   }
 
   // True only once the server confirmed the write.
@@ -4754,9 +4715,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     List<J> scan = const [], List sources = const [],
     Map? nextSuggestions,
     bool uploaded = false,
-    // Cú is continuing by itself, so every entry needs a tap.
-    bool continued = false,
-    List<J>? previousExpenses,
+    // The model wants an answer before this change.
+    bool askFirst = false,
   }) async {
     var saved = false;
     bool current() =>
@@ -4992,31 +4952,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final expenseRows = action['name'] == 'record_card_purchase'
         ? <J>[{...args, 'type': 'expense'}]
         : single ? [args] : batch ? (args['items'] as List).cast<J>() : <J>[];
-    final onlyExpenses = expenseRows.isNotEmpty && expenseRows.every((row) => row['type'] == 'expense');
-    final text = raw.trim().toLowerCase().replaceAll(_skipCheck, '').trim();
-    final correction = RegExp(r'(^|[\s,.])(sửa(?! xe| nhà| máy| điện| đồ| chữa)|chỉnh|đổi|sai|xóa|xoá|hủy|huỷ|không|nếu|dự kiến|ví dụ|giả sử|bao nhiêu|chưa ghi|tổng cộng|thống kê|nhắc)([\s,.!]|$)').hasMatch(text);
+    final text = raw.trim().toLowerCase();
     if (photo != null && (!matchesPhoto ||
         (!uploaded && !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount'])) ||
         mentionedAmounts(text).any((amount) => amount != photo['amount']))) {
       update(() => tell('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
-      return saved;
-    }
-    if (onlyExpenses && (correction || text.contains('?'))) {
-      update(() => tell('Mình chưa thêm khoản chi mới. Bạn muốn xem hay sửa khoản nào?'));
-      return saved;
-    }
-    if (onlyExpenses && expenseRows.any((row) =>
-        const {'', 'khác', 'chưa rõ', 'chưa phân loại', 'chi tiêu', 'chuyển khoản', 'other', 'unknown'}.contains(
-          (row['category'] as String? ?? '').trim().toLowerCase()))) {
-      update(() {
-        if (uploaded) {
-          reportCards[chat.length] = photo!;
-        } else if (photo != null) {
-          entryPhoto = photo;
-          entryDay = DateTime.parse(photo['date']);
-        }
-        tell('Mình chưa ghi sổ. Bạn đã chi khoản này cho việc gì?');
-      });
       return saved;
     }
     // Never interpret the original currency quantity as another VND expense.
@@ -5025,72 +4965,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ? text.replaceFirst(RegExp(r'\d+(?:[.,]\d+)?\s*' + code.toLowerCase() + r'\b'), '')
         : text;
     final amounts = mentionedAmounts(vndText);
-    if (previousExpenses != null) {
-      final remaining = [...expenseRows];
-      for (final old in previousExpenses) {
-        final index = remaining.indexWhere((row) =>
-            row['category'] == old['category'] && row['amount'] == old['amount'] &&
-            row['date'] == old['date'] && row['type'] == old['type'] &&
-            row['wallet'] == old['wallet']);
-        if (index < 0) break;
-        remaining.removeAt(index);
-      }
-      if (remaining.isNotEmpty || expenseRows.length != previousExpenses.length) {
-        update(() => tell('Các khoản chưa khớp với câu trả lời của bạn. Cú chưa ghi sổ.'));
-        return saved;
-      }
-      amounts.clear();
-      amounts.addAll(previousExpenses.map((row) => numOf(row['amount'])));
-    }
-    if (onlyExpenses && !fromFile && photo == null && (single || batch) &&
-        amounts.isEmpty && matchesImageSummary(text, expenseRows)) {
-      final existing = photoMatches(expenseRows);
-      if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
-        update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
-        return saved;
-      }
-      amounts.addAll(expenseRows.map((row) => numOf(row['amount'])));
-    }
-    final supplied = [...amounts];
-    final unmatched = expenseRows.where((row) => !amounts.remove(row['amount'])).toList();
-    final explicit = amounts.isEmpty && unmatched.isEmpty;
-    final followUp = onlyExpenses && !fromFile && photo == null && previousExpenses == null &&
-        (single || batch) && supplied.isEmpty;
-    final trusted = !continued && followUp && trustsProposal(text, expenseRows);
-    final review = followUp && (continued || !trusted && single && _reviewExpenseReply(text, args));
-    if (trusted || review) {
-      final existing = photoMatches(expenseRows);
-      if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
-        update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
-        return saved;
-      }
-    }
-    if (onlyExpenses && !fromFile && !matchesPhoto && !explicit && !trusted && !review) {
-      if (batch && amounts.isEmpty && unmatched.length == 1) {
-        final known = expenseRows.where((row) => row != unmatched.single).toList();
-        final inferred = expenseAmounts(text);
-        final suggest = inferred.length == supplied.length + 1 &&
-            inferred.last == unmatched.single['amount'];
-        pendingExpenses = (known: known, missing: unmatched.single, inferred: suggest);
-        if (suggest) {
-          final summary = known.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(', ');
-          update(() => tell('$summary. Khoản ${unmatched.single["category"]} là ${cash(inferred.last)} đúng không?'));
-          return saved;
-        }
-      } else {
-        pendingExpenses = null;
-      }
-      final missing = unmatched.map((row) => row['category']).join(', ');
-      update(() => tell(
-        supplied.isEmpty && batch
-            ? 'Cú chưa đối chiếu được từng khoản. Bạn gửi lại ảnh hoặc nhắn ngày và số tiền từng khoản nhé.'
-            : amounts.isNotEmpty
-            ? 'Cú chưa ghép được ${amounts.map(money).join(", ")} với khoản chi tương ứng. Khoản đó dùng cho việc gì?'
-            : 'Cú chưa ghi sổ. ${unmatched.length == 1 ? "Khoản" : "Các khoản"} $missing hết bao nhiêu tiền vậy?',
-      ));
-      return saved;
-    }
-    pendingExpenses = null;
+    // The model decides to save by proposing the entry. The app only stops for
+    // an amount nobody mentioned or an entry that looks recorded already.
+    final typed = !fromFile && photo == null && (single || batch);
+    final foreign = original != null || expenseRows.any((row) => row['originalAmount'] != null);
+    final strange = typed && !foreign && expenseRows.any((row) => !amountShown(numOf(row['amount']), vndText));
+    final existing = typed && !expenseRows.every((row) => amounts.contains(row['amount']))
+        ? photoMatches(expenseRows) : const <(Object?, Object?)>{};
+    final repeated = expenseRows.any((row) => existing.contains((row['date'], row['amount'])));
     if (matchesPhoto && possibleDuplicate(photo) &&
         (!RegExp(r'^khoản mới,\s+\S').hasMatch(text) ||
          text.contains(RegExp(r'[?？]|^khoản mới,\s+(?:không|đừng) ghi')))) {
@@ -5105,12 +4987,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       });
       return saved;
     }
-    final cents = centAmounts(text);
-    // The wording check below knows đồng units, so put a plain one in place.
-    final incomeText = cents.length == 1 ? text.replaceRange(cents.single.start, cents.single.end, '1k') : text;
-    final clearIncome = single && args['type'] == 'income' && explicit &&
-        !fromFile && photo == null && !correction &&
-        RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
     if (scan.isNotEmpty && !single && !batch && payment == null && action['name'] != 'record_transfer') {
       update(() => tell('Hãy tạm dừng nhóm ảnh trước khi thực hiện thao tác khác.'));
       return saved;
@@ -5136,7 +5012,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (existing.contains((row['date'], row['amount']))) duplicates.add(numbers[sources[i] - 1]);
       }
     }
-    final autoRecord = scan.isEmpty && !review && (onlyExpenses || clearIncome);
+    final autoRecord = duplicates.isEmpty && !strange && !repeated && !askFirst;
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
       return saved;
@@ -5146,6 +5022,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final deletes = label.startsWith('Xóa');
       final rollover = payment?['cardMethod'] == 'rollover';
       final answer = await askInChat([
+        if (repeated) 'Sổ đã có khoản cùng ngày, cùng số tiền. Chỉ lưu nếu là khoản khác.'
+        else if (strange) 'Cú chưa thấy số tiền này trong lời bạn nhắn.',
         if (duplicates.isNotEmpty) 'Ảnh ${duplicates.join(', ')} có thể trùng với khoản cùng ngày, cùng số tiền. Chỉ ghi nếu là khoản khác.',
         [if (scan.isNotEmpty && !batch) 'Ảnh ${numbers[sources.single - 1]}', item.debt ?? label, if (date.isNotEmpty) date].join(' · '),
         if (item.amount >= 0) money(item.amount),
@@ -5193,6 +5071,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
       celebrate();
+      awaitReview();
       await b.reload();
       if (!current()) return saved;
       if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement', 'set_phuong_contribution'}.contains(action['name'])) {
@@ -5254,6 +5133,23 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     sharingRequest = null;
   }
 
+  // The same answer covers the background review. If this fails, Cú asks for it later.
+  void allowReview(String provider, String owner) => unawaited(() async {
+    try {
+      await b.api('proactive', method: 'PUT', body: {'ai': provider});
+      await (await SharedPreferences.getInstance()).setString('cu.steward.v1.${b.apiUrl}.$owner', provider);
+    } catch (_) {}
+  }());
+
+  // Shown next to the sign-up button, so signing up is the permission.
+  String? signupProvider;
+  Future<void> loadSignupProvider() async {
+    try {
+      final provider = (await b.api('ai/provider'))['provider'];
+      if (mounted && !active && provider is String && provider.trim().isNotEmpty) update(() => signupProvider = provider);
+    } catch (_) { /* Without the notice Cú asks before the first message. */ }
+  }
+
   Future<String?> aiSharing({bool settings = false}) async {
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
     final key = 'cu.aiSharing.v1.${b.apiUrl}.$owner';
@@ -5288,7 +5184,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
           content: Text(revoke
               ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
-              : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được gửi khi bật riêng trong cài đặt ảnh.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
+              : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời, ghi sổ và tự soát sổ, cả khi bạn không mở app.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được gửi khi bật riêng trong cài đặt ảnh.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
             FilledButton(onPressed: () => Navigator.pop(context, true),
@@ -5301,9 +5197,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     if (revoke) {
       if (visionEnabled) await stopVision();
       if (!await prefs.remove(key)) throw 'Chưa tắt được quyền chia sẻ.';
+      // Also stops the background review on the server.
+      try {
+        await b.api('proactive', method: 'PUT', body: {'ai': ''});
+      } catch (e) {
+        if (e is! SessionApiError || e.status != 404 && e.status != 400) { // Older servers have no review.
+          throw 'Đã ngừng chia sẻ trên máy này. Chưa tắt được phần Cú tự soát sổ, hãy vào Cài đặt tắt lại khi có mạng.';
+        }
+      }
       return null;
     }
     if (!await prefs.setString(key, provider)) throw 'Chưa lưu được quyền chia sẻ.';
+    allowReview(provider, owner);
     return current() ? provider : null;
   }
 
@@ -5372,7 +5277,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (shouldScan) reviewToday();
       return;
     }
-    final scan = file == null && scope == null && entryDay == null && pendingExpenses == null &&
+    final scan = file == null && scope == null && entryDay == null &&
         !scanPaused && (autoScan || ((typed || continued) && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
     if (autoScan && (!visionEnabled || scan.isEmpty || scan.any((e) => e['reading'] == null))) return;
@@ -5420,16 +5325,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final selectedPhoto = photo == null ? null : entryPhoto;
     final date = typed && photo == null ? entryDay : null;
     if (raw.trim().isEmpty && (file == null || turns.isNotEmpty)) return;
-    final pending = scope == null && file == null && date == null && photo == null
-        ? pendingExpenses : null;
-    J draft(J row, {bool includeAmount = true}) => {
-      'category': row['category'],
-      'date': row['date'],
-      if (includeAmount) 'amount': row['amount'],
-      if (row['wallet'] != null) 'wallet': row['wallet'],
-    };
     final schedule = scan.isEmpty && !queued && file == null && scope == null && photo == null &&
-        date == null && pending == null && bankEmail == null ? dueCard : null;
+        date == null && bankEmail == null ? dueCard : null;
     final picked = selectedPayments(schedule);
     final input = schedule != null
         ? [
@@ -5477,7 +5374,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     aiGeneration = b.sessionGeneration;
 
     void consume() {
-      pendingExpenses = null;
       if (scope != null) entryScope = null;
       if (typed && (voice || message.text == raw)) {
         dictatedText = null;
@@ -5661,7 +5557,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           return;
         }
         final upload = scan.isEmpty && !queued && !viewingHistory && file == null && scope == null &&
-            photo == null && date == null && pending == null && !replying &&
+            photo == null && date == null && !replying &&
             prior?['type'] == 'photo_draft' ? prior : null;
         final draftPhoto = photo ?? upload;
         update(() { aiBusy = true; error = ''; });
@@ -5675,7 +5571,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         var uploads = images;
         var contextImages = <Uint8List>[];
         if (scan.isEmpty && file == null && !queued && scope == null && !replying && draftPhoto == null &&
-            pending == null && date == null && !viewingHistory) {
+            date == null && !viewingHistory) {
           final priorPhotos = sentPhotos.entries.toList()..sort((a, b) => b.key.compareTo(a.key));
           for (final entry in priorPhotos) {
             if (entry.key < chat.length && (chat[entry.key] == 'Bạn · $scanPrompt' || chat[entry.key] == transferBubble)) break;
@@ -5695,7 +5591,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         var composerScope = entryScope;
         var composerDay = entryDay;
         var composerPhoto = entryPhoto;
-        var composerPending = pendingExpenses;
         int? submittedBubble;
         try {
           final provider = await aiSharing();
@@ -5734,6 +5629,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (!valid()) return;
             // Scan results go to chat; originals stay on this device for review.
             originals.addAll(sources);
+            for (final item in pendingPhotos.whereType<J>()) item['waited'] = true;
             await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanOrigin':null, 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
             if (!valid()) return;
           }
@@ -5770,7 +5666,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           composerScope = entryScope;
           composerDay = entryDay;
           composerPhoto = entryPhoto;
-          composerPending = pendingExpenses;
           while (turns.length > 10 ||
               (turns.isNotEmpty &&
                   turns.fold<int>(
@@ -5782,7 +5677,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             turns.removeRange(0, 2);
           }
           if (!queued && file == null && scope == null && date == null &&
-              draftPhoto == null && pending == null && !replying && dueChoice == null) {
+              draftPhoto == null && !replying && dueChoice == null) {
             interruptibleTurn = Completer<void>();
           }
           final result = await b.api(
@@ -5855,10 +5750,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       {'draftId': row['id'], 'position': i+1, 'date': row['date'], 'amount': row['amount'],
                        'outgoing': row['outgoing'] == true, ...photoHint(row)},
                 ],
-              if (pending != null) 'pendingBatch': {
-                'known': [for (final row in pending.known) draft(row)],
-                'missing': draft(pending.missing, includeAmount: pending.inferred),
-              },
               if (file != null) 'document': file,
               if (uploads.isNotEmpty) 'images': uploads.map(base64Encode).toList(),
               if (contextImages.isNotEmpty) 'contextImages': contextImages.map(base64Encode).toList(),
@@ -5980,20 +5871,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() => tell('Ảnh đã thay đổi. Bạn chọn lại ảnh nhé, Cú chưa ghi sổ.'));
               return;
             }
-            List<J>? previousExpenses;
-            if (resolved == 'batch' && pending != null) {
-              final amounts = mentionedAmounts(raw.toLowerCase());
-              if (amounts.length > 1 || (amounts.isEmpty && !pending.inferred)) {
-                update(() {
-                  pendingExpenses = pending;
-                  tell('Cú chưa ghi sổ. Bạn cho biết số tiền của khoản ${pending.missing["category"]} nhé.');
-                });
-                return;
-              }
-              previousExpenses = [...pending.known, {
-                ...pending.missing, if (amounts.isNotEmpty) 'amount': amounts.single,
-              }];
-            }
             final saved = await confirmFinance(
               action as J,
               generation,
@@ -6008,8 +5885,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               fromFile: file != null || scan.isNotEmpty,
               scan: scan, sources: result['imageSources'] as List? ?? const [],
               nextSuggestions: proposal,
-              uploaded: resolved == 'photo' && upload != null, continued: continued,
-              previousExpenses: previousExpenses,
+              uploaded: resolved == 'photo' && upload != null, askFirst: result['askFirst'] == true,
             );
             if (mounted &&
                 epoch == aiEpoch &&
@@ -6055,9 +5931,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               entryDay = DateTime.parse(photo['date']);
               entryPhoto = photo;
             }
-            if (pending != null && result['report'] == null && reply.contains('?')) {
-              pendingExpenses = pending;
-            }
             linkReport(result);
             markdownReplies.add(chat.length);
             aiGeneration = generation;
@@ -6097,14 +5970,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             final wall = due.toUtc().add(const Duration(hours: 7));
             final time =
                 '${wall.hour.toString().padLeft(2, '0')}:${wall.minute.toString().padLeft(2, '0')}';
-            final confirmed = await askInChat(monthly
-                ? '$title\nNgày ${wall.day} hằng tháng lúc $time (giờ Việt Nam), từ ${wall.day}/${wall.month}/${wall.year}.${wall.day > 28 ? " Tháng thiếu ngày sẽ nhắc vào ngày cuối tháng." : ""}\n\nCú đặt lịch nhắc nhé?'
-                : '$title\n${wall.day}/${wall.month}/${wall.year} lúc $time (giờ Việt Nam)\n\nCú đặt lời nhắc nhé?', confirmLabel: tr('Đặt nhắc', 'Set reminder', '设置提醒', 'Напомнить'));
-            if (confirmed == false && mounted && epoch == aiEpoch) {
-              update(() => tell('Đã hủy. Chưa lưu lời nhắc.'));
-            }
-            if (confirmed != true ||
-                !mounted ||
+            if (!mounted ||
                 !b.isReminderSession(generation, owner) ||
                 epoch != aiEpoch)
               return;
@@ -6131,7 +5997,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 linkSuggestions(proposal);
                 tell(monthly
                   ? 'Đã lưu lịch nhắc ngày ${wall.day} hằng tháng lúc $time: $title.'
-                  : 'Đã lưu lời nhắc.');
+                  : 'Đã lưu lời nhắc ${wall.day}/${wall.month}/${wall.year} lúc $time: $title.');
               });
               unawaited(refreshNotifications());
             } else if (saveFailed &&
@@ -6177,7 +6043,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               final changedComposer = message.text.isNotEmpty ||
                   (composerFiles != null && !listEquals(composerFiles, chatFiles)) ||
                   entryScope != composerScope || entryDay != composerDay ||
-                  entryPhoto != composerPhoto || pendingExpenses != composerPending;
+                  entryPhoto != composerPhoto;
               final preserveSeparate = typed && changedComposer && bankEmail == null;
               if (preserveSeparate) {
                 final old = _QueuedMessage(raw)
@@ -6187,8 +6053,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ..fileHistory = fileHistory
                   ..scope = scope
                   ..day = date
-                  ..photo = selectedPhoto
-                  ..pending = pending;
+                  ..photo = selectedPhoto;
                 queuedMessages._items.insert(0, old);
                 queueNeedsReview = true;
               }
@@ -6201,7 +6066,6 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 entryScope = scope;
                 entryDay = selectedPhoto == null ? date : DateTime.parse(selectedPhoto['date']);
                 entryPhoto = selectedPhoto;
-                pendingExpenses = pending;
                 message.value = TextEditingValue(
                   text: raw,
                   selection: TextSelection.collapsed(offset: raw.length),

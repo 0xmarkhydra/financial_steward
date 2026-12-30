@@ -942,6 +942,10 @@ func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) 
 	if debt.InterestFree && p.Interest > 0 {
 		return "Khoản " + debt.Name + " đang được ghi là không lãi. Bạn kiểm tra lại phần lãi và phí nhé."
 	}
+	// Principal and interest already explain the money: there was no fee to ask about.
+	if knownPrincipal && knownInterest && !knownFee && p.Principal+p.Interest > 0 && (!reported || p.Principal+p.Interest == total) {
+		knownFee = true
+	}
 	if reported {
 		if total <= 0 || p.Principal+p.Interest+p.Fee > total {
 			return "Tổng tiền trả không khớp. Bạn kiểm tra lại số tiền thực trả cho " + debt.Name + " nhé."

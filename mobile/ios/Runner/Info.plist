@@ -42,7 +42,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Cú nhận diện ảnh chuyển khoản ngay trên iPhone để giúp bạn phân loại. Chỉ ảnh bạn chủ động gửi trong chat mới được chuyển cho AI.</string>
+	<string>Cú tìm ảnh chuyển khoản ngay trên iPhone để ghi sổ giúp bạn. Ảnh chuyển khoản chỉ được gửi cho AI đọc khi bạn cho phép trong Cú.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cú dùng mic khi bạn chạm hoặc giữ nút Cú để nhập thu chi bằng giọng nói, ví dụ “Ăn sáng 40 nghìn”.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

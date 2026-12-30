@@ -269,7 +269,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			// Cloned: record_transactions reuses this schema for each row.
 			schema = maps.Clone(schema)
 			fields := maps.Clone(schema["properties"].(map[string]any))
-			fields["moreToDo"] = moreToDo
+			fields["moreToDo"], fields["askFirst"] = moreToDo, askFirst
 			schema["properties"] = fields
 		}
 		f := map[string]any{"name": name, "description": tool["description"], "parameters": schema, "strict": false}
@@ -307,6 +307,11 @@ func (a *server) confirmAIAction(w http.ResponseWriter, r *http.Request, s sessi
 	if err != nil {
 		fail(w, 409, "Không thể xác nhận ghi sổ. Hãy kiểm tra lại dữ liệu.")
 		return
+	}
+	if saved, ok := result.(map[string]any); ok {
+		if revision, ok := saved["revision"].(int64); ok {
+			a.reviewSaved(s.user.ID, revision)
+		}
 	}
 	response(w, 200, result)
 }
@@ -1509,6 +1514,9 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 						action.Preview = append(action.Preview, progress)
 					}
 					action.Preview = append(action.Preview, "Dư gốc sau khi trả: "+vnd(debt.Balance))
+					if closed := closedDebtPlan(d, payment.ID); closed != "" {
+						action.Preview = append(action.Preview, closed)
+					}
 					if rate := debtRate(debt); !estimate && rate != "" && (debt.Balance > 0 || debt.APR > 0) {
 						action.Preview = append(action.Preview, rate)
 					}
@@ -1801,7 +1809,9 @@ func annotatedFinance(d finance.Data, now time.Time, name string, args map[strin
 	return summary, result, true
 }
 
-var moreToDo = map[string]any{"type": "boolean", "description": "true only when the user already asked for other ledger changes that this call does not cover and the book does not yet contain. The app continues with them after this one is confirmed."}
+var moreToDo = map[string]any{"type": "boolean", "description": "true only when the user already asked for other ledger changes that this call does not cover and the book does not yet contain. The app continues with them after this one is saved."}
+
+var askFirst = map[string]any{"type": "boolean", "description": "Your decision. Omit it and the app saves at once. true shows the user the change and waits for their answer; use it only when saving could do harm that the user cannot easily have corrected."}
 
 func agentWrite(name string) bool {
 	// In-app undo is bound to the latest receipt.

@@ -2284,3 +2284,37 @@ const sampleData = <List<Object>>[
   [30, -500, 'Phường'],
   [31, -4000, 'Trả nợ'],
 ];
+
+/// Same rule as the server's debt_plan.go: a hand-entered calendar entry for
+/// this repayment closes only when lender, month and amount match exactly one.
+void closeDebtPlan(J data, J debt, J payment) {
+  String words(Object? raw) => ' ${_plain('${raw ?? ''}').split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty).join(' ')} ';
+  List<String> names(J d) => [
+    for (final raw in [d['lender'], '${d['name'] ?? ''}'.split(' – ').first])
+      if (words(raw).length > 4) words(raw),
+  ];
+  bool named(J plan, J d) => names(d).any(words(plan['title']).contains);
+  bool described(J plan, J d) {
+    final detail = words('${d['name'] ?? ''}'.split(' – ').skip(1).join(' – ').split('(').first);
+    return detail.length > 4 && words(plan['title']).contains(detail);
+  }
+  final paid = numOf(payment['principal']) + numOf(payment['interest']) + numOf(payment['fee']);
+  final month = '${payment['period'] ?? payment['date']}'.substring(0, 7);
+  final found = list(data, 'cashPlans').where((p) => p['status'] == 'planned' && p['direction'] == 'out' &&
+      '${p['dueDate']}'.startsWith(month) && (numOf(p['amount']) - paid).abs() <= numOf(p['amount']) * .05 &&
+      named(p, debt) && !words(p['title']).contains(' phuong ')).toList();
+  if (found.length != 1 || list(data, 'debts').any((d) =>
+      d['id'] != debt['id'] && numOf(d['balance']) > 0 && named(found.single, d) &&
+      (!described(found.single, debt) || described(found.single, d)))) return;
+  found.single.addAll({'status': 'completed', 'completedAt': payment['date'], 'linkedTransactionId': payment['id']});
+}
+
+String _plain(String text) {
+  const marks = {
+    'a': 'àáạảãâầấậẩẫăằắặẳẵ', 'e': 'èéẹẻẽêềếệểễ', 'i': 'ìíịỉĩ',
+    'o': 'òóọỏõôồốộổỗơờớợởỡ', 'u': 'ùúụủũưừứựửữ', 'y': 'ỳýỵỷỹ', 'd': 'đ',
+  };
+  var out = text.toLowerCase();
+  marks.forEach((base, all) => out = out.replaceAll(RegExp('[$all]'), base));
+  return out;
+}

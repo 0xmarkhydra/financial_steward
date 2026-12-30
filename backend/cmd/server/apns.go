@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 )
@@ -87,10 +87,10 @@ func apnsProviderToken(key *ecdsa.PrivateKey, keyID, teamID string, now time.Tim
 
 // sendAPNS reports acceptance only; delivery and retries require a durable worker.
 func sendAPNS(ctx context.Context, client *http.Client, environment, token, providerToken string) (int, error) {
-	return postAPNS(ctx, client, environment, token, providerToken, "")
+	return postAPNS(ctx, client, environment, token, providerToken, "", "Bạn có lời nhắc đến hạn.")
 }
 
-func postAPNS(ctx context.Context, client *http.Client, environment, token, providerToken, proof string) (int, error) {
+func postAPNS(ctx context.Context, client *http.Client, environment, token, providerToken, proof, alert string) (int, error) {
 	host := ""
 	switch environment {
 	case "sandbox":
@@ -108,15 +108,15 @@ func postAPNS(ctx context.Context, client *http.Client, environment, token, prov
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	payload := `{"aps":{"alert":"Bạn có lời nhắc đến hạn.","sound":"default"}}`
+	content := map[string]any{"aps": map[string]string{"alert": alert, "sound": "default"}}
 	if proof != "" {
-		body, err := json.Marshal(map[string]any{"aps": map[string]int{"content-available": 1}, "cuProof": proof})
-		if err != nil {
-			return 0, err
-		}
-		payload = string(body)
+		content = map[string]any{"aps": map[string]int{"content-available": 1}, "cuProof": proof}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/3/device/"+token, strings.NewReader(payload))
+	payload, err := json.Marshal(content)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/3/device/"+token, bytes.NewReader(payload))
 	if err != nil {
 		return 0, errors.New("invalid APNs request")
 	}

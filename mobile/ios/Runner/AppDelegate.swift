@@ -561,11 +561,18 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
           result(image?.jpegData(compressionQuality: 0.8).map { FlutterStandardTypedData(bytes: $0) })
         }
       } else if call.method == "delete", let ids = call.arguments as? [String] {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else {
+          result(FlutterError(code: "permission", message: "Chưa có quyền Ảnh.", details: nil)); return
+        }
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-        guard assets.count == ids.count, !ids.isEmpty else { result(false); return }
+        // One photo already removed elsewhere must not block the others.
+        var found: [String] = []
+        assets.enumerateObjects { asset, _, _ in found.append(asset.localIdentifier) }
+        guard !found.isEmpty else { result(found); return }
         PHPhotoLibrary.shared().performChanges({
           PHAssetChangeRequest.deleteAssets(assets)
-        }) { ok, _ in DispatchQueue.main.async { result(ok) } }
+        }) { ok, _ in DispatchQueue.main.async { result(ok ? found : nil) } }
       } else if call.method == "retryScan", let ids = call.arguments as? [String], (1...20).contains(ids.count) {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { result(nil); return }

@@ -32,10 +32,11 @@ class MainActivity : FlutterFragmentActivity() {
         photoResult = null
         response.success(if (it.resultCode == RESULT_OK) it.data?.data?.toString() else null)
     }
+    private var trashing = emptyList<String>()
     private val trash = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         val response = photoResult ?: return@registerForActivityResult
         photoResult = null
-        response.success(it.resultCode == RESULT_OK)
+        response.success(if (it.resultCode == RESULT_OK) trashing else null)
     }
 
     private fun launchPhotos(result: MethodChannel.Result, launch: () -> Unit) = runOnUiThread {
@@ -117,7 +118,12 @@ class MainActivity : FlutterFragmentActivity() {
                                 call.method == "cleanup" -> result.success(folder.cleanup())
                                 call.method == "delete" && Build.VERSION.SDK_INT >= 30 -> {
                                     val ids = (value as List<*>).map { it as String }.toSet()
-                                    val media = folder.selected(ids).map {
+                                    val found = folder.selected(ids)
+                                    if (found.isEmpty()) {
+                                        result.success(emptyList<String>())
+                                        return@setMethodCallHandler
+                                    }
+                                    val media = found.values.map {
                                         // SAF returns a Files URI; trash requests require the typed collection.
                                         val file = requireNotNull(MediaStore.getMediaUri(this, it))
                                         val images = MediaStore.Images.Media.getContentUri(MediaStore.getVolumeName(file))
@@ -125,6 +131,7 @@ class MainActivity : FlutterFragmentActivity() {
                                     }
                                     val request = MediaStore.createTrashRequest(contentResolver, media, true)
                                     launchPhotos(result) {
+                                        trashing = found.keys.toList()
                                         trash.launch(IntentSenderRequest.Builder(request).build())
                                     }
                                 }

@@ -363,6 +363,44 @@ void main() {
     expect(find.textContaining('3.000.000'), findsNothing);
   });
 
+  testWidgets('Cú tự soát sổ chỉ bật khi được cho phép, không hỏi lại, tắt được', (t) async {
+    const provider = 'Nhà cung cấp thử';
+    var allowed = '';
+    final sent = <Object?>[];
+    final home = await open(t, MockClient((r) async {
+      if (r.url.path.endsWith('/ai/provider')) return reply({'provider': provider});
+      if (!r.url.path.endsWith('/proactive')) return reply({});
+      if (r.method == 'PUT') { allowed = jsonDecode(r.body)['ai']; sent.add(allowed); }
+      return reply({'enabled': true, 'ai': allowed});
+    }));
+    final prefs = await SharedPreferences.getInstance();
+    await home.offerSteward();
+    await t.pumpAndSettle();
+    expect(find.text('Cho Cú tự soát sổ?'), findsNothing);
+    await prefs.setString('cu.aiSharing.v1.${home.b.apiUrl}.${home.b.userId}', provider);
+    var done = home.offerSteward();
+    await t.pumpAndSettle();
+    expect(find.textContaining('gửi đến $provider'), findsOneWidget);
+    await t.tap(find.text('Để sau'));
+    await t.pumpAndSettle();
+    await done;
+    expect(sent, isEmpty);
+    await home.offerSteward();
+    await t.pumpAndSettle();
+    expect(find.text('Cho Cú tự soát sổ?'), findsNothing);
+    done = home.offerSteward(settings: true);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cho phép'));
+    await t.pumpAndSettle();
+    await done;
+    done = home.offerSteward(settings: true);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tắt'));
+    await t.pumpAndSettle();
+    await done;
+    expect(sent, [provider, '']);
+  });
+
   testWidgets('Tổng quan: nợ màu đỏ, ba số lãi tách riêng, thiếu hụt không phải số dư âm', (t) async {
     for (final size in const [Size(320, 640), Size(393, 852)]) {
       t.view.devicePixelRatio = 1;
@@ -438,7 +476,5 @@ void main() {
     expect(home.photoHint(item)['suggestedCategory'],'Ăn uống');
     rows.clear();
     expect(home.photoHint(item),isEmpty);
-    home.cleanPhotos();
-    expect(home.photoStatus, contains('Chưa có ảnh giao dịch'));
   });
 }

@@ -37,6 +37,7 @@ void main() {
   late List<J> saved;
   late List<String> sent;
   late J action;
+  var askFirst = false;
 
   Future<ReviewHome> open(WidgetTester t, List<String> chat, List<J> rows) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -46,6 +47,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     saved = [];
     sent = [];
+    askFirst = false;
     action = {
       'name': rows.length == 1 ? 'record_transaction' : 'record_transactions',
       'arguments': rows.length == 1 ? rows.single : {'items': rows},
@@ -68,7 +70,7 @@ void main() {
         return reply({'saved': true, 'transactionIds': [for (var i = start; i < saved.length; i++) '$i']});
       }
       sent.add(jsonDecode(utf8.decode(request.bodyBytes))['messages'].last['content']);
-      return reply({'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}});
+      return reply({if (askFirst) 'askFirst': true, 'proposal': {'message': 'Check', 'title': '', 'dueAt': '', 'timeZone': '', 'action': action}});
     }));
     await t.pumpWidget(ReviewApp(book));
     await t.pumpAndSettle();
@@ -136,44 +138,38 @@ void main() {
     await savedAtOnce(t, home, rows);
   });
 
-  testWidgets('số tiền khác câu Cú vừa hỏi thì không lưu', (t) async {
+  testWidgets('số tiền không ai nhắc tới thì chưa lưu, cho xem lại', (t) async {
     final home = await open(t, ['Bạn · [Ảnh] Ghi sổ giao dịch trong ảnh.', question],
         [expense('Ăn uống > Ăn tối', 384000, '2026-12-21')]);
     await say(t, 'tiền ăn tối');
-    expect(find.text('Xác nhận lưu'), findsNothing);
-    expect(home.chat.last, contains('hết bao nhiêu tiền'));
+    expect(home.decisionQuestion, contains('chưa thấy số tiền này'));
     expect(saved, isEmpty);
   });
 
   const coffee = ['Bạn · 35k chắc tiền caffe', 'Khoản **35.000 ₫** hôm 29/12 là tiền cà phê đúng không?'];
-  testWidgets('trả lời tự nhiên giữ 35k trong đề xuất, chỉ ghi khi xác nhận', (t) async {
+  testWidgets('trả lời tự nhiên là lưu luôn, nhắc lại thì hỏi vì nghi trùng', (t) async {
     final rows = [expense('Ăn uống > Cafe', 35000, '2026-12-29')];
     final home = await open(t, coffee, rows);
     await say(t, 'Ừ, tiền cafe');
-    expect(saved, isEmpty);
-    expect(home.decisionQuestion, contains('35.000 ₫'));
-    expect(home.decisionQuestion, contains('Ăn uống > Cafe'));
-    expect(home.decisionQuestion, contains('29/12/2026'));
-    await say(t, 'Ừ');
-    expect(saved, rows);
-    expect(sent, ['Ừ, tiền cafe']);
+    await savedAtOnce(t, home, rows);
     home.update(() => home.chat.addAll(coffee));
     await say(t, 'Đúng rồi');
-    expect(home.decision, isNull);
-    expect(home.chat.last, contains('tránh trùng'));
+    expect(home.decisionQuestion, contains('Sổ đã có khoản cùng ngày, cùng số tiền'));
     expect(saved, rows);
   });
 
-  testWidgets('không duyệt khoản khác ngày hoặc số tiền, không coi phủ định là đồng ý', (t) async {
-    final row = expense('Ăn uống > Cafe', 35000, '2026-12-29');
-    final home = await open(t, coffee, [row]);
-    for (final change in [{'amount':350000}, {'date':'2026-12-28'}, {'category':'Đi lại'}, {}]) {
-      action['arguments'] = {...row, ...change};
-      home.update(() => home.chat..clear()..addAll(coffee));
-      await say(t, change.isEmpty ? 'Ko phải cà phê' : 'Đúng rồi');
-      expect(home.decision, isNull);
-      expect(saved, isEmpty);
-    }
+  testWidgets('dư một số không thì chưa lưu', (t) async {
+    final home = await open(t, coffee, [expense('Ăn uống > Cafe', 350000, '2026-12-29')]);
+    await say(t, 'Đúng rồi');
+    expect(home.decisionQuestion, contains('chưa thấy số tiền này'));
+    expect(saved, isEmpty);
+  });
+
+  testWidgets('khoản thu cũng lưu luôn', (t) async {
+    final rows = [{...expense('Thưởng', 5000000, '2026-12-27'), 'type': 'income'}];
+    final home = await open(t, [], rows);
+    await say(t, 'sếp vừa chuyển thưởng 5tr');
+    await savedAtOnce(t, home, rows);
   });
 
   final today = [
@@ -190,13 +186,13 @@ void main() {
     await say(t, 'lưu hết lại đi');
     await savedAtOnce(t, home, today);
     await say(t, 'lưu hết lại đi');
-    expect(find.text('Xác nhận lưu'), findsNothing);
-    expect(home.chat.last, contains('tránh trùng'));
+    expect(home.decisionQuestion, contains('Sổ đã có khoản cùng ngày, cùng số tiền'));
     expect(saved, hasLength(3));
   });
 
-  testWidgets('có khoản thu thì Cú hỏi trong chat với hai tổng; nhắn thôi thì không ghi', (t) async {
+  testWidgets('AI muốn hỏi trước thì hiện đủ các khoản và hai tổng; nhắn thôi thì không ghi', (t) async {
     await open(t, unsaved, [...today, {...expense('Lương', 5000000, '2026-12-27'), 'type': 'income', 'wallet': 'Tiền mặt'}]);
+    askFirst = true;
     await say(t, 'lưu hết lại đi');
     expect(find.textContaining('27/12/2026 · Chi Ăn chè: 79.000 ₫\n'
         '27/12/2026 · Chi Bánh ngọt: 75.000 ₫\n'
@@ -212,6 +208,7 @@ void main() {
   for (final text in ['Xác nhận lưu', 'ừ', 'Ok lưu đi', 'đúng rồi, ghi đi nhé', 'Xác nhận']) {
     testWidgets('xác nhận đề xuất bằng "$text"', (t) async {
       final home = await open(t, unsaved, income);
+      askFirst = true;
       await say(t, 'lưu hết lại đi');
       expect(saved, isEmpty);
       final confirm = find.widgetWithText(FilledButton, 'Xác nhận lưu');
@@ -232,6 +229,7 @@ void main() {
 
   testWidgets('nhắn chỗ cần sửa thì bỏ đề xuất cũ và gửi tiếp cho Cú', (t) async {
     final home = await open(t, unsaved, income);
+    askFirst = true;
     await say(t, 'lưu hết lại đi');
     await say(t, 'lương là 6 triệu');
     expect(saved, isEmpty);
@@ -242,18 +240,10 @@ void main() {
 
   testWidgets('đang ẩn số tiền thì câu hỏi cũng che', (t) async {
     final home = await open(t, unsaved, income);
+    askFirst = true;
     home.update(() => home.hide = true);
     await say(t, 'lưu hết lại đi');
     expect(find.textContaining('Chi Ăn chè: ••••'), findsOneWidget);
     expect(find.textContaining('5.000.000'), findsNothing);
   });
-
-  for (final text in ['đừng lưu', 'không ghi nữa', 'không cần ghi đâu', 'không cần đối chiếu, không lưu', 'ko lưu đc à', 'chưa ghi vội', 'lưu được không?', 'Rồi']) {
-    testWidgets('"$text" không phải lệnh ghi', (t) async {
-      await open(t, unsaved, today);
-      await say(t, text);
-      expect(find.text('Xác nhận lưu'), findsNothing);
-      expect(saved, isEmpty);
-    });
-  }
 }

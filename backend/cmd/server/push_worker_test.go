@@ -140,3 +140,44 @@ func TestVerifiedRemotePush(t *testing.T) {
 	call("one", "DELETE", "", false, 200)
 	call("one", "POST", proof, true, 409)
 }
+
+func TestNotesReachTheLockScreenOnce(t *testing.T) {
+	_, url := reminderTestServer(t)
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO users(id,email,password_hash,proactive) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','on@example.invalid','x',true),('cccccccc-cccc-4ccc-8ccc-cccccccccccc','off@example.invalid','x',false)`,
+		`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('on','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()+interval '1 day'),('old','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now()-interval '1 day'),('off','cccccccc-cccc-4ccc-8ccc-cccccccccccc',now()+interval '1 day')`,
+		`INSERT INTO push_devices(token,user_id,session_hash,environment,remote_since) VALUES('aa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','on','sandbox',now()),('bb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','old','sandbox',now()),('cc','cccccccc-cccc-4ccc-8ccc-cccccccccccc','off','sandbox',now())`,
+		`INSERT INTO agent_notes(id,user_id,message,created_at) VALUES
+			('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','private 5.700.000',now()),
+			('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','private old',now()-interval '1 hour'),
+			('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3','cccccccc-cccc-4ccc-8ccc-cccccccccccc','private off',now())`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sent []string
+	p := &pushService{environment: "sandbox", signer: apnsTokenCache{key: key, keyID: "1234567890", teamID: "ABCDEFGHIJ"}}
+	p.client = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, r.URL.Path+string(body))
+		return &http.Response{StatusCode: 200, ProtoMajor: 2, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	for range 2 {
+		if err := p.pushNotes(context.Background(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], "/3/device/aa{") || !strings.Contains(sent[0], "Cú vừa soát sổ") || strings.Contains(sent[0], "private") {
+		t.Fatal(sent)
+	}
+}

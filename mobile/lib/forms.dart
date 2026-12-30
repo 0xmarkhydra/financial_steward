@@ -372,6 +372,10 @@ extension Panels on Home {
               ),
             ),
             gap(20),
+            if (register && signupProvider != null) ...[
+              txt('Khi đăng ký, bạn đồng ý để Cú dùng AI trả lời, ghi sổ và tự soát sổ, cả khi bạn không mở app. Tin nhắn, ảnh bạn gửi và dữ liệu sổ được gửi đến $signupProvider. Tắt được trong Cài đặt.', 12, muted),
+              gap(12),
+            ],
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xffffce55),
@@ -422,6 +426,7 @@ extension Panels on Home {
                     showPassword = false;
                     register = !register;
                     error = '';
+                    if (register) unawaited(loadSignupProvider());
                   }),
               child: Text(
                 register ? tr('Đã có tài khoản? Đăng nhập', 'Already registered? Sign in', '已有账号？登录', 'Есть аккаунт? Войти') : tr('Tạo tài khoản mới', 'Create account', '创建账号', 'Создать аккаунт'),
@@ -468,7 +473,12 @@ extension Panels on Home {
     if (proof == null && (!mail.text.contains('@') || password.text.isEmpty)) {
       throw 'Kiểm tra email và mật khẩu.';
     }
+    final agreed = register ? signupProvider : null;
     await b.signIn(mail.text.trim(), password.text, create, social: proof);
+    if (agreed != null && b.userId.isNotEmpty) {
+      await (await SharedPreferences.getInstance()).setString('cu.aiSharing.v1.${b.apiUrl}.${b.userId}', agreed);
+      allowReview(agreed, b.userId);
+    }
 
     password.clear();
     if (b.nativeSession && !b.remembered) {
@@ -967,6 +977,9 @@ extension Panels on Home {
       await prefs.setBool(key, !enabled);
       if (mounted && b.userId == owner) await refreshNotifications();
     }), 'Hỏi theo lịch thanh toán, mục tiêu tiết kiệm, ngân sách và chi tiêu'),
+    if (!b.demo)
+      action('Cú tự soát sổ', LucideIcons.eye, () => load(() => offerSteward(settings: true)),
+          'AI tự kiểm tra khoản trùng, sai hoặc quá hạn khi bạn không mở app'),
     if (!b.demo)
       action('Chia sẻ với AI', LucideIcons.messageCircle, () => load(() async {
         await aiSharing(settings: true);
@@ -4527,6 +4540,7 @@ extension Panels on Home {
           row.addAll(values);
         }
         current['balance'] = balance;
+        if (old == null && !feeOnly) closeDebtPlan(data, current, list(data, 'payments').last);
       },
       initial: {
         'principal': old?['principal'] ?? (debt['interestFree'] == true && amount != null ? amount : card || interest == amount && amount != null ? 0 : ''),

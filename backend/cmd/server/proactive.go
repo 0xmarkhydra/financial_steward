@@ -286,25 +286,32 @@ func (a *server) sendProactiveTo(ctx context.Context, owner string, recent bool,
 // proactiveSetting lets the user read or change whether Cú may write first.
 func (a *server) proactiveSetting(w http.ResponseWriter, r *http.Request, s session) {
 	var enabled bool
+	var ai string
 	if r.Method == http.MethodPut {
 		var in struct {
 			Enabled *bool `json:"enabled"`
+			// Provider allowed to read the book in the background; empty withdraws.
+			AI *string `json:"ai"`
 		}
 		if !decode(w, r, &in) {
 			return
 		}
-		if in.Enabled == nil {
+		if in.Enabled == nil && in.AI == nil {
 			fail(w, 400, "Thiếu lựa chọn.")
 			return
 		}
-		if _, err := a.db.ExecContext(r.Context(), "UPDATE users SET proactive=$2 WHERE id=$1", s.user.ID, *in.Enabled); err != nil {
+		if in.AI != nil && *in.AI != "" && *in.AI != a.aiProvider() {
+			fail(w, 428, "Nhà cung cấp AI đã thay đổi. Vui lòng xem lại quyền chia sẻ.")
+			return
+		}
+		if _, err := a.db.ExecContext(r.Context(), "UPDATE users SET proactive=coalesce($2,proactive),agent_ai=coalesce($3,agent_ai) WHERE id=$1", s.user.ID, in.Enabled, in.AI); err != nil {
 			fail(w, 503, "Chưa lưu được lựa chọn.")
 			return
 		}
 	}
-	if err := a.db.QueryRowContext(r.Context(), "SELECT proactive FROM users WHERE id=$1", s.user.ID).Scan(&enabled); err != nil {
+	if err := a.db.QueryRowContext(r.Context(), "SELECT proactive,agent_ai FROM users WHERE id=$1", s.user.ID).Scan(&enabled, &ai); err != nil {
 		fail(w, 503, "Chưa đọc được lựa chọn.")
 		return
 	}
-	response(w, 200, map[string]bool{"enabled": enabled})
+	response(w, 200, map[string]any{"enabled": enabled, "ai": ai})
 }

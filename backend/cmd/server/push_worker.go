@@ -73,6 +73,9 @@ func (p *pushService) drain(ctx context.Context, db *sql.DB) error {
 	if err := enqueueDuePushes(ctx, db, p.environment); err != nil {
 		return err
 	}
+	if err := p.pushNotes(ctx, db); err != nil {
+		return err
+	}
 	for i := 0; i < 100; i++ {
 		if until, ok := ctx.Deadline(); ok && time.Until(until) < 12*time.Second {
 			return ctx.Err()
@@ -87,6 +90,44 @@ func (p *pushService) drain(ctx context.Context, db *sql.DB) error {
 		}
 		if err := sendClaim(ctx, db, p.client, auth, claim); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// pushNotes tells the owner that Cú wrote. The lock screen shows no amounts.
+// A note is claimed before sending, so it is announced at most once.
+func (p *pushService) pushNotes(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `WITH fresh AS (
+			UPDATE agent_notes SET pushed_at=now() WHERE id IN (
+				SELECT id FROM agent_notes WHERE pushed_at IS NULL AND created_at>now()-interval '10 minutes'
+				ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 5)
+			RETURNING user_id)
+		SELECT DISTINCT d.token FROM fresh f JOIN users u ON u.id=f.user_id AND u.proactive
+		JOIN push_devices d ON d.user_id=f.user_id AND d.remote_since IS NOT NULL AND d.environment=$1
+		JOIN sessions s ON s.token_hash=d.session_hash AND s.user_id=d.user_id AND s.expires_at>now()`, p.environment)
+	if err != nil {
+		return err
+	}
+	var devices []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return err
+		}
+		devices = append(devices, d)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(devices) == 0 {
+		return err
+	}
+	auth, err := p.signer.token(time.Now())
+	if err != nil {
+		return err
+	}
+	for _, d := range devices {
+		if _, err := postAPNS(ctx, p.client, p.environment, d, auth, "", "Cú vừa soát sổ và có tin cho bạn."); err != nil {
+			log.Print("APNs: note not delivered")
 		}
 	}
 	return nil
@@ -197,7 +238,7 @@ func (a *server) remotePush(w http.ResponseWriter, r *http.Request, s session) {
 			fail(w, 503, "Chưa thể xác minh.")
 			return
 		}
-		status, err := postAPNS(ctx, a.push.client, in.Environment, in.Token, auth, proof)
+		status, err := postAPNS(ctx, a.push.client, in.Environment, in.Token, auth, proof, "")
 		if err != nil || status != 200 {
 			fail(w, 502, "Chưa gửi được yêu cầu xác minh.")
 			return

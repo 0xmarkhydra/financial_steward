@@ -228,7 +228,7 @@ void main() {
           requests.add(body);
           if (revision > 0) {
             final edit = revision == 1;
-            return response({'conversationId':'thread','proposal':{
+            return response({'conversationId':'thread', if (revision == 2) 'askFirst': true, 'proposal':{
               'message':'Xem trước','title':'','dueAt':'','timeZone':'',
               if (revision <= 3) 'action':{
                 'name': edit ? 'correct_transaction' : revision == 2 ? 'void_financial_record' : 'restore_transaction',
@@ -314,13 +314,8 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Gửi tin nhắn'));
       await t.pumpAndSettle();
-      if (i == 1 || i == 3) {
-        expect(revision, i);
-        h.sendFromComposer('ừ');
-        await t.pumpAndSettle();
-      }
       if (i == 2) {
-        expect(revision, 2);
+        expect(revision, 2, reason: 'AI muốn hỏi trước khi xóa');
         expect(h.decisionQuestion, contains('Trà sữa · 50.000 ₫'));
         h.sendFromComposer('không');
         await t.pumpAndSettle();

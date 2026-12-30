@@ -1029,8 +1029,13 @@ void main() {
     await t.pumpAndSettle();
     expect(group, findsOneWidget);
     expect(home.scanPaused, isFalse);
-    home.update(() => home.receipts = {...home.receipts, 'scanThread':'another-chat',
-      'scanIds':[home.pendingPhotos[8]['id'],home.pendingPhotos.first['id']]});
+    home.update(() {
+      home.conversationId = 'chat-a';
+      home.receipts = {...home.receipts, 'scanThread':'chat-a', 'scanMessage':'message-a',
+        'scanIds':[home.pendingPhotos[8]['id'],home.pendingPhotos.first['id']]};
+    });
+    home.newChat();
+    home.update(() => home.conversationId = 'chat-b');
     await t.pumpAndSettle();
     expect(group, findsNothing);
     await t.tap(find.text('Tiếp tục với 10 ảnh chuyển khoản'));
@@ -1038,6 +1043,17 @@ void main() {
     expect(home.scanGroup.first['asset'], 'image-8');
     expect(find.textContaining('16:08'), findsOneWidget);
     expect(home.pendingPhotos, hasLength(10));
+    expect(home.receipts['scanThread'], 'chat-b');
+    await home.finishScan(home.scanGroup, [2], [
+      {'date': '2026-12-15', 'amount': 20000, 'type': 'expense'},
+    ], {'transactionIds': ['paid']});
+    await t.pumpAndSettle();
+    final saved = home.savedPhotos.single;
+    expect(saved['asset'], 'image-0');
+    expect(saved['thread'], 'chat-a');
+    expect(saved['message'], 'message-a');
+    expect(saved['position'], 1);
+    expect(home.scanGroup.single['asset'], 'image-8');
   });
   test('ảnh chuyển khoản chỉ tạo bản nháp, không giữ số tài khoản', () {
     final day = DateTime(2026,12,17);
@@ -1130,9 +1146,22 @@ void main() {
   testWidgets('chỉ xóa ảnh sau khi ghi sổ thành công, giữ ảnh mơ hồ và trùng', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    const cache = MethodChannel('cloud.financialsteward.app/chat_photos');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final deleted = <String>[];
+    final original = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    final copies = <String, List>{};
+    messenger.setMockMethodCallHandler(cache, (call) async {
+      if (call.method != 'save' && call.method != 'read') return null;
+      final key = call.arguments['message'];
+      if (call.method == 'save') copies[key] = call.arguments['images'];
+      if (call.method == 'read' && call.arguments['thread'] == 'today') return copies[key];
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(cache, null));
     messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'receiptImage') return original;
+      if (call.method == 'thumbnail') return base64Decode('AQI=');
       expectSync(call.method, 'delete');
       deleted.addAll(List<String>.from(call.arguments));
       return true;
@@ -1140,8 +1169,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final sent = Completer<void>();
     var attempts = 0;
-    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
-      client:MockClient((req) async {
+    final book = ChatPhotoBook(MockClient((req) async {
         if (req.method == 'GET') {
           return http.Response.bytes(utf8.encode(jsonEncode({
             'revision': attempts < 3 ? 0 : 1,
@@ -1161,7 +1189,7 @@ void main() {
           'revision':body['revision']+1, 'transactions':[{...item,'type':'expense',if(attempts==2)'amount':1}],
           'conversationId':'today',
           'messages':[
-            {'role':'user','deviceEvent':true,'content':'Tự nhận diện'},
+            {'role':'user','deviceEvent':true,'content':'Tự nhận diện','messageId':'receipt-a'},
             {'role':'assistant','content':'Đã ghi chi','transactionIds':[item['id']]},
           ],
         })),200);
@@ -1216,7 +1244,18 @@ void main() {
     expect(deleted,isEmpty);
     await saving;
     expect(find.text('Xóa ảnh'), findsNothing);
-    expect(home.chat.last, contains('có thể xóa ảnh'));
+    expect(copies['receipt-a'], [original]);
+    expect(home.savedPhotos.single['message'], 'receipt-a');
+    for (final invalid in [[], [base64Decode('AQI=')], [original.sublist(0)..[0] ^= 1]]) {
+      copies['receipt-a'] = invalid;
+      final blocked = home.cleanSavedPhotos(refresh:false);
+      await t.pumpAndSettle();
+      expect(find.text('Xóa ảnh'), findsNothing);
+      await blocked;
+      expect(deleted, isEmpty);
+      expect(home.savedPhotos.single['asset'], 'private-asset');
+    }
+    copies['receipt-a'] = [original];
     final manual = home.cleanSavedPhotos(refresh:false);
     await t.pumpAndSettle();
     await t.tap(find.text('Xóa ảnh'));
@@ -1241,6 +1280,13 @@ void main() {
     await home.dismissPhoto(linked, result:{'record':{'id':'a','type':'expense'}});
     await home.dismissPhoto(changed, result:{'record':{'id':'edited','type':'expense'}});
     expect(home.savedPhotos, hasLength(2));
+    void attachCopy(String asset) {
+      copies[asset] = [original];
+      home.savedPhotos.singleWhere((e) => e['asset'] == asset).addAll(
+        {'thread':'today','message':asset,'position':0,'count':1},
+      );
+    }
+    attachCopy('matched');
     book.data['transactions'].add({...row,'id':'edited','amount':90000,'type':'expense'});
     final clean = home.cleanSavedPhotos(refresh:false);
     await t.pumpAndSettle();
@@ -1252,6 +1298,7 @@ void main() {
     expect(home.pendingPhotos,hasLength(2));
     expect(home.chat,contains('Cú giữ lại 1 ảnh không còn khớp với sổ.'));
     await home.dismissPhoto({...row,'asset':'keep'}, result:{'record':{'id':'a','type':'expense'}});
+    attachCopy('keep');
     final keep = home.cleanSavedPhotos(refresh:false);
     await t.pumpAndSettle();
     await t.tap(find.text('Giữ ảnh'));
@@ -1265,17 +1312,22 @@ void main() {
   testWidgets('mất phản hồi ghi ảnh: đọc lại, giữ ảnh nếu mất mạng hoặc sổ đổi khi xác nhận', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    const cache = MethodChannel('cloud.financialsteward.app/chat_photos');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final deleted = <String>[];
+    final original = base64Decode('AQID');
+    messenger.setMockMethodCallHandler(cache, (call) async =>
+      call.method == 'read' && call.arguments['message'] == 'recovered' ? [original] : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(cache, null));
     messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'receiptImage') return original;
       if (call.method == 'delete') deleted.addAll(List<String>.from(call.arguments));
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final row = {'id':'photo-a','category':'Ăn uống','date':'2026-12-16','amount':85000};
     int writes = 0, reads = 0;
-    final book = Book(web:false, apiUrl:'https://api.example.test', deviceSession:NoDevice(),
-      client:MockClient((req) async {
+    final book = ChatPhotoBook(MockClient((req) async {
         if (req.method == 'PUT') {
           writes++;
           throw http.ClientException('lost acknowledgement');
@@ -1302,7 +1354,14 @@ void main() {
     expect(home.pendingPhotos,isEmpty);
     expect(home.savedPhotos.single['asset'],'local-only');
     await saving;
+    final unlinked = home.cleanSavedPhotos(refresh:false);
+    await t.pumpAndSettle();
     expect(find.text('Xóa ảnh'), findsNothing);
+    await unlinked;
+    expect(deleted, isEmpty);
+    expect(reads, 1);
+    // The ledger alone cannot prove that the screenshot was saved.
+    home.savedPhotos.single.addAll({'thread':'today','message':'recovered','position':0,'count':1});
     final manual = home.cleanSavedPhotos(refresh:false);
     await t.pumpAndSettle();
     await t.tap(find.text('Xóa ảnh'));
@@ -2560,6 +2619,11 @@ void main() {
   });
   testWidgets('Trả nợ từ ảnh 2: khớp tổng gốc, lãi, phí và chỉ ghi sau xác nhận', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
+    final reads = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('cloud.financialsteward.app/receipts'), (call) async {
+      if (call.method == 'receiptImage') reads.add(call.arguments as String);
+      return base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    });
     const day = '2026-12-29';
     const payment = <String, dynamic>{
       'debtId': 'loan', 'date': day, 'principal': 2000000, 'interest': 300000, 'fee': 50000,
@@ -2616,6 +2680,14 @@ void main() {
     expect(h.decisionQuestion.toLowerCase(), isNot(contains('trùng')));
     expect(writes, isEmpty);
     expect(h.pendingPhotos, hasLength(2));
+    await t.ensureVisible(find.text('Xem ảnh 2'));
+    await t.tap(find.text('Xem ảnh 2'));
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh 2 / 2'), findsOneWidget);
+    expect(reads, ['photo2']);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    expect(writes, isEmpty);
     await t.ensureVisible(find.text('Ghi trả nợ'));
     await t.tap(find.text('Ghi trả nợ'));
     await t.pumpAndSettle();

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:app/book.dart';
 import 'package:app/device_session.dart';
 import 'package:app/main.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -169,6 +170,84 @@ void main() {
     expect(img.decodeJpg(clear)!.getPixel(8, 8).r, greaterThan(245));
   });
 
+  testWidgets('Quét giữ nguyên ảnh gốc trong chat, chỉ thu nhỏ bản gửi AI và giữ đúng STT', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final sent = <Map>[];
+    final home = await open(t, MockClient((r) async {
+      if (!r.url.path.endsWith('/ai/chat')) return reply({});
+      sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+      return reply(answer('Hai khoản này dùng cho việc gì?'));
+    }));
+    // Uncompressed PNG exceeds the entire upload budget on its own.
+    final originals = [
+      img.encodePng(img.Image(width: 1170, height: 2532, numChannels: 1), level: 0),
+      img.encodePng(img.Image(width: 390, height: 844)),
+    ];
+    const limit = 2500 * 1024;
+    expect(originals.first.length, greaterThan(limit));
+    messenger.setMockMethodCallHandler(const MethodChannel('cloud.financialsteward.app/receipts'), (call) async {
+      if (call.method == 'thumbnail') return dot;
+      if (call.method == 'receiptImage') return originals[int.parse(call.arguments as String)];
+      return null;
+    });
+    home.receipts = {
+      'cursor': 1.0, 'visionProvider': 'Test AI',
+      'pending': <Map<String, dynamic>>[
+        for (final i in [0, 1])
+          {'id': 'photo-$i', 'asset': '$i', 'date': iso(home.b.today), 'amount': [35000, 85000][i]},
+      ],
+    };
+    home.ask(scanPrompt, autoScan: true);
+    // Engine image codecs finish outside the test clock.
+    for (var i = 0; i < 200 && home.aiBusy; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await t.pump();
+    }
+    await t.pumpAndSettle();
+    final body = sent.single;
+    expect((body['scanItems'] as List).map((item) => item['amount']), [35000, 85000]);
+    final uploads = (body['images'] as List).cast<String>().map(base64Decode).toList();
+    expect(uploads.fold<int>(0, (n, bytes) => n + bytes.length), lessThanOrEqualTo(limit));
+    expect(uploads.map((bytes) => img.decodeImage(bytes)!.height), [1600, 844]);
+    final shown = home.sentPhotos[home.chat.indexOf('Bạn · $scanPrompt')]!;
+    final cached = await home.b.chatPhotos.read(owner, thread, messageId);
+    for (final copies in [shown, cached]) {
+      expect(copies, hasLength(originals.length));
+      for (final (i, original) in originals.indexed) {
+        expect(listEquals(copies[i], original), isTrue, reason: 'Ảnh ${i + 1} bị thay đổi');
+      }
+    }
+    await home.dismissPhoto(home.scanGroup.first);
+    home.message.text = 'Ảnh còn lại là tiền ăn';
+    home.ask(home.message.text);
+    for (var i = 0; i < 200 && home.aiBusy; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await t.pump();
+    }
+    await t.pumpAndSettle();
+    expect(sent.last['images'], [base64Encode(uploads.last)]);
+    expect(sent.last['scanItems'].single['amount'], 85000);
+    expect(sent.last['scanQuestion'], contains('1=2'));
+    expect(home.sentPhotos, hasLength(1));
+    expect(saved, hasLength(1));
+  });
+
+  testWidgets('Ảnh chỉ ghi trên máy không tự gửi cho AI khi hỏi tiếp', (t) async {
+    final sent = <Map>[];
+    final home = await open(t, MockClient((r) async {
+      if (!r.url.path.endsWith('/ai/chat')) return reply({});
+      sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+      return reply(answer('Đã ghi một khoản.'));
+    }));
+    home.aiGeneration = home.b.sessionGeneration;
+    home.sentPhotos[home.chat.length] = [dot];
+    home.chat.addAll([transferBubble, 'Đã ghi 20.000 ₫']);
+    home.ask('Khoản vừa ghi là gì?');
+    await t.pumpAndSettle();
+    expect(sent.single['images'], isNull);
+    expect(sent.single['contextImages'], isNull);
+  });
+
   testWidgets('Ảnh chuyển khoản tự ghi hiện trong thread và được lưu trên máy', (t) async {
     late AppHome home;
     home = await open(t, MockClient((r) async {
@@ -189,6 +268,7 @@ void main() {
     var thumbnails = 0;
     messenger.setMockMethodCallHandler(const MethodChannel('cloud.financialsteward.app/receipts'), (call) async {
       if (call.method == 'classify') return 'food';
+      if (call.method == 'receiptImage') throw MissingPluginException();
       if (call.method == 'thumbnail') { thumbnails++; return dot; }
       if (call.method != 'scan') return null;
       return {'more': false, 'cursor': now, 'texts': [
@@ -199,7 +279,7 @@ void main() {
     await t.pumpAndSettle();
     // Saving keeps original; user can delete later from chat.
     expect(find.text('Giữ ảnh'), findsNothing);
-    expect(home.chat.last, contains('có thể xóa ảnh'));
+    expect(home.chat.last, contains('Ảnh gốc vẫn ở trong thư viện'));
     final bubble = home.chat.indexOf(transferBubble);
     expect(bubble, greaterThanOrEqualTo(0));
     expect(home.sentPhotos[bubble], [dot]);

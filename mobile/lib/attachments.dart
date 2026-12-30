@@ -2,6 +2,11 @@ part of 'main.dart';
 
 typedef ChatFile = ({String name, String text, Uint8List? image});
 
+// Queue and retry keep the sanitized upload. Original bytes stay on this device.
+final _photoOriginals = Expando<Uint8List>();
+final _photoUploads = Expando<List<Uint8List>>();
+final _cachedPhotoMessages = Expando<String>();
+
 Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
   final (rgba, width, height, limit) = input;
   final image = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer,
@@ -20,9 +25,11 @@ Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
 }
 
 class _ChatPhotoViewer extends StatefulWidget {
-  const _ChatPhotoViewer(this.photos, this.initial);
+  const _ChatPhotoViewer(this.photos, this.initial, {this.compare = false, this.title});
   final List<Widget> photos;
   final int initial;
+  final bool compare;
+  final String? title;
 
   @override
   State<_ChatPhotoViewer> createState() => _ChatPhotoViewerState();
@@ -33,6 +40,8 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
   late final pages = PageController(initialPage: index);
   final zoom = TransformationController();
   bool zoomed = false;
+  bool picking = false;
+  String? pickError;
   Offset tap = Offset.zero;
 
   @override
@@ -61,6 +70,36 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
     pages.animateToPage(index + delta, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
   }
 
+  Future<void> comparePhoto() async {
+    setState(() { picking = true; pickError = null; });
+    final unavailable = tr('Không mở được ảnh. Chọn ảnh khác nhé.', 'Can’t open this photo. Try another.', '无法打开照片，请换一张。', 'Не удалось открыть фото. Выберите другое.');
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+      if (file == null || !mounted) return;
+      const maxBytes = 10 << 20;
+      final bytes = await file.length() <= maxBytes ? await file.readAsBytes() : null;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (bytes == null || bytes.length > maxBytes) {
+        pickError = tr('Chọn ảnh tối đa 10 MB.', 'Choose a photo up to 10 MB.', '请选择不超过 10 MB 的照片。', 'Выберите фото до 10 МБ.');
+        return;
+      }
+      if (bytes.isEmpty) throw const FormatException();
+      final image = MemoryImage(bytes);
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _ChatPhotoViewer([
+          Image(image: image, fit: BoxFit.contain, errorBuilder: (_, _, _) =>
+              Center(child: Text(unavailable, style: const TextStyle(color: Colors.white)))),
+        ], 0, title: tr('Ảnh đối chiếu', 'Comparison photo', '对照照片', 'Фото для сверки')),
+      ));
+      await image.evict();
+    } catch (_) {
+      pickError = unavailable;
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = widget.photos.length;
@@ -77,14 +116,14 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
             control(LucideIcons.x, tr('Đóng', 'Close', '关闭', 'Закрыть'), () => Navigator.pop(context)),
             if (count > 1) control(LucideIcons.chevronLeft, tr('Ảnh trước', 'Previous photo', '上一张', 'Предыдущее фото'), index > 0 ? () => turn(-1) : null),
             Expanded(child: Semantics(liveRegion: true, child: Text(
-              '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
+              widget.title ?? '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
             ))),
             if (count > 1) control(LucideIcons.chevronRight, tr('Ảnh sau', 'Next photo', '下一张', 'Следующее фото'), index < count - 1 ? () => turn(1) : null),
             control(zoomed ? LucideIcons.minus : LucideIcons.plus,
               zoomed ? tr('Thu nhỏ', 'Zoom out', '缩小', 'Уменьшить') : tr('Phóng to', 'Zoom in', '放大', 'Увеличить'),
-              () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - 48) / 2))),
+              () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - (widget.compare ? 96 : 48)) / 2))),
           ]),
           Expanded(child: GestureDetector(
             onDoubleTapDown: (details) => tap = details.localPosition,
@@ -99,6 +138,15 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
               ),
             ),
           )),
+          if (pickError case final error?)
+            Semantics(liveRegion: true, child: Text(error, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
+          if (widget.compare)
+            TextButton.icon(
+              onPressed: picking ? null : comparePhoto,
+              style: TextButton.styleFrom(foregroundColor: Colors.white, disabledForegroundColor: Colors.white60),
+              icon: const Icon(LucideIcons.image),
+              label: Text(tr('Đối chiếu trong thư viện', 'Compare with library photo', '从相册选择照片对照', 'Сверить с фото из галереи')),
+            ),
         ]))),
       ),
     );
@@ -106,22 +154,31 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
 }
 
 extension Attachments on Home {
-  void viewChatPhotos(List<Widget> photos, int initial) {
+  void viewChatPhotos(List<Widget> photos, int initial, {bool compare = false}) {
     if (!mounted || !active || deviceLocked || obscured || hide || initial < 0 || initial >= photos.length) return;
     composerFocus.unfocus();
     Navigator.of(page).push(MaterialPageRoute<void>(
-      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial),
+      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial, compare: compare),
     ));
   }
 
-  void _viewImages(Iterable<Uint8List> images, int initial) => viewChatPhotos([
-    for (final bytes in images) Image.memory(bytes, fit: BoxFit.contain,
+  void _viewImages(List<Uint8List> images, int initial, {bool compare = false}) {
+    final id = _cachedPhotoMessages[images], owner = b.userId, thread = conversationId;
+    Widget full(Uint8List bytes) => Image.memory(bytes, fit: BoxFit.contain,
       errorBuilder: (_, _, _) => Center(child: Text(tr('Không mở được ảnh', 'Photo unavailable', '无法打开照片', 'Фото недоступно'),
-        style: const TextStyle(color: Colors.white)))),
-  ], initial);
+        style: const TextStyle(color: Colors.white))));
+    viewChatPhotos([
+      for (final (i, bytes) in images.indexed)
+        if (id == null) full(bytes)
+        else Builder(builder: (_) => FutureBuilder<List<Uint8List>>(
+          future: restoreReceiptImages(owner, thread, id, images, only: i),
+          builder: (_, snapshot) => full(snapshot.data?[i] ?? bytes),
+        )),
+    ], initial, compare: compare);
+  }
 
   void _viewAttachedPhoto(int index) => _viewImages(
-    chatFiles.map((file) => file.image).whereType<Uint8List>(),
+    chatFiles.map((file) => file.image).whereType<Uint8List>().map((image) => _photoOriginals[image] ?? image).toList(),
     chatFiles.take(index).where((file) => file.image != null).length,
   );
 
@@ -221,7 +278,8 @@ extension Attachments on Home {
         'txt',
         'md',
       ];
-      final selected = chatFiles.map((f) => f.image).whereType<Uint8List>();
+      final before = chatFiles.toList();
+      final selected = before.map((f) => f.image).whereType<Uint8List>();
       const maxPhotos = 8;
       final slots = maxPhotos - selected.length;
       const limitError = 'Mỗi lượt gửi tối đa $maxPhotos ảnh.';
@@ -234,13 +292,11 @@ extension Attachments on Home {
       } else if (imageOnly) {
         // The multi-photo picker does not accept a limit of one.
         final single = slots == 1
-            ? await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false, maxWidth: 1600, maxHeight: 1600)
+            ? await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false)
             : null;
         picked = slots == 1 ? [if (single != null) single] : await ImagePicker().pickMultiImage(
           limit: slots,
           requestFullMetadata: false,
-          maxWidth: 1600,
-          maxHeight: 1600,
         );
         if (picked.isEmpty) return;
       } else {
@@ -281,20 +337,23 @@ extension Attachments on Home {
 
       if (imageOnly || paste != null) {
         if (picked.length > slots) throw limitError;
-        var remaining =
-            2500 * 1024 - selected.fold<int>(0, (n, a) => n + a.length);
-        final files = [...chatFiles];
+        final originals = [for (final image in selected) _photoOriginals[image] ?? image];
         for (final file in picked) {
-          // Every photo gets an equal share, so the last one is as readable as the first.
-          final png = await chatImage(await read(file), remaining ~/ (maxPhotos - files.where((f) => f.image != null).length));
+          originals.add(await read(file));
           if (!await ready()) return;
-          remaining -= png.length;
-          files.add((
-            name: paste == null ? file.name : name,
-            text: '[Ảnh đính kèm]',
-            image: png,
-          ));
         }
+        final uploads = await chatUploads(originals);
+        if (!await ready() || !listEquals(before, chatFiles)) return;
+        for (final (i, image) in uploads.indexed) {
+          _photoOriginals[image] = originals[i];
+        }
+        var i = 0;
+        final files = [
+          for (final file in chatFiles)
+            file.image == null ? file : (name: file.name, text: file.text, image: uploads[i++]),
+          for (final file in picked)
+            (name: paste == null ? file.name : name, text: '[Ảnh đính kèm]', image: uploads[i++]),
+        ];
         if (documentText(files).runes.length > 24000) {
           throw 'Hãy rút gọn tài liệu trước khi thêm ảnh.';
         }
@@ -404,6 +463,17 @@ extension Attachments on Home {
       if (mounted) update(() => loadingFile = false);
       if (!aiBusy) resumeQueue();
     }
+  }
+
+  Future<List<Uint8List>> chatUploads(List<Uint8List> photos) async {
+    var remaining = 2500 * 1024;
+    final result = <Uint8List>[];
+    for (final photo in photos) {
+      final upload = await chatImage(photo, remaining ~/ (photos.length - result.length));
+      remaining -= upload.length;
+      result.add(upload);
+    }
+    return result;
   }
 
   // PNG keeps text sharp; larger screens become JPEG instead of losing resolution.
@@ -582,12 +652,18 @@ extension Attachments on Home {
               button: true,
               label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
               child: GestureDetector(
-                onTap: () => _viewImages(images, i),
+                onTap: () => _viewImages(images, i, compare: b.supportsPhotoScan),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(bytes, width: side, height: side,
-                    cacheWidth: images.length == 1 ? 640 : 320, fit: BoxFit.cover,
-                    excludeFromSemantics: true),
+                  child: Stack(children: [
+                    Image.memory(bytes, width: side, height: side,
+                      cacheWidth: images.length == 1 ? 640 : 320, fit: BoxFit.cover,
+                      excludeFromSemantics: true),
+                    if (images.length > 1) Positioned(top: 5, left: 5, child: ExcludeSemantics(
+                      child: CircleAvatar(radius: 12, backgroundColor: Colors.black87,
+                        child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold))),
+                    )),
+                  ]),
                 ),
               ),
             ),

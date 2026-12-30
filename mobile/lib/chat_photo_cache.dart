@@ -20,7 +20,7 @@ class ChatPhotoCache {
   Future<bool> save(String owner,String thread,String message,List<Uint8List> images, {bool Function()? current}) {
     if (_blocked.contains(owner) || _deletedThreads.contains('$owner/$thread')) return Future.value(false);
     final ownerVersion=_owners[owner]??0, key='$owner/$thread', threadVersion=_threads[key]??0;
-    final copy=[for(final image in images) Uint8List.fromList(image)];
+    final copy=[for(final image in images) image.asUnmodifiableView()];
     return _run(() async {
       if (_blocked.contains(owner) || _deletedThreads.contains(key) || (_owners[owner]??0)!=ownerVersion || (_threads[key]??0)!=threadVersion || current?.call()==false) return false;
       await _channel.invokeMethod<void>('save',{'owner':owner,'thread':thread,'message':message,'images':copy});

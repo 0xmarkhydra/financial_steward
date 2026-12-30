@@ -194,6 +194,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				props["bank"] = map[string]string{"type": "string", "description": "Bank or card label without the word thẻ"}
 				required = []string{}
 			}
+			if extended && slices.Contains(lookedUp, "scan") && (name == "record_transaction" || name == "record_transfer") {
+				props["sourceImage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxChatImages, "description": "1-based image index only when all transactions on that image are included."}
+			}
 			if scope == "import" && name == "record_transaction" {
 				props["sourceRow"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12, "description": "Only for a numbered Dòng nguồn column: copy that row number. Never invent one."}
 			}

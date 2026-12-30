@@ -2319,6 +2319,24 @@ void main() {
       expect(bodies.last['pendingPhoto'], {'amount':123000,'date':'2026-12-19','outgoing':true});
       expect(writes, amount == 123000 ? 7 : 6);
     }
+    home.newChat();
+    home.chat.addAll([
+      'Bạn · 35k chắc tiền caffe',
+      'Thông tin chưa khớp với khoản đang chờ. Cú chưa ghi sổ.',
+      'Bạn · là sao nhỉ chưa khớp chỗ nào',
+      'Khoản **35.000 ₫ ngày 29/12**, bạn vừa nói có thể là tiền cà phê. Hiện chưa ghi sổ.\n\nBạn xác nhận đây là tiền cà phê nhé?',
+    ]);
+    action['arguments'] = {...grouped, 'date':'2026-12-29', 'amount':35000, 'category':'Ăn uống > Cafe'};
+    final coffee = action['arguments'] as J;
+    home.chat.add('Bạn · Đúng, tiền cà phê');
+    for (final change in [{'amount':350000}, {'date':'2026-12-28'}, {'category':'Đi lại'}]) {
+      expect(home.trustsProposal('đúng, tiền cà phê', [{...coffee, ...change}]), isFalse);
+    }
+    expect(home.trustsProposal('không đúng, tiền cà phê', [coffee]), isFalse);
+    home.chat.removeLast();
+    await say('Đúng, tiền cà phê');
+    expect(writes, 8);
+    expect(home.chat.last, contains('Đã ghi sổ'));
   });
   for (final cancel in [true, false]) {
     testWidgets(cancel ? 'hủy đề xuất AI không tạo lời nhắc' : 'đề xuất AI của phiên cũ không tạo lời nhắc', (t) async {

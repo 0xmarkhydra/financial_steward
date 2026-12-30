@@ -19,7 +19,112 @@ Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
   return null;
 }
 
+class _ChatPhotoViewer extends StatefulWidget {
+  const _ChatPhotoViewer(this.photos, this.initial);
+  final List<Widget> photos;
+  final int initial;
+
+  @override
+  State<_ChatPhotoViewer> createState() => _ChatPhotoViewerState();
+}
+
+class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
+  late int index = widget.initial;
+  late final pages = PageController(initialPage: index);
+  final zoom = TransformationController();
+  bool zoomed = false;
+  Offset tap = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    zoom.addListener(() {
+      final enlarged = zoom.value.getMaxScaleOnAxis() > 1.001;
+      if (zoomed != enlarged) setState(() => zoomed = enlarged);
+    });
+  }
+
+  @override
+  void dispose() {
+    pages.dispose();
+    zoom.dispose();
+    super.dispose();
+  }
+
+  void toggleZoom(Offset point) {
+    zoom.value = zoomed ? Matrix4.identity() : (Matrix4.diagonal3Values(2.5, 2.5, 1)
+      ..setTranslationRaw(-1.5 * point.dx, -1.5 * point.dy, 0));
+  }
+
+  void turn(int delta) {
+    zoom.value = Matrix4.identity();
+    pages.animateToPage(index + delta, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.photos.length;
+    Widget control(IconData icon, String label, VoidCallback? action) => IconButton(
+      tooltip: label, onPressed: action, color: Colors.white, disabledColor: Colors.white30,
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48), icon: Icon(icon),
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Material(
+        color: Colors.black,
+        child: SafeArea(child: LayoutBuilder(builder: (context, box) => Column(children: [
+          Row(children: [
+            control(LucideIcons.x, tr('Đóng', 'Close', '关闭', 'Закрыть'), () => Navigator.pop(context)),
+            if (count > 1) control(LucideIcons.chevronLeft, tr('Ảnh trước', 'Previous photo', '上一张', 'Предыдущее фото'), index > 0 ? () => turn(-1) : null),
+            Expanded(child: Semantics(liveRegion: true, child: Text(
+              '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
+            ))),
+            if (count > 1) control(LucideIcons.chevronRight, tr('Ảnh sau', 'Next photo', '下一张', 'Следующее фото'), index < count - 1 ? () => turn(1) : null),
+            control(zoomed ? LucideIcons.zoomOut : LucideIcons.zoomIn,
+              zoomed ? tr('Thu nhỏ', 'Zoom out', '缩小', 'Уменьшить') : tr('Phóng to', 'Zoom in', '放大', 'Увеличить'),
+              () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - 48) / 2))),
+          ]),
+          Expanded(child: GestureDetector(
+            onDoubleTapDown: (details) => tap = details.localPosition,
+            onDoubleTap: () => toggleZoom(tap),
+            child: InteractiveViewer(
+              transformationController: zoom, maxScale: 6,
+              child: PageView(
+                controller: pages,
+                physics: zoomed ? const NeverScrollableScrollPhysics() : null,
+                onPageChanged: (i) => setState(() => index = i),
+                children: widget.photos,
+              ),
+            ),
+          )),
+        ]))),
+      ),
+    );
+  }
+}
+
 extension Attachments on Home {
+  void viewChatPhotos(List<Widget> photos, int initial) {
+    if (!mounted || !active || deviceLocked || obscured || hide || initial < 0 || initial >= photos.length) return;
+    composerFocus.unfocus();
+    Navigator.of(page).push(MaterialPageRoute<void>(
+      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial),
+    ));
+  }
+
+  void _viewImages(Iterable<Uint8List> images, int initial) => viewChatPhotos([
+    for (final bytes in images) Image.memory(bytes, fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => Center(child: Text(tr('Không mở được ảnh', 'Photo unavailable', '无法打开照片', 'Фото недоступно'),
+        style: const TextStyle(color: Colors.white)))),
+  ], initial);
+
+  void _viewAttachedPhoto(int index) => _viewImages(
+    chatFiles.map((file) => file.image).whereType<Uint8List>(),
+    chatFiles.take(index).where((file) => file.image != null).length,
+  );
+
   String queueLabel(int index) {
     final item = queuedMessages._items[index];
     final photos = item.files.where((f) => f.image != null).length;
@@ -444,9 +549,7 @@ extension Attachments on Home {
                     button: true,
                     label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
                     child: InkWell(
-                      onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
-                        InteractiveViewer(child: Image.memory(file.image!)),
-                      ]),
+                      onTap: () => _viewAttachedPhoto(i),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
                         child: Image.memory(file.image!, width: 52, height: 52, fit: BoxFit.cover, cacheWidth: 192),
@@ -479,9 +582,7 @@ extension Attachments on Home {
               button: true,
               label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
               child: GestureDetector(
-                onTap: () => sheet(tr('Xem ảnh', 'Preview', '预览', 'Просмотр'), [
-                  InteractiveViewer(child: Image.memory(bytes)),
-                ]),
+                onTap: () => _viewImages(images, i),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Image.memory(bytes, width: side, height: side,
@@ -564,9 +665,7 @@ extension Attachments on Home {
                     : () {
                       if (inSheet) close();
                       if (f.image != null) {
-                        sheet(f.name, [
-                          InteractiveViewer(child: Image.memory(f.image!)),
-                        ]);
+                        _viewAttachedPhoto(i);
                       } else {
                         reviewFile(f, index: i);
                       }

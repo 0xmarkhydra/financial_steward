@@ -1,10 +1,49 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:app/main.dart' show transferDraft;
+import 'package:app/main.dart' show Receipts, transferDraft;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'chat_ui_test.dart' show AIChatApp, AIChatHome, PhotoBook;
 
 void main() {
+  testWidgets('Ghi một phần và bỏ ảnh giữ đúng STT, tin gốc và phạm vi chat', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    book.token = 'test';
+    book.userId = 'user';
+    home.conversationId = 'thread';
+    home.receipts = {
+      'pending': [for (final id in ['new', 'a', 'b', 'c']) <String, dynamic>{'id': id, 'asset': id}],
+      'scanIds': ['c', 'a', 'b'], 'scanThread': 'thread', 'scanMessage': 'message',
+      'scanQuestion': 'Ảnh 3 cà phê?',
+    };
+    const rows = [{'date': '2026-12-30', 'amount': 35000, 'type': 'expense'}];
+    await home.finishScan(home.scanGroup, [2], rows, {'transactionIds':['one']});
+    expect(home.scanGroup.map((e) => e['id']), ['c', 'b']);
+    expect(home.savedPhotos.single['position'], 1);
+    home.conversationId = 'other';
+    expect(home.scanPaused, isTrue);
+    home.conversationId = 'thread';
+    await home.dismissPhoto(home.scanGroup.first);
+    expect(home.scanGroup.single['id'], 'b');
+    expect(home.receipts['scanQuestion'], contains('Ảnh 3 cà phê?'));
+    expect(home.receipts['scanQuestion'], contains('1=3'));
+    await home.finishScan(home.scanGroup, [1], rows, {'transactionIds':['two']});
+    final last = home.savedPhotos.last;
+    expect([last['asset'],last['thread'],last['message'],last['position'],last['count']],
+      ['b', 'thread', 'message', 2, 3]);
+    expect(home.receipts['scanIds'], isNull);
+    expect(home.receipts['scanQuestion'], isNull);
+    expect(home.scanGroup.single['id'], 'new');
+  });
+
   test(
     'Apple Vision: chọn tiền giao dịch, bỏ phí, số dư và ảnh chưa hoàn tất',
     () async {

@@ -2122,6 +2122,38 @@ void main() {
     expect(home.entryScope,isNull);
     expect(requests,hasLength(5));
   });
+  testWidgets('Gợi ý trả lời ảnh giữ STT, không gửi lại ảnh hoặc che câu hỏi', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final requests = <J>[];
+    final book = NoChatPhotoBook(MockClient((r) async {
+      if (r.url.path.endsWith('/ai/chat')) requests.add(jsonDecode(utf8.decode(r.bodyBytes)));
+      return http.Response('{"proposal":{"message":"OK","title":"","dueAt":"","timeZone":""}}',200);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'owner';
+      h.aiGeneration = book.sessionGeneration;
+      h.conversationId = 'thread';
+      h.receipts = {'pending': <J>[{'id':'one','date':'2026-12-29','amount':35000}],
+        'scanThread':'thread','scanQuestion':'Khoản này là cà phê?', 'scanIds':['one']};
+      h.markdownReplies.add(0);
+      h.suggestions[0] = {'Đúng, tiền cà phê':'positive'};
+      h.chat.add('${"Thông tin đã biết. " * 20}\nKhoản này là cà phê?');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Khoản này là cà phê?'), findsOneWidget);
+    await t.tap(find.text('Đúng, tiền cà phê'));
+    await t.pumpAndSettle();
+    expect(requests.single['scanItems'].single['amount'], 35000);
+    expect(requests.single['messages'].last['content'], 'Đúng, tiền cà phê');
+    expect(requests.single['contextImages'], isNull);
+    expect(requests.single['images'], isNull);
+  });
   testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -2525,6 +2557,73 @@ void main() {
     expect(h.active,isFalse);
     expect(book.token,isEmpty);
     expect(book.userId,isEmpty);
+  });
+  testWidgets('Trả nợ từ ảnh 2: khớp tổng gốc, lãi, phí và chỉ ghi sau xác nhận', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const day = '2026-12-29';
+    const payment = <String, dynamic>{
+      'debtId': 'loan', 'date': day, 'principal': 2000000, 'interest': 300000, 'fee': 50000,
+    };
+    final writes = <J>[];
+    final book = NoChatPhotoBook(MockClient((r) async {
+      final saved = {'id': 'paid', ...payment};
+      if (r.url.path.endsWith('/ai/confirm')) {
+        writes.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response(jsonEncode({'saved': true, 'record': saved}), 200);
+      }
+      if (r.url.path.endsWith('/state')) {
+        return http.Response(jsonEncode({'revision': 1, 'data': {'payments': [saved]}}), 200);
+      }
+      return http.Response('{}', 200);
+    }));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final h = t.state<AIChatHome>(find.byType(AIChatApp));
+    h.update(() {
+      h.active = true;
+      h.tab = 2;
+      book.token = 'test';
+      book.userId = 'owner';
+      h.receipts = {'pending': <J>[
+        {'id': 'one', 'date': day, 'amount': 10000000},
+        {'id': 'two', 'date': day, 'amount': 2350000, 'asset': 'photo2'},
+      ]};
+    });
+    Future<void> propose({int source = 2, J changes = const {}}) => h.confirmFinance({
+      'name': 'record_debt_payment', 'arguments': {...payment, ...changes}, 'preview': ['Vay xe'],
+    }, book.sessionGeneration, book.userId, h.aiEpoch, null, null, 'Ảnh 2 trả góp',
+      fromFile: true, scan: h.scanGroup, sources: [source]);
+    for (final invalid in [
+      () => propose(source: 1), () => propose(source: 3),
+      () => propose(changes: {'date': '2026-12-28'}), () => propose(changes: {'fee': 0}),
+    ]) {
+      final done = invalid();
+      await t.pumpAndSettle();
+      expect(h.decision, isNull);
+      await done;
+    }
+    book.data['payments'] = [{'id': 'prior', ...payment}];
+    final duplicate = propose();
+    await t.pumpAndSettle();
+    expect(h.decisionQuestion.toLowerCase(), allOf(contains('trùng'), contains('ảnh 2')));
+    expect(h.answerDecision('không'), isTrue);
+    await t.pumpAndSettle();
+    await duplicate;
+
+    book.data['payments'] = [{'id': 'other', ...payment, 'fee': 0}];
+    final done = propose();
+    await t.pumpAndSettle();
+    expect(h.decisionQuestion.toLowerCase(), isNot(contains('trùng')));
+    expect(writes, isEmpty);
+    expect(h.pendingPhotos, hasLength(2));
+    await t.ensureVisible(find.text('Ghi trả nợ'));
+    await t.tap(find.text('Ghi trả nợ'));
+    await t.pumpAndSettle();
+    await done;
+    expect(writes.single['action']['arguments'], payment);
+    expect(h.pendingPhotos.single['id'], 'one');
+    expect(h.savedPhotos.single, containsPair('id', 'paid'));
+    expect(h.savedPhotos.single['amount'], 2350000);
   });
   testWidgets('Phí đáo thẻ: một số tiền, một kỳ, không lặp nội dung trả nợ', (t) async {
     t.view.devicePixelRatio = 1;

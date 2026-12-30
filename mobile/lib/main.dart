@@ -3164,12 +3164,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       height: mine ? 1.4 : 1.5,
       color: chatInk,
     );
-    final longReply = markdown && index != null &&
-        (value.length > 280 || '\n'.allMatches(value.trim()).length >= 5);
+    final question = markdown && value.trimRight().endsWith('?');
+    final longReply = markdown && index != null && (value.length > 320 ||
+        !question && '\n'.allMatches(value.trim()).length >= 5);
     final folded = longReply && expandedReply != index;
+    final questionStart = folded && question ? value.trimRight().lastIndexOf(RegExp(r'[.!]\s+|\n')) + 1 : 0;
+    final withQuestion = questionStart > 0 && value.length - questionStart <= 200;
+    final preview = withQuestion ? value.substring(0, questionStart) : value;
     final text = folded
-        ? Text(value.replaceAll('**', '').replaceAll(RegExp(r'\n{2,}'), '\n').trim(),
-            maxLines: 5, overflow: TextOverflow.ellipsis, style: style)
+        ? Text(preview.replaceAll('**', '').replaceAll(RegExp(r'\n{2,}'), '\n').trim(),
+            maxLines: withQuestion ? 3 : 5, overflow: TextOverflow.ellipsis, style: style)
         : markdown
             ? MarkdownBody(
               data: value,
@@ -3282,6 +3286,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       )
                     else
                       text,
+                    if (withQuestion)
+                      Padding(padding: const EdgeInsets.only(top: 6),
+                        child: Text(value.substring(questionStart).trim().replaceAll('**', ''), style: style.copyWith(fontWeight: FontWeight.w600))),
                     if (longReply)
                       TextButton(
                         onPressed: () => update(() => expandedReply = folded ? index : null),
@@ -3757,8 +3764,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget financeReplies(int index, Widget child) {
+    final answeringScan = showPendingPhotos && !scanPaused && receipts['scanQuestion'] != null &&
+        chat[index].trimRight().endsWith('?') && suggestions[index]?.isNotEmpty == true;
     if (index != chat.length - 1 || hide || viewingHistory || aiBusy ||
-        streaming != null || decision != null || showPendingPhotos ||
+        streaming != null || decision != null || (showPendingPhotos && !answeringScan) ||
         dictating || loadingFile || chatFiles.isNotEmpty || (entryScope != null && !suggestions.containsKey(index)) ||
         chat[index].startsWith('Bạn · ')) return child;
     final report = reportCards[index];
@@ -3817,7 +3826,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               update(() {});
               return;
             }
-            submitText(generated ? label : key);
+            if (answeringScan) {
+              message.text = label;
+              sendFromComposer(label);
+            } else {
+              submitText(generated ? label : key);
+            }
           }
         },
         icon: Icon(icon, size: 17),
@@ -3834,13 +3848,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               : tr('Kế hoạch cũ. Hãy nhờ Cú tính lại theo sổ hôm nay.', 'Ask Cú to refresh this plan using today’s records.', '请让 Cú 根据今天的账本重新计算。', 'Попросите Cú пересчитать план по текущим данным.'), 13, muted),
         ),
       Wrap(spacing: 6, children: [
-        for (final text in drafts) reply(text, text, generated: true),
-        for (final choice in choices.entries) reply(choice.key, choice.value),
+        for (final text in answeringScan ? drafts.take(2) : drafts) reply(text, text, generated: true),
+        if (!answeringScan) for (final choice in choices.entries) reply(choice.key, choice.value),
       ]),
     ]);
   }
 
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
+    final activeScan = showPhoto && !scanPaused && receipts['scanThread'] == conversationId &&
+        receipts['scanMessage'] != null && receipts['scanOrigin'] == null
+        ? chat.lastIndexOf('Bạn · $scanPrompt') : -1;
     final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? 1 : 0);
     final still = MediaQuery.disableAnimationsOf(page);
     return Stack(
@@ -3885,6 +3902,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       return AbsorbPointer(absorbing: aiBusy || scanning, child: photoQuestion());
                     }
                     if (i > slot) i--;
+                    if (i == activeScan) return const SizedBox.shrink();
                   }
                   if (reportCards[i] case final report?) {
                     if (report['type'] == 'purchase' || report['showAdvice'] == true) {
@@ -4066,7 +4084,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               horizontal: 6,
               vertical: compact ? 0 : 5,
             ),
-            child: Row(
+            child: IconButtonTheme(
+              data: IconButtonThemeData(style: IconButton.styleFrom(
+                padding: EdgeInsets.zero, minimumSize: const Size.square(44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              )),
+              child: Row(
               children: [
                 IconButton(
                   tooltip: tr('Quay lại', 'Back', '返回', 'Назад'),
@@ -4086,11 +4109,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       foregroundImage: AssetImage(dictating ? 'assets/cu-listen.png' : aiBusy ? 'assets/cu-fly.png' : 'assets/cu-wallet.webp'),
                     ),
                   )),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 6),
                 ],
                 Expanded(
                   child: Text(
-                    'Cú Quản Gia',
+                    constraints.maxWidth < 340 || MediaQuery.textScalerOf(context).scale(17) > 21 ? 'Cú' : 'Cú Quản Gia',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -4141,7 +4164,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   icon: chatButtonIcon(LucideIcons.ellipsis, const Color(0xff6a5889)),
                 ),
               ],
-            ),
+            )),
           ),
           Divider(height: 1, thickness: .6, color: chatLine),
           if (!b.demo && b.supportsPhotoScan && !compact && !dictating &&
@@ -4379,6 +4402,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                                 ? tr('Ví dụ: Ăn trưa 85k', 'Example: Lunch 85k', '例如：午餐 85k', 'Например: обед 85k')
                                 : entryScope != null
                                 ? tr('Nhập hoặc giữ Cú để nói…', 'Type or hold Cú to talk…', '输入或按住 Cú 说话…', 'Введите текст или удерживайте Cú…')
+                                : showPhoto && !scanPaused
+                                ? tr('Trả lời Cú…', 'Reply to Cú…', '回复 Cú…', 'Ответить Cú…')
                                 : tr('Nhắn Cú…', 'Message Cú…', '给 Cú 发消息…', 'Написать Cú…'),
                         hintStyle: TextStyle(
                           color: chatMuted,
@@ -4989,11 +5014,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final clearIncome = single && args['type'] == 'income' && explicit &&
         !fromFile && photo == null && !correction &&
         RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
-    if (scan.isNotEmpty && !single && !batch && action['name'] != 'record_transfer') {
+    if (scan.isNotEmpty && !single && !batch && payment == null && action['name'] != 'record_transfer') {
       update(() => tell('Hãy tạm dừng nhóm ảnh trước khi thực hiện thao tác khác.'));
       return;
     }
-    final scanRows = batch ? expenseRows : [args];
+    final scanRows = batch ? expenseRows : payment == null ? [args]
+        : <J>[{...payment, 'amount': amount, 'type': 'payment'}];
     if (scan.isNotEmpty && (sources.length != scanRows.length || scanRows.indexed.any((pair) {
       final n = sources[pair.$1];
       if (n is! int || n < 1 || n > scan.length) return true;
@@ -5003,7 +5029,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       update(() => tell('Mình chưa ghi. Bạn kiểm tra lại số tiền và ngày trên ảnh nhé.'));
       return;
     }
-    final duplicate = scan.isNotEmpty && photoMatches(scanRows).isNotEmpty;
+    final duplicates = <int>{};
+    if (scan.isNotEmpty) {
+      final existing = photoMatches(scanRows);
+      for (final (i, row) in scanRows.indexed) {
+        if (existing.contains((row['date'], row['amount']))) duplicates.add(sources[i]);
+      }
+    }
     final autoRecord = scan.isEmpty && (onlyExpenses || clearIncome);
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
@@ -5014,8 +5046,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final deletes = label.startsWith('Xóa');
       final rollover = payment?['cardMethod'] == 'rollover';
       final answer = await askInChat([
-        if (duplicate) 'Sổ có khoản cùng ngày và số tiền. Chỉ xác nhận nếu đây là giao dịch khác.',
-        [item.debt ?? label, if (date.isNotEmpty) date].join(' · '),
+        if (duplicates.isNotEmpty) 'Ảnh ${duplicates.join(', ')} có thể trùng với khoản cùng ngày, cùng số tiền. Chỉ ghi nếu là khoản khác.',
+        [if (scan.isNotEmpty && !batch) 'Ảnh ${sources.single}', item.debt ?? label, if (date.isNotEmpty) date].join(' · '),
         if (item.amount >= 0) money(item.amount),
         for (final row in budgets) '${row['category']}: ${money(numOf(row['amount']))}',
         if (item.title.isNotEmpty) item.title,
@@ -5031,9 +5063,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           ],
         ],
         '',
-        deletes ? 'Cú xóa khoản này nhé?' : 'Cú lưu như vậy nhé?',
+        if (scan.isNotEmpty && sources.toSet().length < scan.length)
+          'Còn ${scan.length - sources.toSet().length} ảnh chưa ghi.'
+        else if (scan.isEmpty) deletes ? 'Cú xóa khoản này nhé?' : 'Cú lưu như vậy nhé?',
       ].join('\n'), deletes: deletes, confirmLabel: scan.isNotEmpty
-          ? 'Ghi ${scanRows.length} khoản'
+          ? payment != null ? 'Ghi trả nợ' : 'Ghi ${scanRows.length} khoản'
           : deletes
           ? tr('Xác nhận xóa', 'Confirm deletion', '确认删除', 'Подтвердить удаление')
           : tr('Xác nhận lưu', 'Confirm save', '确认保存', 'Сохранить'));
@@ -5084,7 +5118,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (result["debtReceipt"] == null && !transactionCards.containsKey(chat.length)) {
             financeCards[chat.length] = item;
           }
-          chat.add(result['importSummary'] ?? result['debtReceipt'] ?? 'Đã ghi sổ.\n$detail');
+          chat.add(result['importSummary'] ?? result['debtReceipt'] ??
+              (scan.isNotEmpty && transactionCards.containsKey(chat.length)
+                  ? 'Đã ghi ${scanRows.length} khoản.' : 'Đã ghi sổ.\n$detail'));
           if (matchesPhoto && !uploaded && photo['asset'] != null) {
             tell('Bạn kiểm tra xong thì có thể xóa ảnh giao dịch đã ghi sổ nhé.');
           }
@@ -5510,6 +5546,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             pending == null && date == null && !viewingHistory) {
           final priorPhotos = sentPhotos.entries.toList()..sort((a, b) => b.key.compareTo(a.key));
           for (final entry in priorPhotos) {
+            if (entry.key < chat.length && chat[entry.key] == 'Bạn · $scanPrompt') break;
             if (entry.key < chat.length && entry.key >= chat.length - 6 &&
                 chat[entry.key].startsWith('Bạn · [Ảnh]')) {
               contextImages.addAll(entry.value);
@@ -5552,7 +5589,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             }
             if (images.isEmpty) throw const FormatException();
             scan = scan.take(images.length).toList();
-            await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
+            await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanOrigin':null, 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
             if (!valid()) return;
           }
           if (queued) {
@@ -5850,7 +5887,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (title.isEmpty) {
             if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {
               entryScope = scope;
-            } else if (scope == null && file == null && photo == null && result['continueEntry'] == true) {
+            } else if (scan.isEmpty && scope == null && file == null && photo == null && result['continueEntry'] == true) {
               final incoming = result['loanChoice'] != null;
               if (result[incoming ? 'loanChoice' : 'paymentChoice'] case {'id': String id, 'label': String label, 'revision': int revision}
                   when id.isNotEmpty && label.isNotEmpty && revision >= 0) {

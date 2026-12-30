@@ -2368,7 +2368,7 @@ func TestScanIndexContextAndImageKeepsAgentToolTurns(t *testing.T) {
 	if !ok || len(messages) < 3 {
 		t.Fatalf("tool history dropped: %#v", got["messages"])
 	}
-	if _, ok := messages[len(messages)-1].(map[string]any)["content"]; !ok {
-		t.Fatalf("last message missing: %#v", messages)
+	if last := messages[len(messages)-1].(map[string]any); last["role"] != "tool" || last["content"] != "đã đọc sổ" {
+		t.Fatal("model lost tool reply after receiving images")
 	}
 }

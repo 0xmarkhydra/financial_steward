@@ -2360,6 +2360,95 @@ func TestScanImageAgent(t *testing.T) {
 	}
 }
 
+func TestScanDebtPayment(t *testing.T) {
+	base, url := reminderTestServer(t)
+	_, reg := reminderRequest(t, base, "POST", "/api/v1/auth/register", "", `{"email":"scan-payment@example.invalid","password":"test-only-password-123!"}`)
+	var owner user
+	if json.Unmarshal(reg["user"], &owner) != nil || owner.ID == "" {
+		t.Fatal("register")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	book := finance.Empty()
+	book.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", CreatedAt: "2025-01-01", DueDay: 25, Original: 50e6, Balance: 50e6, APR: 12.5, Minimum: 2e6, RepaymentType: "installment"}}
+	raw, _ := json.Marshal(book)
+	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	a := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid/responses"}
+	s := session{user: owner}
+	post := func(path string, data any, handler func(http.ResponseWriter, *http.Request, session)) []byte {
+		t.Helper()
+		b, _ := json.Marshal(data)
+		out := httptest.NewRecorder()
+		handler(out, httptest.NewRequest("POST", "/api/v1/ai/"+path, bytes.NewReader(b)), s)
+		if out.Code != 200 {
+			t.Fatal(out.Code, out.Body)
+		}
+		return out.Body.Bytes()
+	}
+	ask := func(text string, calls ...aiCall) *aiAction {
+		t.Helper()
+		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if len(calls) == 0 {
+				t.Fatal("unexpected model call")
+			}
+			c := calls[0]
+			calls = calls[1:]
+			reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": c.Name, "arguments": c.Arguments}}})
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(reply))}, nil
+		})}
+		data := post("chat", map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "revision": 0,
+			"messages": []aiMessage{{"user", text}}, "scanItems": []scanItem{{Amount: 35000, Date: "2026-01-15"}, {Amount: 2000000, Date: "2026-01-15"}}}, a.aiReminderProposal)
+		var got struct {
+			Proposal     aiProposal
+			ImageSources []int
+		}
+		if json.Unmarshal(data, &got) != nil || len(calls) != 0 {
+			t.Fatalf("unexpected response: %s", data)
+		}
+		if act := got.Proposal.Action; act != nil {
+			want := []int{2}
+			if act.Name == "record_transactions" {
+				want = []int{1, 2}
+			}
+			if !slices.Equal(got.ImageSources, want) {
+				t.Fatal(got.ImageSources)
+			}
+		}
+		return got.Proposal.Action
+	}
+	partial := aiCall{Name: "record_transaction", Arguments: `{"sourceImage":1,"amount":35000,"type":"expense","category":"Ăn uống > Cafe","date":"2026-01-15"}`}
+	if ask("lưu hết", partial, partial) != nil {
+		t.Fatal("one image accepted as entire group")
+	}
+	batch := aiCall{Name: "record_transactions", Arguments: `{"items":[` + partial.Arguments + `,{"sourceImage":2,"amount":2000000,"type":"expense","category":"Ăn uống > Ăn tối","date":"2026-01-15"}]}`}
+	if group := ask("rồi lưu đi", partial, batch); group == nil || group.Name != "record_transactions" {
+		t.Fatal("failed to recover full group")
+	}
+	lookup := aiCall{Name: "list_financial_records", Arguments: `{"kind":"debt"}`}
+	for _, args := range []string{`{"debtId":"loan","sourceImage":3}`, `{"debtId":"loan","sourceImage":2,"totalPaid":2200000}`} {
+		if ask("trả nợ ảnh 2", aiCall{Name: "record_debt_payment", Arguments: args}) != nil {
+			t.Fatal("unmatched payment accepted")
+		}
+	}
+	if ask("ảnh 2 trả Shinhan", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}) != nil {
+		t.Fatal("unknown interest treated as principal")
+	}
+	action := ask("ảnh 2 trả Shinhan, lãi 300k không phí", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","interest":300000,"fee":0}`})
+	if action == nil || action.Name != "record_debt_payment" || action.Args["sourceImage"] != nil || action.Args["date"] != "2026-01-15" || action.Args["principal"] != 1700000.0 {
+		t.Fatal(action)
+	}
+	data := post("confirm", map[string]any{"confirmed": true, "action": action}, a.confirmAIAction)
+	var saved struct{ Record finance.Payment }
+	if json.Unmarshal(data, &saved) != nil || saved.Record.ID == "" || saved.Record.DebtID != "loan" || saved.Record.Principal != 1700000 || saved.Record.Interest != 300000 {
+		t.Fatal(string(data))
+	}
+}
+
 func TestScanIndexContextAndImageKeepsAgentToolTurns(t *testing.T) {
 	pixel, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 	var got map[string]any

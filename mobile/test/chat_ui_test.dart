@@ -1004,7 +1004,6 @@ void main() {
     expect(group, findsNothing);
     home.update(() => home.viewingHistory = false);
     await t.pumpAndSettle();
-    SharedPreferences.setMockInitialValues({});
     await t.ensureVisible(find.text('Cho Cú đọc ảnh'));
     await t.pumpAndSettle();
     await t.tap(find.text('Cho Cú đọc ảnh'));

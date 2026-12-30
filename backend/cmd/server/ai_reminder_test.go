@@ -2328,3 +2328,24 @@ func TestVerifiedDebtMemory(t *testing.T) {
 		d.Debts = append(d.Debts, finance.Debt{ID: fmt.Sprint(n), Kind: "card", Name: "Card", Balance: 500000})
 	}
 }
+
+func TestScanImageAgent(t *testing.T) {
+	call := aiCall{Name: "record_transactions", Arguments: `{"items":[{"amount":50000,"sourceImage":2},{"amount":3000,"sourceImage":2},{"amount":4,"sourceImage":3}]}`}
+	if got := scanSources(&call, 2); !slices.Equal(got, []int{2, 2, 0}) || strings.Contains(call.Arguments, "sourceImage") {
+		t.Fatal(got, call.Arguments)
+	}
+	called := false
+	client := &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		called = true
+		data, _ := io.ReadAll(r.Body)
+		if bytes.Count(data, []byte("data:image/png;base64,")) != 2 || !bytes.Contains(data, []byte("sourceImage")) || !bytes.Contains(data, []byte("list_financial_records")) || !bytes.Contains(data, []byte("55k")) {
+			t.Fatal("missing tools, question or photos")
+		}
+		return nil, io.EOF
+	})}
+	pixel, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	aiConversation(context.Background(), client, "https://example.invalid/chat/completions", "test", "test", []aiMessage{{Role: "user", Content: "cà phê"}}, nil, "", [][]byte{pixel, pixel}, "55k?", "agent", "scan")
+	if !called {
+		t.Fatal("no model request")
+	}
+}

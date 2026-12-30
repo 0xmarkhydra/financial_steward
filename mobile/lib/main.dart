@@ -5492,7 +5492,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             if (images.isEmpty || (!autoScan && images.length != scan.length)) throw const FormatException();
             scan = scan.take(images.length).toList();
             if (autoScan) {
-              await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null});
+              await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
               if (!valid()) return;
             }
           }
@@ -5570,7 +5570,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying)
                 'checkIn': checkInPrompt,
-              if (!replying && file == null && scope == null && photo == null && dueChoice != null)
+              if (scan.isEmpty && !replying && file == null && scope == null && photo == null && dueChoice != null)
                 'dueChoice': dueChoice,
               if (file == null && scope == null && !replying &&
                   !viewingHistory && conversationId.isNotEmpty &&
@@ -5580,6 +5580,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'recommendations': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null) 'agent': true,
+              if (scan.isNotEmpty && !autoScan && receipts['scanQuestion'] is String)
+                'scanQuestion': receipts['scanQuestion'],
               if (draftPhoto != null) 'pendingPhoto': {
                 'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
@@ -5736,6 +5738,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (tab == 2 && result['balanceSaved'] != true) chime('reply');
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
+          if (scan.isNotEmpty && visionEnabled && title.isEmpty && reply.contains('?') && (autoScan || conversationId == receipts['scanThread'])) {
+            await saveQueue({...receipts, 'scanQuestion':String.fromCharCodes(reply.runes.take(1500))});
+            if (!mounted || epoch != aiEpoch || !b.isReminderSession(generation, owner)) return;
+            if (tab != 2) update(() => unreadCu = true);
+          }
           final monthly = proposal['monthly'] == true;
           if (title.isEmpty) {
             if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {

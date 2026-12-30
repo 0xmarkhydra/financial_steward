@@ -2514,6 +2514,23 @@ func TestScanDebtPayment(t *testing.T) {
 	if ask("ảnh 2 trả Shinhan", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}) != nil {
 		t.Fatal("unknown interest treated as principal")
 	}
+	items[1].Status, items[1].Direction = "success", "out"
+	incomplete := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}
+	estimate := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","date":"2026-01-15","totalPaid":2000000,"estimateSplit":true}`}
+	const proceed = "Tóm lại ghi đúng số đã chuyển cho Shinhan, tạm tính giúp tôi"
+	if act := ask(proceed, lookup, incomplete, estimate); act == nil || act.Args["principal"] != 1479167.0 || act.Args["interest"] != 520833.0 {
+		t.Fatal("agent did not recover the missing split", act)
+	}
+	for _, retry := range []aiCall{partial, incomplete, {Name: estimate.Name, Arguments: strings.Replace(estimate.Arguments, "2000000", "2100000", 1)}} {
+		if ask(proceed, lookup, incomplete, retry) != nil {
+			t.Fatal("retry changed the payment or skipped the estimate")
+		}
+	}
+	items[1].Direction = "in"
+	if ask(proceed, lookup, estimate) != nil {
+		t.Fatal("incoming transfer accepted for an estimated debt payment")
+	}
+	items[1].Direction = "out"
 	payment := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","interest":300000,"fee":0}`}
 	if ask("Bạn tự suy nghĩ lại đi xử lý cho", lookup, payment) != nil {
 		t.Fatal("review request allowed an unconfirmed interest split")

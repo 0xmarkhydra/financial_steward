@@ -2272,6 +2272,31 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		snapshot := currentDebts(next, today)
 		for _, v := range snapshot.Debts {
 			if v.ID == payment.DebtID {
+				if action != nil && payment.CardMethod != "rollover" {
+					var parts []string
+					if payment.Principal > 0 {
+						parts = append(parts, "Gốc "+vnd(payment.Principal))
+					}
+					if payment.Interest > 0 {
+						parts = append(parts, "Lãi "+vnd(payment.Interest))
+					}
+					if payment.Fee > 0 {
+						parts = append(parts, "Phí "+vnd(payment.Fee))
+					}
+					detail := strings.Join(parts, " · ")
+					if payment.Note != "" && slices.Contains(action.Preview, payment.Note) {
+						detail += " (tạm tính)"
+					}
+					balance := "Đã trả hết gốc"
+					if v.Balance > 0 {
+						balance = "Dư gốc còn " + vnd(v.Balance)
+					}
+					if len(parts) > 1 {
+						balance = "Tổng " + vnd(payment.Principal+payment.Interest+payment.Fee) + " · " + balance
+					}
+					result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\n%s\n%s", v.Name, payment.Date, detail, balance)
+					break
+				}
 				result["debtReceipt"] = fmt.Sprintf("Đã ghi trả %s · %s\nGốc %s · Lãi %s · Phí %s\nDư gốc còn %s", v.Name, payment.Date, vnd(payment.Principal), vnd(payment.Interest), vnd(payment.Fee), vnd(v.Balance))
 				cost := paymentsByDebt(snapshot.Payments)[v.ID]
 				if payment.CardMethod == "rollover" {

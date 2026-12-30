@@ -204,6 +204,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				props["bank"] = map[string]string{"type": "string", "description": "Bank or card label without the word thẻ"}
 				required = []string{}
 			}
+			if extended && name == "record_debt_payment" {
+				props["estimateSplit"] = map[string]any{"type": "boolean", "description": "Preview only. For an actual installment payment when the user asks you to estimate or proceed with just the real total, use true with totalPaid, omit unknown principal, interest and fee. The app calculates a provisional split from the saved schedule or one month of contractual interest and shows the assumptions before confirmation."}
+			}
 			if extended && slices.Contains(lookedUp, "scan") && (name == "record_transaction" || name == "record_transfer" || name == "record_debt_payment") {
 				if name == "record_debt_payment" && slices.Contains(lookedUp, "debt") {
 					required = nil
@@ -1360,7 +1363,23 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				}
 			}
 		}
-		if call.Name == "record_debt_payment" && len(messages) > 0 {
+		estimate, ok := args["estimateSplit"].(bool)
+		if _, supplied := args["estimateSplit"]; supplied {
+			if !ok || !agent || call.Name != "record_debt_payment" {
+				return aiProposal{}, invalid
+			}
+			delete(args, "estimateSplit")
+		}
+		if estimate {
+			interest, fee, basis := paymentEstimate(d, args, today)
+			if basis == "" {
+				return aiProposal{Message: "Cú chưa đủ căn cứ để chia khoản này. Bạn có chi tiết kỳ trả từ ngân hàng không?"}, nil
+			}
+			if args["principal"] != nil || args["interest"] != nil && args["interest"] != interest || args["fee"] != nil && args["fee"] != fee {
+				return aiProposal{Message: "Số bạn đưa khác với phần tạm tính. Bạn muốn dùng cách chia nào?"}, nil
+			}
+			args["interest"], args["fee"], args["note"] = interest, fee, basis
+		} else if call.Name == "record_debt_payment" && len(messages) > 0 {
 			last := normalizedQuestion(messages[len(messages)-1].Content)
 			if unclearSplit.MatchString(last) {
 				return aiProposal{Message: "Bạn gửi chi tiết kỳ trả từ ngân hàng nhé. Cú cần tách gốc, lãi và phí trước khi ghi để không trừ sai dư nợ."}, nil
@@ -1477,11 +1496,13 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 					if call.target == "" {
 						action.Preview = append(action.Preview, debt.Name)
 					}
-					if progress := paymentProgress(debt, payment, snapshot.Payments); progress != "" {
+					if estimate {
+						action.Preview = append(action.Preview, payment.Note)
+					} else if progress := paymentProgress(debt, payment, snapshot.Payments); progress != "" {
 						action.Preview = append(action.Preview, progress)
 					}
 					action.Preview = append(action.Preview, "Dư gốc sau khi trả: "+vnd(debt.Balance))
-					if rate := debtRate(debt); rate != "" && (debt.Balance > 0 || debt.APR > 0) {
+					if rate := debtRate(debt); !estimate && rate != "" && (debt.Balance > 0 || debt.APR > 0) {
 						action.Preview = append(action.Preview, rate)
 					}
 					break

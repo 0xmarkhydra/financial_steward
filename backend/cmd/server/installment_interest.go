@@ -543,7 +543,7 @@ const rateSuffix = `(?:lãi suất(?: năm)? ` + rateAmount + `|lãi ` + ratePer
 var rateFirst = regexp.MustCompile(`^lãi suất (?:năm )?(?:của )?(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateAmount + `$`)
 var rateLast = regexp.MustCompile(`^(?:khoản (?:vay |nợ )?)?(.{1,100}?) ` + rateSuffix + `$`)
 var rateFollowUp = regexp.MustCompile(`^(?:còn )?(?:khoản (?:vay |nợ )?(?:này|đó) )?(?:` + rateSuffix + `|` + ratePercent + `|(?:hiện |cho xem |tính )?(?:thêm )?% (?:lãi|lãi suất) ?/ ?năm(?: chứ| nhé| đi)?)$`)
-var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi)|Đã ghi trả ([^\n]+) · \d{4}-\d{2}-\d{2}\nGốc )`)
+var debtAnswer = regexp.MustCompile(`^(?:Đã ghi sổ · ([^\n]+)\nDư gốc: |([^\n]+?) · (?:Dư gốc \*\*|Lãi suất|Không tính lãi)|Đã ghi trả ([^\n]+) · \d{4}-\d{2}-\d{2}\n(?:Gốc|Lãi|Phí) )`)
 
 func rateRequest(q string, messages []aiMessage) string {
 	if !rateFollowUp.MatchString(q) {
@@ -855,6 +855,68 @@ func paymentProgress(v finance.Debt, payment finance.Payment, paid []finance.Pay
 	default:
 		return label + " · Đủ theo lịch"
 	}
+}
+
+// An estimate is only a chat preview. The confirmed payment retains its basis
+// in the ledger; neither an APR nor a monthly minimum proves a bank allocation.
+func paymentEstimate(d finance.Data, args map[string]any, today string) (interest, fee float64, note string) {
+	total, _ := args["totalPaid"].(float64)
+	date, _ := args["date"].(string)
+	if date == "" {
+		date = today
+	}
+	if !validDraftDate(date) || date > today || total <= 0 || args["cardMethod"] != nil || args["settledLender"] != nil {
+		return
+	}
+	period, _ := args["period"].(string)
+	if period == "" {
+		period = date[:7]
+	}
+	for _, debt := range currentDebts(d, today).Debts {
+		if debt.ID != args["debtId"] || (debt.Kind != "bank" && debt.Kind != "installment") || debt.RepaymentType != "installment" ||
+			debt.Balance <= 0 || date < debt.CreatedAt || debt.InterestFree {
+			continue
+		}
+		for _, p := range d.Payments {
+			if p.DebtID != debt.ID {
+				continue
+			}
+			if p.Date == date && p.Principal+p.Interest+p.Fee == total {
+				return
+			}
+			if len(debt.Installments) == 0 && (p.Date >= date || p.Period == period || p.Period == "" && strings.HasPrefix(p.Date, period)) {
+				return
+			}
+		}
+		if len(debt.Installments) > 0 {
+			var due finance.Installment
+			for _, row := range debt.Installments {
+				if row.Date[:7] == period {
+					if due.Date != "" {
+						return
+					}
+					due = finance.InstallmentRemainingParts(debt, row, d.Payments)
+				}
+			}
+			if due.Principal+due.Interest+due.Fee <= 0 || due.Principal > debt.Balance {
+				return
+			}
+			interest, fee = due.Interest, due.Fee
+			note = "Tạm chia theo lịch trả góp."
+			if extra := total - due.Principal - interest - fee; extra > 0 {
+				note += " Nếu bạn đồng ý, " + vnd(extra) + " trả dư sẽ tính vào gốc."
+			}
+		} else if debt.APR > 0 && debt.FixedPlan == nil && period == date[:7] && debt.InterestExpected == 0 &&
+			(debt.Statement == nil || debt.Statement.AsOf < date) {
+			interest = math.Round(debt.Balance * debt.APR / 1200)
+			note = "Tạm tính một tháng lãi trên dư gốc theo " + strings.TrimPrefix(debtRate(debt), "Lãi suất: ") + ", giả định không có phí."
+		}
+		if total <= interest+fee || total-interest-fee > debt.Balance {
+			return 0, 0, ""
+		}
+		return
+	}
+	return
 }
 
 func resolvePayment(debt finance.Debt, args map[string]any, p *finance.Payment) string {

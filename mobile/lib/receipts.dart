@@ -154,7 +154,7 @@ extension Receipts on Home {
   Object? photoArgs([Object? value]) => b.androidPhotos
       ? {'tree': receipts['tree'], 'value': value}
       : value;
-  List get pendingPhotos => visionEnabled ? receipts['pending'] ?? [] : (receipts['pending'] as List? ?? []).where((e) => e['vision'] != true).toList();
+  List get pendingPhotos => receipts['pending'] ?? [];
   Future<void> saveQueue(J state, {bool quiet = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     await _vault.write(key: receiptKey(owner), value: jsonEncode(state));
@@ -163,7 +163,7 @@ extension Receipts on Home {
     quiet ? receipts = state : update(() => receipts = state);
   }
 
-  bool get visionEnabled => receipts['visionProvider'] is String && receipts['cursor'] != null;
+  bool get visionEnabled => receipts['visionProvider'] is String;
 
   Future<void> stopVision() => saveQueue({...receipts, 'visionProvider':null, 'scanIds':null,
     'scanThread':null, 'scanMessage':null, 'pending':pendingPhotos.where((e) => e['vision'] != true).toList()});
@@ -188,7 +188,7 @@ extension Receipts on Home {
   Future<void> startScanChat({bool retry = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || !active || !visionEnabled || !b.isReminderSession(generation, owner) ||
+    if (!mounted || !active || !visionEnabled || receipts['cursor'] == null || !b.isReminderSession(generation, owner) ||
         prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner') != receipts['visionProvider'] ||
         scanGroup.isEmpty || (!retry && (receipts['scanIds'] != null || receipts['paused'] == true ||
         DateTime.now().hour < 8 || DateTime.now().hour >= 22 || composerFocus.hasFocus)) ||

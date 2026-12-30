@@ -282,7 +282,10 @@ extension Receipts on Home {
       } on SessionApiError catch (e) {
         if (e.status == 428 && valid()) {
           _aiProvider = null;
-          update(() => photoStatus = 'Dịch vụ AI đã đổi. Kiểm tra quyền chia sẻ trước khi gửi ảnh tiếp.');
+          update(() {
+            photoReady = null;
+            photoStatus = 'Dịch vụ AI đã đổi. Kiểm tra quyền chia sẻ trước khi gửi ảnh tiếp.';
+          });
           await prefs.remove('cu.aiSharing.v1.${b.apiUrl}.${b.userId}');
         }
         rethrow;
@@ -341,7 +344,10 @@ extension Receipts on Home {
     if (!current() || scanGroup.isEmpty) return;
     if (scanGroup.any((item) => item['reading'] == null)) {
       if (retry && receipts['scanThread'] == null) {
-        update(() => photoStatus = 'Mở ảnh trong thư viện để tải về máy rồi thử lại nhé.');
+        update(() {
+          photoReady = null;
+          photoStatus = 'Mở ảnh trong thư viện để tải về máy rồi thử lại nhé.';
+        });
       }
       return;
     }
@@ -492,7 +498,7 @@ extension Receipts on Home {
     photoRetry?.cancel();
     scanning = true;
     // Only a scan the user asked for shows progress.
-    if (todayOnly) update(() => photoStatus = null);
+    if (todayOnly) update(() { photoReady = null; photoStatus = null; });
     final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch, thread = conversationId;
     bool current() =>
         mounted &&
@@ -762,6 +768,7 @@ extension Receipts on Home {
         update(() {
           aiGeneration = generation;
           if (tab != 2) unreadCu = true;
+          photoReady = null;
           photoStatus = null;
           if (!visionEnabled || newKeys.isEmpty) tell(summary);
         });
@@ -958,7 +965,7 @@ extension Receipts on Home {
     }
   }
 
-  Future<bool> confirmPhotoDeletion(Iterable<String> assets) async {
+  Future<bool> confirmPhotoDeletion(Iterable<String> assets, {String skipped = ''}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final ids = assets.toSet(), revision = b.revision, reviewed = receipts;
     final byAsset = <String,List<J>>{};
@@ -1063,13 +1070,10 @@ extension Receipts on Home {
         'Đã chuyển ${selected.length} ảnh vào ${b.androidPhotos ? 'thùng rác' : '“Đã xóa gần đây”'}.'
       else
         'Chưa xóa ${ids.length} ảnh. Ảnh vẫn trong thư viện.',
-      if (pendingPhotos.isNotEmpty)
-        'Còn ${pendingPhotos.length} ảnh chờ xử lý, Cú giữ lại.',
+      if (skipped.isNotEmpty) skipped
+      else if (pendingPhotos.isNotEmpty) 'Còn ${pendingPhotos.length} ảnh chờ xử lý.',
     ].join(' ');
-    update(() => tell(notice));
-    if (tab != 2 && !deviceLocked && !obscured) {
-      ScaffoldMessenger.of(page).showSnackBar(SnackBar(content: Text(notice)));
-    }
+    _photoNotice(notice);
     return deleted;
   }
 
@@ -1090,7 +1094,7 @@ extension Receipts on Home {
         Expanded(child: Text(label, style: TextStyle(color: chatMuted, fontSize: 13, height: 1.35))),
         if (task != null)
           TextButton(onPressed: stopPhotoJob, child: const Text('Dừng'))
-        else if (photoReady case final open?)
+        else if (photoReady case final open? when !hide)
           TextButton(onPressed: () { update(() { photoReady = null; photoStatus = null; }); open(); }, child: const Text('Xem')),
         if (task == null && photoStatus != null)
           IconButton(
@@ -1164,10 +1168,20 @@ extension Receipts on Home {
     );
   }
 
+  // Device actions aren't messages; retries replace same status.
+  void _photoNotice(String line, {VoidCallback? open}) {
+    update(() { photoStatus = line; photoReady = open; });
+    if (tab != 2 && !deviceLocked && !obscured) {
+      ScaffoldMessenger.of(page)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(line)));
+    }
+  }
+
   void cleanPhotos({Set<String>? only}) {
     if (busy || aiBusy || scanning || viewingHistory) return;
     if (savedPhotos.isEmpty) {
-      update(() => tell('Chưa có ảnh giao dịch đã ghi sổ để dọn.'));
+      _photoNotice('Chưa có ảnh giao dịch đã ghi sổ để dọn.');
       return;
     }
     unawaited(run(() => cleanSavedPhotos(only: only)));
@@ -1368,13 +1382,14 @@ extension Receipts on Home {
       await saveQueue({...receipts, 'savedAssets':verified});
     }
     if (!current() || b.revision != revision) return;
-    if (verified.length != saved.length) {
-      update(() => tell('Cú giữ lại ${saved.length - verified.length} ảnh không còn khớp với sổ.'));
-    }
-    final review = verified.where((e) => (only == null || only.contains(e['asset'])) &&
-        (!automatic || e['kept'] != true)).toList();
+    bool requested(J e) => (only == null || only.contains(e['asset'])) &&
+        (!automatic || e['kept'] != true);
+    final changed = saved.where(requested).map((e) => e['asset']).toSet().difference(matches).length;
+    final review = verified.where(requested).toList();
     final safe = <String>{};
+    final failed = <String>{};
     final blocked = {...?receipts['unavailable'] as List?, for (final p in pendingPhotos) p['asset']};
+    final waiting = review.map((e) => e['asset']).where(blocked.contains).toSet().length;
     for (final item in review) {
       if (!current() || revision != b.revision) return;
       final asset = item['asset'] as String;
@@ -1383,14 +1398,25 @@ extension Receipts on Home {
         safe.add(asset);
       } else {
         safe.remove(asset);
+        failed.add(asset);
         blocked.add(asset);
       }
     }
     if (!current() || revision != b.revision) return;
-    if (review.any((row) => blocked.contains(row['asset']))) {
-      update(() => tell('Cú giữ lại ảnh chưa đối chiếu được với bản gốc trong thư viện.'));
+    final skipped = [
+      if (changed > 0) '$changed ảnh không còn khớp với sổ.',
+      if (waiting > 0) '$waiting ảnh đang chờ xử lý.',
+      if (failed.isNotEmpty) 'Chưa xóa ${failed.length} ảnh. Bản trong chat thiếu hoặc khác ảnh gốc.',
+    ].join(' ');
+    if (safe.isNotEmpty) {
+      await confirmPhotoDeletion(safe, skipped: skipped);
+    } else if (skipped.isNotEmpty && !automatic) {
+      _photoNotice(skipped, open: failed.isEmpty ? null : () {
+        if (current() && !hide) viewChatPhotos([
+          for (final asset in failed) Builder(builder: (_) => receiptPreview(asset)),
+        ], 0);
+      });
     }
-    if (safe.isNotEmpty) await confirmPhotoDeletion(safe);
   }
 
   Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(

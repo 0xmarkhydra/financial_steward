@@ -439,6 +439,6 @@ void main() {
     rows.clear();
     expect(home.photoHint(item),isEmpty);
     home.cleanPhotos();
-    expect(home.chat.last,contains('Chưa có ảnh giao dịch'));
+    expect(home.photoStatus, contains('Chưa có ảnh giao dịch'));
   });
 }

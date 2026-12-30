@@ -826,7 +826,7 @@ void main() {
     await t.pumpAndSettle();
     home.cleanPhotos();
     await t.pumpAndSettle();
-    expect(home.chat.last, contains('Chưa có ảnh giao dịch'));
+    expect(find.textContaining('Chưa có ảnh giao dịch'), findsOneWidget);
     expect(find.text('Xóa ảnh'), findsNothing);
     expect(await home.confirmPhotoDeletion(['other']), isFalse);
     expect(jsonEncode(home.receipts), isNot(contains('other')));
@@ -1138,7 +1138,7 @@ void main() {
     await t.pumpAndSettle();
     home.cleanPhotos();
     await t.pumpAndSettle();
-    expect(home.chat.last, contains('Chưa có ảnh giao dịch'));
+    expect(find.textContaining('Chưa có ảnh giao dịch'), findsOneWidget);
     expect(find.text('Xóa ảnh'), findsNothing);
     expect(await home.confirmPhotoDeletion(['other']), isFalse);
     expect(deleted, isEmpty);
@@ -1246,6 +1246,8 @@ void main() {
     expect(find.text('Xóa ảnh'), findsNothing);
     expect(copies['receipt-a'], [original]);
     expect(home.savedPhotos.single['message'], 'receipt-a');
+    home.update(() => home.tab = 2);
+    final chatBeforeCleanup = List<String>.from(home.chat);
     for (final invalid in [[], [base64Decode('AQI=')], [original.sublist(0)..[0] ^= 1]]) {
       copies['receipt-a'] = invalid;
       final blocked = home.cleanSavedPhotos(refresh:false);
@@ -1254,6 +1256,8 @@ void main() {
       await blocked;
       expect(deleted, isEmpty);
       expect(home.savedPhotos.single['asset'], 'private-asset');
+      expect(home.chat, chatBeforeCleanup);
+      expect(find.textContaining('Chưa xóa 1 ảnh'), findsOneWidget);
     }
     copies['receipt-a'] = [original];
     final manual = home.cleanSavedPhotos(refresh:false);
@@ -1266,8 +1270,9 @@ void main() {
     expect(home.chat, isNot(contains('Bạn · Tự nhận diện')));
     expect(home.transactionCards[home.chat.indexOf('Đã ghi chi')], ['a']);
     expect(home.pendingPhotos.single['id'],'b');
-    expect(home.chat.last,contains('Đã chuyển 1 ảnh'));
-    expect(home.chat.last,contains('Còn 1 ảnh chờ xử lý'));
+    expect(home.chat, chatBeforeCleanup);
+    expect(home.photoStatus, contains('Đã chuyển 1 ảnh'));
+    expect(home.photoStatus, contains('Còn 1 ảnh chờ xử lý'));
     home.pendingPhotos.add({...row,'id':'c','asset':'duplicate'});
     await home.recordPhotos();
     expect(attempts,3);
@@ -1296,7 +1301,9 @@ void main() {
     await clean;
     expect(deleted,['private-asset','matched']);
     expect(home.pendingPhotos,hasLength(2));
-    expect(home.chat,contains('Cú giữ lại 1 ảnh không còn khớp với sổ.'));
+    expect(home.chat, chatBeforeCleanup);
+    expect(home.photoStatus, contains('Đã chuyển 1 ảnh'));
+    expect(home.photoStatus, contains('không còn khớp với sổ'));
     await home.dismissPhoto({...row,'asset':'keep'}, result:{'record':{'id':'a','type':'expense'}});
     attachCopy('keep');
     final keep = home.cleanSavedPhotos(refresh:false);
@@ -2322,7 +2329,7 @@ void main() {
         book.token = 'test';
         book.userId = 'owner';
         h.receipts = {if (vision) 'visionProvider':'Test AI', 'scanThread':'old', 'scanMessage':'other',
-          'scanQuestion':question, 'scanIds':['one','two'], 'pending':<J>[
+          'scanQuestion':'Ảnh 1 kỳ này lãi bao nhiêu?\n$question', 'scanIds':['one','two'], 'pending':<J>[
             {'id':'two','asset':'b','date':day,'amount':80000},
             {'id':'one','asset':'a','date':day,'amount':35000},
           ]};

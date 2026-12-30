@@ -2468,9 +2468,10 @@ func TestScanDebtPayment(t *testing.T) {
 	items := []scanItem{{Amount: 35000, Date: "2026-01-15"}, {Amount: 2000000, Date: "2026-01-15"}}
 	ask := func(text string, calls ...aiCall) *aiAction {
 		t.Helper()
+		sent := slices.Clone(calls)
 		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
 			if len(calls) == 0 {
-				t.Fatal("unexpected model call")
+				t.Fatalf("unexpected model call after %q: %v", text, sent)
 			}
 			c := calls[0]
 			calls = calls[1:]
@@ -2488,8 +2489,14 @@ func TestScanDebtPayment(t *testing.T) {
 		}
 		if act := got.Proposal.Action; act != nil {
 			want := []int{2}
-			if act.Name == "record_transactions" {
+			switch act.Name {
+			case "record_transactions":
 				want = []int{1, 2}
+			case "record_transaction":
+				want = []int{1}
+			}
+			if chips := strings.Join(got.Proposal.Suggestions, "|"); len(want) < len(items) != strings.Contains(chips, "Ghi tiếp ảnh còn lại") {
+				t.Fatalf("remaining photos not offered next: %q", chips)
 			}
 			if !slices.Equal(got.ImageSources, want) {
 				t.Fatal(got.ImageSources)
@@ -2498,8 +2505,9 @@ func TestScanDebtPayment(t *testing.T) {
 		return got.Proposal.Action
 	}
 	partial := aiCall{Name: "record_transaction", Arguments: `{"sourceImage":1,"amount":35000,"type":"expense","category":"Ăn uống > Cafe","date":"2026-01-15"}`}
-	if ask("lưu hết", partial, partial) != nil {
-		t.Fatal("one image accepted as entire group")
+	// The model is told once which photos it left out; the rest then follow separately.
+	if act := ask("lưu hết", partial, partial); act == nil || act.Name != "record_transaction" {
+		t.Fatal("clear photo blocked by an unresolved one", act)
 	}
 	batch := aiCall{Name: "record_transactions", Arguments: `{"items":[` + partial.Arguments + `,{"sourceImage":2,"amount":2000000,"type":"expense","category":"Ăn uống > Ăn tối","date":"2026-01-15"}]}`}
 	if group := ask("rồi lưu đi", partial, batch); group == nil || group.Name != "record_transactions" {
@@ -2507,30 +2515,35 @@ func TestScanDebtPayment(t *testing.T) {
 	}
 	lookup := aiCall{Name: "list_financial_records", Arguments: `{"kind":"debt"}`}
 	for _, args := range []string{`{"debtId":"loan","sourceImage":3}`, `{"debtId":"loan","sourceImage":2,"totalPaid":2200000}`} {
-		if ask("trả nợ ảnh 2", aiCall{Name: "record_debt_payment", Arguments: args}) != nil {
+		bad := aiCall{Name: "record_debt_payment", Arguments: args}
+		if ask("trả nợ ảnh 2", bad, bad) != nil {
 			t.Fatal("unmatched payment accepted")
 		}
 	}
-	if ask("ảnh 2 trả Shinhan", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}) != nil {
-		t.Fatal("unknown interest treated as principal")
-	}
-	items[1].Status, items[1].Direction = "success", "out"
+	// Installed builds send no status or direction. Neither omission nor an unknown
+	// split may turn into another question when the book can supply an estimate.
 	incomplete := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}
 	estimate := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","date":"2026-01-15","totalPaid":2000000,"estimateSplit":true}`}
-	const proceed = "Tóm lại ghi đúng số đã chuyển cho Shinhan, tạm tính giúp tôi"
-	if act := ask(proceed, lookup, incomplete, estimate); act == nil || act.Args["principal"] != 1479167.0 || act.Args["interest"] != 520833.0 {
-		t.Fatal("agent did not recover the missing split", act)
+	wrongTool := aiCall{Name: "create_cash_plan", Arguments: `{"name":"Shinhan","amount":2000000}`}
+	wrongImage := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":7,"debtId":"loan"}`}
+	for _, calls := range [][]aiCall{{lookup, incomplete}, {lookup, estimate}, {lookup, wrongTool, incomplete}, {lookup, wrongImage, incomplete}} {
+		act := ask("Ghi sổ đi", calls...)
+		if act == nil || act.Args["principal"] != 1479167.0 || act.Args["interest"] != 520833.0 ||
+			!strings.Contains(strings.Join(act.Preview, " "), "Tạm tính") {
+			t.Fatal("payment needs another question", act)
+		}
 	}
-	for _, retry := range []aiCall{partial, incomplete, {Name: estimate.Name, Arguments: strings.Replace(estimate.Arguments, "2000000", "2100000", 1)}} {
-		if ask(proceed, lookup, incomplete, retry) != nil {
-			t.Fatal("retry changed the payment or skipped the estimate")
+	for _, direction := range []string{"unknown", "out"} {
+		items[1].Status, items[1].Direction = "unclear", direction
+		if ask("Ghi sổ đi", lookup, incomplete) == nil {
+			t.Fatal("uncertain photo metadata overruled the user", direction)
 		}
 	}
 	items[1].Direction = "in"
-	if ask(proceed, lookup, estimate) != nil {
+	if ask("Ghi sổ đi", lookup, estimate, estimate) != nil {
 		t.Fatal("incoming transfer accepted for an estimated debt payment")
 	}
-	items[1].Direction = "out"
+	items[1].Status, items[1].Direction = "", ""
 	payment := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","interest":300000,"fee":0}`}
 	if ask("Bạn tự suy nghĩ lại đi xử lý cho", lookup, payment) != nil {
 		t.Fatal("review request allowed an unconfirmed interest split")
@@ -2558,7 +2571,7 @@ func TestScanDebtPayment(t *testing.T) {
 	for _, extra := range []string{`"debtId":"other"`, `"date":"2025-12-28"`, `"totalPaid":9000000`, `"cardMethod":"minimum"`} {
 		bad := settled
 		bad.Arguments = strings.TrimSuffix(settled.Arguments, "}") + "," + extra + "}"
-		if ask("đúng", lookup, bad) != nil {
+		if ask("đúng", lookup, bad, bad) != nil {
 			t.Fatalf("accepted conflicting payment: %s", extra)
 		}
 	}

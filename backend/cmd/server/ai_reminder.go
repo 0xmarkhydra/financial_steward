@@ -1815,6 +1815,23 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	if household != nil && bare && proposal.call == nil && proposal.Title == "" && proposal.Action == nil {
 		proposal.snapshot.Household = household
 	}
+	// A rejected write goes back to the model once: it can fix the arguments from
+	// the conversation, or ask in context, instead of the user meeting a dead end.
+	repaired := false
+	repair := func(call aiCall, issue string) bool {
+		if repaired || !extended || !modelUsed || direct || !repairable(issue) {
+			return false
+		}
+		repaired = true
+		financeContext[0] += "\nĐề xuất " + call.Name + " " + call.Arguments + " chưa hiện cho người dùng và chưa ghi sổ. Lý do: " + issue +
+			" Đọc lại lời người dùng, danh sách ảnh và sổ. Nếu đã đủ dữ kiện, gọi lại công cụ ghi phù hợp với tham số đã sửa. Nếu thật sự thiếu, chỉ hỏi đúng một ý chưa được trả lời. Không nói đã ghi."
+		retry, retryErr := a.converse(turn, input.Messages, emit, memory, modelImages, financeContext...)
+		if retryErr != nil {
+			return false
+		}
+		proposal = retry
+		return true
+	}
 	for step := 0; err == nil && proposal.call != nil; step++ {
 		if reviewScan && (!agentReads(proposal.call.Name) || proposal.call.Name == "spending_alert") {
 			proposal = aiProposal{Message: "Cú chưa ghi thêm khoản nào. Mình sẽ giữ nguyên các ảnh để bạn đối chiếu."}
@@ -1849,11 +1866,19 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if scanContext && (proposal.call.Name == "record_transactions" || agentWrite(proposal.call.Name)) {
 			switch proposal.call.Name {
 			case "record_transaction", "record_transactions", "record_transfer", "record_debt_payment":
+				attempt := *proposal.call
 				imageSources = scanSources(proposal.call, scanCount, input.ScanItems...)
 				if len(imageSources) == 0 || slices.Contains(imageSources, 0) {
-					proposal = aiProposal{Message: "Cú chưa ghép được từng khoản với ảnh. Bạn muốn ghi ảnh số mấy?"}
+					const issue = "Cú chưa ghép được từng khoản với ảnh. Bạn muốn ghi ảnh số mấy?"
+					if repair(attempt, issue) {
+						continue
+					}
+					proposal = aiProposal{Message: issue}
 				} else if proposal.call.Name == "record_debt_payment" {
 					if issue := scanPayment(proposal.call, imageSources[0], input.ScanItems); issue != "" {
+						if repair(attempt, issue) {
+							continue
+						}
 						proposal = aiProposal{Message: issue}
 					}
 				} else if proposal.call.Name != "record_transfer" && scanAll.MatchString(question) {
@@ -1863,19 +1888,20 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 							missing = append(missing, strconv.Itoa(scanNumber(input.ScanItems, n)))
 						}
 					}
-					if len(missing) > 0 {
-						if retryRead == "" && step < 3 {
-							retryRead = "scan"
-							financeContext[0] += "\nBạn vừa bỏ sót ảnh " + strings.Join(missing, ", ") + ". Đề xuất đủ nhóm thu chi theo STT. Nếu nhóm có trả nợ, chuyển nội bộ, trùng hoặc thiếu dữ kiện, không gộp thành chi; nói rõ ảnh nào còn chờ."
-							proposal, err = a.converse(r.Context(), input.Messages, emit, memory, input.Images, financeContext...)
-							continue
-						}
-						proposal = aiProposal{Message: "Chưa ghi khoản nào. Cú còn thiếu ảnh " + strings.Join(missing, ", ") + " trong đề xuất. Bạn muốn xử lý riêng hay giữ cả nhóm?"}
+					// Asked once to cover the group, the model may leave debts or unclear
+					// photos for their own previews. The app states how many remain.
+					if len(missing) > 0 && retryRead == "" && step < 3 {
+						retryRead = "scan"
+						financeContext[0] += "\nBạn vừa bỏ sót ảnh " + strings.Join(missing, ", ") + ". Đề xuất đủ mọi khoản thu chi đã rõ theo STT. Chỉ để lại ảnh trả nợ, chuyển nội bộ, trùng hoặc còn thiếu dữ kiện; các ảnh đó được đề xuất riêng ngay sau khi ghi nhóm này. Không gộp trả nợ thành chi."
+						proposal, err = a.converse(turn, input.Messages, emit, memory, modelImages, financeContext...)
+						continue
 					}
 				}
 			default:
-				proposal = aiProposal{Message: "Cú chưa ghi sổ. Hãy hoàn tất nhóm ảnh hoặc tạm dừng trước khi thực hiện thao tác khác."}
-				break
+				if repair(*proposal.call, "Trong nhóm ảnh chỉ dùng record_transaction, record_transactions, record_transfer hoặc record_debt_payment kèm sourceImage.") {
+					continue
+				}
+				proposal = aiProposal{Message: "Cú chưa ghi sổ. Bạn nói rõ giúp mình ảnh nào cần ghi và ghi vào khoản gì nhé?"}
 			}
 			if proposal.call == nil {
 				break
@@ -2252,32 +2278,13 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 				proposal = aiProposal{Message: choice.Detail}
 				break
 			}
-			if _, explicit := params["estimateSplit"]; tool == "record_debt_payment" && !explicit && !direct && retryRead == "" && step < 3 &&
+			if _, explicit := params["estimateSplit"]; tool == "record_debt_payment" && !explicit && !direct && !unclearSplit.MatchString(question) &&
 				params["principal"] == nil && params["interest"] == nil && params["fee"] == nil &&
-				(!scanContext || len(imageSources) == 1 && outgoingReceipt(input.ScanItems, imageSources[0])) {
-				today := sentAt.In(spendZone).Format(time.DateOnly)
-				if _, _, basis := paymentEstimate(d, params, today); basis != "" {
-					// Give the model one chance to opt into a preview. Only the
-					// estimate flag may change; reuse the verified payment and photo.
-					if params["date"] == nil {
-						params["date"] = today
-					}
-					if scanContext {
-						params["sourceImage"] = scanNumber(input.ScanItems, imageSources[0])
-					}
+				(!scanContext || len(imageSources) == 1 && !incomingReceipt(input.ScanItems, imageSources[0])) {
+				// The preview labels the split as provisional and needs a tap to save,
+				// so show it instead of asking for numbers the book can already supply.
+				if _, _, basis := paymentEstimate(d, params, sentAt.In(spendZone).Format(time.DateOnly)); basis != "" {
 					params["estimateSplit"] = true
-					expected, _ := json.Marshal(params)
-					financeContext[0] += "\nrecord_debt_payment chưa ghi: thiếu cách chia gốc và lãi. " + basis + " Nếu người dùng đã nhờ tự xử lý hoặc ghi theo tổng thực trả, có thể đề xuất bằng đúng tham số này: " + string(expected) + ". Nếu chưa, hỏi ngắn xem có muốn tạm tính không."
-					retry, retryErr := a.converse(turn, input.Messages, emit, memory, modelImages, financeContext...)
-					if retryErr != nil || retry.call == nil && retry.Title == "" && retry.Action == nil {
-						proposal, err = retry, retryErr
-						break
-					}
-					if !samePaymentEstimate(retry.call, expected) {
-						proposal = aiProposal{Message: "Mình chưa ghi khoản này. Bạn muốn tạm chia gốc và lãi theo thông tin trong sổ không?"}
-						break
-					}
-					delete(params, "sourceImage")
 					raw, _ := json.Marshal(params)
 					proposal.call.Arguments = string(raw)
 				}
@@ -2659,7 +2666,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 			if scanContext && tool == "record_debt_payment" {
 				toolMessages = scanTurns
 			}
-			proposal, err = a.runAITool(r, s, d, toolMessages, financeContext, *proposal.call, emit, memory)
+			attempt := *proposal.call
+			proposal, err = a.runAITool(r, s, d, toolMessages, financeContext, attempt, emit, memory)
+			if err == nil && proposal.Action == nil && scanContext && step < 3 && agentWrite(tool) && repair(attempt, proposal.Message) {
+				continue
+			}
 			if tool == "record_debt_payment" && len(imageSources) == 1 && proposal.Action == nil && proposal.Message != "" {
 				proposal.Message = fmt.Sprintf("Ảnh %d · %s", scanNumber(input.ScanItems, imageSources[0]), proposal.Message)
 			}
@@ -2704,6 +2715,11 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	completed = err == nil
+	// Installed apps show these chips after the write is confirmed.
+	if left := scanCount - countDistinct(imageSources); completed && scanContext && proposal.Action != nil && left > 0 {
+		proposal.Suggestions, proposal.SuggestionTones = nil, nil
+		proposal.addSuggestions("[plan]Ghi tiếp ảnh còn lại|[detail]Ảnh còn lại là khoản nào?")
+	}
 	if completed {
 		enrich(&proposal)
 	}
@@ -3025,7 +3041,7 @@ const maxChatImages = 8
 
 var scanAll = regexp.MustCompile(`^(?:(?:rồi|ok|ừ|đúng rồi|vậy) |(?:bạn |cú )?giúp (?:mình|tôi) )?(?:lưu|ghi|ghi sổ) (?:hết|tất cả|cả nhóm|cả thể|đi)(?: (?:đi|nhé|luôn|giúp mình|giúp tôi|các khoản|vào sổ))*$`)
 var scanCalculation = regexp.MustCompile(`\b(?:tinh(?: toan)? roi ma|tung tinh|da tinh(?: toan)? roi|tra lai lich)\b`)
-var scanReview = regexp.MustCompile(scanCalculation.String() + `|\b(?:nghi lai|xem lai|kiem tra lai|doi chieu lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi|con thieu gi|can gi nua)\b`)
+var scanReview = regexp.MustCompile(scanCalculation.String() + `|\b(?:nghi lai|xem lai|kiem tra lai|doi chieu lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi)\b`)
 var scanSave = regexp.MustCompile(`(?:^| )(?:ghi|lưu) (?:giúp|đi|hết|luôn|ảnh|khoản|đúng|theo|tạm)(?: |$)`)
 
 // Answer only when the user, outgoing transfer and a single saved loan agree.
@@ -3083,21 +3099,32 @@ func scanScheduleReview(d finance.Data, items []scanItem, last, today string) st
 	return reply
 }
 
-func outgoingReceipt(items []scanItem, pos int) bool {
-	if pos < 1 || pos > len(items) {
-		return false
-	}
-	item := items[pos-1]
-	return item.Status == "success" && item.Direction == "out" && item.Amount > 0 && item.Date != ""
+// Builds up to 36 send only date, amount and time. Missing direction or status is
+// not evidence against the user, who still reviews the photo and the preview.
+func incomingReceipt(items []scanItem, pos int) bool {
+	return pos > 0 && pos <= len(items) && items[pos-1].Direction == "in"
 }
 
-func samePaymentEstimate(call *aiCall, expected []byte) bool {
-	var args map[string]any
-	if call == nil || call.Name != "record_debt_payment" || json.Unmarshal([]byte(call.Arguments), &args) != nil {
+// Duplicate warnings and numbered choices are matched word for word on the next
+// turn, so the user must see them unchanged.
+func repairable(issue string) bool {
+	if issue == "" || strings.HasPrefix(issue, debtChoiceIntro) {
 		return false
 	}
-	raw, _ := json.Marshal(args)
-	return bytes.Equal(raw, expected)
+	for _, fixed := range []string{"nhắn “", "cùng ngày", "cùng tên", "trùng", "Khoản mới"} {
+		if strings.Contains(issue, fixed) {
+			return false
+		}
+	}
+	return true
+}
+
+func countDistinct(rows []int) int {
+	seen := map[int]bool{}
+	for _, n := range rows {
+		seen[n] = true
+	}
+	return len(seen)
 }
 
 // A transfer receipt proves the total, not how much reduced the outstanding principal.
@@ -3107,11 +3134,8 @@ func scanPayment(call *aiCall, pos int, items []scanItem) string {
 		return "Khoản trả nợ này ở ảnh số mấy?"
 	}
 	n := scanNumber(items, pos)
-	if args["estimateSplit"] == true && !outgoingReceipt(items, pos) {
-		if len(items) > 0 && items[pos-1].Direction == "in" {
-			return fmt.Sprintf("Ảnh %d là tiền vào. Mình chưa ghi trả nợ.", n)
-		}
-		return fmt.Sprintf("Ảnh %d chưa đủ thông tin để xác nhận khoản chuyển đi. Bạn có biên lai giao dịch thành công không?", n)
+	if args["estimateSplit"] == true && incomingReceipt(items, pos) {
+		return fmt.Sprintf("Ảnh %d là tiền vào. Mình chưa ghi trả nợ.", n)
 	}
 	if args["debtId"] == nil && args["settledLender"] == nil {
 		return fmt.Sprintf("Ảnh %d: bạn trả khoản nợ nào?", n)
@@ -3152,6 +3176,9 @@ func scanSources(call *aiCall, count int, items ...scanItem) []int {
 	for i, item := range rows {
 		row, _ := item.(map[string]any)
 		n, _ := row["sourceImage"].(float64)
+		if row["sourceImage"] == nil && count == 1 {
+			n = float64(scanNumber(items, 1)) // A single photo needs no number.
+		}
 		delete(row, "sourceImage")
 		for pos := 1; pos <= count; pos++ {
 			if n == float64(scanNumber(items, pos)) {
@@ -3261,7 +3288,7 @@ Tập trung đúng khoản trong tin mới. Nếu chuyển chủ đề, để y�
 		if slices.Contains(financeContext[2:], "scanReview") {
 			prompt += "\nChỉ xem lại và giải thích, không đề xuất ghi sổ. Nếu bạn nói ‘nghĩ lại’ hoặc ‘là sao’ mà không nêu ảnh, bám câu hỏi gần nhất, không chuyển khoản khác. Tra sổ và đọc lại lời bạn đã nói. So số còn phải trả trong kỳ với số trên ảnh, nêu chênh lệch nếu có. Không tự gán vào lãi hay phí, không hỏi lại phần người dùng đã bảo bỏ qua."
 		} else {
-			prompt += " Đối chiếu sổ bằng list_financial_records. Bỏ giao dịch thất bại, dự kiến, trùng mã và số dư. Gắn sourceImage và date cho mỗi dòng đã rõ. Khi nói ‘lưu hết’, ‘rồi lưu đi’, đề xuất đủ các khoản thu chi đã rõ bằng record_transactions, không bỏ sót hoặc gộp tiền. Chuyển nội bộ dùng record_transfer. Không ghi trả nợ vào chi: tra kind=debt và payment, dùng record_debt_payment cho từng ảnh riêng, totalPaid là số thực trả. Không suy phần chênh so với lịch là phí hay lãi. Tạo đề xuất từng khoản nợ để xác nhận riêng, không nói đã ghi cả nhóm. Nếu công cụ vẫn thiếu dữ kiện, chỉ hỏi phần còn vướng theo STT."
+			prompt += " Đối chiếu sổ bằng list_financial_records. Bỏ giao dịch thất bại, dự kiến, trùng mã và số dư. Gắn sourceImage và date cho mỗi dòng đã rõ. Khi nói ‘lưu hết’, ‘rồi lưu đi’, đề xuất đủ các khoản thu chi đã rõ bằng record_transactions, không bỏ sót hoặc gộp tiền. Chuyển nội bộ dùng record_transfer. Không ghi trả nợ vào chi: tra kind=debt và payment, dùng record_debt_payment cho từng ảnh riêng, totalPaid là số thực trả. Không suy phần chênh so với lịch là phí hay lãi. Tạo đề xuất từng khoản nợ để xác nhận riêng, không nói đã ghi cả nhóm. Khi một khoản đã đủ dữ kiện thì gọi ngay công cụ ghi để hiện đề xuất, không hỏi ‘có muốn ghi không’ và không chỉ hứa sẽ lập. Người dùng hỏi còn thiếu gì mà không thiếu gì thì đề xuất luôn khoản kế tiếp. Trả góp chưa biết gốc, lãi: bỏ trống các phần đó, ứng dụng tự tạm chia để duyệt; không hỏi phần chênh với lịch. Nếu công cụ vẫn thiếu dữ kiện, chỉ hỏi phần còn vướng theo STT."
 			prompt += " Không ghép khoản vay chỉ vì trùng người cho vay. Nếu người dùng xác nhận đã trả hết một khoản nợ cá nhân cũ riêng chưa có trong sổ và toàn bộ tiền là gốc, không lãi phí, sau khi tra nợ dùng record_debt_payment với settledLender thay cho debtId, principal=totalPaid, interest=fee=0. Không hỏi lịch, ngày vay hay kỳ hạn của khoản đã trả hết. Nếu chưa rõ, hỏi một lần: ‘Ảnh số … là trả hết khoản riêng chỉ có tiền gốc, đúng không?’"
 		}
 	}

@@ -691,6 +691,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
   void resetAiConversation() {
     followChat.value = true;
+    photoReady = null;
+    photoStatus = null;
     stopVoice();
     aiEpoch++;
     interruptibleTurn = null;
@@ -4065,6 +4067,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     markdown: markdownReplies.contains(i),
                     index: i,
                   ));
+                  if (usedTools[i] case final label?) {
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      txt(label, 12, chatMuted), gap(6), answer,
+                    ]);
+                  }
                   if (still ||
                       i != chat.length - 1 ||
                       markdownReplies.contains(i))
@@ -5950,7 +5957,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           }
           checkInPrompt = null;
           final action = proposal['action'];
-          if (action == null && activeTools.isNotEmpty) {
+          if (action == null && scan.isEmpty && activeTools.isNotEmpty && !activeTools.contains('record_debt_payment')) {
             usedTools[chat.length] = toolSummary();
           }
           if (action != null) {

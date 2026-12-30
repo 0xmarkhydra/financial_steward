@@ -1540,6 +1540,10 @@ void main() {
             'conversationId':'old', 'messages':[
               {'role':'user','content':'Vay SaoMai'},
               {'role':'assistant','content':'Còn mấy kỳ?'},
+              for (var i = 0; i < 3; i++) ...[
+                {'role':'user','content':'Cú nhắn trong ứng dụng','deviceEvent':true,'note':true},
+                {'role':'assistant','content':'Cú giữ lại ảnh chưa đối chiếu được với bản gốc trong thư viện.','note':true},
+              ],
             ],
           })),200);
         }

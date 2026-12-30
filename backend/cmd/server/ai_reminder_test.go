@@ -2385,6 +2385,30 @@ func TestScanReviewSavedSchedule(t *testing.T) {
 		!slices.Equal(data.VerifiedDebts[0].RemainingByDueDate, []finance.Installment{{Date: "2025-12-29", Principal: 1900000, Interest: 335187}}) {
 		t.Fatal(raw)
 	}
+	const last = "Khoản Shinhan ngày xưa bọn mình đã tính rồi mà"
+	item := scanItem{Number: 3, Date: "2025-12-29", Amount: 2250000, Counterparty: "SHINHAN", Status: "success", Direction: "out"}
+	review := func(text string, items ...scanItem) string {
+		return scanScheduleReview(d, items, text, now.Format(time.DateOnly))
+	}
+	got := review(last, item)
+	for _, want := range []string{"Ảnh 3 · Shinhan", "1.900.000", "335.187", "2.235.187", "2.250.000", "14.813"} {
+		if !strings.Contains(got, want) {
+			t.Fatal(got)
+		}
+	}
+	if strings.Count(got, "?") != 1 || strings.Contains(got, "bao nhiêu là tiền lãi") ||
+		review("Bạn tự suy nghĩ lại đi xử lý cho", item) != "" || review("Ảnh 2 Shinhan đã tính rồi mà", item) != "" ||
+		review(last, item, item) != "" {
+		t.Fatal(got)
+	}
+	item.Amount = 2235187
+	if got = review(last, item); !strings.Contains(got, "khớp") || strings.Contains(got, "?") {
+		t.Fatal(got)
+	}
+	d.Debts = append(d.Debts, d.Debts[0])
+	if got = review(last, item); got != "" {
+		t.Fatal("ambiguous loan selected", got)
+	}
 }
 
 func TestScanImageAgent(t *testing.T) {

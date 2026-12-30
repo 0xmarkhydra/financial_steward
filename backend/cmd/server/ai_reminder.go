@@ -831,6 +831,15 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	cash, save, clarify := contextualCash(input.Messages)
 	if scanContext {
 		save, clarify = false, false
+		if reviewScan && scanCalculation.MatchString(searchText(last)) {
+			if !loadBook() {
+				return
+			}
+			if reply := scanScheduleReview(d, input.ScanItems, last, sentAt.In(spendZone).Format(time.DateOnly)); reply != "" {
+				finish(aiProposal{Message: reply}, false)
+				return
+			}
+		}
 	}
 	dueQuestion := input.CheckIn
 	priorDue := latest.Report
@@ -2985,8 +2994,64 @@ func importRequest(last string) bool {
 const maxChatImages = 8
 
 var scanAll = regexp.MustCompile(`^(?:(?:rồi|ok|ừ|đúng rồi|vậy) |(?:bạn |cú )?giúp (?:mình|tôi) )?(?:lưu|ghi|ghi sổ) (?:hết|tất cả|cả nhóm|cả thể|đi)(?: (?:đi|nhé|luôn|giúp mình|giúp tôi|các khoản|vào sổ))*$`)
-var scanReview = regexp.MustCompile(`\b(?:tinh(?: toan)? roi ma|tung tinh|da tinh(?: toan)? roi|tra lai lich|nghi lai|xem lai|kiem tra lai|doi chieu lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi|con thieu gi|can gi nua)\b`)
+var scanCalculation = regexp.MustCompile(`\b(?:tinh(?: toan)? roi ma|tung tinh|da tinh(?: toan)? roi|tra lai lich)\b`)
+var scanReview = regexp.MustCompile(scanCalculation.String() + `|\b(?:nghi lai|xem lai|kiem tra lai|doi chieu lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi|con thieu gi|can gi nua)\b`)
 var scanSave = regexp.MustCompile(`(?:^| )(?:ghi|lưu) (?:giúp|đi|hết|luôn|ảnh|khoản)(?: |$)`)
+
+// Answer only when the user, outgoing transfer and a single saved loan agree.
+// Let the agent handle explicit photo selections, ambiguous matches and corrections.
+func scanScheduleReview(d finance.Data, items []scanItem, last, today string) string {
+	text := " " + searchText(last) + " "
+	if strings.ContainsAny(last, "0123456789") || loanDenial.MatchString(spendKey(last)) {
+		return ""
+	}
+	d = currentDebts(d, today)
+	var reply string
+	for i, item := range items {
+		name := " " + searchText(item.Counterparty) + " "
+		if item.Status != "success" || item.Direction != "out" || item.Amount <= 0 || !validDraftDate(item.Date) || item.Date > today ||
+			item.Counterparty == "" || !strings.Contains(text, name) {
+			continue
+		}
+		for _, debt := range d.Debts {
+			if !strings.Contains(" "+searchText(debt.Name)+" ", name) && " "+searchText(debt.Lender)+" " != name {
+				continue
+			}
+			if reply != "" || item.Date < debt.CreatedAt || debt.Balance <= 0 {
+				return ""
+			}
+			for _, p := range d.Payments {
+				if p.DebtID == debt.ID && p.Date == item.Date && p.Principal+p.Interest+p.Fee == float64(item.Amount) {
+					return ""
+				}
+			}
+			for _, row := range debt.Installments {
+				if row.Date[:7] != item.Date[:7] {
+					continue
+				}
+				left := finance.InstallmentRemainingParts(debt, row, d.Payments)
+				due := left.Principal + left.Interest + left.Fee
+				if reply != "" || due <= 0 || left.Principal > debt.Balance {
+					return ""
+				}
+				reply = fmt.Sprintf("Ảnh %d · %s\nTheo lịch tháng %s: **%s** (gốc %s, lãi %s, phí %s).\n\n", scanNumber(items, i+1), debt.Name, row.Date[5:7]+"/"+row.Date[:4], vnd(due), vnd(left.Principal), vnd(left.Interest), vnd(left.Fee))
+				paid := float64(item.Amount)
+				switch {
+				case paid > due:
+					reply += "Bạn chuyển " + vnd(paid) + ". Phần dư **" + vnd(paid-due) + "** là khoản gì?"
+				case paid < due:
+					reply += "Bạn chuyển " + vnd(paid) + ", ít hơn **" + vnd(due-paid) + "**. Bạn mới trả một phần kỳ này đúng không?"
+				default:
+					reply += "Số tiền trên ảnh khớp với lịch."
+				}
+			}
+			if reply == "" {
+				return ""
+			}
+		}
+	}
+	return reply
+}
 
 // A transfer receipt proves the total, not how much reduced the outstanding principal.
 func scanPayment(call *aiCall, pos int, items []scanItem) string {

@@ -534,24 +534,16 @@ struct SystemReminderNotificationCenter: ReminderNotificationCenter {
             DispatchQueue.main.async { result(items) }
           }
         }
-      } else if (call.method == "thumbnail" || call.method == "receiptImage"), let id = call.arguments as? String {
+      } else if call.method == "thumbnail", let id = call.arguments as? String {
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
           result(nil); return
         }
-        let full = call.method == "receiptImage"
-        guard !full || asset.mediaSubtypes.contains(.photoScreenshot) else { result(nil); return }
         let options = PHImageRequestOptions()
-        options.deliveryMode = full ? .highQualityFormat : .fastFormat
-        options.resizeMode = full ? .exact : .fast
-        options.isNetworkAccessAllowed = full
-        let size = full ? CGSize(width: 1600, height: 1600) : CGSize(width: 540, height: 720)
-        PHImageManager.default().requestImage(for: asset, targetSize: size,
-          contentMode: .aspectFit, options: options) { image, info in
-          if full && info?[PHImageResultIsDegradedKey] as? Bool == true { return }
-          DispatchQueue.global(qos: .utility).async {
-            let data = image?.jpegData(compressionQuality: full ? 0.9 : 0.8)
-            DispatchQueue.main.async { result(data.map { FlutterStandardTypedData(bytes: $0) }) }
-          }
+        options.deliveryMode = .fastFormat
+        options.isNetworkAccessAllowed = false
+        PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 540, height: 720),
+          contentMode: .aspectFit, options: options) { image, _ in
+          result(image?.jpegData(compressionQuality: 0.8).map { FlutterStandardTypedData(bytes: $0) })
         }
       } else if call.method == "delete", let ids = call.arguments as? [String] {
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)

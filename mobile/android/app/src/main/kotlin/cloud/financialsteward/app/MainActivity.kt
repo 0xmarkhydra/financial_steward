@@ -102,7 +102,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                             })
                         }
-                        "grant", "disable", "scan", "retryScan", "receiptImage", "thumbnail", "cleanup", "delete" -> {
+                        "grant", "disable", "scan", "retryScan", "thumbnail", "cleanup", "delete" -> {
                             val tree = Uri.parse(requireNotNull(call.argument<String>("tree")))
                             val folder = ScreenshotFolder(contentResolver, tree)
                             val value = call.argument<Any>("value")
@@ -112,7 +112,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 !folder.granted() -> result.success(null)
                                 call.method == "scan" -> result.success(folder.scan((value as Number).toDouble(), null))
                                 call.method == "retryScan" -> result.success(folder.scan(0.0, (value as List<*>).filterIsInstance<String>().toSet()))
-                                call.method == "thumbnail" || call.method == "receiptImage" -> result.success(folder.thumbnail(value as String, call.method == "receiptImage"))
+                                call.method == "thumbnail" -> result.success(folder.thumbnail(value as String))
                                 call.method == "cleanup" -> result.success(folder.cleanup())
                                 call.method == "delete" && Build.VERSION.SDK_INT >= 30 -> {
                                     val ids = (value as List<*>).map { it as String }.toSet()

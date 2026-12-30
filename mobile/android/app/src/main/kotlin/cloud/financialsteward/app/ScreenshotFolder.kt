@@ -86,18 +86,15 @@ internal class ScreenshotFolder(private val resolver: ContentResolver, private v
         }
     }
 
-    fun thumbnail(key: String, full: Boolean = false): ByteArray? {
+    fun thumbnail(key: String): ByteArray? {
         val id = key.split(':', limit = 3).getOrNull(2) ?: return null
         if (!id.startsWith("$root/") || '/' in id.removePrefix("$root/")) return null
         val uri = Docs.buildDocumentUriUsingTree(tree, id)
         val photo = photos(uri).singleOrNull { it.key == key } ?: return null
-        val image = bitmap(photo, if (full) 3200 else 960)
+        val image = bitmap(photo, 960)
         return try {
             val bytes = ByteArrayOutputStream()
-            val scale = minOf(1.0, 1600.0 / maxOf(image.width, image.height))
-            val scaled = Bitmap.createScaledBitmap(image, maxOf(1, (image.width * scale).toInt()), maxOf(1, (image.height * scale).toInt()), true)
-            try { check(scaled.compress(Bitmap.CompressFormat.JPEG, if (full) 90 else 85, bytes)) }
-            finally { if (scaled !== image) scaled.recycle() }
+            check(image.compress(Bitmap.CompressFormat.JPEG, 85, bytes))
             bytes.toByteArray()
         } finally { image.recycle() }
     }

@@ -32,6 +32,8 @@ void main() {
       await t.pumpAndSettle();
       final row = find.ancestor(of: find.text(label), matching: find.byType(Row)).first;
       expect(find.descendant(of: row, matching: find.text(money(amount))), findsOneWidget);
+      await t.tap(find.byTooltip('Đóng'));
+      await t.pumpAndSettle();
     }
 
     await checkDay(21, 'Dự kiến trong ngày', -2570000);

@@ -11,6 +11,8 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.pumpAndSettle();
     final h = t.state<Home>(find.byType(Steward));
@@ -50,6 +52,10 @@ void main() {
     };
     h.select(december);
     await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Xem tuần'));
+    await t.pumpAndSettle();
     expect(h.on(january).single.value, -200000);
     expect(h.month, isEmpty);
     expect(find.bySemanticsLabel(RegExp('1/1, .*(cần trả|quá hạn) 200.000')), findsOneWidget);
@@ -60,6 +66,8 @@ void main() {
     await t.pumpAndSettle();
     expect(h.on(december).single.value, -70000);
     h.select(january);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Đóng'));
     await t.pumpAndSettle();
     expect(h.month.single.value, -200000);
     expect(h.on(december).single.value, -70000);
@@ -951,6 +959,8 @@ void main() {
       await t.pumpAndSettle();
       expect(decoration('2026-12-12').border, isNotNull);
       expect(decoration('2026-12-11').color, const Color(0xff2055ce));
+      await t.tap(find.byTooltip('Đóng'));
+      await t.pumpAndSettle();
       await t.tap(find.text('+3tr'));
       await t.pumpAndSettle();
       expect(find.text('Ăn trưa'), findsOneWidget);

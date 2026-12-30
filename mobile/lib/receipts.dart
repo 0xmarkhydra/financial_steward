@@ -193,7 +193,7 @@ extension Receipts on Home {
           receipts['scanThread'] != conversationId);
 
   Future<void> stopVision() => saveQueue({...receipts, 'visionProvider':null, 'scanIds':null,
-    'scanThread':null, 'scanMessage':null, 'pending':pendingPhotos.where((e) => e['vision'] != true).toList()});
+    'scanThread':null, 'scanMessage':null, 'scanQuestion':null, 'pending':pendingPhotos.where((e) => e['vision'] != true).toList()});
 
   List<J> get scanGroup {
     final ids = receipts['scanIds'] as List?;
@@ -215,7 +215,7 @@ extension Receipts on Home {
   Future<void> startScanChat({bool retry = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || !active || !visionEnabled || scanPaused || receipts['cursor'] == null || !b.isReminderSession(generation, owner) ||
+    if (!mounted || !active || hide || !visionEnabled || scanPaused || receipts['cursor'] == null || !b.isReminderSession(generation, owner) ||
         prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner') != receipts['visionProvider'] ||
         scanGroup.isEmpty || (!retry && (receipts['scanIds'] != null ||
         DateTime.now().hour < 8 || DateTime.now().hour >= 22 || composerFocus.hasFocus)) ||
@@ -237,13 +237,14 @@ extension Receipts on Home {
     for (final (i, row) in rows.indexed) {
       final item = group[sources[i] - 1];
       done.add(item['id']);
+      if (item['asset'] is! String) continue;
       saved.add({'asset':item['asset'], 'id':ids[i], 'date':row['date'], 'amount':row['amount'],
         'type':row['type'] ?? 'transfer', 'thread':receipts['scanThread'], 'message':receipts['scanMessage'],
         'position':sources[i]-1, 'count':group.length});
     }
     final remaining = pendingPhotos.where((item) => !done.contains(item['id'])).toList();
     await saveQueue({...receipts, 'pending':remaining, 'savedAssets':saved,
-      'scanIds':null, 'scanThread':null, 'scanMessage':null});
+      'scanIds':null, 'scanThread':null, 'scanMessage':null, 'scanQuestion':null});
     if (remaining.isEmpty && mounted) await cleanSavedPhotos(refresh:false, automatic:true);
   }
 
@@ -955,7 +956,7 @@ extension Receipts on Home {
         await saveQueue({
           ...receipts,
           if (b.androidPhotos) ...{'tree': tree, 'reviewToday': enable},
-          if (!enable) ...{'visionProvider':null, 'scanIds':null, 'scanThread':null,
+          if (!enable) ...{'visionProvider':null, 'scanIds':null, 'scanThread':null, 'scanMessage':null, 'scanQuestion':null,
             'pending':pendingPhotos.where((e) => e['vision'] != true).toList()},
           'cursor': enable ? now : null,
           'enabledAt': enable ? now : null,
@@ -1140,6 +1141,7 @@ extension Receipts on Home {
 
   Future<void> dismissPhoto(J item, {J? result}) async {
     final pending = pendingPhotos.where((e) => e['id'] != item['id']).toList();
+    final changed = scanGroup.any((e) => e['id'] == item['id']);
     final record = result?['record'];
     final row = record is J ? record['personal'] ?? record : null;
     final saved = savedPhotos;
@@ -1154,7 +1156,8 @@ extension Receipts on Home {
       history[key] = [row['id'], ...List.from(history[key] ?? []).where((id) => id != row['id']).take(7)];
       if (history.length > 500) history.remove(history.keys.first);
     }
-    await saveQueue({...receipts, 'pending': pending, 'savedAssets': saved, 'recipientHistory': history});
+    await saveQueue({...receipts, if (changed) ...{'scanIds':null, 'scanQuestion':null, 'scanThread':null, 'scanMessage':null},
+      'pending': pending, 'savedAssets': saved, 'recipientHistory': history});
   }
 
   // Resolve confirmed IDs against the current ledger so edits and removals take effect.
@@ -1308,7 +1311,7 @@ extension Receipts on Home {
       );
     }
     final count = group.length;
-    final read = visionEnabled && receipts['scanThread'] != null;
+    final read = visionEnabled && receipts['scanThread'] != null && receipts['scanIds'] != null;
     return Material(
       key: const ValueKey('pending-photo-group'),
       color: dark ? const Color(0xff192a4b) : const Color(0xfff4f7fb),
@@ -1340,7 +1343,9 @@ extension Receipts on Home {
             ]),
           ],
           gap(4),
-          if (!read) txt(count == 1 ? 'Khoản này dùng cho việc gì vậy?' : 'Những khoản này dùng cho việc gì? Bạn kể một lượt nhé.', 15, chatInk),
+          if (!read && receipts['scanQuestion'] == null) txt(count == 1 ? 'Khoản này dùng cho việc gì vậy?' : 'Những khoản này dùng cho việc gì? Bạn kể một lượt nhé.', 15, chatInk),
+          if (count > 1 && !read && !visionEnabled && receipts['cursor'] != null)
+            txt('Ví dụ: “1 tiền nhà, 2 cà phê”. Ảnh vẫn trên máy.', 13, chatMuted),
           Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (receipts['cursor'] != null && !read && group.every((e) => e['asset'] is String))
               FilledButton(

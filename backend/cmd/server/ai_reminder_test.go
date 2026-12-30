@@ -2356,8 +2356,16 @@ func TestScanAfterPartialSave(t *testing.T) {
 }
 
 func TestScanReviewSavedSchedule(t *testing.T) {
-	if !scanReview.MatchString(searchText("Khoản Shinhan ngày xưa bọn mình đá tính toán rồi mà")) ||
-		scanReview.MatchString(searchText("Ảnh 2 trả lãi ngân hàng")) {
+	for _, text := range []string{
+		"Khoản Shinhan ngày xưa bọn mình đá tính toán rồi mà",
+		"Khoản Shinhan ngày xưa bọn mình đã tính rồi mà",
+		"Bạn tự suy nghĩ lại đi xử lý cho",
+	} {
+		if !scanReview.MatchString(searchText(text)) {
+			t.Fatalf("saved schedule review text not detected: %q", text)
+		}
+	}
+	if scanReview.MatchString(searchText("Ảnh 2 trả lãi ngân hàng")) {
 		t.Fatal("wrong scan intent")
 	}
 	tools, _ := json.Marshal(aiTools(true, "agent", "scan", "scanReview"))
@@ -2482,7 +2490,11 @@ func TestScanDebtPayment(t *testing.T) {
 	if ask("ảnh 2 trả Shinhan", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan"}`}) != nil {
 		t.Fatal("unknown interest treated as principal")
 	}
-	action := ask("ảnh 2 trả Shinhan, lãi 300k không phí", lookup, aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","interest":300000,"fee":0}`})
+	payment := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","interest":300000,"fee":0}`}
+	if ask("Bạn tự suy nghĩ lại đi xử lý cho", lookup, payment) != nil {
+		t.Fatal("review request allowed an unconfirmed interest split")
+	}
+	action := ask("ảnh 2 trả Shinhan, lãi 300k không phí", lookup, payment)
 	if action == nil || action.Name != "record_debt_payment" || action.Args["sourceImage"] != nil || action.Args["date"] != "2026-01-15" || action.Args["principal"] != 1700000.0 {
 		t.Fatal(action)
 	}

@@ -1246,7 +1246,6 @@ void main() {
     expect(find.text('Xóa ảnh'), findsNothing);
     expect(copies['receipt-a'], [original]);
     expect(home.savedPhotos.single['message'], 'receipt-a');
-    home.update(() => home.tab = 2);
     final chatBeforeCleanup = List<String>.from(home.chat);
     for (final invalid in [[], [base64Decode('AQI=')], [original.sublist(0)..[0] ^= 1]]) {
       copies['receipt-a'] = invalid;
@@ -1257,7 +1256,7 @@ void main() {
       expect(deleted, isEmpty);
       expect(home.savedPhotos.single['asset'], 'private-asset');
       expect(home.chat, chatBeforeCleanup);
-      expect(find.textContaining('Chưa xóa 1 ảnh'), findsOneWidget);
+      expect(home.photoStatus, contains('Chưa xóa 1 ảnh'));
     }
     copies['receipt-a'] = [original];
     final manual = home.cleanSavedPhotos(refresh:false);

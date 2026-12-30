@@ -82,7 +82,7 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
               style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
             ))),
             if (count > 1) control(LucideIcons.chevronRight, tr('Ảnh sau', 'Next photo', '下一张', 'Следующее фото'), index < count - 1 ? () => turn(1) : null),
-            control(zoomed ? LucideIcons.zoomOut : LucideIcons.zoomIn,
+            control(zoomed ? LucideIcons.minus : LucideIcons.plus,
               zoomed ? tr('Thu nhỏ', 'Zoom out', '缩小', 'Уменьшить') : tr('Phóng to', 'Zoom in', '放大', 'Увеличить'),
               () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - 48) / 2))),
           ]),

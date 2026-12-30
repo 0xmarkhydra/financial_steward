@@ -1279,7 +1279,7 @@ extension Receipts on Home {
                           ),
                           if (item['asset'] != null)
                             const Positioned(right: 8, top: 8, child: CircleAvatar(radius: 14, backgroundColor: Colors.black54,
-                              child: Icon(LucideIcons.expand, size: 16, color: Colors.white))),
+                              child: Icon(LucideIcons.search, size: 16, color: Colors.white))),
                         ]),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),

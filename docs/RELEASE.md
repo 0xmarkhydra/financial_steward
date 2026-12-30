@@ -135,6 +135,10 @@ Chỉ chạy lệnh vá sau khi xác minh đúng app Cú, nền tảng và phiê
 
 [TestFlight công khai](https://testflight.apple.com/join/wDuhZQ5M) hiển thị đúng tên Cú và nút View in TestFlight ngày 19/12/2026. Đây không phải xác nhận phát hành App Store.
 
+Trên Mac phát hành (Node 22+), chạy `node scripts/testflight.check.mjs` rồi `python3 scripts/install-testflight.py` một lần hoặc khi đổi Node/script. Đặt duy nhất [Individual API Key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) của tài khoản có quyền quản lý TestFlight cho Cú vào `~/Library/Application Support/CuTestFlight/keys/AuthKey_<KEY_ID>.p8`. Không lưu khóa trong repo.
+
+Sau khi upload như thường lệ, LaunchAgent kiểm tra khi thêm khóa và mỗi 5 phút lúc Mac hoạt động, đã đăng nhập. Chỉ xét build iOS mới nhất từ 36, đủ điều kiện bên ngoài. Chỉ gán nhóm công khai hiện có `wDuhZQ5M`, gửi duyệt beta khi cần và bắt đầu thử nghiệm nếu đã duyệt. Không phát hành App Store. Xem `~/Library/Application Support/CuTestFlight/status.txt`; nếu Apple yêu cầu bổ sung, xử lý trong [App Store Connect](https://appstoreconnect.apple.com/apps/6846771279/testflight/ios). Di chuyển khóa ra khỏi thư mục để tạm dừng.
+
 ## 3. Build Android
 
 - [x] Máy phát hành 19/12: Android Studio 2025.3, SDK 36, JDK 21 trong Android Studio; terminal mặc định Java 17.

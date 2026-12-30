@@ -873,7 +873,7 @@ class Book {
     if (body != null) req.bodyBytes = utf8.encode(jsonEncode(body));
     if (onDelta != null) req.headers['Accept'] = 'application/x-ndjson';
     return _receive(req, onDelta, onTool).timeout(
-      Duration(seconds: onTool != null ? 108 : path == 'ai/reminder-proposal' || path == 'backup' ? 30 : 15),
+      Duration(seconds: onTool != null || path == 'ai/chat?turn=long' ? 108 : path == 'ai/reminder-proposal' || path == 'backup' ? 30 : 15),
     );
   }
 

@@ -25,9 +25,10 @@ Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
 }
 
 class _ChatPhotoViewer extends StatefulWidget {
-  const _ChatPhotoViewer(this.photos, this.initial);
+  const _ChatPhotoViewer(this.photos, this.initial, this.numbers);
   final List<Widget> photos;
   final int initial;
+  final List<int>? numbers;
 
   @override
   State<_ChatPhotoViewer> createState() => _ChatPhotoViewerState();
@@ -69,6 +70,7 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
   @override
   Widget build(BuildContext context) {
     final count = widget.photos.length;
+    final position = widget.numbers?[index] ?? '${index + 1} / $count';
     Widget control(IconData icon, String label, VoidCallback? action) => IconButton(
       tooltip: label, onPressed: action, color: Colors.white, disabledColor: Colors.white30,
       constraints: const BoxConstraints.tightFor(width: 48, height: 48), icon: Icon(icon),
@@ -82,7 +84,7 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
             control(LucideIcons.x, tr('Đóng', 'Close', '关闭', 'Закрыть'), () => Navigator.pop(context)),
             if (count > 1) control(LucideIcons.chevronLeft, tr('Ảnh trước', 'Previous photo', '上一张', 'Предыдущее фото'), index > 0 ? () => turn(-1) : null),
             Expanded(child: Semantics(liveRegion: true, child: Text(
-              '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
+              '${tr("Ảnh", "Photo", "照片", "Фото")} $position',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
             ))),
@@ -111,11 +113,11 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
 }
 
 extension Attachments on Home {
-  void viewChatPhotos(List<Widget> photos, int initial) {
+  void viewChatPhotos(List<Widget> photos, int initial, {List<int>? numbers}) {
     if (!mounted || !active || deviceLocked || obscured || hide || initial < 0 || initial >= photos.length) return;
     composerFocus.unfocus();
     Navigator.of(page).push(MaterialPageRoute<void>(
-      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial),
+      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial, numbers),
     ));
   }
 

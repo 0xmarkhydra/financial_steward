@@ -1309,6 +1309,73 @@ void main() {
     expect(deleted,['private-asset','matched']);
     expect(find.text('Xóa ảnh'),findsNothing);
   });
+  testWidgets('xóa từ biên nhận: chỉ ảnh đã chọn, còn đủ giao dịch và bản sao trong chat', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const receipts = MethodChannel('cloud.financialsteward.app/receipts');
+    const cache = MethodChannel('cloud.financialsteward.app/chat_photos');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final bytes = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    final deleted = <String>[];
+    var changed = false;
+    messenger.setMockMethodCallHandler(cache, (call) async =>
+        call.method == 'read' ? [bytes, bytes, bytes] : null);
+    messenger.setMockMethodCallHandler(receipts, (call) async {
+      if (call.method == 'receiptImage') return changed ? base64Decode('AQI=') : bytes;
+      if (call.method == 'delete') deleted.addAll(List<String>.from(call.arguments));
+      return true;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(cache, null);
+      messenger.setMockMethodCallHandler(receipts, null);
+    });
+    final rows = <J>[
+      for (final i in [1, 2, 3])
+        {'id': 't$i', 'type':'expense', 'date':'2026-12-16', 'category':'Ăn uống', 'amount':i * 35000},
+    ];
+    final book = ChatPhotoBook(MockClient((_) async => http.Response.bytes(
+      utf8.encode(jsonEncode({'revision':1, 'data':{'transactions':rows}})), 200)));
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    home.update(() {
+      home.active = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'owner';
+      book.data['transactions'] = rows;
+      home.receipts = {'savedAssets':[
+        for (final (i,row) in rows.indexed)
+          {...row, 'asset':'asset$i', 'thread':'abc', 'message':'xyz', 'count':3, 'position':i},
+      ]};
+      home.linkTransactions({'transactionIds':['t1','t2']});
+      home.chat.add('Đã ghi 2 khoản.');
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xóa ảnh đã ghi sổ (2)'));
+    await t.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    expect(deleted, isEmpty);
+    await t.tap(find.byTooltip('Xem ảnh').first);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Phóng to'), findsOneWidget);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(CheckboxListTile).last);
+    await t.pumpAndSettle();
+    expect(find.text('Xóa 1 ảnh khỏi thư viện?'), findsOneWidget);
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    expect(deleted, ['asset0']);
+    expect(home.savedPhotos.map((e) => e['asset']), ['asset1','asset2']);
+    expect(book.items('transactions'), hasLength(3));
+    home.cleanPhotos();
+    await t.pumpAndSettle();
+    changed = true;
+    await t.tap(find.text('Xóa ảnh'));
+    await t.pumpAndSettle();
+    expect(deleted, ['asset0']);
+    expect(home.savedPhotos, hasLength(2));
+  });
   testWidgets('mất phản hồi ghi ảnh: đọc lại, giữ ảnh nếu mất mạng hoặc sổ đổi khi xác nhận', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
@@ -2205,7 +2272,7 @@ void main() {
       h.chat.add('${"Thông tin đã biết. " * 20}\nKhoản này là cà phê?');
     });
     await t.pumpAndSettle();
-    expect(find.text('Khoản này là cà phê?'), findsOneWidget);
+    expect(find.textContaining('\nKhoản này là cà phê?'), findsOneWidget);
     await t.tap(find.text('Đúng, tiền cà phê'));
     await t.pumpAndSettle();
     expect(requests.single['scanItems'].single['amount'], 35000);
@@ -2277,7 +2344,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(button);
       await t.pumpAndSettle();
-      expect(imageReads, vision ? 1 : 0);
+      expect(imageReads, 0, reason: 'Dùng kết quả đã đọc, không gửi lại ảnh khi tiếp tục.');
       expect(sent.single['images'], isNull);
       expect(sent.single['conversationId'], 'old');
       expect(sent.single['scanQuestion'], question);

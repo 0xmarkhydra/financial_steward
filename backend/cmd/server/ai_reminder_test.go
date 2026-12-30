@@ -2339,6 +2339,46 @@ func TestVerifiedDebtMemory(t *testing.T) {
 	}
 }
 
+func TestScanAfterPartialSave(t *testing.T) {
+	items := []scanItem{{Number: 2, Date: "2025-12-29", Amount: 2350000, Status: "success", Counterparty: "SHINHAN"}, {Number: 5, Amount: 55000}}
+	if !validScanItems(items) || validScanItems([]scanItem{items[0], items[0]}) || validScanItems([]scanItem{items[0], {Amount: 1000}}) {
+		t.Fatal("missing or ambiguous original numbers")
+	}
+	call := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"debtId":"loan","totalPaid":2350000}`}
+	if got := scanSources(&call, len(items), items...); !slices.Equal(got, []int{1}) ||
+		scanPayment(&call, got[0], items) != "" || !strings.Contains(call.Arguments, items[0].Date) {
+		t.Fatal(got, call)
+	}
+	call.Arguments = `{"sourceImage":1,"debtId":"loan"}`
+	if got := scanSources(&call, len(items), items...); got[0] != 0 {
+		t.Fatal("already saved photo matched the remaining album")
+	}
+}
+
+func TestScanReviewSavedSchedule(t *testing.T) {
+	if !scanReview.MatchString(searchText("Khoản Shinhan ngày xưa bọn mình đá tính toán rồi mà")) ||
+		scanReview.MatchString(searchText("Ảnh 2 trả lãi ngân hàng")) {
+		t.Fatal("wrong scan intent")
+	}
+	tools, _ := json.Marshal(aiTools(true, "agent", "scan", "scanReview"))
+	if !bytes.Contains(tools, []byte(`"name":"list_financial_records"`)) || bytes.Contains(tools, []byte(`"name":"record_debt_payment"`)) {
+		t.Fatal("a schedule question must not invite a payment")
+	}
+	d := finance.Empty()
+	d.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", CreatedAt: "2025-01-01", Balance: 1900000,
+		Original: 2000000, RepaymentType: "installment", Installments: []finance.Installment{{Date: "2025-12-29", Principal: 2000000, Interest: 335187}}}}
+	d.Payments = []finance.Payment{{DebtID: "loan", Date: "2025-12-27", Principal: 100000}}
+	now := time.Date(2026, 1, 5, 0, 0, 0, 0, spendZone)
+	var data struct {
+		VerifiedDebts []struct{ RemainingByDueDate []finance.Installment }
+	}
+	raw := verifiedDebtMemory(d, now, scanItem{Date: "2025-12-29"})
+	if json.Unmarshal([]byte(raw), &data) != nil || len(data.VerifiedDebts) != 1 ||
+		!slices.Equal(data.VerifiedDebts[0].RemainingByDueDate, []finance.Installment{{Date: "2025-12-29", Principal: 1900000, Interest: 335187}}) {
+		t.Fatal(raw)
+	}
+}
+
 func TestScanImageAgent(t *testing.T) {
 	call := aiCall{Name: "record_transactions", Arguments: `{"items":[{"amount":50000,"sourceImage":2},{"amount":3000,"sourceImage":2},{"amount":4,"sourceImage":3}]}`}
 	if got := scanSources(&call, 2); !slices.Equal(got, []int{2, 2, 0}) || strings.Contains(call.Arguments, "sourceImage") {

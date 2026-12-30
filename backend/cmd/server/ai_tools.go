@@ -88,6 +88,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 	for _, raw := range available {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
+		if extended && slices.Contains(lookedUp, "scanReview") && (!agentReads(name) || name == "spending_alert") {
+			continue
+		}
 		if extended && slices.Contains(lookedUp, "scan") && name == "record_debt" {
 			continue // A receipt can prove a payment, not a new disbursement.
 		}
@@ -207,7 +210,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 					props["settledLender"] = map[string]any{"type": "string", "description": "Instead of debtId ONLY when the user explicitly confirms a separate unlisted old personal loan, fully repaid with principal alone. Copy lender from user text. Include totalPaid=principal and interest=fee=0."}
 					tool["description"] = "Use settledLender only as described; never match on lender alone. For an existing loan supply debtId and follow these rules: " + tool["description"].(string)
 				}
-				props["sourceImage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxChatImages, "description": "1-based image index only when all transactions on that image are included."}
+				props["sourceImage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxChatImages, "description": "Original photo number (number in scanItems, otherwise 1-based). Include all transactions on that photo."}
 				required = append(required, "sourceImage", "date")
 			}
 			if scope == "import" && name == "record_transaction" {
@@ -1095,26 +1098,63 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	return ""
 }
 
-// A name on a bank receipt or in an assistant's guess is not a user-specified loan.
+var loanDenial = regexp.MustCompile(`^(?:không|ko|chưa|sai|nhầm|hủy|huỷ|thôi)$|(?:^| )(?:(?:không|ko|chưa|đừng) (?:phải|đúng|nợ|vay|trả|ghi|lưu)|nhầm|sai tên|đổi thành|sửa thành|hủy|huỷ)(?: |$)`)
+var askLoanFees = regexp.MustCompile(`(?:^| )có (?:tính |mất |phát sinh )?(?:lãi|phí|lãi (?:hay |và )?phí) không$`)
+var loanWords = regexp.MustCompile(`(?:^| )(?:nợ|vay|mượn|tất toán)(?: |$)`)
+var borrowerReply = regexp.MustCompile(`^(?:(?:đang|còn|đã) )?(?:nợ|vay|mượn) (?:của )?(?:mình|tôi|tớ)(?: |$)`)
+
+// Search back to the current album only. Never combine an unrelated mention
+// of a person with another payment or accept an assistant's guess as evidence.
 func namedOldLoan(messages []aiMessage, lender string) bool {
 	if !finance.ValidWallet(lender) || len("Nợ cũ · "+lender) > 140 || secretChat.MatchString(lender) || len(messages) == 0 {
 		return false
 	}
-	last := messages[len(messages)-1].Content
-	switch normalizedQuestion(last) {
-	case "không", "ko", "chưa", "sai", "nhầm", "hủy", "huỷ", "thôi":
-		return false
-	}
-	if strings.ContainsAny(last, "?？") || strings.Contains(spendKey(last), "chưa trả") {
-		return false
-	}
-	var recent string
-	for _, m := range messages[max(0, len(messages)-7):] {
-		if m.Role == "user" {
-			recent += " " + billWords.ReplaceAllString(spendKey(m.Content), " ") + " "
+	words := func(s string) string { return strings.TrimSpace(billWords.ReplaceAllString(spendKey(s), " ")) }
+	name := words(lender)
+	bareName := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if m.Role != "user" {
+			continue
 		}
+		if strings.HasPrefix(m.Content, "[Ảnh] ") || strings.HasPrefix(m.Content, "[Tài liệu] ") {
+			break
+		}
+		q, prompt := words(m.Content), ""
+		if i > 0 && messages[i-1].Role == "assistant" {
+			prompt = words(messages[i-1].Content)
+		}
+		if strings.ContainsAny(m.Content, "?？") {
+			if i == len(messages)-1 || loanDenial.MatchString(q) {
+				return false
+			}
+			bareName = false
+			continue
+		}
+		if (q == "không" || q == "ko") && askLoanFees.MatchString(prompt) {
+			bareName = false
+			continue
+		}
+		if loanDenial.MatchString(q) {
+			return false
+		}
+		for _, line := range strings.FieldsFunc(m.Content, func(r rune) bool { return r == '\n' || r == ';' }) {
+			row := words(line)
+			if !loanWords.MatchString(row) {
+				continue
+			}
+			before, after, found := strings.Cut(" "+row+" ", " "+name+" ")
+			if found {
+				return !borrowerReply.MatchString(after) && !(strings.HasSuffix(before, " cho") && strings.HasPrefix(after, "vay "))
+			}
+			if bareName {
+				return true
+			}
+		}
+		bareName = (q == name || q == "là "+name) && strings.HasSuffix(prompt, " ai") &&
+			(loanWords.MatchString(prompt) || strings.Contains(prompt, "trả "))
 	}
-	return strings.Contains(recent, " "+spendKey(lender)+" ") && (strings.Contains(recent, " nợ ") || strings.Contains(recent, " vay "))
+	return false
 }
 
 // Only a signed chat action can create the historical debt and its payment together.
@@ -1294,7 +1334,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			}
 			lender, _ := args["settledLender"].(string)
 			if !namedOldLoan(messages, lender) {
-				return aiProposal{Message: "Đây là khoản nợ riêng đã trả hết cho ai?"}, nil
+				return aiProposal{Message: "Cú chưa ghi khoản này.\n\nNếu đã trả hết nợ riêng, bạn nhắn “Trả hết nợ cũ cho …, không lãi phí” nhé."}, nil
 			}
 			paid, _ := args["totalPaid"].(float64)
 			date, _ := args["date"].(string)

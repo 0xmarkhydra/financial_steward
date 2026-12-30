@@ -270,11 +270,12 @@ func TestChatOwnerAndDeletion(t *testing.T) {
 		return response.ConversationID
 	}
 	next := ask(old)
-	if next == old || ask(next) != next || strings.Contains(call(owner, "GET", next, 200), "SaoMai") {
-		t.Fatal("did not create separate daily chat")
+	if next != old || ask(next) != next || !strings.Contains(call(owner, "GET", next, 200), "SaoMai") {
+		t.Fatal("explicitly continuing a conversation must keep its ID and history")
 	}
 	call(owner, "DELETE", old, 200)
-	if ask(next) != next || calls != 3 {
+	call(owner, "GET", old, 404)
+	if ask("") == old || calls != 3 {
 		t.Fatal("deleted chat still referenced")
 	}
 }

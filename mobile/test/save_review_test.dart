@@ -145,6 +145,37 @@ void main() {
     expect(saved, isEmpty);
   });
 
+  const coffee = ['Bạn · 35k chắc tiền caffe', 'Khoản **35.000 ₫** hôm 29/12 là tiền cà phê đúng không?'];
+  testWidgets('trả lời tự nhiên giữ 35k trong đề xuất, chỉ ghi khi xác nhận', (t) async {
+    final rows = [expense('Ăn uống > Cafe', 35000, '2026-12-29')];
+    final home = await open(t, coffee, rows);
+    await say(t, 'Ừ, tiền cafe');
+    expect(saved, isEmpty);
+    expect(home.decisionQuestion, contains('35.000 ₫'));
+    expect(home.decisionQuestion, contains('Ăn uống > Cafe'));
+    expect(home.decisionQuestion, contains('29/12/2026'));
+    await say(t, 'Ừ');
+    expect(saved, rows);
+    expect(sent, ['Ừ, tiền cafe']);
+    home.update(() => home.chat.addAll(coffee));
+    await say(t, 'Đúng rồi');
+    expect(home.decision, isNull);
+    expect(home.chat.last, contains('tránh trùng'));
+    expect(saved, rows);
+  });
+
+  testWidgets('không duyệt khoản khác ngày hoặc số tiền, không coi phủ định là đồng ý', (t) async {
+    final row = expense('Ăn uống > Cafe', 35000, '2026-12-29');
+    final home = await open(t, coffee, [row]);
+    for (final change in [{'amount':350000}, {'date':'2026-12-28'}, {'category':'Đi lại'}, {}]) {
+      action['arguments'] = {...row, ...change};
+      home.update(() => home.chat..clear()..addAll(coffee));
+      await say(t, change.isEmpty ? 'Ko phải cà phê' : 'Đúng rồi');
+      expect(home.decision, isNull);
+      expect(saved, isEmpty);
+    }
+  });
+
   final today = [
     expense('Ăn chè', 79000, '2026-12-27'),
     expense('Bánh ngọt', 75000, '2026-12-27'),

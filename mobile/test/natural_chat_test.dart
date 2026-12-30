@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const thread = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -172,10 +173,17 @@ void main() {
 
   testWidgets('Quét giữ nguyên ảnh gốc trong chat, chỉ thu nhỏ bản gửi AI và giữ đúng STT', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'owlSounds':false,'cu.aiSharing.v1.https://api.example.test.$owner':'Test AI'});
     final sent = <Map>[];
     final home = await open(t, MockClient((r) async {
       if (!r.url.path.endsWith('/ai/chat')) return reply({});
       sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+      if (sent.last['readReceipts'] == true) {
+        return reply({'readings': [
+          for (final amount in [35000,85000])
+            {'status':'success','direction':'out','amount':amount,'date':'2025-12-29'},
+        ]});
+      }
       return reply(answer('Hai khoản này dùng cho việc gì?'));
     }));
     // Uncompressed PNG exceeds the entire upload budget on its own.
@@ -194,22 +202,36 @@ void main() {
       'cursor': 1.0, 'visionProvider': 'Test AI',
       'pending': <Map<String, dynamic>>[
         for (final i in [0, 1])
-          {'id': 'photo-$i', 'asset': '$i', 'date': iso(home.b.today), 'amount': [35000, 85000][i]},
+          {'id': 'photo-$i', 'asset': '$i', 'date': iso(home.b.today)},
       ],
     };
-    home.ask(scanPrompt, autoScan: true);
+    unawaited(home.startScanChat(retry:true));
+    await t.pump();
     // Engine image codecs finish outside the test clock.
-    for (var i = 0; i < 200 && home.aiBusy; i++) {
+    for (var i = 0; i < 200 && (home.scanning || home.aiBusy); i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
       await t.pump();
     }
     await t.pumpAndSettle();
-    final body = sent.single;
+    expect(sent, hasLength(2));
+    final body = sent.last;
+    expect(body['images'], isNull);
     expect((body['scanItems'] as List).map((item) => item['amount']), [35000, 85000]);
-    final uploads = (body['images'] as List).cast<String>().map(base64Decode).toList();
+    expect(body['scanItems'][0]['date'], '2025-12-29');
+    final uploads = (sent.first['images'] as List).cast<String>().map(base64Decode).toList();
     expect(uploads.fold<int>(0, (n, bytes) => n + bytes.length), lessThanOrEqualTo(limit));
     expect(uploads.map((bytes) => img.decodeImage(bytes)!.height), [1600, 844]);
     final shown = home.sentPhotos[home.chat.indexOf('Bạn · $scanPrompt')]!;
+    final feed = find.byKey(const ValueKey('assistant-conversation'));
+    final album = find.descendant(of: feed, matching: find.byType(Image));
+    expect(album, findsNWidgets(2));
+    expect(find.byKey(const ValueKey('pending-photo-group')), findsNothing);
+    home.update(() => home.hide = true);
+    await t.pumpAndSettle();
+    expect(album, findsNothing);
+    expect(find.text('Ảnh đã ẩn'), findsOneWidget);
+    home.update(() => home.hide = false);
+    await t.pumpAndSettle();
     final cached = await home.b.chatPhotos.read(owner, thread, messageId);
     for (final copies in [shown, cached]) {
       expect(copies, hasLength(originals.length));
@@ -225,11 +247,29 @@ void main() {
       await t.pump();
     }
     await t.pumpAndSettle();
-    expect(sent.last['images'], [base64Encode(uploads.last)]);
+    expect(sent.last['images'], isNull);
     expect(sent.last['scanItems'].single['amount'], 85000);
-    expect(sent.last['scanQuestion'], contains('1=2'));
+    expect(sent.last['scanItems'].single['number'], 2);
+    expect(sent.last['scanQuestion'], isNot(contains('1=2')));
     expect(home.sentPhotos, hasLength(1));
     expect(saved, hasLength(1));
+    expect(find.byKey(const ValueKey('pending-photo-group')), findsNothing);
+    expect(album, findsNWidgets(2));
+    expect(t.getTopLeft(album.first).dy, lessThan(t.getTopLeft(find.text('Ảnh còn lại là tiền ăn')).dy));
+    await t.tap(find.text('Xem ảnh 2'));
+    await t.pumpAndSettle();
+    expect(find.text('Ảnh 2'), findsOneWidget);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Để sau'));
+    await t.pumpAndSettle();
+    expect(home.scanPaused, isTrue);
+    expect(album, findsNWidgets(2));
+    home.newChat();
+    await t.pumpAndSettle();
+    expect(find.text('Tiếp tục với 1 ảnh chuyển khoản'), findsOneWidget);
+    expect(album, findsNothing);
+    expect(find.byKey(const ValueKey('pending-photo-group')), findsNothing);
   });
 
   testWidgets('Ảnh chỉ ghi trên máy không tự gửi cho AI khi hỏi tiếp', (t) async {

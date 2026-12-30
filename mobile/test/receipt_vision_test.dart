@@ -22,7 +22,7 @@ void main() {
     home.receipts = {
       'pending': [for (final id in ['new', 'a', 'b', 'c']) <String, dynamic>{'id': id, 'asset': id}],
       'scanIds': ['c', 'a', 'b'], 'scanThread': 'thread', 'scanMessage': 'message',
-      'scanQuestion': 'Ảnh 3 cà phê?',
+      'scanQuestion': 'Ảnh 3 cà phê?\nSTT còn lại (mới=gốc): 1=1, 2=2, 3=3.',
     };
     const rows = [{'date': '2026-12-30', 'amount': 35000, 'type': 'expense'}];
     await home.finishScan(home.scanGroup, [2], rows, {'transactionIds':['one']});
@@ -33,8 +33,8 @@ void main() {
     home.conversationId = 'thread';
     await home.dismissPhoto(home.scanGroup.first);
     expect(home.scanGroup.single['id'], 'b');
-    expect(home.receipts['scanQuestion'], contains('Ảnh 3 cà phê?'));
-    expect(home.receipts['scanQuestion'], contains('1=3'));
+    expect(home.receipts['scanQuestion'], 'Ảnh 3 cà phê?');
+    expect(home.scanNumbers, [3]);
     await home.finishScan(home.scanGroup, [1], rows, {'transactionIds':['two']});
     final last = home.savedPhotos.last;
     expect([last['asset'],last['thread'],last['message'],last['position'],last['count']],

@@ -149,7 +149,7 @@ func TestMCPPostgresIntegration(t *testing.T) {
 				AuthorizedConnections, WriteConnections int
 				Catalog                                 map[string][]string
 			}
-			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 41 || len(status.Catalog[oauthReminderScope]) != 4 {
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &status) != nil || status.AuthorizedConnections != count || status.WriteConnections != writers || len(status.Catalog[oauthReadScope]) != 10 || len(status.Catalog[oauthWriteScope]) != 43 || len(status.Catalog[oauthReminderScope]) != 4 {
 				t.Fatal(rec.Body.String())
 			}
 		}

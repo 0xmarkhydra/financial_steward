@@ -3019,6 +3019,23 @@ void main() {
     await t.pumpAndSettle();
     expect(sent.single['document'],'private-data');
     expect(sent.single['provider'],'Example AI');
+    h.update(() {
+      h.clearEntry();
+      h.receipts = {'cursor':1.0, 'pending': [
+        {'asset':'private-image','id':'photo-1','amount':35000,'date':'2026-12-16'}
+      ]};
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cho Cú đọc ảnh'));
+    await t.pumpAndSettle();
+    expect(find.text('Tự gửi ảnh giao dịch?'), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Để sau')));
+    await t.pumpAndSettle();
+    expect(h.visionEnabled, isFalse);
+    expect(h.pendingPhotos, hasLength(1));
+    expect(sent, hasLength(1));
+    h.update(() => h.receipts = {});
+    await t.pumpAndSettle();
     h.message.text = 'Câu khác';
     await send();
     expect(sent,hasLength(2));

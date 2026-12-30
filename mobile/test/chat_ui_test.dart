@@ -357,6 +357,7 @@ void main() {
     h.sendProductFeedback(through: 6);
     await t.pumpAndSettle();
     expect(find.byType(TextFormField), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsNothing);
     final button = find.widgetWithText(FilledButton, 'Gửi');
     expect(t.widget<FilledButton>(button).onPressed, isNull);
     await t.enterText(find.byType(TextFormField), ' Cú hỏi quá nhiều ');
@@ -368,6 +369,7 @@ void main() {
     expect(calls.single.url.path, '/api/v1/ai/shares');
     expect(json['feedback'], 'Cú hỏi quá nhiều');
     expect(json['feedbackOnly'], true);
+    expect(json.containsKey('diagnostics'), isFalse);
     expect(json['sendFeedback'], true);
     final context = json['transcript'] as String;
     expect(context.split('\n\n'), hasLength(6));
@@ -777,7 +779,7 @@ void main() {
     home.update(() { home.active=true; home.tab=2; book.token='test'; book.userId='user'; });
     await t.pumpAndSettle();
     expect(find.text('Thiết lập'), findsNothing);
-    expect(find.byIcon(LucideIcons.brushCleaning), findsNothing);
+    expect(find.byIcon(LucideIcons.brushCleaning), findsOneWidget);
     FlutterSecureStorage.setMockInitialValues({home.receiptKey(book.userId):'{"cursor":100.0}'});
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -1111,6 +1113,71 @@ void main() {
     expect(item.toString(), isNot(contains('0987654321')));
     expect(transferDraft('Giao dịch không thành công 100.000 đ',day),isNull);
     expect(transferDraft('Số dư 200.000 VND',day),isNull);
+  });
+  testWidgets('Chổi tách ảnh đã ghi và chưa ghi sổ, mở đúng ảnh gốc, không xóa hoặc lộ khi ẩn', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    final calls = <MethodCall>[];
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'receiptImage' ? png : null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    const day = '2026-12-29';
+    final coffee = <String,dynamic>{'id':'coffee','type':'expense','category':'Cà phê','amount':35000,'date':day};
+    home.update(() {
+      home.active = home.hide = true;
+      home.tab = 2;
+      book.token = 'test';
+      book.userId = 'gallery-owner';
+      book.data['transactions'] = [coffee];
+      home.receipts = {
+        'paused':true, 'scanIds':['loan'], 'scanOrigin':{'ids':['coffee','loan']},
+        'savedAssets':[
+          {...coffee,'asset':'coffee.png','thread':'today','message':'album','position':0,'count':2},
+          {'id':'removed','date':day,'type':'expense','amount':80000,'asset':'old.png'},
+          {'id':'partial','date':day,'type':'payment','amount':2000000,'asset':'loan.png'},
+        ],
+        'pending':[{'id':'loan','asset':'loan.png','reading':{
+          'date':day,'amount':2350000,'status':'success','direction':'out','counterparty':'Shinhan',
+        }}],
+      };
+    });
+    await t.pumpAndSettle();
+    expect(find.byIcon(LucideIcons.brushCleaning), findsNothing);
+    expect(find.textContaining('.000 ₫'), findsNothing);
+    expect(calls, isEmpty);
+    home.update(() => home.hide = false);
+    await t.pumpAndSettle();
+    expect(find.byIcon(LucideIcons.brushCleaning), findsOneWidget);
+    await t.tap(find.byTooltip('Ảnh giao dịch'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Đã ghi sổ · 1'), findsOneWidget);
+    expect(find.textContaining('Chưa ghi sổ · 1'), findsOneWidget);
+    expect(find.textContaining('Cần kiểm tra · 1'), findsOneWidget);
+    expect(find.text('2.350.000 ₫'), findsOneWidget);
+    expect(find.textContaining('Ảnh 2 · 29/12/2026'), findsOneWidget);
+    expect(find.text('Chọn ảnh để xóa'), findsOneWidget);
+    for (final (number, asset) in [(2,'loan.png'), (1,'coffee.png')]) {
+      final tile = find.byTooltip('Xem ảnh $number');
+      await t.ensureVisible(tile);
+      await t.tap(tile);
+      await t.pumpAndSettle();
+      expect(find.text('Ảnh $number'), findsOneWidget);
+      expect(find.byTooltip('Phóng to'), findsOneWidget);
+      expect(calls.lastWhere((call) => call.method == 'receiptImage').arguments, asset);
+      await t.tap(find.byTooltip('Đóng'));
+      await t.pumpAndSettle();
+    }
+    expect(calls.where((call) => call.method == 'delete'), isEmpty);
+    expect(home.savedPhotos.map((row) => row['id']), ['coffee','removed','partial']);
+    expect(home.pendingPhotos.single['id'], 'loan');
+    expect(home.chat, isEmpty);
   });
   testWidgets('Dọn ảnh bỏ qua ảnh mới, ảnh chờ quét lại và kiểm tra khi xác nhận', (t) async {
     final book = PhotoBook();

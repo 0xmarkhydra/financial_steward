@@ -4198,6 +4198,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                             },
                     icon: Icon(LucideIcons.history, size: 21, color: chatInk),
                   ),
+                if (!b.demo && b.supportsPhotoScan && !hide)
+                  IconButton(
+                    tooltip: tr('Ảnh giao dịch', 'Transaction photos', '交易照片', 'Фото операций'),
+                    onPressed: busy || aiBusy || scanning || viewingHistory ? null : () {
+                      update(stopVoice);
+                      openSavedPhotos();
+                    },
+                    icon: Icon(LucideIcons.brushCleaning, size: 21, color: chatInk),
+                  ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: tr('Cuộc trò chuyện mới', 'New chat', '新对话', 'Новый чат'),

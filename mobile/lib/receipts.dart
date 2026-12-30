@@ -1178,6 +1178,153 @@ extension Receipts on Home {
     }
   }
 
+  (int?, DateTime?) _receiptDetails(J item) {
+    final reading = item['reading'] as J?;
+    final amount = reading?['amount'] ?? item['amount'];
+    final date = DateTime.tryParse(reading?['date'] ?? '') ?? DateTime.tryParse(item['date'] ?? '');
+    return (amount is int && amount > 0 ? amount : null, date);
+  }
+
+  Future<void> _resumePhotos() => saveQueue({...receipts,
+    'paused': false,
+    if (receipts['scanThread'] != conversationId && receipts['scanMessage'] != null && receipts['scanIds'] != null)
+      'scanOrigin': _scanOrigin,
+    if (receipts['scanThread'] != null) 'scanThread': conversationId,
+  });
+
+  void openSavedPhotos() {
+    final owner = b.userId, generation = b.sessionGeneration;
+    bool current() => mounted && active && !deviceLocked && !obscured &&
+        !viewingHistory && b.isReminderSession(generation, owner);
+    if (!current()) return;
+    if (hide) {
+      _photoNotice('Bật hiện số tiền để xem ảnh giao dịch.');
+      return;
+    }
+
+    final activeGroup = scanGroup, saved = savedPhotos;
+    final matches = _matchingAssets(saved);
+    final unavailable = (receipts['unavailable'] as List? ?? []).toSet();
+    final used = <String>{};
+    bool first(J item) => item['asset'] is String && item['asset'].isNotEmpty && used.add(item['asset']);
+    final pending = [...activeGroup, ...pendingPhotos.whereType<J>()].where(first).toList();
+    final recorded = <J>[], review = <J>[];
+    for (final item in saved.reversed.where(first)) {
+      final asset = item['asset'];
+      (matches.contains(asset) && !unavailable.contains(asset) ? recorded : review).add(item);
+    }
+    if (used.isEmpty) {
+      final enabled = receipts['cursor'] != null;
+      sheet('Ảnh giao dịch', [
+        txt('Chưa có ảnh giao dịch nào.', 15, muted),
+        if (!hasCents) action(enabled ? 'Quét lại ảnh hôm nay' : 'Bật nhận diện chuyển khoản',
+            LucideIcons.scanText, () {
+              if (!current() || hide) return;
+              enabled ? reviewToday() : photoSettings();
+            }),
+      ]);
+      return;
+    }
+
+    // Keep chat numbers, including gaps after a partial save. Other albums can
+    // reuse those positions, so give their photos the next free number here.
+    final origin = receipts['scanOrigin']?['ids'] as List? ?? receipts['scanIds'] as List? ??
+        activeGroup.map((item) => item['id']).toList();
+    final numbers = <J, int>{};
+    final taken = <int>{};
+    for (final item in [...pending, ...recorded, ...review]) {
+      final n = item['position'] is int ? (item['position'] as int) + 1 :
+          item['sourceImage'] as int? ?? origin.indexOf(item['id']) + 1;
+      if (n > 0 && taken.add(n)) numbers[item] = n;
+    }
+    var next = 1;
+    int nextFree() {
+      while (taken.contains(next)) { next++; }
+      return next++;
+    }
+    final categories = {for (final t in b.items('transactions')) t['id']:t['category']};
+    final counts = <String,int>{};
+    for (final row in saved) {
+      if (row['asset'] is String) counts.update(row['asset'], (n) => n + 1, ifAbsent: () => 1);
+    }
+
+    Widget section(String label, List<J> group, Color color, Widget footer) {
+      final order = [for (final item in group) numbers[item] ?? nextFree()];
+      return SliverMainAxisGroup(slivers: [
+        PinnedHeaderSliver(child: Container(
+          color: card,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: txt('$label · ${group.length}', 16, color, FontWeight.w700),
+        )),
+        SliverList.builder(itemCount: group.length, itemBuilder: (_, i) {
+          if (!current() || hide) return const SizedBox.shrink();
+          final item = group[i], asset = item['asset'] as String;
+          final (amount, date) = _receiptDetails(item);
+          final count = group == recorded ? counts[asset]! : 1;
+          final category = group == recorded ? categories[item['id']] : null;
+          final details = [
+            'Ảnh ${order[i]}',
+            if (date != null) '${dm(date)}/${date.year}',
+            if (category is String && category.isNotEmpty && count == 1) category,
+          ];
+          return Tooltip(message: 'Xem ảnh ${order[i]}', child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(
+              width: 48, height: 56,
+              child: FutureBuilder<Uint8List?>(future: thumbnail(asset), builder: (_, snapshot) {
+                final bytes = snapshot.data;
+                const fallback = Icon(LucideIcons.image);
+                if (!current() || hide || bytes == null || bytes.isEmpty) return fallback;
+                return Image.memory(bytes, cacheWidth: 144, fit: BoxFit.cover,
+                    alignment: const Alignment(0, -.65), errorBuilder: (_, _, _) => fallback);
+              }),
+            )),
+            title: fit(count > 1 ? '$count giao dịch' : amount == null ? 'Chưa rõ số tiền' : money(amount), 17),
+            subtitle: txt(details.join(' · '), 14, muted),
+            trailing: Icon(LucideIcons.search, size: 18, color: muted),
+            onTap: () {
+              if (current() && !hide) openReceiptGroup(group, i, numbers: order);
+            },
+          ));
+        }),
+        SliverToBoxAdapter(child: footer),
+      ]);
+    }
+
+    composerFocus.unfocus();
+    sheet('Ảnh giao dịch', [
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(page).height * .65),
+        child: CustomScrollView(shrinkWrap: true, slivers: [
+          if (pending.isNotEmpty)
+            section('Chưa ghi sổ', pending, ink, action('Tiếp tục ghi sổ', LucideIcons.messageCircle, () async {
+              if (!current() || hide || busy || aiBusy || scanning) return;
+              if (scanPaused) await run(_resumePhotos);
+              if (!current() || hide || scanPaused) return;
+              if (tab != 2) go(2);
+              followChat.value = true;
+              if (visionEnabled && receipts['scanIds'] == null) {
+                await startScanChat(retry:true);
+              } else {
+                composerFocus.requestFocus();
+              }
+            })),
+          if (recorded.isNotEmpty)
+            section('Đã ghi sổ', recorded, incomeColor,
+              b.androidPhotos && receipts['tree'] == null
+                ? action('Cấp quyền thư mục ảnh', LucideIcons.image, () {
+                    if (current() && !hide) photoSettings();
+                  }, 'Bật nhận diện chuyển khoản để chọn thư mục ảnh.')
+                : action('Chọn ảnh để xóa', LucideIcons.trash2, () {
+                    if (current() && !hide) cleanPhotos(only: recorded.map((e) => e['asset'] as String).toSet());
+                  }, 'Chỉ xóa ảnh trong thư viện. Giao dịch vẫn còn trong sổ.')),
+          if (review.isNotEmpty)
+            section('Cần kiểm tra', review, ink, txt('Chưa đối chiếu được với sổ hoặc ảnh gốc. Cú giữ lại các ảnh này.', 14, muted)),
+        ]),
+      ),
+    ]);
+  }
+
   void cleanPhotos({Set<String>? only}) {
     if (busy || aiBusy || scanning || viewingHistory) return;
     if (savedPhotos.isEmpty) {
@@ -1378,7 +1525,7 @@ extension Receipts on Home {
     final matches = _matchingAssets(saved);
     final verified = saved.where((row) => matches.contains(row['asset'])).toList();
     final revision = b.revision;
-    if (verified.length != saved.length) {
+    if (only == null && verified.length != saved.length) {
       await saveQueue({...receipts, 'savedAssets':verified});
     }
     if (!current() || b.revision != revision) return;
@@ -1491,14 +1638,15 @@ extension Receipts on Home {
         (item['outgoing'] == true ? 'bạn chi cho việc gì?' : 'là tiền thu hay chi, dùng cho việc gì?');
   }
 
-  void openReceiptGroup(List<J> group, int index) => viewChatPhotos([
+  void openReceiptGroup(List<J> group, int index, {List<int>? numbers}) => viewChatPhotos([
     for (final item in group)
       if (item['asset'] case final String asset) Builder(builder: (_) => receiptPreview(asset))
       else const Center(child: Text('Ảnh không còn trên máy', style: TextStyle(color: Colors.white))),
-  ], index, numbers: receipts['scanOrigin'] == null ? null : _albumNumbers(group));
+  ], index, numbers: numbers ?? (receipts['scanOrigin'] == null ? null : _albumNumbers(group)));
 
   Widget receiptTile(List<J> group, int index, int number) {
     final item = group[index], asset = item['asset'];
+    final (amount, date) = _receiptDetails(item);
     final label = 'Xem ảnh $number';
     return FutureBuilder<Uint8List?>(
       key: ValueKey(item['id']),
@@ -1531,8 +1679,8 @@ extension Receipts on Home {
                   padding: const EdgeInsets.all(10),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (!clear) ...[badge, gap(6)],
-                    if (item['amount'] is int) fit(money(item['amount']), 17, chatInk),
-                    txt([dm(DateTime.parse(item['date'])), if (item['time'] != null) item['time']].join(' · '), 14, chatMuted),
+                    if (amount != null) fit(money(amount), 17, chatInk),
+                    if (date != null) txt([dm(date), if (item['time'] != null && item['date'] == iso(date)) item['time']].join(' · '), 14, chatMuted),
                     if (!clear && asset is String) ...[
                       gap(8),
                       Row(children: [
@@ -1558,12 +1706,7 @@ extension Receipts on Home {
       return TextButton.icon(
         icon: const Icon(LucideIcons.image, size: 18),
         label: Text('Tiếp tục với ${pendingPhotos.length} ảnh chuyển khoản'),
-        onPressed: busy ? null : () => run(() => saveQueue({...receipts,
-          'paused': false,
-          if (receipts['scanThread'] != conversationId && receipts['scanMessage'] != null && receipts['scanIds'] != null)
-            'scanOrigin': _scanOrigin,
-          if (receipts['scanThread'] != null) 'scanThread': conversationId,
-        })),
+        onPressed: busy ? null : () => run(_resumePhotos),
       );
     }
     final numbers = _albumNumbers(group);

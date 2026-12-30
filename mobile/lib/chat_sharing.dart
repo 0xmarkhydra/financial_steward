@@ -26,7 +26,7 @@ extension ChatSharing on Home {
         ),
     ].join('\n\n');
     var message = '', failure = '';
-    var sending = false, sent = false, diagnostics = false;
+    var sending = false, sent = false;
     final field = GlobalKey<FormFieldState<String>>();
     int? recording;
     sheet(tr('Gửi góp ý', 'Send feedback', '发送反馈', 'Отправить отзыв'), [
@@ -102,13 +102,6 @@ extension ChatSharing on Home {
                         failure = '';
                       }),
                 ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('Đính kèm sổ tài chính', 'Attach financial records', '附上财务记录', 'Приложить финансовые данные')),
-                  subtitle: Text(tr('Hỗ trợ xem bản sao toàn bộ sổ trong 7 ngày. Thu hồi ở Liên kết đã chia sẻ.', 'Support can view a copy of your entire ledger for 7 days. Revoke under Shared links.', '支持团队可查看完整账本副本7天，可在共享链接撤回。', 'Поддержка увидит копию всей книги на 7 дней. Отзыв в общих ссылках.')),
-                  value: diagnostics,
-                  onChanged: sending ? null : (v) => refresh(() => diagnostics = v == true),
-                ),
                 if (failure.isNotEmpty) txt(failure, 14, red),
                 gap(8),
                 FilledButton(
@@ -127,7 +120,6 @@ extension ChatSharing on Home {
                                 method: 'POST',
                                 body: {
                                   'feedbackOnly': true,
-                                  if (diagnostics) 'diagnostics': true,
                                   'sendFeedback': true,
                                   'feedback': message.trim(),
                                   if (transcript.isNotEmpty)

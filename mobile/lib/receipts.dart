@@ -1412,7 +1412,8 @@ extension Receipts on Home {
       await confirmPhotoDeletion(safe, skipped: skipped);
     } else if (skipped.isNotEmpty && !automatic) {
       _photoNotice(skipped, open: failed.isEmpty ? null : () {
-        if (current() && !hide) viewChatPhotos([
+        if (!current() || hide) return;
+        viewChatPhotos([
           for (final asset in failed) Builder(builder: (_) => receiptPreview(asset)),
         ], 0);
       });

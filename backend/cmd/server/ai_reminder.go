@@ -2985,7 +2985,7 @@ func importRequest(last string) bool {
 const maxChatImages = 8
 
 var scanAll = regexp.MustCompile(`^(?:(?:rồi|ok|ừ|đúng rồi|vậy) |(?:bạn |cú )?giúp (?:mình|tôi) )?(?:lưu|ghi|ghi sổ) (?:hết|tất cả|cả nhóm|cả thể|đi)(?: (?:đi|nhé|luôn|giúp mình|giúp tôi|các khoản|vào sổ))*$`)
-var scanReview = regexp.MustCompile(`\b(?:tinh(?: toan)? roi ma|tung tinh|da tinh(?: toan)? roi|tra lai lich|xem lai|kiem tra lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi|con thieu gi|can gi nua)\b`)
+var scanReview = regexp.MustCompile(`\b(?:tinh(?: toan)? roi ma|tung tinh|da tinh(?: toan)? roi|tra lai lich|nghi lai|xem lai|kiem tra lai|doi chieu lai|tom lai|tai sao|vi sao|la sao|hoi lai|da noi roi|con thieu gi|can gi nua)\b`)
 var scanSave = regexp.MustCompile(`(?:^| )(?:ghi|lưu) (?:giúp|đi|hết|luôn|ảnh|khoản)(?: |$)`)
 
 // A transfer receipt proves the total, not how much reduced the outstanding principal.

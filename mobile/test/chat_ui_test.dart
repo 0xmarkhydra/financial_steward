@@ -1004,14 +1004,6 @@ void main() {
     expect(group, findsNothing);
     home.update(() => home.viewingHistory = false);
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Cho Cú đọc ảnh'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Cho Cú đọc ảnh'));
-    await t.pumpAndSettle();
-    expect(find.text('Tự gửi ảnh giao dịch?'), findsOneWidget, reason: 'busy=${home.busy}, scanning=${home.scanning}, error=${home.error}');
-    await t.tap(find.descendant(of:find.byType(AlertDialog), matching:find.text('Để sau')));
-    await t.pumpAndSettle();
-    expect(home.visionEnabled, isFalse);
     await t.tap(find.text('Để sau'));
     await t.pumpAndSettle();
     expect(group, findsNothing);

@@ -164,13 +164,17 @@ extension Receipts on Home {
   }
 
   bool get visionEnabled => receipts['visionProvider'] is String;
+  bool get scanPaused => receipts['paused'] == true ||
+      (receipts['scanThread'] is String &&
+          (receipts['scanThread'] as String).isNotEmpty &&
+          receipts['scanThread'] != conversationId);
 
   Future<void> stopVision() => saveQueue({...receipts, 'visionProvider':null, 'scanIds':null,
     'scanThread':null, 'scanMessage':null, 'pending':pendingPhotos.where((e) => e['vision'] != true).toList()});
 
   List<J> get scanGroup {
     final ids = receipts['scanIds'] as List?;
-    final items = pendingPhotos.whereType<J>().where((e) => e['asset'] is String).toList();
+    final items = pendingPhotos.whereType<J>().where((e) => !visionEnabled || e['asset'] is String).toList();
     if (ids == null) return items.take(8).toList();
     final byId = {for (final item in items) item['id']:item};
     return [for (final id in ids) if (byId[id] case final item?) item];
@@ -188,26 +192,15 @@ extension Receipts on Home {
   Future<void> startScanChat({bool retry = false}) async {
     final owner = b.userId, generation = b.sessionGeneration;
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || !active || !visionEnabled || receipts['cursor'] == null || !b.isReminderSession(generation, owner) ||
+    if (!mounted || !active || !visionEnabled || scanPaused || receipts['cursor'] == null || !b.isReminderSession(generation, owner) ||
         prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner') != receipts['visionProvider'] ||
-        scanGroup.isEmpty || (!retry && (receipts['scanIds'] != null || receipts['paused'] == true ||
+        scanGroup.isEmpty || (!retry && (receipts['scanIds'] != null ||
         DateTime.now().hour < 8 || DateTime.now().hour >= 22 || composerFocus.hasFocus)) ||
         deviceLocked || obscured || aiBusy || loadingFile || viewingHistory || dictating ||
         message.text.isNotEmpty || chatFiles.isNotEmpty || entryDay != null ||
         entryScope != null || pendingExpenses != null || queuedMessages.isNotEmpty) return;
     ask('[Ảnh] Đối chiếu nhóm ảnh chuyển khoản với sổ.', autoScan:true);
   }
-
-  Widget scanStatus() => Wrap(children: [
-    TextButton(onPressed: () => startScanChat(retry:true), child:Text('Xem ${scanGroup.length} ảnh')),
-    TextButton(onPressed: () => run(() => saveQueue({...receipts,'paused':receipts['paused'] != true})),
-      child:Text(receipts['paused'] == true ? 'Tiếp tục' : 'Tạm dừng')),
-    TextButton(onPressed: () => run(() async {
-      final ids = scanGroup.map((e) => e['id']).toSet();
-      await saveQueue({...receipts, 'pending':pendingPhotos.where((e) => !ids.contains(e['id'])).toList(),
-        'scanIds':null, 'scanThread':null, 'scanMessage':null});
-    }),child:const Text('Bỏ qua nhóm')),
-  ]);
 
   Future<void> finishScan(List<J> group, List sources, List<J> rows, J result) async {
     final ids = result['transactionIds'] as List? ?? [result['record']?['id']];
@@ -816,6 +809,23 @@ extension Receipts on Home {
     unawaited(runPhotoJob('Đang tìm ảnh chụp màn hình…', cleanScreens));
   }
 
+  Future<void> enableVision() async {
+    final owner = b.userId, generation = b.sessionGeneration;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || !b.isReminderSession(generation, owner)) return;
+    final provider = prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner') ?? await aiSharing(settings:true);
+    if (provider == null || !mounted || !b.isReminderSession(generation, owner)) return;
+    final ok = await showDialog<bool>(context:page, builder:(c) => AlertDialog(
+      scrollable: true,
+      title:const Text('Tự gửi ảnh giao dịch?'),
+      content:Text('Cú sẽ gửi toàn bộ ảnh chuyển khoản đang chờ và ảnh mới được nhận diện đến $provider, kể cả thông tin ngân hàng trên ảnh. Bộ lọc có thể chọn nhầm. Bạn có thể tắt bất kỳ lúc nào.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Để sau')),
+        FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Bật gửi tự động'))]));
+    if (ok != true || !mounted || !b.isReminderSession(generation, owner)) return;
+    await saveQueue({...receipts,'visionProvider':provider, 'paused':false});
+    if (mounted && b.isReminderSession(generation,owner)) unawaited(startScanChat(retry: true));
+  }
+
   void photoSettings() => sheet(b.androidPhotos ? 'Ảnh trên Android' : 'Ảnh trên iPhone', [
     txt(
       'Khi mở ứng dụng, Cú lọc ảnh giao dịch trên máy. Bật gửi tự động để Cú đọc cả nhóm trong chat từ 8h đến 22h. Luôn hỏi trước khi xóa ảnh.',
@@ -824,23 +834,11 @@ extension Receipts on Home {
     ),
     if (receipts['cursor'] != null)
       action(visionEnabled ? 'Tắt gửi ảnh tự động' : 'Tự gửi ảnh giao dịch vào chat', LucideIcons.scanText, () async {
-        final owner = b.userId, generation = b.sessionGeneration;
         if (visionEnabled) {
           await stopVision();
-          return;
+        } else {
+          await enableVision();
         }
-        final prefs = await SharedPreferences.getInstance();
-        if (!mounted || !b.isReminderSession(generation, owner)) return;
-        final provider = prefs.getString('cu.aiSharing.v1.${b.apiUrl}.$owner') ?? await aiSharing(settings:true);
-        if (provider == null || !mounted || !b.isReminderSession(generation, owner)) return;
-        final ok = await showDialog<bool>(context:page, builder:(c) => AlertDialog(
-          title:const Text('Tự gửi ảnh giao dịch?'),
-          content:Text('Cú sẽ gửi toàn bộ ảnh chuyển khoản đang chờ và ảnh mới được nhận diện đến $provider, kể cả thông tin ngân hàng trên ảnh. Bộ lọc có thể chọn nhầm. Bạn có thể tắt bất kỳ lúc nào.'),
-          actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Để sau')),
-            FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Bật gửi tự động'))]));
-        if (ok != true || !mounted || !b.isReminderSession(generation, owner)) return;
-        await saveQueue({...receipts,'visionProvider':provider});
-        if (mounted && b.isReminderSession(generation,owner)) unawaited(startScanChat());
       }),
     if (receipts['cursor'] != null && (receipts['unavailable'] as List? ?? []).isNotEmpty)
       txt('${receipts['unavailable'].length} ảnh chưa đọc được. Cú giữ lại và thử lại khi mở app.', 13, muted),
@@ -1203,103 +1201,71 @@ extension Receipts on Home {
     icon: SizedBox(width: 36, height: 48, child: receiptPreview(asset)),
   );
 
-  Widget photoQuestion(int index) {
-    final J item = pendingPhotos[index];
-    final date = DateTime.parse(item['date']);
-    final asset = item['asset'] as String?;
-    final count = pendingPhotos.length;
-    final startDay =
-        index == 0 || pendingPhotos[index - 1]['date'] != item['date'];
-    return Column(
-      key: ValueKey(item['id']),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (startDay)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: txt(
-              'Ảnh chuyển khoản · ${dm(date)}/${date.year}',
-              13,
-              chatMuted,
-              FontWeight.w600,
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: dark ? const Color(0xff192a4b) : const Color(0xfff4f7fb),
-            borderRadius: BorderRadius.circular(18),
-            child: Row(
-              children: [
-                if (asset != null)
-                  photoButton(asset, 'Xem ảnh ${index + 1}')
-                else
-                  const SizedBox(width: 12),
-                Expanded(
-                  child: InkWell(
-                    onTap: busy ? null : () => startEntry(date, photo: item),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        txt(
-                          money(item['amount']),
-                          16,
-                          chatInk,
-                          FontWeight.bold,
-                        ),
-                        txt(
-                          [
-                            if (item['time'] != null) item['time'],
-                            'Ảnh ${index + 1}/$count',
-                          ].join(' · '),
-                          12,
-                          chatMuted,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                TextButton(
-                  key: ValueKey('classify-${item['id']}'),
-                  onPressed: busy ? null : () => startEntry(date, photo: item),
-                  child: Text(index == 0 ? 'Đang hỏi' : 'Phân loại'),
-                ),
-                IconButton(
-                  tooltip: 'Bỏ qua ảnh ${index + 1}',
-                  icon: Icon(LucideIcons.x, color: chatMuted, size: 18),
-                  onPressed: busy ? null : () => run(() => dismissPhoto(item)),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (index == count - 1) ...[
-          if (savedPhotos.isNotEmpty && (!b.androidPhotos || receipts['tree'] != null))
+  Widget photoQuestion() {
+    final group = scanGroup;
+    if (group.isEmpty) return const SizedBox.shrink();
+    if (scanPaused) {
+      return TextButton.icon(
+        icon: const Icon(LucideIcons.image, size: 18),
+        label: Text('Tiếp tục với ${pendingPhotos.length} ảnh chuyển khoản'),
+        onPressed: busy ? null : () => run(() => saveQueue({...receipts,
+          'paused': false,
+          if (receipts['scanThread'] != null) 'scanThread': conversationId,
+        })),
+      );
+    }
+    final count = group.length;
+    final read = visionEnabled && receipts['scanThread'] != null;
+    return Material(
+      key: const ValueKey('pending-photo-group'),
+      color: dark ? const Color(0xff192a4b) : const Color(0xfff4f7fb),
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          txt(count == pendingPhotos.length ? '$count ảnh chuyển khoản' : '$count ảnh đầu · Còn ${pendingPhotos.length - count} ảnh sau', 16, chatInk, FontWeight.w700),
+          gap(4),
+          for (final (index, item) in group.indexed) ...[
+            if (index > 0) Divider(height: 1, color: chatLine),
+            Row(children: [
+              CircleAvatar(
+                radius: 13,
+                backgroundColor: dark ? const Color(0xff443774) : const Color(0xffe8e2ff),
+                child: txt('${index + 1}', 14, dark ? Colors.white : const Color(0xff4d2eb7), FontWeight.w700),
+              ),
+              if (item['asset'] case final String asset)
+                photoButton(asset, 'Xem ảnh ${index + 1}')
+              else
+                const SizedBox(width: 12),
+              Expanded(child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (item['amount'] is int) txt(money(item['amount']), 16, chatInk, FontWeight.w700),
+                  txt([dm(DateTime.parse(item['date'])), if (item['time'] != null) item['time']].join(' · '), 13, chatMuted),
+                ]),
+              )),
+            ]),
+          ],
+          gap(4),
+          if (!read) txt(count == 1 ? 'Khoản này dùng cho việc gì vậy?' : 'Những khoản này dùng cho việc gì? Bạn kể một lượt nhé.', 15, chatInk),
+          Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (receipts['cursor'] != null && !read && group.every((e) => e['asset'] is String))
+              FilledButton(
+                onPressed: busy ? null : () => run(() => visionEnabled ? startScanChat(retry: true) : enableVision()),
+                child: const Text('Cho Cú đọc ảnh'),
+              )
+            else
+              FilledButton(
+                onPressed: busy ? null : () => composerFocus.requestFocus(),
+                child: Text(count == 1 ? 'Trả lời' : 'Trả lời cả nhóm'),
+              ),
             TextButton(
-              onPressed: busy || aiBusy || scanning ? null : () => run(() => cleanSavedPhotos()),
-              child: Text('Dọn ${savedPhotos.length} ảnh đã ghi'),
+              onPressed: busy ? null : () => run(() => saveQueue({...receipts, 'paused': true})),
+              child: const Text('Để sau'),
             ),
-          if (receipts['report'] is String)
-            txt(receipts['report'], 12, chatMuted),
-          gap(6),
-          Row(children: [
-            if (pendingPhotos.first['asset'] case final String asset when count > 1)
-              photoButton(asset, 'Xem ảnh đang hỏi'),
-            Expanded(child: txt(
-              '${count > 1 ? "Ảnh 1/$count · " : ""}${receiptQuestion(pendingPhotos.first)}',
-              15,
-              chatInk,
-              FontWeight.w600,
-            )),
           ]),
-          txt(
-            '${count > 1 ? "Nhắn “ăn trưa” cho ảnh 1 hoặc “ảnh 2 ăn trưa” cho ảnh 2." : "Trả lời ngay, ví dụ “ăn trưa”."} Cú tự ghi chi rồi hỏi tiếp. '
-            'Ảnh ở lại trên máy. AI nhận ngày, số tiền và lời bạn viết.',
-            12,
-            chatMuted,
-          ),
-        ],
-      ],
+        ]),
+      ),
     );
   }
 }

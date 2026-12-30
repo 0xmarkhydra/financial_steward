@@ -5406,15 +5406,16 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
     if (autoScan && (!visionEnabled || scan.isEmpty || scan.any((e) => e['reading'] == null))) return;
-    var question = scan.isNotEmpty && !autoScan ? scanQuestion : null;
+    final savedQuestion = scan.isNotEmpty && !autoScan ? scanQuestion : null;
+    var question = savedQuestion;
     // Older builds joined separate replies. Recover the last complete turn,
     // keeping numbered lines within a single question together.
-    if (question != null && question.contains('\n')) {
+    if (savedQuestion != null && savedQuestion.contains('\n')) {
       for (final turn in turns.reversed) {
         if (turn['role'] != 'assistant') continue;
         final reply = (turn['content'] as String).trim();
-        if (reply == question) break;
-        if (reply.contains('?') && question.endsWith('\n$reply')) {
+        if (reply == savedQuestion) break;
+        if (reply.contains('?') && savedQuestion.endsWith('\n$reply')) {
           question = reply;
           break;
         }

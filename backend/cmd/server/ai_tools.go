@@ -88,6 +88,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 	for _, raw := range available {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
+		if extended && slices.Contains(lookedUp, "scan") && name == "record_debt" {
+			continue // A receipt can prove a payment, not a new disbursement.
+		}
 		schema := tool["inputSchema"].(map[string]any)
 		if extended && name == "query_savings_goals" && slices.Contains(lookedUp, "savingsTrial") {
 			props := schema["properties"].(map[string]any)
@@ -199,6 +202,11 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				required = []string{}
 			}
 			if extended && slices.Contains(lookedUp, "scan") && (name == "record_transaction" || name == "record_transfer" || name == "record_debt_payment") {
+				if name == "record_debt_payment" && slices.Contains(lookedUp, "debt") {
+					required = nil
+					props["settledLender"] = map[string]any{"type": "string", "description": "Instead of debtId ONLY when the user explicitly confirms a separate unlisted old personal loan, fully repaid with principal alone. Copy lender from user text. Include totalPaid=principal and interest=fee=0."}
+					tool["description"] = "Use settledLender only as described; never match on lender alone. For an existing loan supply debtId and follow these rules: " + tool["description"].(string)
+				}
 				props["sourceImage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxChatImages, "description": "1-based image index only when all transactions on that image are included."}
 				required = append(required, "sourceImage", "date")
 			}
@@ -1087,6 +1095,52 @@ func paymentQuestion(d finance.Data, tool string, args map[string]any, today str
 	return ""
 }
 
+// A name on a bank receipt or in an assistant's guess is not a user-specified loan.
+func namedOldLoan(messages []aiMessage, lender string) bool {
+	if !finance.ValidWallet(lender) || len("Nợ cũ · "+lender) > 140 || secretChat.MatchString(lender) || len(messages) == 0 {
+		return false
+	}
+	last := messages[len(messages)-1].Content
+	switch normalizedQuestion(last) {
+	case "không", "ko", "chưa", "sai", "nhầm", "hủy", "huỷ", "thôi":
+		return false
+	}
+	if strings.ContainsAny(last, "?？") || strings.Contains(spendKey(last), "chưa trả") {
+		return false
+	}
+	var recent string
+	for _, m := range messages[max(0, len(messages)-7):] {
+		if m.Role == "user" {
+			recent += " " + billWords.ReplaceAllString(spendKey(m.Content), " ") + " "
+		}
+	}
+	return strings.Contains(recent, " "+spendKey(lender)+" ") && (strings.Contains(recent, " nợ ") || strings.Contains(recent, " vay "))
+}
+
+// Only a signed chat action can create the historical debt and its payment together.
+func applyChatWrite(d *finance.Data, name string, args map[string]any, recordID, today string) (any, error) {
+	if name != "record_debt_payment" || args["settledLender"] == nil {
+		return applyMCPWrite(d, name, args, recordID, today)
+	}
+	lender, _ := args["settledLender"].(string)
+	paid, _ := args["totalPaid"].(float64)
+	date, _ := args["date"].(string)
+	if args["debtId"] != nil || args["period"] != nil || args["cardMethod"] != nil ||
+		paid <= 0 || args["principal"] != paid || args["interest"] != 0.0 || args["fee"] != 0.0 || !validDraftDate(date) {
+		return nil, errors.New("payment: Bạn đã trả hết khoản riêng này chỉ bằng tiền gốc, không lãi hay phí, đúng không?")
+	}
+	debtID, err := id()
+	if err != nil {
+		return nil, err
+	}
+	d.Debts = append(d.Debts, finance.Debt{ID: debtID, Name: "Nợ cũ · " + lender, Lender: lender, Kind: "personal",
+		Origin: "opening_spent", RepaymentType: "flexible", InterestFree: true, CreatedAt: date, Original: paid, Balance: paid})
+	payment := maps.Clone(args)
+	delete(payment, "settledLender")
+	payment["debtId"] = debtID
+	return applyMCPWrite(d, name, payment, recordID, today)
+}
+
 func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages []aiMessage, financeContext []string, call aiCall, emit func(string) error, memory string) (aiProposal, error) {
 	var args map[string]any
 	invalid := errors.New("invalid AI tool call")
@@ -1234,7 +1288,26 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 				}
 			}
 		}
-		if call.Name == "record_debt_payment" && call.target == "" {
+		if call.Name == "record_debt_payment" && args["settledLender"] != nil {
+			if !agent || !slices.Contains(financeContext[2:], "scan") || !slices.Contains(financeContext[2:], "debt") || call.target != "" || call.revision == nil {
+				return aiProposal{}, invalid
+			}
+			lender, _ := args["settledLender"].(string)
+			if !namedOldLoan(messages, lender) {
+				return aiProposal{Message: "Đây là khoản nợ riêng đã trả hết cho ai?"}, nil
+			}
+			paid, _ := args["totalPaid"].(float64)
+			date, _ := args["date"].(string)
+			for _, debt := range d.Debts {
+				if debt.Balance == paid && (spendKey(debt.Name) == spendKey(lender) || spendKey(debt.Lender) == spendKey(lender)) {
+					return aiProposal{Message: "Sổ có khoản cùng tên và dư gốc. Bạn muốn trả khoản nào?"}, nil
+				}
+			}
+			seen, _ := cashCandidatesWithShares(d, true)
+			if seen[movement{date, -int64(paid)}] > 0 && !explicitNewPhoto(messages[len(messages)-1].Content, "Khoản mới") {
+				return aiProposal{Message: "Sổ đã có khoản cùng ngày và số tiền. Nếu là lần khác, nhắn “Khoản mới, trả hết nợ cũ cho " + lender + "”."}, nil
+			}
+		} else if call.Name == "record_debt_payment" && call.target == "" {
 			for _, debt := range d.Debts {
 				if debt.ID == args["debtId"] {
 					// A settled account can still incur interest or a service fee.
@@ -1273,7 +1346,7 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			d.DebtReconciliations = slices.Clip(d.DebtReconciliations)
 		}
 		label := deletionLabel(d, call.Name, args)
-		record, err := applyMCPWrite(&d, call.Name, args, key, today)
+		record, err := applyChatWrite(&d, call.Name, args, key, today)
 		if call.Name == "manage_investment" && err != nil {
 			return aiProposal{Message: err.Error()}, nil
 		}
@@ -1354,6 +1427,10 @@ func (a *server) runAITool(r *http.Request, s session, d finance.Data, messages 
 			snapshot := currentDebts(d, today)
 			for _, debt := range snapshot.Debts {
 				if debt.ID == payment.DebtID {
+					if lender, ok := args["settledLender"].(string); ok {
+						action.Preview = []string{lender + " · Tất toán khoản cũ riêng", "Không lãi, không phí. Không trừ vào khoản vay khác."}
+						break
+					}
 					if call.target != "" && len(namedDebts(before, spendKey(debt.Name), payment.Principal > 0)) > 1 {
 						action.Preview = append(action.Preview, debt.Name+" · Ngày bắt đầu "+debt.CreatedAt+" · Gốc ban đầu "+vnd(debt.Original))
 					}

@@ -1981,8 +1981,10 @@ func (a *server) writeWithTurn(ctx context.Context, userID, name string, args ma
 		if err != nil {
 			return nil, fmt.Errorf("cannot restore: verify last deletion and unchanged book")
 		}
+	} else if action != nil {
+		record, err = applyChatWrite(&next, name, args, recordID, today)
 	} else {
-		if action == nil && turn == nil {
+		if turn == nil {
 			args = withExpenseDefaults(next.Preferences, name, args, today)
 		}
 		record, err = applyMCPWrite(&next, name, args, recordID, today)

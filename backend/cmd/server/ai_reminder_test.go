@@ -2374,6 +2374,7 @@ func TestScanDebtPayment(t *testing.T) {
 	defer db.Close()
 	book := finance.Empty()
 	book.Debts = []finance.Debt{{ID: "loan", Name: "Shinhan", Kind: "bank", CreatedAt: "2025-01-01", DueDay: 25, Original: 50e6, Balance: 50e6, APR: 12.5, Minimum: 2e6, RepaymentType: "installment"}}
+	book.Debts = append(book.Debts, finance.Debt{ID: "other", Name: "Chị An", Kind: "personal", CreatedAt: "2025-01-01", Original: 700e6, Balance: 700e6, RepaymentType: "flexible"})
 	raw, _ := json.Marshal(book)
 	if _, err = db.Exec("UPDATE financial_states SET data=$1 WHERE user_id=$2", raw, owner.ID); err != nil {
 		t.Fatal(err)
@@ -2390,6 +2391,9 @@ func TestScanDebtPayment(t *testing.T) {
 		}
 		return out.Body.Bytes()
 	}
+	var history []aiMessage
+	var revision int
+	items := []scanItem{{Amount: 35000, Date: "2026-01-15"}, {Amount: 2000000, Date: "2026-01-15"}}
 	ask := func(text string, calls ...aiCall) *aiAction {
 		t.Helper()
 		a.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -2401,8 +2405,8 @@ func TestScanDebtPayment(t *testing.T) {
 			reply, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "function_call", "name": c.Name, "arguments": c.Arguments}}})
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(reply))}, nil
 		})}
-		data := post("chat", map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "revision": 0,
-			"messages": []aiMessage{{"user", text}}, "scanItems": []scanItem{{Amount: 35000, Date: "2026-01-15"}, {Amount: 2000000, Date: "2026-01-15"}}}, a.aiReminderProposal)
+		data := post("chat", map[string]any{"mode": "chat", "agent": true, "consent": true, "owner": owner.ID, "revision": revision,
+			"messages": append(history, aiMessage{"user", text}), "scanItems": items}, a.aiReminderProposal)
 		var got struct {
 			Proposal     aiProposal
 			ImageSources []int
@@ -2446,6 +2450,52 @@ func TestScanDebtPayment(t *testing.T) {
 	var saved struct{ Record finance.Payment }
 	if json.Unmarshal(data, &saved) != nil || saved.Record.ID == "" || saved.Record.DebtID != "loan" || saved.Record.Principal != 1700000 || saved.Record.Interest != 300000 {
 		t.Fatal(string(data))
+	}
+
+	revision = 1
+	items[1] = scanItem{Amount: 10e6, Date: "2025-12-29"}
+	settled := aiCall{Name: "record_debt_payment", Arguments: `{"sourceImage":2,"settledLender":"chị An","principal":10000000,"interest":0,"fee":0}`}
+	if ask("đọc ảnh 2", lookup, settled) != nil {
+		t.Fatal("loan inferred from image alone")
+	}
+	history = []aiMessage{{"user", "Ảnh 2: trước lâu rồi nợ thêm chị An 10tr giờ trả"}, {"assistant", "Khoản riêng này trả hết gốc, không lãi phí, đúng không?"}}
+	if ask("không", lookup, settled) != nil {
+		t.Fatal("accepted rejected loan")
+	}
+	for _, extra := range []string{`"debtId":"other"`, `"date":"2025-12-28"`, `"totalPaid":9000000`, `"cardMethod":"minimum"`} {
+		bad := settled
+		bad.Arguments = strings.TrimSuffix(settled.Arguments, "}") + "," + extra + "}"
+		if ask("đúng", lookup, bad) != nil {
+			t.Fatalf("accepted conflicting payment: %s", extra)
+		}
+	}
+	items[1] = scanItem{Date: "2025-12-30", Time: "10:15"}
+	settled.Arguments = `{"sourceImage":2,"settledLender":"chị An","principal":10000000,"totalPaid":10000000,"date":"2025-12-29","interest":0,"fee":0}`
+	action = ask("đúng", lookup, settled)
+	const paidOn = "2025-12-29" // Receipt precedes the screenshot.
+	if action == nil || action.Name != "record_debt_payment" || action.Args["debtId"] != nil || action.Args["date"] != paidOn ||
+		!strings.Contains(strings.Join(action.Preview, " "), "chị An · Tất toán khoản cũ riêng") {
+		t.Fatal(action)
+	}
+	for range 2 {
+		data = post("confirm", map[string]any{"confirmed": true, "action": action}, a.confirmAIAction)
+		if json.Unmarshal(data, &saved) != nil || saved.Record.ID == "" || saved.Record.Principal != 10e6 || saved.Record.Date != paidOn {
+			t.Fatal(string(data))
+		}
+	}
+	if err := db.QueryRow("SELECT data, revision FROM financial_states WHERE user_id=$1", owner.ID).Scan(&raw, &revision); err != nil {
+		t.Fatal(err)
+	}
+	after, err := finance.Decode(raw)
+	if err != nil || revision != 2 || len(after.Debts) != 3 || after.Debts[1].Balance != 700e6 || len(after.Payments) != 2 ||
+		after.Debts[2].ID != saved.Record.DebtID || after.Debts[2].Balance != 0 || !after.Debts[2].InterestFree || len(after.Transactions) != 0 {
+		t.Fatal(err, revision, after)
+	}
+	if flow := finance.CashMovement(after, paidOn, paidOn); flow.Net != -10e6 || flow.Borrowed != 0 {
+		t.Fatal(flow)
+	}
+	if ask("đúng", lookup, settled) != nil {
+		t.Fatal("duplicate payment proposed")
 	}
 }
 

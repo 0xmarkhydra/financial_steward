@@ -1,4 +1,5 @@
 import 'package:app/main.dart' show Receipts;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,35 @@ import 'package:image/image.dart' as img;
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, PhotoBook;
 
 void main() {
+  testWidgets('Ảnh xem trước quá nhỏ: giữ số tiền, cho chọn bản gốc thay vì kéo giãn', (t) async {
+    final book = PhotoBook();
+    await t.pumpWidget(AIChatApp(book));
+    await t.pumpAndSettle();
+    final home = t.state<AIChatHome>(find.byType(AIChatApp));
+    final tiny = img.encodeJpg(img.Image(width: 75, height: 162));
+    final clear = img.encodeJpg(img.Image(width: 332, height: 720));
+    const channel = MethodChannel('cloud.financialsteward.app/receipts');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'thumbnail');
+      return call.arguments == 'small-copy' ? tiny : clear;
+    });
+    home.update(() {
+      book.token = 'test';
+      book.userId = 'sample';
+      home.active = true;
+      home.tab = 2;
+      home.receipts = {'pending': [
+        <String, dynamic>{'id':'a','asset':'small-copy','amount':35000,'date':'2026-12-29'},
+        <String, dynamic>{'id':'b','asset':'clear-copy','amount':80000,'date':'2026-12-29'},
+      ]};
+    });
+    await t.pumpAndSettle();
+    expect(find.text('35.000 ₫'), findsOneWidget);
+    expect(find.text('Chọn ảnh gốc'), findsOneWidget);
+    expect(find.byTooltip('Xem ảnh 2'), findsOneWidget);
+    expect(find.descendant(of:find.byTooltip('Chọn ảnh gốc số 1'), matching:find.byType(Image)), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('Bỏ ảnh 1, đổi chat: chỉ khôi phục ảnh 2 ở tin gốc khi còn quyền', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final book = PhotoBook();

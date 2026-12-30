@@ -430,6 +430,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   bool lastWasSpending = false;
   final chatFiles = <ChatFile>[];
   final sentPhotos = <int, List<Uint8List>>{};
+  String? _lastScanMessage;
   final fileMessages = <J>[];
   bool loadingFile = false;
   Completer<void>? fileReturn;
@@ -675,6 +676,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   final aiMessages = <J>[];
 
   void clearChatCards() {
+    _lastScanMessage = null;
     financeCards.clear();
     transactionCards.clear();
     importSummaries.clear();
@@ -3589,6 +3591,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (item['note'] == true && content == '…') continue;
         if (item['role'] == 'user') {
           if (item['deviceEvent'] != true) {
+            if (content == scanPrompt) _lastScanMessage = item['messageId'] is String ? item['messageId'] : null;
             if (item['messageId'] is String) cached.add((index: chat.length, id: item['messageId'] as String));
             chat.add('Bạn · $content');
           } else if (events[item['messageId']] case final images?) {
@@ -3772,6 +3775,39 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget financeReplies(int index, Widget child) {
+    const blocked = 'Cú chưa ghi sổ. Hãy hoàn tất nhóm ảnh hoặc tạm dừng trước khi thực hiện thao tác khác.';
+    if (index == chat.length - 1 && markdownReplies.contains(index) && chat[index] == blocked) {
+      final epoch = aiEpoch, provider = receipts['visionProvider'], group = scanGroup;
+      bool ready() => mounted && active && tab == 2 && !hide && !deviceLocked && !obscured &&
+          epoch == aiEpoch && aiGeneration == b.sessionGeneration && chat.lastOrNull == blocked &&
+          checkInPrompt != blocked && reportCards[index]?['type'] != 'photo_draft' &&
+          !busy && !aiBusy && !scanning && !dictating && !loadingFile && decision == null && streaming == null &&
+          queuedMessages.isEmpty && message.text.isEmpty && chatFiles.isEmpty && entryDay == null &&
+          entryPhoto == null && entryScope == null && pendingExpenses == null &&
+          !scanPaused && receipts['visionProvider'] == provider &&
+          conversationId.isNotEmpty && receipts['scanThread'] == conversationId &&
+          (visionEnabled ? _lastScanMessage != null && receipts['scanMessage'] == _lastScanMessage :
+              receipts['scanMessage'] == null && (receipts['scanQuestion'] as String?)?.isNotEmpty == true &&
+              group.every((row) => numOf(row['amount']) > 0)) &&
+          group.isNotEmpty && group.length == receipts['scanIds']?.length && listEquals(scanGroup, group);
+      if (!ready()) return child;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child,
+        OutlinedButton.icon(
+          icon: const Icon(LucideIcons.scanText, size: 18),
+          label: const Text('Tiếp tục đối chiếu'),
+          onPressed: () => load(() async {
+            final prefs = await SharedPreferences.getInstance();
+            if (!ready()) return;
+            final saved = prefs.getString('cu.aiSharing.v1.${b.apiUrl}.${b.userId}');
+            if (saved == null || visionEnabled && saved != provider || await aiSharing() != saved || !ready()) return;
+            update(() => viewingHistory = false);
+            message.text = 'Dựa vào câu trả lời trước, đề xuất cách ghi nhóm ảnh này để mình kiểm tra.';
+            sendFromComposer(message.text);
+          }),
+        ),
+      ]);
+    }
     final answeringScan = showPendingPhotos && !scanPaused && receipts['scanQuestion'] != null &&
         chat[index].trimRight().endsWith('?') && suggestions[index]?.isNotEmpty == true;
     if (index != chat.length - 1 || hide || viewingHistory || aiBusy ||
@@ -5848,6 +5884,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             conversationId = result['conversationId'] as String;
           }
           if (autoScan && conversationId.isNotEmpty && result['historySaved'] != false && visionEnabled) {
+            _lastScanMessage = result['messageId'] is String ? result['messageId'] : null;
             await saveQueue({...receipts, 'scanThread': conversationId,
               'scanMessage': photoSaveFailed ? null : result['messageId']});
             if (!mounted || epoch != aiEpoch || !b.isReminderSession(generation, owner)) return;

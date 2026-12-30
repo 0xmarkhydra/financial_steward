@@ -2213,6 +2213,83 @@ void main() {
     expect(requests.single['contextImages'], isNull);
     expect(requests.single['images'], isNull);
   });
+  for (final vision in [true, false]) {
+    testWidgets('Tiếp tục đối chiếu đúng nhóm bị chặn, chờ xác nhận mới ghi (gửi ảnh: $vision)', (t) async {
+      const key = 'cu.aiSharing.v1.https://api.example.test.owner';
+      SharedPreferences.setMockInitialValues({key: 'Khác'});
+      const channel = MethodChannel('cloud.financialsteward.app/receipts');
+      var imageReads = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'receiptImage') imageReads++;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      const question = 'Ảnh 2 trả nợ cũ?';
+      const day = '2026-12-29';
+      final sent = <J>[];
+      final book = NoChatPhotoBook(MockClient((r) async {
+        if (r.method == 'GET') return http.Response.bytes(utf8.encode(jsonEncode({
+          'conversationId':'old', 'messages':[
+            {'role':'user','content':vision ? scanPrompt : 'Ảnh 2 là trả nợ', if (vision) 'messageId':'album'},
+            {'role':'assistant','content':question},
+            {'role':'user','content':'Có tiền thì trả'},
+            {'role':'assistant','content':'Cú chưa ghi sổ. Hãy hoàn tất nhóm ảnh hoặc tạm dừng trước khi thực hiện thao tác khác.'},
+          ],
+        })), 200);
+        if (!r.url.path.endsWith('/ai/chat') && !r.url.path.endsWith('/ai/confirm')) return http.Response('{}', 200);
+        sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+        return http.Response.bytes(utf8.encode(jsonEncode({
+          'conversationId':'old','imageSources':[2],
+          'proposal':{'message':'','title':'','dueAt':'','timeZone':'','action':{
+            'name':'record_debt_payment','preview':['Nợ cũ'],
+            'arguments':{'debtId':'debt','date':day,'principal':80000,'interest':0,'fee':0},
+          }},
+        })), 200);
+      }));
+      await t.pumpWidget(AIChatApp(book));
+      await t.pumpAndSettle();
+      final h = t.state<AIChatHome>(find.byType(AIChatApp));
+      h.update(() {
+        h.active = true;
+        h.tab = 2;
+        book.token = 'test';
+        book.userId = 'owner';
+        h.receipts = {if (vision) 'visionProvider':'Test AI', 'scanThread':'old', 'scanMessage':'other',
+          'scanQuestion':question, 'scanIds':['one','two'], 'pending':<J>[
+            {'id':'two','asset':'b','date':day,'amount':80000},
+            {'id':'one','asset':'a','date':day,'amount':35000},
+          ]};
+      });
+      await h.openChat('old');
+      await t.pumpAndSettle();
+      final button = find.text('Tiếp tục đối chiếu');
+      expect(button, findsNothing);
+      h.update(() => h.receipts['scanMessage'] = vision ? 'album' : null);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(sent, isEmpty, reason:'Quyền chia sẻ đã đổi');
+      await (await SharedPreferences.getInstance()).setString(key, 'Test AI');
+      h.update(() => h.message.text = 'Đang soạn');
+      await t.pumpAndSettle();
+      expect(button, findsNothing);
+      h.update(h.message.clear);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(imageReads, vision ? 1 : 0);
+      expect(sent.single['images'], isNull);
+      expect(sent.single['conversationId'], 'old');
+      expect(sent.single['scanQuestion'], question);
+      expect(sent.single['scanItems'].map((e) => e['amount']), [35000, 80000]);
+      expect(sent.single['messages'][2]['content'], 'Có tiền thì trả');
+      expect(find.text('Ghi trả nợ'), findsOneWidget);
+      expect(h.pendingPhotos, hasLength(2));
+      h.answerDecision('không');
+      await t.pumpAndSettle();
+      expect(sent, hasLength(1));
+    });
+  }
   testWidgets('Tự ghi chi, hỏi tiếp từng ảnh và không ghi thêm khi sửa sai', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -2932,6 +3009,7 @@ void main() {
   });
 
   testWidgets('Giữ Cú, trượt hủy hoặc thả để gửi đúng một lần', (t) async {
+    SharedPreferences.setMockInitialValues({'owlSounds': false});
     const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async => true);
@@ -2990,6 +3068,7 @@ void main() {
     await words(0, 'Cuối');
     expect(home.micPress, isNotNull);
     expect(home.dictating, isTrue);
+    expect(home.micReady, isTrue);
     await owl.up();
     expect(home.released, isTrue);
     await t.pump();

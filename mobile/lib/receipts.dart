@@ -1222,22 +1222,40 @@ extension Receipts on Home {
     if (safe.isNotEmpty) await deleteRecorded(safe);
   }
 
-  Widget receiptPreview(String asset, {bool full = false}) => FutureBuilder<Uint8List?>(
-    future: full ? receiptImage(asset) : thumbnail(asset),
+  Widget receiptPreview(String asset) => FutureBuilder<Uint8List?>(
+    future: receiptImage(asset),
     builder: (_, snapshot) {
-      if (full && snapshot.connectionState == ConnectionState.waiting) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
         return const Center(child: CircularProgressIndicator(color: Colors.white));
       }
-      Widget unavailable() => full
-          ? const Center(child: Text('Mở ảnh trong thư viện để tải về máy và kiểm tra quyền đọc ảnh nhé.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white)))
-          : const Icon(LucideIcons.image);
+      Widget unavailable() => const Center(child: Text('Mở ảnh trong thư viện để tải về máy và kiểm tra quyền đọc ảnh nhé.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white)));
       final bytes = snapshot.data;
       if (bytes == null || bytes.isEmpty) return unavailable();
       return Image.memory(bytes, width: double.infinity, height: double.infinity,
-          fit: full ? BoxFit.contain : BoxFit.cover,
-          alignment: full ? Alignment.center : const Alignment(0, -.65), errorBuilder: (_, _, _) => unavailable());
+          fit: BoxFit.contain, errorBuilder: (_, _, _) => unavailable());
     },
   );
+
+  Future<void> compareReceipt(BuildContext context, J item) async {
+    final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
+    bool current() => mounted && active && !deviceLocked && !obscured && !hide &&
+        epoch == aiEpoch && b.isReminderSession(generation, owner) && !scanPaused &&
+        scanGroup.any((row) => row['id'] == item['id'] && row['asset'] == item['asset']);
+    if (!current() || requestingPhotos || loadingFile) return;
+    composerFocus.unfocus();
+    requestingPhotos = true;
+    try {
+      await _compareFromLibrary(context, () async {
+        await waitForFileReturn();
+        return current();
+      });
+    } catch (e) {
+      if (current()) ScaffoldMessenger.of(page).showSnackBar(SnackBar(
+        content: Text(e is String ? e : _comparisonError())));
+    } finally {
+      requestingPhotos = false;
+    }
+  }
 
   Set<(String, int)> photoMatches(Iterable photos) {
     final days = photos.map((e) => e['date']).toSet();
@@ -1298,9 +1316,67 @@ extension Receipts on Home {
 
   void openReceiptGroup(List<J> group, int index) => viewChatPhotos([
     for (final item in group)
-      if (item['asset'] case final String asset) Builder(builder: (_) => receiptPreview(asset, full: true))
+      if (item['asset'] case final String asset) Builder(builder: (_) => receiptPreview(asset))
       else const Center(child: Text('Ảnh không còn trên máy', style: TextStyle(color: Colors.white))),
   ], index, compare: true);
+
+  Widget receiptTile(List<J> group, int index) {
+    final item = group[index], asset = item['asset'];
+    final label = 'Xem ảnh ${index + 1}';
+    return FutureBuilder<Uint8List?>(
+      key: ValueKey(item['id']),
+      future: asset is String ? thumbnail(asset) : null,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        // Older iPhones may return a tiny Photos preview. Never enlarge it into a receipt.
+        final info = bytes == null ? null : img.findDecoderForData(bytes)?.startDecode(bytes);
+        final clear = info != null && math.min(info.width, info.height) >= 260;
+        final choose = !clear && asset is String && snapshot.connectionState == ConnectionState.done &&
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+        final number = CircleAvatar(radius: 13, backgroundColor: const Color(0xff5138b5),
+            child: txt('${index + 1}', 14, Colors.white, FontWeight.w700));
+        return Material(
+          color: dark ? const Color(0xff192a4b) : const Color(0xfff4f6fb),
+          borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias,
+          child: Tooltip(
+            message: choose ? 'Chọn ảnh gốc số ${index + 1}' : asset is String ? label : '',
+            child: InkWell(
+              onTap: asset is! String ? null : choose
+                  ? () => compareReceipt(context, item)
+                  : () => openReceiptGroup(group, index),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (clear)
+                  Stack(children: [
+                    Image.memory(bytes!, width: double.infinity, height: group.length > 4 ? 76 : 120,
+                      fit: BoxFit.cover, alignment: const Alignment(0, -.65),
+                      errorBuilder: (_, _, _) => const Icon(LucideIcons.image)),
+                    Padding(padding: const EdgeInsets.all(8), child: number),
+                    const Positioned(right: 8, top: 8, child: CircleAvatar(radius: 14, backgroundColor: Colors.black54,
+                      child: Icon(LucideIcons.search, size: 16, color: Colors.white))),
+                  ]),
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (!clear) ...[number, gap(6)],
+                    if (item['amount'] is int) fit(money(item['amount']), 17, chatInk),
+                    txt([dm(DateTime.parse(item['date'])), if (item['time'] != null) item['time']].join(' · '), 14, chatMuted),
+                    if (!clear && asset is String) ...[
+                      gap(8),
+                      Row(children: [
+                        Icon(LucideIcons.image, size: 16, color: design.accent),
+                        const SizedBox(width: 5),
+                        Flexible(child: txt(choose ? 'Chọn ảnh gốc' : 'Xem ảnh', 14, design.accent, FontWeight.w600)),
+                      ]),
+                    ],
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Widget photoQuestion() {
     final group = scanGroup;
@@ -1336,39 +1412,9 @@ extension Receipts on Home {
         LayoutBuilder(builder: (_, size) {
           final side = math.min(190.0, (size.maxWidth - 10) / 2);
           return Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final (i, item) in group.indexed)
+            for (var i = 0; i < group.length; i++)
               SizedBox(width: count == 1 ? math.min(224.0, size.maxWidth) : side,
-                child: Material(
-                  color: dark ? const Color(0xff192a4b) : const Color(0xfff4f6fb),
-                  borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias,
-                  child: Tooltip(
-                    message: item['asset'] is String ? 'Xem ảnh ${i+1}' : '',
-                    child: InkWell(
-                      onTap: item['asset'] is String ? () => openReceiptGroup(group, i) : null,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Stack(children: [
-                          if (item['asset'] case final String asset)
-                            SizedBox(height: count > 4 ? 76 : 120, child: receiptPreview(asset)),
-                          Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: CircleAvatar(radius: 14, backgroundColor: const Color(0xff5138b5),
-                              child: txt('${i+1}', 15, Colors.white, FontWeight.w700)),
-                          ),
-                          if (item['asset'] != null)
-                            const Positioned(right: 8, top: 8, child: CircleAvatar(radius: 14, backgroundColor: Colors.black54,
-                              child: Icon(LucideIcons.search, size: 16, color: Colors.white))),
-                        ]),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            if (item['amount'] is int) txt(money(item['amount']), 16, chatInk, FontWeight.w700),
-                            txt([dm(DateTime.parse(item['date'])), if (item['time'] != null) item['time']].join(' · '), 14, chatMuted),
-                          ]),
-                        ),
-                      ]),
-                    ),
-                  ),
-                ),
+                child: receiptTile(group, i),
               ),
           ]);
         }),

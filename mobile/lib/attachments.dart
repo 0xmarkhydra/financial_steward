@@ -24,6 +24,32 @@ Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
   return null;
 }
 
+Future<void> _compareFromLibrary(BuildContext context, FutureOr<bool> Function() current) async {
+  final file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+  if (file == null || !context.mounted) return;
+  const maxBytes = 10 << 20;
+  final bytes = await file.length() <= maxBytes ? await file.readAsBytes() : null;
+  if (!await current() || !context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+  if (bytes == null || bytes.length > maxBytes) {
+    throw tr('Chọn ảnh tối đa 10 MB.', 'Choose a photo up to 10 MB.', '请选择不超过 10 MB 的照片。', 'Выберите фото до 10 МБ.');
+  }
+  if (bytes.isEmpty) throw const FormatException();
+  final image = MemoryImage(bytes);
+  try {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => _ChatPhotoViewer([
+        Image(image: image, fit: BoxFit.contain, errorBuilder: (_, _, _) =>
+            Center(child: Text(_comparisonError(), style: const TextStyle(color: Colors.white)))),
+      ], 0, title: tr('Ảnh đối chiếu', 'Comparison photo', '对照照片', 'Фото для сверки')),
+    ));
+  } finally {
+    await image.evict();
+  }
+}
+
+String _comparisonError() => tr('Không mở được ảnh. Chọn ảnh khác nhé.', 'Can’t open this photo. Try another.', '无法打开照片，请换一张。', 'Не удалось открыть фото. Выберите другое.');
+
 class _ChatPhotoViewer extends StatefulWidget {
   const _ChatPhotoViewer(this.photos, this.initial, {this.compare = false, this.title});
   final List<Widget> photos;
@@ -72,29 +98,10 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
 
   Future<void> comparePhoto() async {
     setState(() { picking = true; pickError = null; });
-    final unavailable = tr('Không mở được ảnh. Chọn ảnh khác nhé.', 'Can’t open this photo. Try another.', '无法打开照片，请换一张。', 'Не удалось открыть фото. Выберите другое.');
     try {
-      final file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
-      if (file == null || !mounted) return;
-      const maxBytes = 10 << 20;
-      final bytes = await file.length() <= maxBytes ? await file.readAsBytes() : null;
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      if (bytes == null || bytes.length > maxBytes) {
-        pickError = tr('Chọn ảnh tối đa 10 MB.', 'Choose a photo up to 10 MB.', '请选择不超过 10 MB 的照片。', 'Выберите фото до 10 МБ.');
-        return;
-      }
-      if (bytes.isEmpty) throw const FormatException();
-      final image = MemoryImage(bytes);
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => _ChatPhotoViewer([
-          Image(image: image, fit: BoxFit.contain, errorBuilder: (_, _, _) =>
-              Center(child: Text(unavailable, style: const TextStyle(color: Colors.white)))),
-        ], 0, title: tr('Ảnh đối chiếu', 'Comparison photo', '对照照片', 'Фото для сверки')),
-      ));
-      await image.evict();
-    } catch (_) {
-      pickError = unavailable;
+      await _compareFromLibrary(context, () => mounted);
+    } catch (e) {
+      pickError = e is String ? e : _comparisonError();
     } finally {
       if (mounted) setState(() => picking = false);
     }
@@ -242,6 +249,13 @@ extension Attachments on Home {
     });
   }
 
+  Future<void> waitForFileReturn() async {
+    if (!mounted || !obscured && !deviceLocked) return;
+    final wait = fileReturn ??= Completer<void>();
+    await wait.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+    if (fileReturn == wait) fileReturn = null;
+  }
+
   Future<void> readFile([
     Future<Uint8List?> Function()? paste,
     bool imageOnly = false,
@@ -257,11 +271,7 @@ extension Attachments on Home {
         !deviceLocked &&
         !obscured;
     Future<bool> ready() async {
-      if (mounted && (obscured || deviceLocked)) {
-        final wait = fileReturn ??= Completer<void>();
-        await wait.future.timeout(const Duration(minutes: 2), onTimeout: () {});
-        if (fileReturn == wait) fileReturn = null;
-      }
+      await waitForFileReturn();
       return current();
     }
 

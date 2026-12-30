@@ -24,38 +24,10 @@ Uint8List? encodeChatJpeg((Uint8List, int, int, int) input) {
   return null;
 }
 
-Future<void> _compareFromLibrary(BuildContext context, FutureOr<bool> Function() current) async {
-  final file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
-  if (file == null || !context.mounted) return;
-  const maxBytes = 10 << 20;
-  final bytes = await file.length() <= maxBytes ? await file.readAsBytes() : null;
-  if (!await current() || !context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
-  if (bytes == null || bytes.length > maxBytes) {
-    throw tr('Chọn ảnh tối đa 10 MB.', 'Choose a photo up to 10 MB.', '请选择不超过 10 MB 的照片。', 'Выберите фото до 10 МБ.');
-  }
-  if (bytes.isEmpty) throw const FormatException();
-  final image = MemoryImage(bytes);
-  try {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      fullscreenDialog: true,
-      builder: (_) => _ChatPhotoViewer([
-        Image(image: image, fit: BoxFit.contain, errorBuilder: (_, _, _) =>
-            Center(child: Text(_comparisonError(), style: const TextStyle(color: Colors.white)))),
-      ], 0, title: tr('Ảnh đối chiếu', 'Comparison photo', '对照照片', 'Фото для сверки')),
-    ));
-  } finally {
-    await image.evict();
-  }
-}
-
-String _comparisonError() => tr('Không mở được ảnh. Chọn ảnh khác nhé.', 'Can’t open this photo. Try another.', '无法打开照片，请换一张。', 'Не удалось открыть фото. Выберите другое.');
-
 class _ChatPhotoViewer extends StatefulWidget {
-  const _ChatPhotoViewer(this.photos, this.initial, {this.compare = false, this.title});
+  const _ChatPhotoViewer(this.photos, this.initial);
   final List<Widget> photos;
   final int initial;
-  final bool compare;
-  final String? title;
 
   @override
   State<_ChatPhotoViewer> createState() => _ChatPhotoViewerState();
@@ -66,8 +38,6 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
   late final pages = PageController(initialPage: index);
   final zoom = TransformationController();
   bool zoomed = false;
-  bool picking = false;
-  String? pickError;
   Offset tap = Offset.zero;
 
   @override
@@ -96,17 +66,6 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
     pages.animateToPage(index + delta, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
   }
 
-  Future<void> comparePhoto() async {
-    setState(() { picking = true; pickError = null; });
-    try {
-      await _compareFromLibrary(context, () => mounted);
-    } catch (e) {
-      pickError = e is String ? e : _comparisonError();
-    } finally {
-      if (mounted) setState(() => picking = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final count = widget.photos.length;
@@ -123,14 +82,14 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
             control(LucideIcons.x, tr('Đóng', 'Close', '关闭', 'Закрыть'), () => Navigator.pop(context)),
             if (count > 1) control(LucideIcons.chevronLeft, tr('Ảnh trước', 'Previous photo', '上一张', 'Предыдущее фото'), index > 0 ? () => turn(-1) : null),
             Expanded(child: Semantics(liveRegion: true, child: Text(
-              widget.title ?? '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
+              '${tr("Ảnh", "Photo", "照片", "Фото")} ${index + 1} / $count',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
             ))),
             if (count > 1) control(LucideIcons.chevronRight, tr('Ảnh sau', 'Next photo', '下一张', 'Следующее фото'), index < count - 1 ? () => turn(1) : null),
             control(zoomed ? LucideIcons.minus : LucideIcons.plus,
               zoomed ? tr('Thu nhỏ', 'Zoom out', '缩小', 'Уменьшить') : tr('Phóng to', 'Zoom in', '放大', 'Увеличить'),
-              () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - (widget.compare ? 96 : 48)) / 2))),
+              () => toggleZoom(Offset(box.maxWidth / 2, (box.maxHeight - 48) / 2))),
           ]),
           Expanded(child: GestureDetector(
             onDoubleTapDown: (details) => tap = details.localPosition,
@@ -145,15 +104,6 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
               ),
             ),
           )),
-          if (pickError case final error?)
-            Semantics(liveRegion: true, child: Text(error, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
-          if (widget.compare)
-            TextButton.icon(
-              onPressed: picking ? null : comparePhoto,
-              style: TextButton.styleFrom(foregroundColor: Colors.white, disabledForegroundColor: Colors.white60),
-              icon: const Icon(LucideIcons.image),
-              label: Text(tr('Đối chiếu trong thư viện', 'Compare with library photo', '从相册选择照片对照', 'Сверить с фото из галереи')),
-            ),
         ]))),
       ),
     );
@@ -161,15 +111,15 @@ class _ChatPhotoViewerState extends State<_ChatPhotoViewer> {
 }
 
 extension Attachments on Home {
-  void viewChatPhotos(List<Widget> photos, int initial, {bool compare = false}) {
+  void viewChatPhotos(List<Widget> photos, int initial) {
     if (!mounted || !active || deviceLocked || obscured || hide || initial < 0 || initial >= photos.length) return;
     composerFocus.unfocus();
     Navigator.of(page).push(MaterialPageRoute<void>(
-      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial, compare: compare),
+      fullscreenDialog: true, builder: (_) => _ChatPhotoViewer(photos, initial),
     ));
   }
 
-  void _viewImages(List<Uint8List> images, int initial, {bool compare = false}) {
+  void _viewImages(List<Uint8List> images, int initial) {
     final id = _cachedPhotoMessages[images], owner = b.userId, thread = conversationId;
     Widget full(Uint8List bytes) => Image.memory(bytes, fit: BoxFit.contain,
       errorBuilder: (_, _, _) => Center(child: Text(tr('Không mở được ảnh', 'Photo unavailable', '无法打开照片', 'Фото недоступно'),
@@ -181,7 +131,7 @@ extension Attachments on Home {
           future: restoreReceiptImages(owner, thread, id, images, only: i),
           builder: (_, snapshot) => full(snapshot.data?[i] ?? bytes),
         )),
-    ], initial, compare: compare);
+    ], initial);
   }
 
   void _viewAttachedPhoto(int index) => _viewImages(
@@ -662,7 +612,7 @@ extension Attachments on Home {
               button: true,
               label: '${tr("Xem ảnh", "Preview photo", "预览图片", "Просмотр фото")} ${i + 1}',
               child: GestureDetector(
-                onTap: () => _viewImages(images, i, compare: b.supportsPhotoScan),
+                onTap: () => _viewImages(images, i),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(children: [

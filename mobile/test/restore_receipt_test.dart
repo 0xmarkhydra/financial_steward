@@ -8,15 +8,21 @@ import 'package:image/image.dart' as img;
 import 'chat_ui_test.dart' show AIChatApp, AIChatHome, PhotoBook;
 
 void main() {
-  testWidgets('Ảnh xem trước quá nhỏ: giữ số tiền, cho chọn bản gốc thay vì kéo giãn', (t) async {
+  testWidgets('Ảnh xem trước 75 × 162: chạm một lần mở đúng ảnh gốc và giữ số tiền', (t) async {
     final book = PhotoBook();
     await t.pumpWidget(AIChatApp(book));
     await t.pumpAndSettle();
     final home = t.state<AIChatHome>(find.byType(AIChatApp));
     final tiny = img.encodeJpg(img.Image(width: 75, height: 162));
     final clear = img.encodeJpg(img.Image(width: 332, height: 720));
+    final full = img.encodePng(img.Image(width: 1170, height: 2532));
+    final reads = <Object?>[];
     const channel = MethodChannel('cloud.financialsteward.app/receipts');
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'receiptImage') {
+        reads.add(call.arguments);
+        return call.arguments == 'small-copy' ? full : clear;
+      }
       expect(call.method, 'thumbnail');
       return call.arguments == 'small-copy' ? tiny : clear;
     });
@@ -32,9 +38,17 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(find.text('35.000 ₫'), findsOneWidget);
-    expect(find.text('Chọn ảnh gốc'), findsOneWidget);
+    expect(find.text('Chọn ảnh gốc'), findsNothing);
     expect(find.byTooltip('Xem ảnh 2'), findsOneWidget);
-    expect(find.descendant(of:find.byTooltip('Chọn ảnh gốc số 1'), matching:find.byType(Image)), findsNothing);
+    await t.tap(find.byTooltip('Xem ảnh 1'));
+    await t.pumpAndSettle();
+    expect(reads, contains('small-copy'));
+    expect(find.text('Đối chiếu trong thư viện'), findsNothing);
+    final viewer = find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(Image));
+    expect((t.widget<Image>(viewer).image as MemoryImage).bytes, full);
+    await t.tap(find.byTooltip('Đóng'));
+    await t.pumpAndSettle();
+    expect(find.text('35.000 ₫'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Bỏ ảnh 1, đổi chat: chỉ khôi phục ảnh 2 ở tin gốc khi còn quyền', (t) async {

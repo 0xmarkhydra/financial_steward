@@ -1236,27 +1236,6 @@ extension Receipts on Home {
     },
   );
 
-  Future<void> compareReceipt(BuildContext context, J item) async {
-    final owner = b.userId, generation = b.sessionGeneration, epoch = aiEpoch;
-    bool current() => mounted && active && !deviceLocked && !obscured && !hide &&
-        epoch == aiEpoch && b.isReminderSession(generation, owner) && !scanPaused &&
-        scanGroup.any((row) => row['id'] == item['id'] && row['asset'] == item['asset']);
-    if (!current() || requestingPhotos || loadingFile) return;
-    composerFocus.unfocus();
-    requestingPhotos = true;
-    try {
-      await _compareFromLibrary(context, () async {
-        await waitForFileReturn();
-        return current();
-      });
-    } catch (e) {
-      if (current()) ScaffoldMessenger.of(page).showSnackBar(SnackBar(
-        content: Text(e is String ? e : _comparisonError())));
-    } finally {
-      requestingPhotos = false;
-    }
-  }
-
   Set<(String, int)> photoMatches(Iterable photos) {
     final days = photos.map((e) => e['date']).toSet();
     final found = <(String, int)>{};
@@ -1318,7 +1297,7 @@ extension Receipts on Home {
     for (final item in group)
       if (item['asset'] case final String asset) Builder(builder: (_) => receiptPreview(asset))
       else const Center(child: Text('Ảnh không còn trên máy', style: TextStyle(color: Colors.white))),
-  ], index, compare: true);
+  ], index);
 
   Widget receiptTile(List<J> group, int index) {
     final item = group[index], asset = item['asset'];
@@ -1331,19 +1310,15 @@ extension Receipts on Home {
         // Older iPhones may return a tiny Photos preview. Never enlarge it into a receipt.
         final info = bytes == null ? null : img.findDecoderForData(bytes)?.startDecode(bytes);
         final clear = info != null && math.min(info.width, info.height) >= 260;
-        final choose = !clear && asset is String && snapshot.connectionState == ConnectionState.done &&
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
         final number = CircleAvatar(radius: 13, backgroundColor: const Color(0xff5138b5),
             child: txt('${index + 1}', 14, Colors.white, FontWeight.w700));
         return Material(
           color: dark ? const Color(0xff192a4b) : const Color(0xfff4f6fb),
           borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias,
           child: Tooltip(
-            message: choose ? 'Chọn ảnh gốc số ${index + 1}' : asset is String ? label : '',
+            message: asset is String ? label : '',
             child: InkWell(
-              onTap: asset is! String ? null : choose
-                  ? () => compareReceipt(context, item)
-                  : () => openReceiptGroup(group, index),
+              onTap: asset is String ? () => openReceiptGroup(group, index) : null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (clear)
                   Stack(children: [
@@ -1365,7 +1340,7 @@ extension Receipts on Home {
                       Row(children: [
                         Icon(LucideIcons.image, size: 16, color: design.accent),
                         const SizedBox(width: 5),
-                        Flexible(child: txt(choose ? 'Chọn ảnh gốc' : 'Xem ảnh', 14, design.accent, FontWeight.w600)),
+                        Flexible(child: txt('Xem ảnh', 14, design.accent, FontWeight.w600)),
                       ]),
                     ],
                   ]),

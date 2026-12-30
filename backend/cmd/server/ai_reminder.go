@@ -12,6 +12,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -1581,6 +1582,12 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		}
 	}
 	turn := r.Context()
+	// Keep time to store and send an answer when the model runs out of its own.
+	if deadline, ok := turn.Deadline(); ok && time.Until(deadline) > 20*time.Second {
+		var stop context.CancelFunc
+		turn, stop = context.WithDeadline(turn, deadline.Add(-6*time.Second))
+		defer stop()
+	}
 	modelImages := input.Images
 	if billAnswer != nil {
 		if evaluation && a.production {
@@ -1772,7 +1779,22 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		if extended && !scanContext {
 			modelImages = input.ContextImages
 		}
-		proposal, err = a.converse(turn, input.Messages, emit, memory, modelImages, financeContext...)
+		wrote := false
+		first := emit
+		if emit != nil {
+			first = func(delta string) error { wrote = true; return emit(delta) }
+		}
+		proposal, err = a.converse(turn, input.Messages, first, memory, modelImages, financeContext...)
+		// The model only reads or proposes, so asking again cannot post anything twice.
+		if deadline, ok := turn.Deadline(); err != nil && extended && !errors.Is(err, errAIContextTooLong) && turn.Err() == nil && (!ok || time.Until(deadline) > 10*time.Second) {
+			log.Printf("AI turn retry: %v", err)
+			again := emit
+			if wrote {
+				// The broken half stays on screen until the final event replaces it.
+				again = func(string) error { return nil }
+			}
+			proposal, err = a.converse(turn, input.Messages, again, memory, modelImages, financeContext...)
+		}
 		financeContext = agentLoopFrom(turn).withScanDebtRead(financeContext)
 		if report == nil {
 			report = proposal.report
@@ -1832,7 +1854,9 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 		proposal = retry
 		return true
 	}
+	more := false
 	for step := 0; err == nil && proposal.call != nil; step++ {
+		more = takeMore(proposal.call)
 		if reviewScan && (!agentReads(proposal.call.Name) || proposal.call.Name == "spending_alert") {
 			proposal = aiProposal{Message: "Cú chưa ghi thêm khoản nào. Mình sẽ giữ nguyên các ảnh để bạn đối chiếu."}
 			break
@@ -2716,14 +2740,32 @@ func (a *server) aiReminderProposal(w http.ResponseWriter, r *http.Request, s se
 	}
 	completed = err == nil
 	// Installed apps show these chips after the write is confirmed.
-	if left := scanCount - countDistinct(imageSources); completed && scanContext && proposal.Action != nil && left > 0 {
-		proposal.Suggestions, proposal.SuggestionTones = nil, nil
-		proposal.addSuggestions("[plan]Ghi tiếp ảnh còn lại|[detail]Ảnh còn lại là khoản nào?")
+	next := ""
+	if completed && proposal.Action != nil {
+		if scanContext && scanCount > countDistinct(imageSources) {
+			next = "Ghi tiếp ảnh còn lại"
+			proposal.Suggestions, proposal.SuggestionTones = nil, nil
+			proposal.addSuggestions("[plan]" + next + "|[detail]Ảnh còn lại là khoản nào?")
+		} else if more {
+			next = continueWork
+			proposal.Suggestions, proposal.SuggestionTones = nil, nil
+			proposal.addSuggestions("[plan]" + next + "|[detail]Còn những khoản nào chưa ghi?")
+		}
+	}
+	if err != nil && extended && modelUsed && !errors.Is(err, errAIContextTooLong) && r.Context().Err() == nil {
+		// Nothing is posted before a separate confirmation. Say so, instead of
+		// leaving the user to audit the book. The failed turn stays refunded.
+		log.Printf("AI turn failed after %s: %v", time.Since(sentAt).Round(time.Second), err)
+		proposal, report, err = aiProposal{Message: aiUnavailable}, nil, nil
+		proposal.Suggestions = []string{"Thử lại"}
 	}
 	if completed {
 		enrich(&proposal)
 	}
 	result := chatResult(proposal)
+	if next != "" {
+		result["next"] = next
+	}
 	if len(imageSources) > 0 && proposal.Action != nil {
 		result["imageSources"] = imageSources
 	}
@@ -3117,6 +3159,24 @@ func repairable(issue string) bool {
 		}
 	}
 	return true
+}
+
+const (
+	continueWork  = "Ghi tiếp phần còn lại"
+	aiUnavailable = "AI đang bận nên mình chưa trả lời được. Tin này chưa ghi khoản nào vào sổ. Bạn nhắn “Thử lại” là mình làm tiếp."
+)
+
+// takeMore removes the model's note that this request still has other entries.
+func takeMore(call *aiCall) bool {
+	var args map[string]any
+	if !strings.Contains(call.Arguments, `"moreToDo"`) || json.Unmarshal([]byte(call.Arguments), &args) != nil {
+		return false
+	}
+	more := args["moreToDo"] == true
+	delete(args, "moreToDo")
+	raw, _ := json.Marshal(args)
+	call.Arguments = string(raw)
+	return more
 }
 
 func countDistinct(rows []int) int {

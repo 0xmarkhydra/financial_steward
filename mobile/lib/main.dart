@@ -4741,7 +4741,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         amounts.length == 1 && amounts.single == row['amount'];
   }
 
-  Future<void> confirmFinance(
+  // True only once the server confirmed the write.
+  Future<bool> confirmFinance(
     J action,
     int generation,
     String owner,
@@ -4753,8 +4754,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     List<J> scan = const [], List sources = const [],
     Map? nextSuggestions,
     bool uploaded = false,
+    // Cú is continuing by itself, so every entry needs a tap.
+    bool continued = false,
     List<J>? previousExpenses,
   }) async {
+    var saved = false;
     bool current() =>
         mounted && epoch == aiEpoch && b.isReminderSession(generation, owner);
     final args = action['arguments'] as J;
@@ -4762,7 +4766,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final numbers = _albumNumbers(scan);
     if (scan.isNotEmpty && sources.any((n) => n is! int || n < 1 || n > scan.length)) {
       update(() => tell('Chưa khớp ảnh với giao dịch. Cú chưa ghi sổ.'));
-      return;
+      return saved;
     }
     final label = switch (action['name']) {
       'record_debt_payment' when payment?['cardMethod'] == 'rollover' => 'Phí đáo thẻ',
@@ -4995,11 +4999,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         (!uploaded && !pendingPhotos.any((p) => p['id'] == photo['id'] && p['date'] == photo['date'] && p['amount'] == photo['amount'])) ||
         mentionedAmounts(text).any((amount) => amount != photo['amount']))) {
       update(() => tell('Thông tin chưa khớp với ảnh. Mình chưa ghi sổ. ${receiptQuestion(photo)}'));
-      return;
+      return saved;
     }
     if (onlyExpenses && (correction || text.contains('?'))) {
       update(() => tell('Mình chưa thêm khoản chi mới. Bạn muốn xem hay sửa khoản nào?'));
-      return;
+      return saved;
     }
     if (onlyExpenses && expenseRows.any((row) =>
         const {'', 'khác', 'chưa rõ', 'chưa phân loại', 'chi tiêu', 'chuyển khoản', 'other', 'unknown'}.contains(
@@ -5013,7 +5017,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         tell('Mình chưa ghi sổ. Bạn đã chi khoản này cho việc gì?');
       });
-      return;
+      return saved;
     }
     // Never interpret the original currency quantity as another VND expense.
     final original = args['originalAmount'], code = args['originalCurrency'];
@@ -5033,7 +5037,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       }
       if (remaining.isNotEmpty || expenseRows.length != previousExpenses.length) {
         update(() => tell('Các khoản chưa khớp với câu trả lời của bạn. Cú chưa ghi sổ.'));
-        return;
+        return saved;
       }
       amounts.clear();
       amounts.addAll(previousExpenses.map((row) => numOf(row['amount'])));
@@ -5043,7 +5047,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final existing = photoMatches(expenseRows);
       if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
         update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
-        return;
+        return saved;
       }
       amounts.addAll(expenseRows.map((row) => numOf(row['amount'])));
     }
@@ -5052,13 +5056,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final explicit = amounts.isEmpty && unmatched.isEmpty;
     final followUp = onlyExpenses && !fromFile && photo == null && previousExpenses == null &&
         (single || batch) && supplied.isEmpty;
-    final trusted = followUp && trustsProposal(text, expenseRows);
-    final review = followUp && !trusted && single && _reviewExpenseReply(text, args);
+    final trusted = !continued && followUp && trustsProposal(text, expenseRows);
+    final review = followUp && (continued || !trusted && single && _reviewExpenseReply(text, args));
     if (trusted || review) {
       final existing = photoMatches(expenseRows);
       if (expenseRows.any((row) => existing.contains((row['date'], row['amount'])))) {
         update(() => tell('Có khoản cùng ngày và số tiền trong sổ. Cú chưa ghi thêm để tránh trùng.'));
-        return;
+        return saved;
       }
     }
     if (onlyExpenses && !fromFile && !matchesPhoto && !explicit && !trusted && !review) {
@@ -5071,7 +5075,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         if (suggest) {
           final summary = known.map((row) => "${row['category']} ${cash(numOf(row['amount']))}").join(', ');
           update(() => tell('$summary. Khoản ${unmatched.single["category"]} là ${cash(inferred.last)} đúng không?'));
-          return;
+          return saved;
         }
       } else {
         pendingExpenses = null;
@@ -5084,7 +5088,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? 'Cú chưa ghép được ${amounts.map(money).join(", ")} với khoản chi tương ứng. Khoản đó dùng cho việc gì?'
             : 'Cú chưa ghi sổ. ${unmatched.length == 1 ? "Khoản" : "Các khoản"} $missing hết bao nhiêu tiền vậy?',
       ));
-      return;
+      return saved;
     }
     pendingExpenses = null;
     if (matchesPhoto && possibleDuplicate(photo) &&
@@ -5099,7 +5103,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         tell(receiptQuestion(photo));
       });
-      return;
+      return saved;
     }
     final cents = centAmounts(text);
     // The wording check below knows đồng units, so put a plain one in place.
@@ -5109,7 +5113,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
     if (scan.isNotEmpty && !single && !batch && payment == null && action['name'] != 'record_transfer') {
       update(() => tell('Hãy tạm dừng nhóm ảnh trước khi thực hiện thao tác khác.'));
-      return;
+      return saved;
     }
     final scanRows = batch ? expenseRows : payment == null ? [args]
         : <J>[{...payment, 'amount': amount, 'type': 'payment'}];
@@ -5123,7 +5127,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return source['amount'] != null && (source['amount'] != pair.$2['amount'] || source['date'] != pair.$2['date']);
     }))) {
       update(() => tell('Mình chưa ghi. Bạn kiểm tra lại số tiền và ngày trên ảnh nhé.'));
-      return;
+      return saved;
     }
     final duplicates = <int>{};
     if (scan.isNotEmpty) {
@@ -5135,7 +5139,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final autoRecord = scan.isEmpty && !review && (onlyExpenses || clearIncome);
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
-      return;
+      return saved;
     }
     var confirmed = autoRecord;
     if (!autoRecord) {
@@ -5171,33 +5175,32 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           : deletes
           ? tr('Xác nhận xóa', 'Confirm deletion', '确认删除', 'Подтвердить удаление')
           : tr('Xác nhận lưu', 'Confirm save', '确认保存', 'Сохранить'));
-      if (!current() || answer == null) return;
+      if (!current() || answer == null) return saved;
       confirmed = answer;
     }
-    if (!current()) return;
+    if (!current()) return saved;
     if (confirmed != true) {
       update(() => tell('Đã hủy. Chưa ghi sổ.'));
-      return;
+      return saved;
     }
-    var saved = false;
     try {
       final result = await b.chatWrite(
         'ai/confirm',
         {'confirmed': true, 'action': action},
         () => current() && !deviceLocked && !obscured,
       );
-      if (!current()) return;
+      if (!current()) return saved;
       if (result['saved'] != true) throw 'Chưa xác nhận';
       saved = true;
       celebrate();
       await b.reload();
-      if (!current()) return;
+      if (!current()) return saved;
       if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement', 'set_phuong_contribution'}.contains(action['name'])) {
         unawaited(refreshNotifications());
       }
       if (scan.isNotEmpty) {
         await finishScan(scan, sources, scanRows, result);
-        if (!current()) return;
+        if (!current()) return saved;
       }
       if (matchesPhoto && !uploaded) {
         try {
@@ -5209,7 +5212,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             );
           }
         }
-        if (!current()) return;
+        if (!current()) return saved;
       }
       if (current())
         update(() {
@@ -5240,6 +5243,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         );
       }
     }
+    return saved;
   }
 
   String? _aiProvider;
@@ -5311,7 +5315,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ids == null ? i + 1 : ids.indexOf(item['id']) + 1];
   }
 
-  void ask(String raw, {bool autoScan = false, bool queued = false, bool voice = false, String? bankEmail}) async {
+  void ask(String raw, {bool autoScan = false, bool continued = false, bool queued = false, bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
@@ -5369,7 +5373,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     final scan = file == null && scope == null && entryDay == null && pendingExpenses == null &&
-        !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
+        !scanPaused && (autoScan || ((typed || continued) && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
     if (autoScan && (!visionEnabled || scan.isEmpty || scan.any((e) => e['reading'] == null))) return;
     final savedQuestion = scan.isNotEmpty && !autoScan ? scanQuestion : null;
@@ -5684,6 +5688,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         }
         var awaitingPhotos = false;
         var answered = false;
+        String? nextWork;
         var dequeued = false;
         var consumed = false;
         List<ChatFile>? composerFiles;
@@ -5989,7 +5994,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 ...pending.missing, if (amounts.isNotEmpty) 'amount': amounts.single,
               }];
             }
-            await confirmFinance(
+            final saved = await confirmFinance(
               action as J,
               generation,
               owner,
@@ -6003,12 +6008,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               fromFile: file != null || scan.isNotEmpty,
               scan: scan, sources: result['imageSources'] as List? ?? const [],
               nextSuggestions: proposal,
-              uploaded: resolved == 'photo' && upload != null,
+              uploaded: resolved == 'photo' && upload != null, continued: continued,
               previousExpenses: previousExpenses,
             );
             if (mounted &&
                 epoch == aiEpoch &&
                 b.isReminderSession(generation, owner)) {
+              if (saved && result['next'] is String) nextWork = result['next'];
               if (file != null && (images.isNotEmpty || chatFiles.isEmpty)) return;
               turns.addAll([
                 {'role': 'user', 'content': historyInput},
@@ -6271,6 +6277,12 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             checkChatDay();
             if (!answered && queuedMessages.isNotEmpty) queuePaused = true;
             if (answered && !queuePaused) sendNextText();
+            // Work left from the same request. It stops at the next confirmation,
+            // when Cú needs an answer, or when the person is typing something else.
+            if (!aiBusy && nextWork != null && queuedMessages.isEmpty && active && !deviceLocked && !obscured &&
+                !hide && !viewingHistory && tab == 2 && message.text.isEmpty && chatFiles.isEmpty) {
+              ask(nextWork, continued: true);
+            }
             if (!aiBusy && scanAfterChat) {
               unawaited(scanPhotos());
             } else if (!aiBusy && answered && scan.isNotEmpty && visionEnabled &&

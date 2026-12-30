@@ -244,7 +244,7 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 			schema["required"] = filtered
 		}
 		if (extended || scope == "import") && name == "record_transaction" {
-			batch := map[string]any{"name": "record_transactions", "description": "Record 2–12 actual income or expense entries from one message. Preserve each item separately. Only use need/trigger for expenses explicitly labeled by the user; never infer.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": schema}}, "required": []string{"items"}}, "strict": false}
+			batch := map[string]any{"name": "record_transactions", "description": "Record 2–12 actual income or expense entries from one message. Preserve each item separately. Only use need/trigger for expenses explicitly labeled by the user; never infer.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"items": map[string]any{"type": "array", "minItems": 2, "maxItems": 12, "items": schema}, "moreToDo": moreToDo}, "required": []string{"items"}}, "strict": false}
 			if chat {
 				tools = append(tools, map[string]any{"type": "function", "function": batch})
 			} else {
@@ -264,6 +264,13 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				photo["type"] = "function"
 				tools = append(tools, photo)
 			}
+		}
+		if extended && agentWrite(name) {
+			// Cloned: record_transactions reuses this schema for each row.
+			schema = maps.Clone(schema)
+			fields := maps.Clone(schema["properties"].(map[string]any))
+			fields["moreToDo"] = moreToDo
+			schema["properties"] = fields
 		}
 		f := map[string]any{"name": name, "description": tool["description"], "parameters": schema, "strict": false}
 		if chat {
@@ -1793,6 +1800,8 @@ func annotatedFinance(d finance.Data, now time.Time, name string, args map[strin
 	}
 	return summary, result, true
 }
+
+var moreToDo = map[string]any{"type": "boolean", "description": "true only when the user already asked for other ledger changes that this call does not cover and the book does not yet contain. The app continues with them after this one is confirmed."}
 
 func agentWrite(name string) bool {
 	// In-app undo is bound to the latest receipt.

@@ -12,6 +12,7 @@ void main() {
     await t.pumpWidget(const Steward());
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('Khám phá bằng dữ liệu mẫu'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Khám phá bằng dữ liệu mẫu'));
     await t.pumpAndSettle();
     final h = t.state<Home>(find.byType(Steward));
@@ -64,6 +65,8 @@ void main() {
     await t.pumpAndSettle();
     expect(h.on(december).single.value, -70000);
     h.select(january);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Đóng'));
     await t.pumpAndSettle();
     expect(h.month.single.value, -200000);
     expect(h.on(december).single.value, -70000);

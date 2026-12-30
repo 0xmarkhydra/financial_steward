@@ -297,6 +297,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   void submitText(String text) {
+    if (answerUnpaid(text)) return;
     if (!aiBusy) return ask(text);
     if (!canQueue || text.trim().isEmpty && !photosOnly) return;
     if (text.trim().runes.length > 5000) {
@@ -500,6 +501,32 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
   List<Event> selectedPayments(J? card) => (card?['selectedDues'] as List?)?.whereType<Event>().toList() ?? const [];
   Event dueFocus(J card) => card['focus'] as Event? ?? b.debtFocus(card['dues'] as List<Event>, card['date'])!;
+
+  static final _unpaid = RegExp(r'^(?:chưa|chưa trả|chưa thanh toán)(?: (?:nhé|nha|cú|ạ|đâu|khoản này))*$');
+
+  /// "Chưa" needs no AI: remember it, then ask about the next bill.
+  bool answerUnpaid(String text) {
+    final card = dueCard;
+    if (card == null || selectedPayments(card).isNotEmpty || aiBusy || busy || deviceLocked || obscured || chatFiles.isNotEmpty || entryScope != null ||
+        entryPhoto != null || !_unpaid.hasMatch(text.trim().toLowerCase().replaceAll(RegExp(r'[\s.!,]+$'), ''))) return false;
+    final focus = dueFocus(card);
+    final today = card['date'] as String;
+    final tomorrow = iso(DateTime.parse('${today}T00:00:00Z').add(const Duration(days: 1)));
+    final until = focus.day.compareTo(tomorrow) > 0 ? focus.day : tomorrow;
+    final when = until == tomorrow ? 'ngày mai' : 'ngày ${dm(DateTime.parse(until))}';
+    update(() {
+      checkInPrompt = null;
+      if (message.text == text) message.clear();
+      tell('Bạn · ${text.trim()}');
+      tell('Cú nhớ là ${paymentName(focus.name)} chưa trả. Cú sẽ hỏi lại $when.');
+    });
+    unawaited(() async {
+      await b.askDueLater(focus, until);
+      await refreshNotifications();
+      await offerCheckIn(at: _checkInClock, next: true);
+    }());
+    return true;
+  }
 
   /// [next] continues with another bill right after an answer, skipping the usual pause.
   Future<void> offerCheckIn({DateTime? at, bool next = false}) async {
@@ -3137,8 +3164,13 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       height: mine ? 1.4 : 1.5,
       color: chatInk,
     );
-    final text =
-        markdown
+    final longReply = markdown && index != null &&
+        (value.length > 280 || '\n'.allMatches(value.trim()).length >= 5);
+    final folded = longReply && expandedReply != index;
+    final text = folded
+        ? Text(value.replaceAll('**', '').replaceAll(RegExp(r'\n{2,}'), '\n').trim(),
+            maxLines: 5, overflow: TextOverflow.ellipsis, style: style)
+        : markdown
             ? MarkdownBody(
               data: value,
               softLineBreak: true,
@@ -3250,6 +3282,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       )
                     else
                       text,
+                    if (longReply)
+                      TextButton(
+                        onPressed: () => update(() => expandedReply = folded ? index : null),
+                        child: Text(folded ? 'Xem thêm' : 'Thu gọn'),
+                      ),
                     if (index == null) ...[
                       // A question waits for the person; Cú is not writing.
                       if (decision == null)
@@ -3804,7 +3841,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   }
 
   Widget chatFeed({required bool showPhoto, required bool hasReply}) {
-    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? pendingPhotos.length : 0);
+    final count = chat.length + (hasReply ? 1 : 0) + (showPhoto ? 1 : 0);
     final still = MediaQuery.disableAnimationsOf(page);
     return Stack(
       children: [
@@ -3840,8 +3877,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
                 itemCount: count,
                 itemBuilder: (context, i) {
-                  if (showPhoto && i >= chat.length) {
-                    return AbsorbPointer(absorbing: aiBusy || scanning, child: photoQuestion(i - chat.length));
+                  if (showPhoto) {
+                    // Leave the latest answer above the keyboard, even with eight receipts.
+                    final slot = !scanPaused && markdownReplies.contains(chat.length - 1)
+                        ? chat.length - 1 : chat.length;
+                    if (i == slot) {
+                      return AbsorbPointer(absorbing: aiBusy || scanning, child: photoQuestion());
+                    }
+                    if (i > slot) i--;
                   }
                   if (reportCards[i] case final report?) {
                     if (report['type'] == 'purchase' || report['showAdvice'] == true) {
@@ -3868,6 +3911,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       void choose(bool save) {
                         if (decision != pending || pending.isCompleted || !active ||
                             deviceLocked || obscured || hide || dictating) return;
+                        if (save && (message.text.isNotEmpty || chatFiles.isNotEmpty)) {
+                          composerFocus.requestFocus();
+                          return;
+                        }
                         decisionReply = save ? label : tr('Bỏ qua', 'Skip', '跳过', 'Пропустить');
                         pending.complete(save);
                       }
@@ -3997,6 +4044,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       pendingPhotos.isNotEmpty && !hide && !viewingHistory &&
       decision == null && streaming == null && pendingExpenses == null && entryDay == null && entryScope == null && chatFiles.isEmpty;
 
+  Widget chatButtonIcon(IconData icon, Color tint) => Container(
+    width: 34, height: 34,
+    decoration: BoxDecoration(
+      color: tint.withAlpha(dark ? 52 : 24),
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: Icon(icon, size: 20, color: dark ? Color.lerp(tint, Colors.white, .55) : tint),
+  );
+
   Widget assistant() => LayoutBuilder(
     builder: (context, constraints) {
       final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -4022,11 +4078,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   ),
                 ),
                 if (constraints.maxWidth >= 370 || chat.isEmpty) ...[
-                  const CircleAvatar(
-                    radius: 18,
-                    backgroundColor: Color(0xffffefda),
-                    foregroundImage: AssetImage('assets/cu-fly.png'),
-                  ),
+                  Transform.rotate(angle: -.1, child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+                    child: CircleAvatar(
+                      key: ValueKey((aiBusy, dictating)),
+                      radius: 19, backgroundColor: const Color(0xffffefd4),
+                      foregroundImage: AssetImage(dictating ? 'assets/cu-listen.png' : aiBusy ? 'assets/cu-fly.png' : 'assets/cu-wallet.webp'),
+                    ),
+                  )),
                   const SizedBox(width: 9),
                 ],
                 Expanded(
@@ -4052,7 +4111,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                               update(stopVoice);
                               history();
                             },
-                    icon: const Icon(LucideIcons.history, size: 22),
+                    icon: chatButtonIcon(LucideIcons.history, const Color(0xff6552bb)),
                     color: chatInk,
                   ),
                 if (!b.demo && b.supportsPhotoScan)
@@ -4063,14 +4122,14 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                       if (b.androidPhotos && receipts['tree'] == null) return photoSettings();
                       cleanPhotos();
                     },
-                    icon: const Icon(LucideIcons.brushCleaning, size: 22),
+                    icon: chatButtonIcon(LucideIcons.brushCleaning, const Color(0xff137f77)),
                     color: chatInk,
                   ),
                 if (chat.isNotEmpty)
                   IconButton(
                     tooltip: tr('Cuộc trò chuyện mới', 'New chat', '新对话', 'Новый чат'),
                     onPressed: newChat,
-                    icon: const Icon(LucideIcons.notebookPen, size: 26),
+                    icon: chatButtonIcon(LucideIcons.notebookPen, const Color(0xffb75338)),
                     color: chatInk,
                   ),
                 IconButton(
@@ -4079,7 +4138,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                     update(stopVoice);
                     settings();
                   },
-                  icon: Icon(LucideIcons.ellipsis, color: chatInk),
+                  icon: chatButtonIcon(LucideIcons.ellipsis, const Color(0xff6a5889)),
                 ),
               ],
             ),
@@ -4550,8 +4609,26 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return !RegExp(r'(?:^|[\s,.])(?:không|ko|k|kh|đừng|chớ|khoan|chưa|nếu)(?=[\s,.!]|$)').hasMatch(text);
     }
     final previous = chat.length < 2 ? '' : chat[chat.length - 2].toLowerCase();
-    return rows.length == 1 && previous.startsWith('chưa ghi sổ.') && previous.contains('việc gì') &&
-        mentionedAmounts(previous).contains(rows.single['amount']);
+    if (rows.length != 1 || previous.startsWith('bạn · ')) return false;
+    final row = rows.single;
+    if (previous.startsWith('chưa ghi sổ.') && previous.contains('việc gì')) {
+      return mentionedAmounts(previous).contains(row['amount']);
+    }
+    final reply = RegExp(r'^đúng(?: rồi)?,? (?:tiền )?([\p{L} ]+)[.!]*$', unicode: true).firstMatch(text);
+    if (reply == null || !previous.contains('chưa ghi sổ') ||
+        row['type'] != 'expense' || row['category'] is! String) return false;
+    final prompt = previous.replaceAll('*', '').trim();
+    final purpose = reply[1]!.trim();
+    if (!prompt.endsWith('xác nhận đây là tiền $purpose nhé?') ||
+        spendingPath(row['category']).last != spendingPath(purpose).last) return false;
+    final dates = RegExp(r'ngày (\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b').allMatches(prompt);
+    if (dates.length != 1) return false;
+    final date = dates.single;
+    final day = DateTime.tryParse(row['date'] as String? ?? '');
+    final amounts = mentionedAmounts(prompt.replaceFirst(date[0]!, ''));
+    return day != null && day.day == int.parse(date[1]!) && day.month == int.parse(date[2]!) &&
+        (date[3] == null || day.year == int.parse(date[3]!)) &&
+        amounts.length == 1 && amounts.single == row['amount'];
   }
 
   Future<void> confirmFinance(
@@ -4563,6 +4640,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     String? targetName,
     String raw, {
     required bool fromFile,
+    List<J> scan = const [], List sources = const [],
     Map? nextSuggestions,
     bool uploaded = false,
     List<J>? previousExpenses,
@@ -4911,7 +4989,22 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     final clearIncome = single && args['type'] == 'income' && explicit &&
         !fromFile && photo == null && !correction &&
         RegExp(r'^(?:(?:nay|hôm nay) )?(?:đã )?(?:nhận (?:lương|thưởng)|thu nhập|lương về) [0-9]+(?:[.,][0-9]+)? *(?:tr|triệu|k|nghìn|ngàn|đ|đồng|₫|vnd)[.!]*$').hasMatch(incomeText);
-    final autoRecord = onlyExpenses || clearIncome;
+    if (scan.isNotEmpty && !single && !batch && action['name'] != 'record_transfer') {
+      update(() => tell('Hãy tạm dừng nhóm ảnh trước khi thực hiện thao tác khác.'));
+      return;
+    }
+    final scanRows = batch ? expenseRows : [args];
+    if (scan.isNotEmpty && (sources.length != scanRows.length || scanRows.indexed.any((pair) {
+      final n = sources[pair.$1];
+      if (n is! int || n < 1 || n > scan.length) return true;
+      final source = scan[n - 1];
+      return source['amount'] != null && (source['amount'] != pair.$2['amount'] || source['date'] != pair.$2['date']);
+    }))) {
+      update(() => tell('Mình chưa ghi. Bạn kiểm tra lại số tiền và ngày trên ảnh nhé.'));
+      return;
+    }
+    final duplicate = scan.isNotEmpty && photoMatches(scanRows).isNotEmpty;
+    final autoRecord = scan.isEmpty && (onlyExpenses || clearIncome);
     if (autoRecord && (deviceLocked || obscured)) {
       update(() => tell('Chưa ghi sổ vì ứng dụng đã khóa. Bạn gửi lại khi mở khóa nhé.'));
       return;
@@ -4921,6 +5014,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       final deletes = label.startsWith('Xóa');
       final rollover = payment?['cardMethod'] == 'rollover';
       final answer = await askInChat([
+        if (duplicate) 'Sổ có khoản cùng ngày và số tiền. Chỉ xác nhận nếu đây là giao dịch khác.',
         [item.debt ?? label, if (date.isNotEmpty) date].join(' · '),
         if (item.amount >= 0) money(item.amount),
         for (final row in budgets) '${row['category']}: ${money(numOf(row['amount']))}',
@@ -4938,7 +5032,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         ],
         '',
         deletes ? 'Cú xóa khoản này nhé?' : 'Cú lưu như vậy nhé?',
-      ].join('\n'), deletes: deletes, confirmLabel: deletes
+      ].join('\n'), deletes: deletes, confirmLabel: scan.isNotEmpty
+          ? 'Ghi ${scanRows.length} khoản'
+          : deletes
           ? tr('Xác nhận xóa', 'Confirm deletion', '确认删除', 'Подтвердить удаление')
           : tr('Xác nhận lưu', 'Confirm save', '确认保存', 'Сохранить'));
       if (!current() || answer == null) return;
@@ -4964,6 +5060,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (!current()) return;
       if (const {'record_debt', 'update_debt', 'reconcile_debt_balance', 'record_debt_payment', 'set_card_statement', 'set_phuong_contribution'}.contains(action['name'])) {
         unawaited(refreshNotifications());
+      }
+      if (scan.isNotEmpty) {
+        await finishScan(scan, sources, scanRows, result);
+        if (!current()) return;
       }
       if (matchesPhoto && !uploaded) {
         try {
@@ -5047,7 +5147,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           title: Text(revoke ? 'Ngừng chia sẻ với AI?' : 'Cho phép Cú dùng AI?'),
           content: Text(revoke
               ? 'Bạn đã cho phép gửi dữ liệu đến $provider. Khi tắt, Cú sẽ hỏi lại trước lần gửi sau trên thiết bị này. Lịch sử đã lưu không bị xóa.'
-              : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được đọc trên máy.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
+              : 'Cú gửi tin nhắn, lịch sử liên quan và dữ liệu tài chính cần thiết đến $provider để trả lời và đề xuất ghi sổ.\n\nẢnh bạn đính kèm và nội dung tệp đã chọn cũng được gửi. Ảnh quét tự động chỉ được gửi khi bật riêng trong cài đặt ảnh.\n\nLịch sử lưu theo tài khoản. Bạn có thể thu hồi quyền trên thiết bị này trong Cài đặt.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text(revoke ? 'Giữ nguyên' : 'Để sau')),
             FilledButton(onPressed: () => Navigator.pop(context, true),
@@ -5058,6 +5158,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     }
     if (!current() || ok != true) return null;
     if (revoke) {
+      if (visionEnabled) await stopVision();
       if (!await prefs.remove(key)) throw 'Chưa tắt được quyền chia sẻ.';
       return null;
     }
@@ -5065,7 +5166,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     return current() ? provider : null;
   }
 
-  void ask(String raw, {bool queued = false, bool voice = false, String? bankEmail}) async {
+  void ask(String raw, {bool autoScan = false, bool queued = false, bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
     if (aiGeneration != b.sessionGeneration) resetAiConversation();
@@ -5102,7 +5203,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       warnPaymentChanged();
       return;
     }
-    final typed = !queued && (voice || raw == message.text);
+    final typed = !autoScan && !queued && (voice || raw == message.text);
     voice = voice || (typed && raw == dictatedText);
     if (!queued && file == null && scope == null && !aiBusy &&
         RegExp(r'^(?:cú ơi[, ]+)?(?:hãy )?quét(?: lại)?(?: giúp (?:mình|tôi))? ảnh(?: chụp màn hình| thanh toán| chuyển khoản)?(?: hôm nay)?(?: giúp (?:mình|tôi))?(?: nhé| nha)?[.!]*$', caseSensitive: false).hasMatch(raw.trim())) {
@@ -5122,62 +5223,30 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (shouldScan) reviewToday();
       return;
     }
-    final canReply = showPendingPhotos && !scanning && typed && file == null && !busy && !aiBusy;
-    final numbered = typed && file == null && pendingPhotos.isNotEmpty
-        ? RegExp(r'^(?:ảnh\s*(?:số\s*|thứ\s*)?|khoản\s+(?:số|thứ)\s*)(\d{1,2}|nhất|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)(?:\s*[:,.\-]?\s+|[:,\-]|$)(.*)$',
-            caseSensitive: false, dotAll: true).firstMatch(raw.trim())
-        : null;
-    const ordinal = ['nhất','hai','ba','bốn','năm','sáu','bảy','tám','chín','mười'];
-    var index = numbered == null ? 0 : (int.tryParse(numbered[1]!) ?? ordinal.indexOf(numbered[1]!.toLowerCase()) + 1) - 1;
-    final purpose = numbered?[2]?.trim() ?? raw.trim();
-    if (canReply && numbered == null && RegExp(r'^(ảnh|khoản)\s+',caseSensitive:false).hasMatch(purpose)) {
-      final amounts = mentionedAmounts(purpose.toLowerCase());
-      final matches = <int>[];
-      for (final (i, item) in pendingPhotos.indexed) {
-        if (amounts.isNotEmpty) {
-          if (amounts.contains(item['amount'])) matches.add(i);
-        } else {
-          final category = photoHint(item)['suggestedCategory'];
-          if (category is String && _unaccented(purpose).contains(_unaccented(category))) matches.add(i);
-        }
-      }
-      if (matches.length > 1 || amounts.isNotEmpty && matches.isEmpty) {
-        message.clear();
-        update(() => tellAll(['Bạn · $purpose', matches.isEmpty
-            ? 'Không có ảnh đang chờ khớp số tiền này. Bạn muốn xem lại khoản nào trong sổ?'
-            : 'Có nhiều ảnh cùng khớp. Bạn nói rõ số ảnh giúp Cú nhé: ${matches.map((i) => "ảnh ${i+1}").join(", ")}.']));
+    var scan = file == null && scope == null && entryDay == null && pendingExpenses == null &&
+        !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
+        ? scanGroup : <J>[];
+    if (autoScan && (!visionEnabled || scan.isEmpty)) return;
+    final purpose = raw.trim();
+    final photo = typed && file == null ? entryPhoto : null;
+    // Only discard an explicitly identified duplicate. Other replies belong to the whole group.
+    final skip = RegExp(r'^(?:ảnh\s*(?:số\s*)?(\d+)\s*[:,.-]?\s*)?(?:ảnh trùng|ảnh này trùng rồi|trùng rồi|không phải khoản mới|đừng ghi ảnh này)[.!]*$', caseSensitive: false).firstMatch(purpose);
+    if (skip != null && (photo != null || scan.isNotEmpty) && !busy && !aiBusy && !scanning && !deviceLocked && !obscured) {
+      final n = int.tryParse(skip[1] ?? '');
+      final target = skip[1] == null ? photo ?? (scan.length == 1 ? scan.first : null)
+          : n != null && n > 0 && n <= scan.length ? scan[n - 1] : null;
+      if (target == null) {
+        update(() => tell('Bạn muốn bỏ qua ảnh số mấy?'));
         return;
       }
-      if (matches.length == 1) index = matches.single;
-    }
-    if (numbered != null) {
-      if (!canReply || index < 0 || index >= pendingPhotos.length ||
-          RegExp(r'^(?:[&/+,\-]|\d|(?:và|với)\s+(?:ảnh|\d))', caseSensitive: false).hasMatch(purpose)) {
-        ScaffoldMessenger.of(page).showSnackBar(const SnackBar(
-          content: Text('Chưa ghi sổ. Chọn một ảnh đang chờ rồi cho Cú biết khoản đó dùng vào việc gì.'),
-        ));
-        return;
-      }
-      if (purpose.isEmpty) {
-        final J selected = pendingPhotos[index];
-        message.clear();
-        startEntry(DateTime.parse(selected['date']), photo: selected);
-        return;
-      }
-    }
-    final J? photo = canReply ? pendingPhotos[index]
-        : typed && file == null ? entryPhoto : null;
-    if (photo != null && !busy && !aiBusy && !scanning && !deviceLocked && !obscured &&
-        RegExp(r'^(?:ảnh trùng|ảnh này trùng rồi|trùng rồi|không phải khoản mới|đừng ghi ảnh này)[.!]*$', caseSensitive: false).hasMatch(purpose) &&
-        photo['id'] != null && pendingPhotos.any((item) => item['id'] == photo['id'])) {
       final owner = b.userId, generation = b.sessionGeneration;
       await run(() async {
-        await dismissPhoto(photo);
+        await dismissPhoto(target);
         if (!mounted || !b.isReminderSession(generation, owner)) return;
         update(() {
-          if (entryPhoto?['id'] == photo['id']) clearEntry();
+          if (entryPhoto?['id'] == target['id']) clearEntry();
           if (message.text == raw) message.clear();
-          tell('Cú đã bỏ qua ảnh này. Không ghi thêm giao dịch, ảnh gốc vẫn ở trên máy.');
+          tell('Đã bỏ qua ảnh này. Ảnh gốc vẫn ở trên máy.');
         });
       });
       return;
@@ -5193,7 +5262,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       if (includeAmount) 'amount': row['amount'],
       if (row['wallet'] != null) 'wallet': row['wallet'],
     };
-    final schedule = !queued && file == null && scope == null && photo == null &&
+    final schedule = scan.isEmpty && !queued && file == null && scope == null && photo == null &&
         date == null && pending == null && bankEmail == null ? dueCard : null;
     final picked = selectedPayments(schedule);
     final input = schedule != null
@@ -5283,7 +5352,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       return;
     }
     followChat.value = true;
-    chime('send');
+    if (!autoScan) chime('send');
     final query = s.replaceAll(RegExp(r'[?!. ,]+'), ' ').trim();
     if (b.demo && file == null && scope == null && photo == null && date == null &&
         const {'số dư','số dư hiện tại','số dư bao nhiêu','tôi còn bao nhiêu tiền','còn bao nhiêu tiền','mình còn bao nhiêu tiền'}.contains(query)) {
@@ -5416,7 +5485,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final receipt = receiptCards[chat.length - 1];
         final dueChoice = reportCards[chat.length - 1]?['dueChoice'];
         final prompt = checkInPrompt;
-        final replying = prompt != null && chat.lastOrNull == prompt;
+        final replying = scan.isEmpty && prompt != null && chat.lastOrNull == prompt;
         final prior = reportCards[chat.length - 1];
         if (replying && prior?['type'] == 'debtWindow') _dueRevision = b.revision;
         if (replying && prior?['syncing'] != null && file == null && scope == null && photo == null) {
@@ -5425,7 +5494,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             content: Text('Hãy đồng bộ lại hoặc bỏ nhắc trước khi gửi.')));
           return;
         }
-        final upload = !queued && !viewingHistory && file == null && scope == null &&
+        final upload = scan.isEmpty && !queued && !viewingHistory && file == null && scope == null &&
             photo == null && date == null && pending == null && !replying &&
             prior?['type'] == 'photo_draft' ? prior : null;
         final draftPhoto = photo ?? upload;
@@ -5433,11 +5502,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         final files = sending;
         final photoAsset = photo?['asset'];
         final fileHistory = (queuedItem == null ? fileMessages : turns).map((row) => Map<String, dynamic>.of(row)).toList();
-        final images = bankEmail == null
+        var images = bankEmail == null
             ? files.map((f) => f.image).whereType<Uint8List>().toList()
             : <Uint8List>[];
         final contextImages = <Uint8List>[];
-        if (file == null && !queued && scope == null && !replying && draftPhoto == null &&
+        if (scan.isEmpty && file == null && !queued && scope == null && !replying && draftPhoto == null &&
             pending == null && date == null && !viewingHistory) {
           final priorPhotos = sentPhotos.entries.toList()..sort((a, b) => b.key.compareTo(a.key));
           for (final entry in priorPhotos) {
@@ -5467,6 +5536,25 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (replying && prompt != checkInPrompt) return;
           if (provider == null || !queued && !listEquals(files, chatFiles) || !mounted || epoch != aiEpoch || deviceLocked || obscured ||
               !b.isReminderSession(generation, owner)) return;
+          if (autoScan) {
+            bool valid() => mounted && active && !deviceLocked && !obscured && epoch == aiEpoch &&
+                b.isReminderSession(generation, owner) && visionEnabled && receipts['visionProvider'] == provider;
+            if (!valid()) return;
+            images = [];
+            var size = 0;
+            for (final item in scan) {
+              final data = await receiptImage(item['asset']).timeout(const Duration(seconds: 25));
+              if (!valid() || !pendingPhotos.contains(item)) return;
+              if (data == null || data.isEmpty) throw const FormatException();
+              size += data.length;
+              if (size > 2500 * 1024) break;
+              images.add(data);
+            }
+            if (images.isEmpty) throw const FormatException();
+            scan = scan.take(images.length).toList();
+            await saveQueue({...receipts, 'scanIds': [for (final item in scan) item['id']], 'scanThread': null, 'scanMessage':null, 'scanQuestion':null});
+            if (!valid()) return;
+          }
           if (queued) {
             if (queuedMessages.isEmpty || !identical(queuedMessages._items.first, queuedItem) ||
                 entryPhoto != null || entryDay != null || entryScope != null || viewingHistory) return;
@@ -5546,7 +5634,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'conversationId': conversationId,
               if (file == null && scope == null && photo == null && replying && prior?['type'] != 'debtWindow')
                 'checkIn': checkInPrompt,
-              if (!replying && file == null && scope == null && photo == null && dueChoice != null)
+              if (scan.isEmpty && !replying && file == null && scope == null && photo == null && dueChoice != null)
                 'dueChoice': dueChoice,
               if (file == null && scope == null && !replying &&
                   !viewingHistory && conversationId.isNotEmpty &&
@@ -5556,6 +5644,15 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               'recommendations': true,
               if (b.canRestore) 'monthlyReminders': true,
               if (scope == null) 'agent': true,
+              if (scan.isNotEmpty) 'scanItems': [
+                for (final item in scan) {
+                  if (item['date'] != null) 'date': item['date'],
+                  if (item['amount'] != null) 'amount': item['amount'],
+                  if (item['time'] != null) 'time': item['time'],
+                },
+              ],
+              if (scan.isNotEmpty && !autoScan && receipts['scanQuestion'] is String)
+                'scanQuestion': receipts['scanQuestion'],
               if (draftPhoto != null) 'pendingPhoto': {
                 'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
@@ -5675,6 +5772,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             viewingHistory = false;
             conversationId = result['conversationId'] as String;
           }
+          if (autoScan && conversationId.isNotEmpty && result['historySaved'] != false && visionEnabled) {
+            await saveQueue({...receipts, 'scanThread': conversationId,
+              'scanMessage': photoSaveFailed ? null : result['messageId']});
+            if (!mounted || epoch != aiEpoch || !b.isReminderSession(generation, owner)) return;
+          }
           if (result['balanceSaved'] == true) {
             activeTools.add('set_cash_opening');
             celebrate();
@@ -5712,7 +5814,8 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               resolved == 'photo' ? draftPhoto : null,
               scope?.name,
               purpose,
-              fromFile: file != null,
+              fromFile: file != null || scan.isNotEmpty,
+              scan: scan, sources: result['imageSources'] as List? ?? const [],
               nextSuggestions: proposal,
               uploaded: resolved == 'photo' && upload != null,
               previousExpenses: previousExpenses,
@@ -5731,6 +5834,18 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           if (tab == 2 && result['balanceSaved'] != true) chime('reply');
           final reply = proposal['message'] as String;
           final title = proposal['title'] as String;
+          if (scan.isNotEmpty && title.isEmpty && result['report'] == null &&
+              (autoScan || reply.contains('?')) && !scanPaused && scan.every(pendingPhotos.contains)) {
+            final previous = receipts['scanQuestion'];
+            final context = [if (!autoScan && previous is String) previous, reply].join('\n').runes;
+            await saveQueue({...receipts,
+              'scanIds': [for (final item in scan) item['id']],
+              if (conversationId.isNotEmpty) 'scanThread': conversationId,
+              'scanQuestion': String.fromCharCodes(context.skip(math.max(0, context.length - 1500))),
+            });
+            if (!mounted || epoch != aiEpoch || !b.isReminderSession(generation, owner)) return;
+            if (tab != 2) update(() => unreadCu = true);
+          }
           final monthly = proposal['monthly'] == true;
           if (title.isEmpty) {
             if (scope != null && (result['continueEntry'] ?? reply.contains('?')) == true) {
@@ -5745,7 +5860,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                 );
               }
             }
-            if (photo != null && (selectedPhoto != null || numbered != null || index != 0)) {
+            if (photo != null) {
               entryDay = DateTime.parse(photo['date']);
               entryPhoto = photo;
             }
@@ -5867,7 +5982,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   content: Text('Chưa gửi được tin vì không kết nối được dịch vụ AI. Nội dung và tệp vẫn được giữ.')));
                 return;
               }
-              if (typed && (e is! SessionApiError || !const {400, 401, 403, 413, 422, 428, 429}.contains(e.status))) uncertainDraft = true;
+              if (scan.isEmpty && typed && (e is! SessionApiError || !const {400, 401, 403, 413, 422, 428, 429}.contains(e.status))) uncertainDraft = true;
               final changedComposer = message.text.isNotEmpty ||
                   (composerFiles != null && !listEquals(composerFiles, chatFiles)) ||
                   entryScope != composerScope || entryDay != composerDay ||
@@ -5923,7 +6038,9 @@ class Home extends State<Steward> with WidgetsBindingObserver {
               }
               final status = e is SessionApiError ? e.status : null;
               if (status == 428) _aiProvider = null;
-              final uncertainReply = tr(
+              final uncertainReply = scan.isNotEmpty
+                  ? 'Mình chưa đối chiếu xong. Ảnh vẫn còn, chưa ghi khoản nào. Bạn thử lại nhé.'
+                  : tr(
                 'Chưa rõ Cú đã xử lý yêu cầu đến đâu. Hãy kiểm tra lịch sử trò chuyện và sổ trước khi gửi lại để tránh ghi trùng.',
                 'It is unclear how far Cú processed your request. Check the conversation history and your records before sending again to avoid duplicates.',
                 '无法确定 Cú 已处理到哪一步。重新发送前，请检查聊天记录和账本，避免重复记账。',

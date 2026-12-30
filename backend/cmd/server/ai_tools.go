@@ -198,6 +198,9 @@ func aiTools(chat bool, scope string, lookedUp ...string) []any {
 				props["bank"] = map[string]string{"type": "string", "description": "Bank or card label without the word thẻ"}
 				required = []string{}
 			}
+			if extended && slices.Contains(lookedUp, "scan") && (name == "record_transaction" || name == "record_transfer") {
+				props["sourceImage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxChatImages, "description": "1-based image index only when all transactions on that image are included."}
+			}
 			if scope == "import" && name == "record_transaction" {
 				props["sourceRow"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12, "description": "Only for a numbered Dòng nguồn column: copy that row number. Never invent one."}
 			}
@@ -1634,7 +1637,7 @@ func annotatedFinance(d finance.Data, now time.Time, name string, args map[strin
 	if rows, ok := result["deadlines"].([]mcpDeadline); ok {
 		result["outflowsByMonth"] = upcomingOutflows(rows)
 		if markdown {
-			summary += "\nKhi có nhiều khoản, dùng Markdown: chia theo tháng, mở mỗi nhóm bằng tổng in đậm, rồi mỗi khoản một dòng danh sách dạng “- DD/MM · **số tiền ₫** — loại khoản”. Thay ngày, tiền, loại theo dữ liệu thật. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Không gộp thành đoạn văn. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong calendarMonth nếu có, mặc định 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
+			summary += "\nKhi có nhiều khoản, nêu tổng và các hạn gần nhất, nói rõ còn bao nhiêu khoản khác nếu biết. scheduled_payable là Đã lên lịch, recurring_estimate là Ước tính định kỳ. Nếu hỏi chi sắp tới, dùng outflowsByMonth cho tổng chi từng tháng trong calendarMonth nếu có, mặc định 30 ngày, không cộng khoản thu, mốc đáo hạn hoặc đối soát. Nếu người dùng giới hạn thời gian hẹp hơn thì chỉ tính các khoản phù hợp. Nếu truncated, nói rõ danh sách chưa đầy đủ."
 		}
 		if len(rows) > 60 {
 			rows = rows[:60]

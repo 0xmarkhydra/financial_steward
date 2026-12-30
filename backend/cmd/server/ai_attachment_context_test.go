@@ -94,6 +94,23 @@ func TestAttachmentKeepsConversationContext(t *testing.T) {
 			t.Fatal("unrelated previous image selected category for current image")
 		}
 	}
+	t.Setenv("AI_PROVIDER_LABEL", "test")
+	for _, field := range []string{"images", "contextImages"} {
+		upstream = ""
+		input := map[string]any{"mode": "chat", "agent": true, "consent": true, "provider": "test", "owner": owner.ID, "revision": 0,
+			"messages": []aiMessage{{"user", "Ảnh này là khoản nào?"}}, field: []string{"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}}
+		if field == "images" {
+			input["scanItems"] = []scanItem{{Amount: 35000}}
+		}
+		body, _ := json.Marshal(input)
+		out := httptest.NewRecorder()
+		a.aiReminderProposal(out, httptest.NewRequest("POST", "/api/v1/ai/chat", strings.NewReader(string(body))), session{user: owner})
+		if out.Code != 200 || strings.Count(upstream, "data:image/png;base64,") != 1 ||
+			strings.Contains(upstream, "sourceImage") != (field == "images") ||
+			strings.Contains(upstream, "Ảnh từ lượt trước") != (field == "contextImages") {
+			t.Fatalf("wrong image context: %s, status %d, reply %s", field, out.Code, out.Body)
+		}
+	}
 	const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	if _, err := db.Exec("INSERT INTO users(id,email,password_hash) VALUES($1,$2,'x')", other, "attachment-other@example.invalid"); err != nil {
 		t.Fatal(err)

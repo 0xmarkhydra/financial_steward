@@ -3604,7 +3604,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           item['content'] = 'Đề xuất chưa có xác nhận lưu. Kiểm tra sổ trước khi ghi lại.';
         }
         final content = item['content'] as String;
-        if (item['note'] == true && content == '…') continue;
+        // Older clients saved photo cleanup warnings as chat turns.
+        if (item['note'] == true && item['role'] == 'assistant' &&
+            (content == '…' ||
+             content == 'Cú giữ lại ảnh chưa đối chiếu được với bản gốc trong thư viện.' ||
+             RegExp(r'^Cú giữ lại \d+ ảnh không còn khớp với sổ\.$').hasMatch(content))) continue;
         if (item['role'] == 'user') {
           if (item['deviceEvent'] != true) {
             if (content == scanPrompt) _lastScanMessage = item['messageId'] is String ? item['messageId'] : null;
@@ -5402,6 +5406,20 @@ class Home extends State<Steward> with WidgetsBindingObserver {
         !scanPaused && (autoScan || (typed && showPendingPhotos && (checkInPrompt == null || chat.lastOrNull != checkInPrompt)))
         ? scanGroup : <J>[];
     if (autoScan && (!visionEnabled || scan.isEmpty || scan.any((e) => e['reading'] == null))) return;
+    var question = scan.isNotEmpty && !autoScan ? scanQuestion : null;
+    // Older builds joined separate replies. Recover the last complete turn,
+    // keeping numbered lines within a single question together.
+    if (question != null && question.contains('\n')) {
+      for (final turn in turns.reversed) {
+        if (turn['role'] != 'assistant') continue;
+        final reply = (turn['content'] as String).trim();
+        if (reply == question) break;
+        if (reply.contains('?') && question.endsWith('\n$reply')) {
+          question = reply;
+          break;
+        }
+      }
+    }
     final numbers = scan.isEmpty ? const <int>[] : scanNumbers;
     final purpose = raw.trim();
     final photo = typed && file == null ? entryPhoto : null;
@@ -5849,8 +5867,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                   if (item['time'] != null) 'time': item['time'],
                 },
               ],
-              if (scan.isNotEmpty && !autoScan && scanQuestion != null)
-                'scanQuestion': scanQuestion,
+              if (question != null) 'scanQuestion': question,
               if (draftPhoto != null) 'pendingPhoto': {
                 'amount': draftPhoto['amount'], 'date': draftPhoto['date'],
                 'outgoing': upload != null || draftPhoto['outgoing'] == true,
@@ -6038,8 +6055,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
           final title = proposal['title'] as String;
           if (scan.isNotEmpty && title.isEmpty && result['report'] == null &&
               (autoScan || reply.contains('?')) && !scanPaused && scan.every(pendingPhotos.contains)) {
-            final previous = receipts['scanQuestion'];
-            final context = [if (!autoScan && previous is String) previous, reply].join('\n').runes;
+            final context = reply.runes;
             await saveQueue({...receipts,
               'scanIds': [for (final item in scan) item['id']],
               if (conversationId.isNotEmpty) 'scanThread': conversationId,

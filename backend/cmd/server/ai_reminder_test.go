@@ -2471,6 +2471,48 @@ func TestScanDebtPayment(t *testing.T) {
 	}
 	items[1] = scanItem{Date: "2025-12-30", Time: "10:15"}
 	settled.Arguments = `{"sourceImage":2,"settledLender":"chị An","principal":10000000,"totalPaid":10000000,"date":"2025-12-29","interest":0,"fee":0}`
+	t.Run("streaming scan uses verified debt lookup", func(t *testing.T) {
+		pixel, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+		step := 0
+		stream := &server{db: db, aiKey: "test", aiModel: "test", aiEndpoint: "https://example.invalid/chat/completions"}
+		stream.aiClient = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+			var req struct{ Tools json.RawMessage }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(req.Tools, []byte(`"settledLender"`)) != (step == 2) {
+				t.Errorf("settledLender availability incorrect at step %d", step)
+			}
+			var response string
+			switch step {
+			case 0:
+				response = streamCalls(aiCall{Name: lookup.Name, Arguments: `{"kind":"debt","invalid":true}`})
+			case 1:
+				response = streamCalls(lookup, aiCall{Name: lookup.Name, Arguments: `{"kind":"payment"}`})
+			case 2:
+				response = streamCalls(settled)
+			default:
+				t.Fatal("unexpected model call")
+			}
+			step++
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+		})}
+		body, _ := json.Marshal(map[string]any{"mode": "chat", "consent": true, "agent": true, "owner": owner.ID, "revision": revision, "toolEvents": true,
+			"messages": append(history, aiMessage{"user", "đúng"}), "scanItems": items, "images": [][]byte{pixel, pixel}})
+		req := httptest.NewRequest("POST", "/api/v1/ai/chat?turn=long", bytes.NewReader(body))
+		req.Header.Set("Accept", "application/x-ndjson")
+		out := httptest.NewRecorder()
+		stream.aiReminderProposal(out, req, s)
+		var got struct {
+			Proposal     aiProposal
+			ImageSources []int
+		}
+		lines := bytes.Split(bytes.TrimSpace(out.Body.Bytes()), []byte("\n"))
+		if json.Unmarshal(lines[len(lines)-1], &got) != nil || got.Proposal.Action == nil ||
+			got.Proposal.Action.Args["settledLender"] != "chị An" || !slices.Equal(got.ImageSources, []int{2}) {
+			t.Fatalf("expected signed proposal for image 2: %s", out.Body)
+		}
+	})
 	action = ask("đúng", lookup, settled)
 	const paidOn = "2025-12-29" // Receipt precedes the screenshot.
 	if action == nil || action.Name != "record_debt_payment" || action.Args["debtId"] != nil || action.Args["date"] != paidOn ||

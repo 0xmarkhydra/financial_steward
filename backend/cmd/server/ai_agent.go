@@ -21,16 +21,18 @@ type agentLoop struct {
 	read  func(aiCall) (agentResult, bool)
 	turns []any
 	// done holds the exact reads already answered in this turn.
-	done   map[string]bool
-	steps  int
-	last   *aiCall
-	report *financeCard
-	cards  int
+	done     map[string]bool
+	steps    int
+	last     *aiCall
+	report   *financeCard
+	cards    int
+	debtRead bool
 }
 
 type agentResult struct {
-	text   string
-	report *financeCard
+	text     string
+	report   *financeCard
+	debtRead bool
 }
 
 type agentLoopKey struct{}
@@ -62,6 +64,14 @@ Chế độ trợ lý (ưu tiên về cách dùng công cụ):
 func agentLoopFrom(ctx context.Context) *agentLoop {
 	loop, _ := ctx.Value(agentLoopKey{}).(*agentLoop)
 	return loop
+}
+
+// The next tool schema and the signed preview must see the same completed lookup.
+func (l *agentLoop) withScanDebtRead(fields []string) []string {
+	if l != nil && l.debtRead && len(fields) > 2 && slices.Contains(fields[2:], "scan") && !slices.Contains(fields[2:], "debt") {
+		return append(fields, "debt")
+	}
+	return fields
 }
 
 // final reports whether the next request must answer without more tools.
@@ -107,6 +117,7 @@ func (l *agentLoop) advance(calls []aiCall) *aiCall {
 		case ran[i] && len(text) > agentResultMax:
 			text = "Kết quả quá dài nên chưa trả về. Thu hẹp thời gian hoặc bộ lọc rồi gọi lại."
 		case ran[i]:
+			l.debtRead = l.debtRead || results[i].debtRead
 		case l.done[key(c)]:
 			text = "Đã có kết quả của lần gọi này ở trên."
 		case i >= agentCalls:
@@ -332,6 +343,7 @@ func (a *server) agentReader(ctx context.Context, owner string, d finance.Data, 
 				break
 			}
 			out.text = agentRecords(result, seen)
+			out.debtRead = call.Name == "list_financial_records" && args["kind"] == "debt"
 			if call.Name == "list_financial_records" && args["kind"] == "transaction" {
 				if len(args) == 1 {
 					out.text = "Tối đa 100 giao dịch lưu cuối cùng, không phải toàn bộ lịch sử. " + out.text

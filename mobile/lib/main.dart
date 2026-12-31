@@ -3195,7 +3195,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
     multiLine: true,
   );
 
+  // Cú sends these to itself to finish the same request. The person never typed them.
+  static const _continueNotes = {'Bạn · Ghi tiếp ảnh còn lại', 'Bạn · Ghi tiếp phần còn lại'};
+
   Widget assistantBubble(String value, {bool markdown = false, int? index}) {
+    if (!markdown && _continueNotes.contains(value)) return const SizedBox.shrink();
     if (markdown || !value.startsWith('Bạn · ')) {
       value = value.replaceAll(_replyPrefix, '').trimLeft();
       if (markdown && index == null) {
@@ -4547,7 +4551,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
                           tooltip: photosOnly && value.text.trim().isEmpty
                               ? tr('Ghi sổ từ ảnh', 'Record from photo', '从图片记账', 'Записать по фото')
                               : tr('Gửi tin nhắn', 'Send message', '发送消息', 'Отправить сообщение'),
-                          onPressed: loadingFile || (aiBusy && (!canQueue || value.text.trim().isEmpty && !photosOnly)) ? null : () => sendFromComposer(value.text),
+                          onPressed: loadingFile || (aiBusy && (!canQueue || value.text.trim().isEmpty && !photosOnly)) ? null : () => sendFromComposer(message.text),
                           style: IconButton.styleFrom(
                             minimumSize: const Size.square(48),
                             backgroundColor: const Color(0xff673ee3),
@@ -5221,6 +5225,10 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       ids == null ? i + 1 : ids.indexOf(item['id']) + 1];
   }
 
+  // The keyboard may still correct accents while the message is being sent.
+  bool _isSent(String raw) => message.text == raw ||
+      raw.trim().isNotEmpty && _unaccented(message.text).trim() == _unaccented(raw).trim();
+
   void ask(String raw, {bool autoScan = false, bool continued = false, bool queued = false, bool voice = false, String? bankEmail}) async {
     if (dictating || reading != null) update(stopVoice);
     checkChatDay();
@@ -5258,7 +5266,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       warnPaymentChanged();
       return;
     }
-    final typed = !autoScan && !queued && (voice || raw == message.text);
+    final typed = !autoScan && !queued && (voice || _isSent(raw));
     voice = voice || (typed && raw == dictatedText);
     if (!queued && file == null && scope == null && !aiBusy &&
         RegExp(r'^(?:cú ơi[, ]+)?(?:hãy )?quét(?: lại)?(?: giúp (?:mình|tôi))? ảnh(?: chụp màn hình| thanh toán| chuyển khoản)?(?: hôm nay)?(?: giúp (?:mình|tôi))?(?: nhé| nha)?[.!]*$', caseSensitive: false).hasMatch(raw.trim())) {
@@ -5376,7 +5384,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
 
     void consume() {
       if (scope != null) entryScope = null;
-      if (typed && (voice || message.text == raw)) {
+      if (typed && (voice || _isSent(raw))) {
         dictatedText = null;
         message.clear();
         if (file == null) clearEntry();

@@ -227,4 +227,34 @@ void main() {
     expect(h.pendingPhotos.single['reading']['status'], 'success');
     h.photoRetry?.cancel();
   });
+
+  testWidgets('Bàn phím sửa dấu lúc gửi: ô nhập vẫn trống, câu trả lời vẫn gắn với ảnh', (t) async {
+    J? sent;
+    String? left;
+    late final AIChatHome h;
+    h = await _open(t, {
+      'pending':[{'id':'a','asset':'a','date':'2026-12-29','vision':true,'waited':true,'reading':_reading}],
+      'scanIds':['a'], 'scanThread':'thread', 'scanMessage':'m', 'scanQuestion':'Ảnh 1 là gì?',
+    }, MockClient((req) async {
+      if (req.url.path.endsWith('ai/chat')) {
+        sent = jsonDecode(utf8.decode(req.bodyBytes)) as J;
+        left = h.message.text;
+      }
+      return http.Response('{}', 500);
+    }), (call) async => call.method == 'scan' ? {'cursor':2.0,'texts':[]} : _png);
+    h.message.clear();
+    await t.runAsync(() async {
+      await h.scanPhotos(retry: true);
+      h.soundOn = false;
+      h.message.text = 'quà sinh nhật';
+      h.ask('quà sinh nhat');
+      for (var i = 0; i < 80 && sent == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    });
+    expect(sent?['scanItems'], hasLength(1));
+    expect(left, isEmpty);
+    await t.pump(const Duration(seconds: 1));
+    h.photoRetry?.cancel();
+  });
 }

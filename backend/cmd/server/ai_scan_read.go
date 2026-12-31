@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -51,22 +53,43 @@ func validReceiptPurpose(s string) bool {
 
 // This pass sees only the new images: no ledger, conversation, tools or OCR text.
 func (a *server) readReceipts(ctx context.Context, images [][]byte) ([]receiptReading, error) {
-	invalid := errors.New("invalid receipt readings")
+	rows, err := a.readReceiptsOnce(ctx, images)
+	if errors.Is(err, errReceiptReadings) && len(images) > 0 && ctx.Err() == nil {
+		rows, err = a.readReceiptsOnce(ctx, images)
+	}
+	return rows, err
+}
+
+var errReceiptReadings = errors.New("invalid receipt readings")
+
+func (a *server) readReceiptsOnce(ctx context.Context, images [][]byte) ([]receiptReading, error) {
+	invalid := errReceiptReadings
 	if len(images) == 0 || len(images) > maxChatImages || currencyOf(ctx) != nil {
-		return nil, invalid
+		return nil, errors.New("receipt images not supported")
 	}
 	request := aiMessage{"user", fmt.Sprintf("Đọc đủ %d ảnh theo thứ tự.", len(images))}
 	reply, err := a.converse(ctx, []aiMessage{request}, nil, "", images, "", "readReceipts")
 	if err != nil {
 		return nil, err
 	}
-	var result struct {
+	type page struct {
 		Readings []struct {
 			Number int `json:"number"`
 			receiptReading
 		} `json:"readings"`
 	}
-	if json.Unmarshal([]byte(reply.Message), &result) != nil || len(result.Readings) != len(images) {
+	var result page
+	// The model sometimes writes one object per image instead of a single list.
+	for decoder := json.NewDecoder(strings.NewReader(reply.Message)); ; {
+		var part page
+		if err := decoder.Decode(&part); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, invalid
+		}
+		result.Readings = append(result.Readings, part.Readings...)
+	}
+	if len(result.Readings) != len(images) {
 		return nil, invalid
 	}
 	today := time.Now().In(spendZone).Format(time.DateOnly)

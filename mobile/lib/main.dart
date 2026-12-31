@@ -101,6 +101,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
   J receipts = {};
   bool scanning = false;
   Timer? photoRetry;
+  int photoReadFails = 0;
   // Photo work runs beside the app: `busy` would block every touch.
   String? photoTask;
   int photoJob = 0;

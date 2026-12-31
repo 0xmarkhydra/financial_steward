@@ -204,4 +204,27 @@ void main() {
     if (h.receipts['scanIds'] != null) expect(h.pendingPhotos.every((e) => e['waited'] == true), true);
     expect(asked.length, lessThanOrEqualTo(1));
   });
+
+  testWidgets('Đọc ảnh lỗi thì Cú tự thử lại, không chờ người dùng bấm', (t) async {
+    var reads = 0;
+    final h = await _open(t, {
+      'pending':[{'id':'a','asset':'a','date':'2026-12-26','vision':true}],
+    }, MockClient((req) async {
+      if (!req.url.path.endsWith('ai/chat')) return http.Response('{}', 200);
+      return ++reads == 1 ? http.Response('{"error":"x"}', 502)
+          : http.Response(jsonEncode({'readings':[_reading]}), 200);
+    }), (call) async {
+      if (call.method=='scan') return {'cursor':2.0,'texts':[]};
+      return _png;
+    });
+    await t.runAsync(() async {
+      await h.scanPhotos();
+      expect(reads, 1);
+      expect(h.photoRetry?.isActive, true);
+      await Future<void>.delayed(const Duration(milliseconds: 5600));
+    });
+    expect(reads, 2);
+    expect(h.pendingPhotos.single['reading']['status'], 'success');
+    h.photoRetry?.cancel();
+  });
 }

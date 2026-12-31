@@ -58,6 +58,18 @@ func TestReadReceipts(t *testing.T) {
 					t.Fatal("accepted ambiguous image references")
 				}
 			}
+			// One object per image is still a complete answer.
+			before := calls
+			output = `{"readings":[` + valid + `]}` + "\n" + `{"readings":[{"number":2,"status":"skip"}]}`
+			rows, err = a.readReceipts(context.Background(), images)
+			if err != nil || calls != before+1 || rows[0].Amount != 35000 || rows[1].Status != "skip" {
+				t.Fatalf("lost split readings: %+v %v", rows, err)
+			}
+			// An incomplete answer is asked for once more.
+			output = `{"readings":[` + valid + `]}`
+			if _, err = a.readReceipts(context.Background(), images); err == nil || calls != before+3 {
+				t.Fatalf("expected one more attempt, got %d calls, %v", calls-before-1, err)
+			}
 		})
 	}
 }

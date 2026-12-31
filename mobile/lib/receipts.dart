@@ -735,7 +735,16 @@ extension Receipts on Home {
           try {
             state = await _readScanPage(state, attempted, () =>
                 current() && epoch == aiEpoch && thread == conversationId && !aiBusy);
+            photoReadFails = 0;
           } catch (_) {
+            // Photos must not sit unread until the app is opened again.
+            if (!retry) photoReadFails = 0;
+            const waits = [5, 20, 60];
+            if (current() && photoReadFails < waits.length) {
+              photoRetry = Timer(Duration(seconds: waits[photoReadFails++]), () {
+                if (current()) unawaited(scanPhotos(retry: true));
+              });
+            }
             if (current() && todayOnly && epoch == aiEpoch && photoStatus == null) {
               update(() => photoStatus = 'Cú chưa đọc được hết ảnh. Ảnh vẫn chờ để thử lại.');
             }

@@ -923,7 +923,7 @@ class Home extends State<Steward> with WidgetsBindingObserver {
       resumeFile();
       unawaited(refreshNotifications(verifyDevice: true));
       unawaited(scanPhotos());
-      unawaited(syncProactive().then((_) => resumeCheckIn()).then((_) => offerSteward()));
+      unawaited(syncProactive().then((_) => resumeCheckIn()));
       resumeQueue();
     }
   }

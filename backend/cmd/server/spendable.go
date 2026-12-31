@@ -1238,6 +1238,11 @@ func roomReply(d finance.Data, now time.Time, q string) aiProposal {
 }
 
 func reportReply(c financeCard) aiProposal {
+	// The card below already lists every category. Say the top one and the days it covers.
+	if day, err := time.Parse(time.DateOnly, c.Date); err == nil && c.Type == "spending" && c.Title == "Chi theo danh mục" && c.Status == "Tháng này" && len(c.Rows) > 0 && c.Amount != nil {
+		month := strconv.Itoa(int(day.Month()))
+		return aiProposal{Message: "📅 1/" + month + "–" + strconv.Itoa(day.Day()) + "/" + month + " · chi **" + vnd(*c.Amount) + "**\n\nNhiều nhất: " + c.Rows[0].Label + " · **" + vnd(c.Rows[0].Amount) + "**", report: &c}
+	}
 	text := c.Title
 	if c.Amount != nil {
 		text += ": **" + vnd(*c.Amount) + "**"

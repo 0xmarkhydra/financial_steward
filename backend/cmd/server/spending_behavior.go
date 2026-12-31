@@ -617,7 +617,7 @@ func paceEstimate(d finance.Data, key string, now time.Time, zeroIncome, zeroLiv
 	return reportReply(card)
 }
 
-const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nhà, hóa đơn hoặc nợ nào chưa ghi và chưa tính trong sinh hoạt không? Nếu có, tổng bao nhiêu; nếu không có hoặc chưa rõ, bạn cứ nói Cú nhé."
+const unlistedGuardQuestion = "Từ nay đến cuối tháng, bạn còn khoản nào phải trả mà chưa ghi không? Tổng bao nhiêu?"
 
 // Carry only the current month's bills between two revision-checked simulations.
 func carryCurrentBills(tool string, params, scenario map[string]any, trial map[string]float64, bills []float64) bool {
@@ -721,9 +721,9 @@ func multiPeriodSpending(args map[string]any, now time.Time) bool {
 func futureObligationsQuestion(args map[string]any, now time.Time) string {
 	if args["salaryDelayDays"] != nil && args["irregularIncome"] == nil && args["emergencyMonths"] == nil && args["jobLoss"] == nil {
 		local := now.In(spendZone)
-		return "Từ đầu tháng tới đến " + local.AddDate(0, 0, 7).Format("02/01/2006") + ", bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+		return "Từ đầu tháng tới đến " + local.AddDate(0, 0, 7).Format("02/01/2006") + ", bạn còn khoản nào phải trả mà chưa ghi không? Bao nhiêu, ngày nào?"
 	}
-	return "Trong thời gian tính thử, bạn còn khoản phải trả nào chưa ghi và chưa tính trong sinh hoạt không? Cho Cú số tiền và ngày đến hạn từng khoản; nếu không có hoặc chưa rõ, bạn cứ nói nhé."
+	return "Trong thời gian tính thử, bạn còn khoản nào phải trả mà chưa ghi không? Bao nhiêu, ngày nào?"
 }
 
 // Future costs need actual dates; no cost is implicitly repeated across months.

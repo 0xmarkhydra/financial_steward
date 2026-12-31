@@ -32,6 +32,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -3232,6 +3233,11 @@ class Home extends State<Steward> with WidgetsBindingObserver {
             ? MarkdownBody(
               data: folded ? value.substring(0, split) : value,
               softLineBreak: true,
+              inlineSyntaxes: [SignedMoney()],
+              builders: {
+                'moneyin': MoneyColor(incomeColor),
+                'moneyout': MoneyColor(red),
+              },
               selectable: index != null,
               imageBuilder: (_, _, alt) => Text(alt ?? ''),
               styleSheet: MarkdownStyleSheet(
@@ -6277,4 +6283,27 @@ class _MenuCurve extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_MenuCurve old) => old.x != x;
+}
+
+/// Marks money with a sign, such as +450.000 ₫ or −450.000 ₫, so replies can color it.
+class SignedMoney extends md.InlineSyntax {
+  SignedMoney() : super(r'(?<![^\s(*:])([+−-])\d[\d.,]*\s?(?:₫|đồng|đ|VND|triệu|tr|nghìn|tỷ|k)(?!\w)');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text(match[1] == '+' ? 'moneyin' : 'moneyout', match[0]!));
+    return true;
+  }
+}
+
+class MoneyColor extends MarkdownElementBuilder {
+  MoneyColor(this.color);
+  final Color color;
+
+  @override
+  Widget visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) =>
+      Text.rich(TextSpan(
+        text: element.textContent,
+        style: (parentStyle ?? const TextStyle()).copyWith(color: color, fontWeight: FontWeight.w700),
+      ));
 }

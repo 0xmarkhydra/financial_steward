@@ -26,6 +26,25 @@ void main() {
     return home;
   }
 
+  testWidgets('Tiền vào màu xanh, tiền ra màu đỏ, ngày và số thường giữ nguyên', (t) async {
+    final h = await open(t);
+    h.update(() => h.streaming = ValueNotifier(
+      '**−450.000 ₫** → Tâm\n\nLan → +1.200.000 ₫\n\n-35k ăn sáng\n\n2026-12-31 · 10-20 ₫ · 99.000 ₫',
+    ));
+    await t.pump();
+    final colors = <String, Color?>{};
+    for (final w in t.widgetList<RichText>(find.descendant(of: find.byType(MarkdownBody), matching: find.byType(RichText)))) {
+      w.text.visitChildren((span) {
+        if (span is TextSpan && span.text != null) colors[span.text!] = span.style?.color;
+        return true;
+      });
+    }
+    expect(colors['−450.000 ₫'], h.red);
+    expect(colors['-35k'], h.red);
+    expect(colors['+1.200.000 ₫'], h.incomeColor);
+    expect(colors.values.where((c) => c == h.red), hasLength(2));
+  });
+
   testWidgets('Giữ dòng, khoảng cách, số thứ tự và câu hỏi khi Cú viết xong', (
     t,
   ) async {

@@ -7,6 +7,10 @@ String spokenReply(String text) =>
         .replaceAllMapped(RegExp(r'(\d)\.(?=\d{3}(?:\D|$))'), (m) => m[1]!)
         .replaceAllMapped(RegExp(r'(\d),(?=\d{3}(?:\D|$))'), (m) => m[1]!)
         .replaceAll('₫', ' đồng')
+        .replaceAll('→', ' đến ')
+        .replaceAll(RegExp(r'[\u2190-\u2BFF\uFE0F\u{1F000}-\u{1FAFF}]', unicode: true), '')
+        .replaceAllMapped(RegExp(r'(^|\s)[+−-](?=\d)'), (m) => m[1]!)
+        .replaceAll(RegExp(r' {2,}'), ' ')
         .trim();
 
 class _VoiceHighlight extends StatefulWidget {

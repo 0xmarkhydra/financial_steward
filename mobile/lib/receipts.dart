@@ -1201,7 +1201,7 @@ extension Receipts on Home {
       final generic = RegExp(r'^(?:[a-z ]+ )?(?:chuyen (?:tien|khoan)|ck|thanh toan|transfer|payment)$');
       if (reading != null && item['category'] == null && [reading['purpose'], reading['memo']]
           .map(words).every((e) => e.isEmpty || generic.hasMatch(_unaccented(e).trim()))) {
-        return (who.isEmpty ? (incoming ? 'Tiền vào' : 'Tiền chuyển đi') : '${incoming ? 'Nhận từ' : 'Chuyển cho'} $who',
+        return (who.isEmpty ? (incoming ? 'Tiền vào' : 'Tiền chuyển đi') : incoming ? '$who → bạn' : '→ $who',
             ['Chưa rõ để làm gì', if (day.isNotEmpty) day].join(' · '));
       }
       final what = count > 1 ? '$count giao dịch' : [

@@ -3048,6 +3048,7 @@ void main() {
     expect(find.byTooltip('Cú lắng nghe'), findsNothing);
     expect(t.state<Home>(find.byType(Steward)).chat, isEmpty);
     expect(spokenReply('Còn **8.500.000₫**'), 'Còn 8500000 đồng');
+    expect(spokenReply('🍜 **−45.000 ₫** → Tâm\n\n❓ Chi gì?'), '45000 đồng đến Tâm\n\n Chi gì?');
   });
 
   testWidgets('lời chào không lộ khoản nợ, giữ bản nháp khi đổi bàn phím', (t) async {

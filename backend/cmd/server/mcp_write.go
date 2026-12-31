@@ -1740,7 +1740,7 @@ func deletionSummary(d finance.Data, record any, label, today string) (string, e
 		}
 		return text, nil
 	case finance.Transfer:
-		return fmt.Sprintf("Xóa chuyển từ %s sang %s · %s · %s · Phí %s", v.From, v.To, v.Date, vnd(float64(v.Amount)), vnd(float64(v.Fee))), nil
+		return fmt.Sprintf("Xóa %s → %s · %s · %s · Phí %s", v.From, v.To, v.Date, vnd(float64(v.Amount)), vnd(float64(v.Fee))), nil
 	case finance.Payment:
 		for _, debt := range d.Debts {
 			if debt.ID == v.DebtID {
